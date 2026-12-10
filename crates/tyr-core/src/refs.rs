@@ -1472,10 +1472,18 @@ fn autolinked<'a>(w: &World, k: usize, text: &'a str, which: Which) -> Cow<'a, s
     }
 }
 
-/// Whether `s` is the key (a unique field's value) of an item tyr knows, in any loaded
-/// project: such a mention is the item's, not another tool's.
+/// Whether `s` names an item tyr knows, in any loaded project: a key (a unique field's
+/// value), an id or a unique short id ([`crate::autolink::names_an_item`]). Such a
+/// mention is the item's, not another tool's.
 fn known_key<'a>(w: &'a World) -> impl Fn(&str) -> bool + 'a {
-    move |s: &str| (w.members.iter().flatten()).any(|m| m.graph.unique_values.contains_key(s))
+    move |s: &str| {
+        let members = || w.members.iter().flatten();
+        crate::autolink::names_an_item(
+            s,
+            |v| members().any(|m| m.graph.unique_values.contains_key(v)),
+            members().map(|m| m.graph.sorted_ids()),
+        )
+    }
 }
 
 fn display_with(w: &World, k: usize, text: &str, which: Which) -> String {
@@ -2154,6 +2162,67 @@ mod tests {
         let it = w.item(own);
         assert!(it.data.starts_with("Text: BUG-1, WIKI-2"), "{}", it.data);
         assert_eq!(it.fields["why"], "Why: BUG-1, WIKI-2.");
+    }
+
+    /// <tyr-item id="673d0796-825e-4cec-aedc-982980bf61fa" type="unittest">
+    /// Autolinks leave what names an item of any loaded project as written: a key, another
+    /// unique field's value, a key a match lies inside, a short id, of this project and of
+    /// an external one; a longer match that holds a key as a part is linked.
+    /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_skip_names_of_items() {
+        let d = tempfile::tempdir().unwrap();
+        let (home, other) = (d.path().join("home"), d.path().join("other"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(
+            home.join("tyr-model.yaml"),
+            concat!(
+                "id: t/home\nexternals:\n  - {id: t/other, path: ../other}\n",
+                "autolinks:\n",
+                "  - {name: long, match: '\\d+-[A-Z]+-\\d+', url: 'https://wiki.example.com/id/$0'}\n",
+                "  - {name: any, match: '[A-Z]+-\\d+', url: 'https://issues.example.com/browse/$0'}\n",
+                "  - {name: hash, match: '\\b[0-9a-f]{8}\\b', url: 'https://wiki.example.com/c/$0'}\n",
+                "items:\n  - name: r\n    fields:\n",
+                "      - {name: key, type: string, unique: true}\n",
+                "      - {name: alias, type: string, unique: true}\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            home.join("a.md"),
+            concat!(
+                "<tyr-item id=\"3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70\" type=\"r\" key=\"SW-REF-24\" alias=\"OLD-7\">\nA.\n</tyr-item>\n\n",
+                "<tyr-item id=\"9b8c7d6e-0000-4000-8000-000000000002\" type=\"r\" key=\"TC-12\">\nB.\n</tyr-item>\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            other.join("tyr-model.yaml"),
+            "id: t/other\nitems:\n  - name: c\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            other.join("c.md"),
+            "<tyr-item id=\"e5e5e5e5-0000-4000-8000-000000000003\" type=\"c\" key=\"REG-5\">\nC.\n</tyr-item>\n",
+        )
+        .unwrap();
+        let snap = crate::api::Snapshot::load(&home).unwrap();
+        let w = snap.world();
+        assert_eq!(
+            display_in(
+                &w,
+                0,
+                "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5; 157-TC-12, BUG-1, 0badcafe."
+            ),
+            concat!(
+                "SW-REF-24, [REF-24](https://issues.example.com/browse/REF-24), OLD-7, REG-5, ",
+                "3f2a9c1d, e5e5e5e5; [157-TC-12](https://wiki.example.com/id/157-TC-12), ",
+                "[BUG-1](https://issues.example.com/browse/BUG-1), ",
+                "[0badcafe](https://wiki.example.com/c/0badcafe)."
+            )
+        );
     }
 
     /// <tyr-item id="69839314-c1bf-44b3-820e-ed06d53acdf0" type="unittest">

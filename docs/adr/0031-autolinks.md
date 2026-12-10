@@ -26,8 +26,8 @@ compute.
   is asked for). A list on a field of one line (`string`, `pattern`, …) is refused: such
   values show in rows and tables, where a link would fight the row's click. The rules of
   the project that holds the text apply, also when an external project's item is shown;
-  the web UI reads only its own project's model, so it shows another project's items and
-  document parts as written, and skips only its own project's keys.
+  the web UI reads only its own project's rules, so it shows another project's items and
+  document parts as written.
 - **Shown, never written.** Autolinks are made where a front end renders text for reading:
   `refs::display_in` and friends (the TUI's text pane, Document, the reader; `tyr show`
   rendered; the items' text in `tyr doc FILE`), and the web UI's reading views from the model's JSON
@@ -40,10 +40,17 @@ compute.
   ends inside a word (as GitHub's), a hyphen between letters or digits joining one: an
   id like another tool's `12-BUG-345`, `FEAT-12-BUG-345` or `BUG-345-V2` holds no
   `BUG-345`, while `- BUG-1`, `(BUG-1)`, `BUG-1/BUG-2`, `BUG-1.` and `BUG-1 - done` link
-  (`.` and `/` never join); a rule for the longer id (`\d+-BUG-\d+`) links it whole;
-  when it holds a line break or `|`; and when it is a key
-  of an item tyr knows (the item's own mention wins). Of overlapping matches the leftmost
-  wins, at the same place the rule listed first.
+  (`.` and `/` never join); when it holds a line break or `|`; and never when it is an
+  item's key, unique value or id, or text inside one (the item's own mention wins): a
+  value of a unique field, an id or a short id (8 hex digits or more that one id starts
+  with, ADR 0010) of any loaded project, asked of the match and of the id-like run of
+  letters, digits, `-` and `_` around it (`REF-24` in the key `SW-REF-24`). One function,
+  `autolink::names_an_item`, says it for every front end; the web UI feeds it its index
+  (keys, the rows' other unique values, ids) and the other served projects' names, read
+  once per revision of each. A longer match that holds a key as a part (`157-TC-12`
+  where `TC-12` is a key) is another tool's id and is linked. Of overlapping matches the
+  leftmost wins, at the same place the rule listed first; a rule for the longer id
+  (`\d+-BUG-\d+`) links it whole.
 - **Safe addresses.** The url must start, written out, with `http://` or `https://` and a
   host, before any group; its written parts may hold no blank, control character, quote,
   parenthesis, angle bracket, backtick or backslash. A group's value is percent-encoded
@@ -81,8 +88,12 @@ Rejected alternatives:
 ## Consequences
 
 - A model with `autolinks:` is refused by older tyr (unknown key).
-- A rule that matches a project's own keys is harmless: known keys are skipped, but a
-  specific prefix (`BUG-`) is better than a generic `[A-Z]+-\d+`.
+- A rule that matches a project's own keys is harmless: known keys and ids, and text
+  inside them, are skipped, but a specific prefix (`BUG-`) is better than a generic
+  `[A-Z]+-\d+`.
 - A hyphen-joined suffix or range loses its link: `BUG-7-fix` and `BUG-12-15` are left
   as written.
+- Skipping names costs a hash lookup or two and one binary search per match the
+  expressions found; the web UI reads one `model` and one `list` per other served
+  project and revision, only while the project shown has autolinks.
 - Plain-text views show mentions as written; only rendered views link them.

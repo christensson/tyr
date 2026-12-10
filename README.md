@@ -748,8 +748,10 @@ Where links appear: an item's text, its `markdown` fields and a document's prose
 (the TUI's text pane, Document and reader, `tyr show` on a terminal or with `--rendered`
 and the items' text in `tyr doc FILE`, the web UI's reading views). A mention in code, a link, an address, HTML or a tyr
 tag, one that starts or ends inside a word (a hyphen between letters or digits joins one:
-`12-BUG-3` and `BUG-3-V2` hold no `BUG-3`), and the key of an item tyr knows stay as
-written. An item type or a `text` or `markdown` field picks rules with `autolinks:
+`12-BUG-3` and `BUG-3-V2` hold no `BUG-3`), and one that names an item tyr knows (a key or
+another unique field's value, an id or a short id, also an external project's) or lies
+inside such a name (`REF-24` in `SW-REF-24`) stay as written; a longer match that holds a
+key as a part (`157-TC-12`) is still a link. An item type or a `text` or `markdown` field picks rules with `autolinks:
 [tracker, wiki]` (in order of precedence where two match at the same place) or none with
 `[]`; without a list every rule applies to texts and `markdown` fields, none to `text`
 fields; one-line fields take none; a `text` field shows the rule's `text`. An external
@@ -1395,7 +1397,6 @@ made them. The server looks at the files with tags every 2 s and walks the whole
 without tags that gains its first one in place shows at that walk, unless the file watcher
 reports it at once (it does on local disks). The browser reads only what its tree and lists show, an item's text when it is
 shown, and after a change only the files it touched, so a large project opens at once;
-the app itself is sent gzipped;
 `?perf` in the address logs timings to the browser console. A second `tyr webui` for the
 same project opens the running server. [Autolinks](#autolinks) are links where text is read,
 opening in a new tab; the editors show the text as written.
@@ -1709,7 +1710,7 @@ Notes for coding agents are in [AGENTS.md](AGENTS.md), with skills in `.claude/s
 ```sh
 cargo xtask verify                          # fmt, clippy, test, check --strict, coverage
 cargo xtask verify --web --full             # also the web UI (release wasm and its size
-                                            # budgets) and CI's feature matrix
+                                            # budget) and CI's feature matrix
 cargo build -p tyr --no-default-features   # CLI only
 ```
 

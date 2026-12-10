@@ -25,6 +25,8 @@ pub struct Graph {
     pub incoming: Vec<Vec<Edge>>,
     /// Values of unique fields: (field name, value) -> items.
     pub unique_values: HashMap<String, Vec<usize>>,
+    /// The ids sorted, made when first asked for ([`Graph::sorted_ids`]).
+    sorted_ids: std::sync::OnceLock<crate::autolink::Ids>,
 }
 
 impl Graph {
@@ -73,7 +75,15 @@ impl Graph {
             outgoing,
             incoming,
             unique_values,
+            sorted_ids: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The items' ids, sorted for telling an id or a short id in text (autolinks skip
+    /// them); made once, when first asked for.
+    pub fn sorted_ids(&self) -> &crate::autolink::Ids {
+        (self.sorted_ids)
+            .get_or_init(|| crate::autolink::Ids::new(self.by_id.keys().map(String::as_str)))
     }
 
     /// The link (type name) behind an edge seen from item `from`.

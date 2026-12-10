@@ -1033,4 +1033,85 @@ mod tests {
             );
         }
     }
+
+    /// <tyr-item id="bc8e2d40-dda6-4daa-91f4-6eb6870dab1f" type="unittest">
+    /// The web UI's reading views leave as written what names an item, by the same rule as
+    /// the CLI and the TUI: a key or another unique field's value (read with the index), a
+    /// match inside a key, an id or a unique short id, and an external project's key and
+    /// short id; a longer match holding a key as a part is a link.
+    /// <tyr-link type="verifies" target="b5711e78-3faa-474d-b910-83d2c96cb53d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_skip_names_of_items() {
+        use crate::state::{Index, Names, Row, Selected, index_select, names_an_item};
+        use tyr_core::autolink::{Autolinks, Spec, Which};
+        let rule = |name: &str, pattern: &str, url: &str| Spec {
+            name: name.into(),
+            pattern: pattern.into(),
+            url: url.into(),
+            text: None,
+        };
+        let rules = Autolinks::compile(vec![
+            rule("long", r"\d+-[A-Z]+-\d+", "https://wiki.example.com/id/$0"),
+            rule("any", r"[A-Z]+-\d+", "https://issues.example.com/browse/$0"),
+            rule("hash", r"\b[0-9a-f]{8}\b", "https://wiki.example.com/c/$0"),
+        ])
+        .unwrap();
+        // The index reads the unique fields too, and keeps their values.
+        let model = serde_json::json!({"items": [{"name": "r", "fields": [
+            {"name": "key", "type": "string", "unique": true},
+            {"name": "alias", "type": "string", "unique": true}]}]});
+        let select = index_select(&model);
+        assert_eq!(select.last().map(String::as_str), Some("alias"));
+        let mut row = vec![serde_json::Value::Null; select.len()];
+        row[0] = "3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70".into();
+        row[1] = "SW-REF-24".into();
+        row[select.len() - 1] = "OLD-7".into();
+        let mut rows = Selected {
+            columns: select,
+            rows: vec![row],
+        }
+        .into_rows();
+        assert_eq!(rows[0].names, ["OLD-7"]);
+        rows.push(Row::test(
+            "9b8c7d6e-0000-4000-8000-000000000002",
+            "TC-12",
+            "a.md",
+            9,
+            &[],
+        ));
+        let index = Index::new(rows, Default::default(), 1);
+        let ext = Row::test(
+            "e5e5e5e5-0000-4000-8000-000000000003",
+            "REG-5",
+            "c.md",
+            1,
+            &[],
+        );
+        let others = [Names::of_rows("other", 1, &[ext])];
+        let html = render_read(
+            "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5; 157-TC-12, BUG-1.",
+            &Keys,
+            false,
+            Some((&rules, Which::All)),
+            &|k| names_an_item(&index, &others, k),
+        );
+        let links: Vec<&str> = (html.split("href=\"").skip(1))
+            .filter_map(|h| h.split('"').next())
+            .collect();
+        assert_eq!(
+            links,
+            [
+                "https://issues.example.com/browse/REF-24",
+                "https://wiki.example.com/id/157-TC-12",
+                "https://issues.example.com/browse/BUG-1",
+            ],
+            "{html}"
+        );
+        // Plain text, by the same rule.
+        let found = rules.find("REG-5 and 0badcafe", Which::All, &|k| {
+            names_an_item(&index, &others, k)
+        });
+        assert!(plain_read("REG-5 and 0badcafe", &found).starts_with("REG-5 and <a "));
+    }
 }

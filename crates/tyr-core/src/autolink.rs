@@ -26,7 +26,8 @@ pub struct Spec {
     pub name: String,
     /// A regular expression (Rust syntax) for the text that becomes a link, such as
     /// `BUG-(\d+)`. A match that starts or ends inside a word (a hyphen between letters
-    /// or digits joins one: `12-BUG-3` holds no `BUG-3`) is left as it is.
+    /// or digits joins one: `12-BUG-3` holds no `BUG-3`) is left as it is, as is an
+    /// item's key, unique value or id, or text inside one.
     #[serde(rename = "match")]
     pub pattern: String,
     /// The address a match links to: `https://` or `http://` and the host written out, then
@@ -175,9 +176,10 @@ impl Autolinks {
     /// The links in `text`: the matches of the rules `which` names, outside what is not
     /// prose (code, math, links, addresses, HTML, tyr's tags), in the order they stand. A
     /// match that starts or ends inside a word (a hyphen between letters or digits joins
-    /// one), holds a line break or `|`, or that
-    /// `is_key` says is a key tyr knows is left out. Of overlapping matches the leftmost
-    /// wins; at the same place, the rule `which` lists first.
+    /// one), holds a line break or `|`, or that `is_key` says names an item tyr knows
+    /// ([`names_an_item`]), it or the id-like token it lies in, is left out. Of
+    /// overlapping matches the leftmost wins; at the same place, the rule `which` lists
+    /// first.
     pub fn find(&self, text: &str, which: Which, is_key: &dyn Fn(&str) -> bool) -> Vec<Found> {
         let Some(any) = &self.any else {
             return Vec::new();
@@ -349,6 +351,55 @@ impl ModelLinks {
             _ => Which::NONE,
         }
     }
+}
+
+/// A project's item ids, sorted in their compact form (lowercase, no `-`), to tell
+/// whether a match is an item's id or a unique prefix of one (a short id, ADR 0010)
+/// with one binary search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ids(Vec<String>);
+
+impl Ids {
+    pub fn new<'a>(ids: impl IntoIterator<Item = &'a str>) -> Ids {
+        let mut v: Vec<String> = ids.into_iter().map(compact_id).collect();
+        v.sort_unstable();
+        v.dedup();
+        Ids(v)
+    }
+
+    /// Whether `s` is one of the ids, or a prefix of exactly one of at least 8 hex digits
+    /// (`-` aside, any case).
+    pub fn names_one(&self, s: &str) -> bool {
+        if s.len() < 8 || !s.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            return false;
+        }
+        let q = compact_id(s);
+        if q.len() < 8 {
+            return false;
+        }
+        let at = self.0.partition_point(|id| id.as_str() < q.as_str());
+        self.0.get(at).is_some_and(|id| id.starts_with(&q))
+            && self.0.get(at + 1).is_none_or(|id| !id.starts_with(&q))
+    }
+}
+
+fn compact_id(id: &str) -> String {
+    id.chars()
+        .filter(|&c| c != '-')
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether `s` names an item tyr knows, the rule every front end asks before it links a
+/// match (ADR 0031): a value of a unique field (`is_value`: a key and the like) or an
+/// item's id or unique short id in one of `ids` (a project's each). [`Autolinks::find`]
+/// asks it of the match and of the id-like token it lies in.
+pub fn names_an_item<'a>(
+    s: &str,
+    is_value: impl Fn(&str) -> bool,
+    ids: impl IntoIterator<Item = &'a Ids>,
+) -> bool {
+    is_value(s) || ids.into_iter().any(|i| i.names_one(s))
 }
 
 /// A rule's expression and templates, checked.
@@ -612,6 +663,36 @@ fn word_after(after: &str) -> bool {
     a.chars().next().is_some_and(char::is_alphanumeric)
 }
 
+/// The id-like token a match lies in: the match widened over letters, digits, `-` and
+/// `_` on both sides, less the `-` and `_` at its new ends (`SW-REF-24` around `REF-24`;
+/// `BUG-1` in `(BUG-1-)`). It widens by at most [`TOKEN_REACH`] bytes a side, so that a
+/// long run of such characters costs no more than that per match.
+fn token_around(text: &str, r: &Range<usize>) -> Range<usize> {
+    let joins = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    let mut start = r.start;
+    for c in text[..r.start].chars().rev().take_while(|&c| joins(c)) {
+        if r.start - start + c.len_utf8() > TOKEN_REACH {
+            break;
+        }
+        start -= c.len_utf8();
+    }
+    let mut end = r.end;
+    for c in text[r.end..].chars().take_while(|&c| joins(c)) {
+        if end - r.end + c.len_utf8() > TOKEN_REACH {
+            break;
+        }
+        end += c.len_utf8();
+    }
+    let lead = &text[start..r.start];
+    start += lead.len() - lead.trim_start_matches(['-', '_']).len();
+    let trail = &text[r.end..end];
+    end -= trail.len() - trail.trim_end_matches(['-', '_']).len();
+    start..end
+}
+
+/// How far [`token_around`] looks on each side of a match: longer than any key.
+const TOKEN_REACH: usize = 128;
+
 /// Whether a match may become a link; if not, `Err` with where the search may go on: past
 /// the word it starts inside, or at the first byte it may not hold (a line break, `|`,
 /// code and the like), so that rejected text is not searched again from each of its
@@ -646,7 +727,9 @@ fn acceptable(
     if is_word(last) && word_after(&text[r.end..]) {
         return Err(r.start);
     }
-    if is_key(m) {
+    // Never an item's name, nor a part of one: `SW-REF-24` holds no `REF-24`.
+    let token = token_around(text, &r);
+    if is_key(m) || (token != r && is_key(&text[token])) {
         return Err(r.start);
     }
     Ok(())
@@ -1080,6 +1163,73 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="1629fdc1-d0a5-40f2-a1ba-dd6b955874f8" type="unittest">
+    /// A match that names an item is left as written: a key or another unique value, an
+    /// id, a short id of 8 hex digits or more that only one id starts with, and a match
+    /// inside such a name (`REF-24` in `SW-REF-24`, `#12` in `PR-#12`). A longer match
+    /// that only holds a key as a part (`157-TC-12`) is a link; so is a prefix two ids
+    /// share, or one shorter than 8.
+    /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn names_of_items_stay() {
+        let ids = Ids::new([
+            "3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70",
+            "77aa0000-0000-4000-8000-000000000001",
+            "77aa0000-0000-4000-8000-000000000002",
+        ]);
+        let values = ["SW-REF-24", "OLD-7", "TC-12", "PR-#12"];
+        let known = |s: &str| names_an_item(s, |v| values.contains(&v), [&ids]);
+        let a = Autolinks::compile(vec![
+            spec(
+                "long",
+                r"\d+-[A-Z]+-\d+",
+                "https://wiki.example.com/id/$0",
+                None,
+            ),
+            spec(
+                "any",
+                r"[A-Z]+-\d+",
+                "https://issues.example.com/browse/$0",
+                None,
+            ),
+            spec("pr", r"#\d+", "https://issues.example.com/pull/$0", None),
+            spec(
+                "hash",
+                r"\b[0-9a-fA-F]{7,40}\b(?:-[0-9a-f-]+)?",
+                "https://git.example.com/c/$0",
+                None,
+            ),
+        ])
+        .unwrap();
+        let shown = |text: &str| -> Vec<String> {
+            (a.find(text, Which::All, &known).into_iter())
+                .map(|f| f.text)
+                .collect()
+        };
+        assert_eq!(
+            shown("SW-REF-24, OLD-7 and TC-12, PR-#12"),
+            Vec::<String>::new()
+        );
+        assert_eq!(shown("157-TC-12 and BUG-1"), ["157-TC-12", "BUG-1"]);
+        assert_eq!(
+            shown("3f2a9c1d, 3F2A9C1D5B7E, 3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            shown("77aa0000, 3f2a9c1, 3f2a9c1e"),
+            ["77aa0000", "3f2a9c1", "3f2a9c1e"]
+        );
+        assert!(ids.names_one("77aa0000-0000-4000-8000-000000000002"));
+        assert!(!ids.names_one("77aa0000-0"));
+        assert!(!ids.names_one("3f2a-9c1"));
+        assert!(!Ids::default().names_one("3f2a9c1d"));
+        assert_eq!(token_around("(BUG-1-)", &(1..6)), 1..6);
+        assert_eq!(token_around("x SW-REF-24.", &(5..11)), 2..11);
+        let long = format!("{}-BUG-1", "a".repeat(500));
+        assert_eq!(token_around(&long, &(501..506)), 373..506);
+    }
+
     /// <tyr-item id="f7d5fe39-9892-4106-975e-eb90b24cb22e" type="unittest">
     /// From the model's JSON, as the web UI reads it, the rules and each item type's and
     /// field's choice come back as the model has them; without rules there is nothing.
@@ -1123,8 +1273,8 @@ mod tests {
 
     /// <tyr-item id="6f36487d-9c4e-4630-b95d-d8a0cde6a146" type="unittest">
     /// Finding links in 5000 item texts with three rules, most texts mentioning nothing,
-    /// takes a few milliseconds in a release build; a rule rejected over a long text costs
-    /// one pass over it.
+    /// each match asked whether it names one of 5000 items, takes a few milliseconds in a
+    /// release build; a rule rejected over a long text costs one pass over it.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1149,10 +1299,22 @@ mod tests {
                 )
             })
             .collect();
+        let keys: std::collections::HashSet<String> =
+            (0..5000).map(|i| format!("SW-{i}")).collect();
+        let ids: Vec<String> = (0..5000u32)
+            .map(|i| {
+                format!(
+                    "{:08x}-0000-4000-8000-{i:012}",
+                    i.wrapping_mul(2_654_435_761)
+                )
+            })
+            .collect();
+        let ids = Ids::new(ids.iter().map(String::as_str));
+        let known = |s: &str| names_an_item(s, |v| keys.contains(v), [&ids]);
         let start = std::time::Instant::now();
         let mut n = 0;
         for t in &texts {
-            n += a.find(t, Which::All, &no_key).len();
+            n += a.find(t, Which::All, &known).len();
         }
         let took = start.elapsed();
         assert_eq!(n, 500);

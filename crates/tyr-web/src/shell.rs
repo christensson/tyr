@@ -58,7 +58,7 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
             &Names(i),
             skip_title,
             links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
-            &|k| i.by_key.contains_key(k),
+            &|k| s.names_an_item(i, k),
         )
     })
 }
@@ -71,10 +71,7 @@ pub fn plain_read(text: &str, id: &str, field: &str) -> String {
     };
     s.index
         .with_untracked(|i| match which(&links, i, Read::Field(id, field)) {
-            Some(w) => md::plain_read(
-                text,
-                &links.rules.find(text, w, &|k| i.by_key.contains_key(k)),
-            ),
+            Some(w) => md::plain_read(text, &links.rules.find(text, w, &|k| s.names_an_item(i, k))),
             None => md::escape(text),
         })
 }
