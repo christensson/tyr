@@ -560,15 +560,21 @@ fn keys() {
             "t" => crate::panes::toggle(Pane::Nav),
             "i" => crate::panes::toggle(Pane::Inspector),
             "o" => crate::panes::toggle(Pane::Outline),
-            "R" | "e" => {
-                let id = if k == "R" {
-                    "mark-reviewed"
-                } else {
-                    "edit-text"
-                };
+            // As the TUI's `e`: the focused item's text, in every perspective.
+            "e" => {
+                let focused = s
+                    .route
+                    .with_untracked(|r| r.item.clone())
+                    .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
+                if let Some(id) = focused {
+                    e.prevent_default();
+                    crate::edit::open_text_editor(&id);
+                }
+            }
+            "R" => {
                 if let Some(b) = web_sys::window()
                     .and_then(|w| w.document())
-                    .and_then(|d| d.get_element_by_id(id))
+                    .and_then(|d| d.get_element_by_id("mark-reviewed"))
                     .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
                 {
                     e.prevent_default();
@@ -1545,6 +1551,21 @@ fn inspector_body(v: Value) -> AnyView {
             <div class="actions">
                 <button class="sm ghost" on:click=move |_| copy(&n1, "key") title="Copy the key (y)">{icon(Icon::Copy)}"Key"</button>
                 <button class="sm ghost" on:click=move |_| copy(&id1, "id") title="Copy the id (Y)">{icon(Icon::Copy)}"Id"</button>
+                {
+                    // Its text, where the item is shown, else in Browse: an item of this
+                    // project, not a document.
+                    let id_e = id.clone();
+                    let ours = Memo::new(move |_| s.index.with(|i| i.find(&id_e).is_some()));
+                    let id_e = id.clone();
+                    (crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
+                        <Show when=move || ours.get()>
+                            <button class="sm ghost" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
+                                title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
+                                {icon(Icon::Pencil)}"Edit text"
+                            </button>
+                        </Show>
+                    })
+                }
             </div>
             {move || { let diags = diags(); (!diags.is_empty()).then(|| view! {
                 <section><h3>"Problems"</h3><ul class="diags">
@@ -1991,7 +2012,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "e",
-        "edit the item's text (Browse, Document); Ctrl+Enter saves",
+        "edit the focused item's text (in place in Browse, Document and Search, else in Browse); Ctrl+Enter saves",
     ),
     ("R", "mark the link reviewed (Review)"),
     ("r", "read the project again"),

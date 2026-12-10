@@ -359,7 +359,7 @@ fn browse() -> AnyView {
                             let id = row.id.clone();
                             let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
                             let edit = crate::edit::writable().then(|| view! {
-                                <button id="edit-text" class="sm edit-text" on:click=move |_| s.text_edit.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                                <button id="edit-text" class="sm edit-text" on:click=move |_| crate::edit::open_text_editor(&id) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
                             }.into_any());
                             item_body(&row, edit)
                         }}
@@ -532,6 +532,10 @@ fn document() -> AnyView {
     // Another document, or another project: nothing stays open.
     Effect::new(move |_| {
         place.track();
+        // Leaving for another perspective (an editor opened in Browse) closes nothing.
+        if store().route.with_untracked(|r| r.persp != Persp::Document) {
+            return;
+        }
         ed.editing.set(None);
         store().text_edit.set(None);
         store().field_edit.set(None);

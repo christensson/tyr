@@ -1481,7 +1481,7 @@ opening in a new tab; the editors show the text as written.
 | ↑ ↓ or `j` `k`, Home, End, ← →, Enter, `.` | On **Current**: the next or previous row, the first or last, fold or unfold (or go to the row above), focus its item, trace from it |
 | ↑ ↓ or `j` `k`, Home, End, Enter, Delete or `p`, `J` `K` | On a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
-| `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
+| `e` | Edit the focused item's text as written, in every perspective: in place in Browse, Document and Search, else in Browse; Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |
 | Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
@@ -1505,7 +1505,9 @@ it still finds. The address keeps the search, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**, at the right end of the item's
-first line in Browse, above its title and fields), links (**Add link**, and ×,
+first line in Browse, above its title and fields, and in the item pane beside **Key** and
+**Id** in every perspective, opening the editor where the item is shown, else in Browse),
+links (**Add link**, and ×,
 which asks first), new items after or downstream of an item (asking for the title, the text and the fields
 its type requires, the key offered as the next free number), obsolete, delete (the confirm
 lists the references, lists and tables that name the item, which then dangle), review, and

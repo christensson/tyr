@@ -316,6 +316,23 @@ pub fn open_field_editor(id: &str, field: &str) {
     go_to_edit(id, false);
 }
 
+/// Open the editor of item `id`'s text in the main pane: where the item is in Browse,
+/// Document and Search, else in Browse (Edit text, the margin's Edit, the item pane's
+/// Edit text, `e`), as the TUI's `e` opens the focused item in every view.
+pub fn open_text_editor(id: &str) {
+    let s = store();
+    if !writable() || s.index.with_untracked(|x| x.find(id).is_none()) {
+        return;
+    }
+    if s.field_edit
+        .with_untracked(|e| e.as_ref().is_some_and(|(i, _)| i == id))
+    {
+        s.field_edit.set(None);
+    }
+    s.text_edit.set(Some(id.to_string()));
+    go_to_edit(id, true);
+}
+
 /// What of an item read in Document or Search is edited in place: its text or a field.
 /// Memos, so that only that item's body is built again when an editor opens or closes,
 /// and an open editor is not built again when the project changes.
@@ -367,7 +384,6 @@ impl InPlace {
     /// The Edit in the item's margin, named `name`: it focuses the item and opens the
     /// editor of its text in place; hidden while it is open, `edit-text` while focused.
     pub fn button(self, name: String, focused: Signal<bool>) -> AnyView {
-        let s = store();
         let text = self.text;
         let id = self.id;
         view! {
@@ -377,7 +393,7 @@ impl InPlace {
                 on:click=move |ev| {
                     ev.stop_propagation();
                     crate::shell::focus_in_place(&name);
-                    s.text_edit.set(Some(id.get_value()));
+                    open_text_editor(&id.get_value());
                 }>
                 {icon(Icon::Pencil)}"Edit"
             </button>
@@ -1527,6 +1543,40 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="927ffa73-52bb-42e1-a61b-c4e635240fff" type="unittest">
+    /// Edit text in the item pane and `e` open the focused item's text from every
+    /// perspective: where it is in Browse, Document and Search, else in Browse on the item
+    /// named by its key (Review, Impact, Log, Check, Model), and the help says so.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn edit_text_opens_from_every_perspective() {
+        for p in Persp::ALL {
+            let r = Route {
+                project: "p".into(),
+                persp: p,
+                item: Some("REQ-2".into()),
+                file: Some("specs/below.md".into()),
+                q: None,
+            };
+            match editor_route(&r, "REQ-2", true) {
+                None => assert!(matches!(p, Persp::Browse | Persp::Document | Persp::Search)),
+                Some(to) => {
+                    assert_eq!(to.persp, Persp::Browse, "{p:?}");
+                    assert_eq!(to.item.as_deref(), Some("REQ-2"), "{p:?}");
+                    assert_eq!(to.file, None, "{p:?}");
+                }
+            }
+        }
+        let (_, help) = (crate::shell::KEYS.iter())
+            .find(|(k, _)| *k == "e")
+            .expect("e in the help");
+        assert!(
+            help.contains("Browse, Document and Search, else in Browse"),
+            "{help}"
+        );
+    }
 
     /// <tyr-item id="5dff4b9b-6b7f-4c02-9648-1eb13aabb5e5" type="unittest">
     /// Browse, Document and Search edit an item's text and fields where they show it, the
