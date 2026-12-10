@@ -1,8 +1,9 @@
 //! Pinned items in the terminal UI (ADR 0032): `p` pins or unpins the focused item (or
-//! the document of a file row), `'` lists the pins to go to one, and `/` offers them
-//! first. The list is the user's, kept by the core ([`tyr_core::pins`]) and written
-//! through its operations; another front end's change is found by a look at the file
-//! when the files are looked at.
+//! the document of a file row, of any project), `'` lists the pins to go to one, and `/`
+//! offers them first. The list is the user's, kept by the core ([`tyr_core::pins`]) and
+//! written through its operations; another front end's change is found by a look at the
+//! file when the files are looked at. With `--project`, the list is the opened project's,
+//! whose workspace is kept open beside this one to name its pins.
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -19,6 +20,8 @@ use tyr_core::graph::ItemRef;
 pub struct State {
     pub read: tyr_core::pins::Pins,
     watch: tyr_core::pins::Watch,
+    /// The file's project root: the opened project's.
+    root: std::path::PathBuf,
 }
 
 impl State {
@@ -26,8 +29,22 @@ impl State {
         State {
             read: tyr_core::pins::read(root),
             watch: tyr_core::pins::Watch::new(root),
+            root: root.to_path_buf(),
         }
     }
+}
+
+/// `ws`, opened as an external project of another (`--project`), with the opened
+/// project's workspace beside it, whose list its pins are: opened once here and again when
+/// the pins change ([`App::look_at_pins`]), not on every draw. Unchanged when it is not
+/// one, or the opened project cannot be read (its own list then, with a note).
+pub fn with_opened(ws: tyr_core::api::Workspace) -> tyr_core::api::Workspace {
+    let Some(dir) = ws.home_dir().map(std::path::Path::to_path_buf) else {
+        return ws;
+    };
+    let access = tyr_core::api::Access::ReadOnly;
+    let opened = tyr_core::api::Workspace::open_with(&dir, access, ws.locations().clone());
+    ws.with_home_workspace(opened.ok().map(std::sync::Arc::new))
 }
 
 /// The list open (`'`): the row selected.
@@ -36,12 +53,10 @@ pub struct View {
     pub sel: usize,
 }
 
-/// What `p` pins or unpins: an item, or a document by its path.
+/// What `p` pins or unpins: an item, or a document by its project (0 this one) and path.
 enum Target {
     Item(ItemRef),
-    Doc(String),
-    /// A document of another project, which pins do not hold.
-    Other,
+    Doc(usize, String),
 }
 
 impl App {
@@ -50,19 +65,23 @@ impl App {
         tyr_core::api::pins::describe(&self.ws, &self.pins.read.entries)
     }
 
-    /// Whether the item `r` is pinned.
+    /// Whether the item `r` is pinned: by its id, unique across projects.
     pub fn is_pinned(&self, r: ItemRef) -> bool {
         let id = &self.ws.item_ref(r).id;
         !id.is_empty() && (self.pins.read.entries.iter()).any(|e| e.doc.is_none() && &e.id == id)
     }
 
     /// A look at the pins file (with the files, every 2 s): read again when another
-    /// front end changed it. Whether it changed.
+    /// front end changed it, and the opened project read again to name them. Whether it
+    /// changed.
     pub fn look_at_pins(&mut self) -> bool {
         if !self.pins.watch.changed() {
             return false;
         }
-        self.pins.read = tyr_core::pins::read(&self.ws.project().model.root);
+        if self.ws.home_workspace().is_some() {
+            self.ws = with_opened(self.ws.clone());
+        }
+        self.pins.read = tyr_core::pins::read(&self.pins.root);
         if let Mode::Pins(v) = &mut self.mode {
             v.sel = v.sel.min(self.pins.read.entries.len().saturating_sub(1));
         }
@@ -73,10 +92,7 @@ impl App {
     /// else the document open in Document.
     fn pin_target(&self) -> Option<Target> {
         if let Some((k, path)) = self.tree_doc() {
-            return Some(match k {
-                0 => Target::Doc(path),
-                _ => Target::Other,
-            });
+            return Some(Target::Doc(k, path));
         }
         if let Some(f) = self.focus {
             return Some(Target::Item(f));
@@ -85,12 +101,19 @@ impl App {
             .doc
             .as_ref()
             .filter(|_| self.perspective == Perspective::Document)?;
-        (d.project == 0).then(|| Target::Doc(d.doc.file.clone()))
+        Some(Target::Doc(d.project, d.doc.file.clone()))
     }
 
-    /// Whether the document at `path` is pinned.
-    pub(super) fn doc_pinned(&self, path: &str) -> bool {
-        (self.pins.read.entries.iter()).any(|e| e.doc.as_deref() == Some(path))
+    /// The id of project `k` (0 this one: none), as pins name it.
+    fn project_id(&self, k: usize) -> Option<String> {
+        let w = self.ws.snapshot().world();
+        (k != 0).then(|| w.ids[k].unwrap_or("_").to_string())
+    }
+
+    /// Whether the document at `path` of project `k` is pinned.
+    pub(super) fn doc_pinned(&self, k: usize, path: &str) -> bool {
+        let project = self.project_id(k);
+        (self.pinned().iter()).any(|p| p.doc && p.item.file == path && p.item.project == project)
     }
 
     /// `p` on a place of a request: pin it (an item, or a document), left where it is
@@ -114,13 +137,12 @@ impl App {
                     None => (sum.id, pinned),
                 }
             }
-            Target::Doc(path) => {
-                let pinned = self.doc_pinned(&path);
-                (path, pinned)
-            }
-            Target::Other => {
-                self.status = "the document belongs to another project: pin its items".into();
-                return;
+            Target::Doc(k, path) => {
+                let pinned = self.doc_pinned(k, &path);
+                match self.project_id(k) {
+                    Some(p) => (format!("{p}:{path}"), pinned),
+                    None => (path, pinned),
+                }
             }
         };
         self.pin_write(&reference, !pinned, None);
@@ -139,7 +161,7 @@ impl App {
                 // Seen before it is read: a write landing between the two is read now, or
                 // found by the next look.
                 self.pins.watch.seen();
-                self.pins.read = tyr_core::pins::read(&self.ws.project().model.root);
+                self.pins.read = tyr_core::pins::read(&self.pins.root);
                 let n = self.pins.read.entries.len();
                 let what = match (r.pinned.first(), r.unpinned.first()) {
                     (Some(p), _) if at.is_some() => format!("moved {p}"),
@@ -243,7 +265,39 @@ impl App {
             return Action::None;
         }
         if p.doc {
-            return self.open_document(&p.item.file.clone());
+            let Some(project) = &p.item.project else {
+                return self.open_document(&p.item.file.clone());
+            };
+            // Another project's document: its first item focused, the document shown.
+            let w = self.ws.snapshot().world();
+            let Some(k) = w.index_of(project).filter(|&k| w.member(k).is_some()) else {
+                self.status = format!("{} is in a project not shown here", p.name());
+                self.mode = Mode::Pins(View {
+                    sel: (self.pinned().iter()).position(|x| x == p).unwrap_or(0),
+                });
+                return Action::None;
+            };
+            let m = w.member(k).expect("checked");
+            let first = (m.project.items.iter().enumerate())
+                .filter(|(_, i)| i.file == p.item.file)
+                .min_by_key(|(_, i)| i.line)
+                .map(|(i, _)| ItemRef {
+                    project: k,
+                    item: i,
+                });
+            drop(w);
+            if let Some(r) = first {
+                self.set_focus_ref(r, true);
+            }
+            let a = self.set_perspective(Perspective::Document);
+            if self
+                .doc
+                .as_ref()
+                .is_none_or(|d| d.project != k || d.doc.file != p.item.file)
+            {
+                self.open_doc(k, &p.item.file.clone());
+            }
+            return a;
         }
         match self.by_id(&p.item.id) {
             Some(r) => self.set_focus_ref(r, true),
@@ -261,9 +315,18 @@ impl App {
     pub(super) fn pin_opts(&self) -> Vec<Opt> {
         (self.pinned().iter())
             .filter(|p| !p.gone && !p.unavailable)
-            .map(|p| {
+            .filter_map(|p| {
                 let s = &p.item;
                 let (label, value) = match p.doc {
+                    // Another project's document: by its first item.
+                    true if s.project.is_some() => {
+                        let w = self.ws.snapshot().world();
+                        let k = w.index_of(s.project.as_deref()?)?;
+                        let first = (w.member(k)?.project.items.iter())
+                            .filter(|i| i.file == s.file)
+                            .min_by_key(|i| i.line)?;
+                        (format!("doc  {}", p.name()), first.id.clone())
+                    }
                     true => (
                         format!("doc  {}", s.file),
                         format!("{}{}", super::app::DOC_OPT, s.file),
@@ -275,21 +338,21 @@ impl App {
                 };
                 // Found by no words: shown only while nothing is typed, the items
                 // themselves are below.
-                Opt {
+                Some(Opt {
                     label,
                     search: String::new(),
                     value,
-                }
+                })
             })
             .collect()
     }
 }
 
-/// What names a pin to `tyr pin` and `tyr unpin`: an item by its id (`PROJECT:ID` in another project), a
-/// document by its path.
+/// What names a pin to `tyr pin` and `tyr unpin`: an item by its id (`PROJECT:ID` in
+/// another project), a document by its path (`PROJECT:path`).
 fn pin_reference(p: &Pin) -> String {
     match (&p.item.project, p.doc) {
-        (_, true) => p.item.file.clone(),
+        (_, true) => p.name(),
         (Some(project), false) => format!("{project}:{}", p.item.id),
         (None, false) => p.item.id.clone(),
     }
@@ -319,7 +382,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, v: &View) {
             left.push(Span::styled(format!("{}  {why}", s.title), muted));
         } else if p.doc {
             left.push(Span::styled("doc  ", faint));
-            left.push(Span::styled(s.file.clone(), key_style));
+            left.push(Span::styled(p.name(), key_style));
             if !s.title.is_empty() {
                 left.push(Span::raw(format!("  {}", s.title)));
             }

@@ -993,6 +993,80 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="b0a3da4e-b950-4c74-af8e-63814d948456" type="unittest">
+    /// `p` pins an external project's item and, on its file row, its document, which `'`
+    /// lists as PROJECT:KEY and PROJECT:path, Enter on the document focusing its first item
+    /// in Document; a pin the core writes while looking at the external project shows after
+    /// a look; with `--project` the TUI shows the opened project's list, named from the
+    /// external project.
+    /// <tyr-link type="verifies" target="49fe7fea-1cc6-4c29-9292-10e7db96a7fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn pins_of_externals_and_their_documents() {
+        let (d, mut app) = example();
+        let ext = "tyr/brake-customer-reqs";
+        let r = app.ws.resolve_any("CUS-BRK-1").unwrap();
+        app.set_focus_ref(r, true);
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, format!("pinned {ext}:CUS-BRK-1 (1 pinned)"));
+        // The external's document, on its file row.
+        app.set_focus_ref(app.ws.resolve_any("SYS-BRK-1").unwrap(), true);
+        press(&mut app, KeyCode::Char('t'));
+        press(&mut app, KeyCode::Char('t'));
+        view(&mut app, 'm');
+        app.tree.unfold_all(&app.ws);
+        app.pane = super::app::Pane::Tree;
+        app.tree.sel = (app.tree.rows.iter())
+            .position(|r| r.document() == Some((1, "requirements/customer.md")))
+            .expect("the external's file row");
+        press(&mut app, KeyCode::Char('p'));
+        let doc = format!("{ext}:requirements/customer.md");
+        assert_eq!(app.status, format!("pinned {doc} (2 pinned)"));
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, format!("unpinned {doc} (1 pinned)"));
+        press(&mut app, KeyCode::Char('p'));
+        // A pin made while looking at the external project (`--project`, a UI there).
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let home = tyr_core::api::Home {
+            dir: d.path().to_path_buf(),
+            vcs: None,
+            id: ext.into(),
+        };
+        let there = d.path().parent().unwrap().join("brake-customer-reqs");
+        let open = || Workspace::open(&there, tyr_core::api::Access::ReadOnly).unwrap();
+        let args = tyr_core::api::pins::PinArgs {
+            items: vec!["CUS-BRK-2".into()],
+            at: None,
+        };
+        tyr_core::api::pins::pin(&open().with_home(Some(home.clone())), &args).unwrap();
+        assert!(app.look_at_pins());
+        press(&mut app, KeyCode::Char('\''));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(&format!("1  {ext}:CUS-BRK-1")), "{s}");
+        assert!(s.contains(&format!("doc  {doc}")), "{s}");
+        assert!(s.contains(&format!("3  {ext}:CUS-BRK-2")), "{s}");
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, super::app::Perspective::Document);
+        assert_eq!(app.focus, Some(app.ws.resolve_any("CUS-BRK-1").unwrap()));
+        let d0 = app.doc.as_ref().unwrap();
+        assert_eq!(
+            (d0.project, d0.doc.file.as_str()),
+            (1, "requirements/customer.md")
+        );
+        // `--project`: the opened project's list, named from the external project.
+        let mut app = App::new(open().with_home(Some(home)), None).unwrap();
+        press(&mut app, KeyCode::Char('\''));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("1  CUS-BRK-1"), "{s}");
+        assert!(s.contains("doc  requirements/customer.md"), "{s}");
+        assert!(s.contains("3  CUS-BRK-2"), "{s}");
+        press(&mut app, KeyCode::Esc);
+        app.set_focus_ref(app.ws.resolve_any("CUS-BRK-3").unwrap(), true);
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, "pinned CUS-BRK-3 (4 pinned)");
+    }
+
     /// <tyr-item id="b28fee0c-91d3-4397-b0ba-c810a256617e" type="unittest">
     /// `p` pins the focused item, saying so with the count, and the item pane says
     /// (pinned); `'` lists the pins numbered, the focused one selected; J moves it, Enter

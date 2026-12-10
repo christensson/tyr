@@ -1197,7 +1197,7 @@ window manager takes for itself.
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
-| `p` | pin the focused item (on a file row of the tree, its document), or unpin it: your [pinned items](#pinned-items); the item pane says `(pinned)` |
+| `p` | pin the focused item (on a file row of the tree, its document, of any project), or unpin it: your [pinned items](#pinned-items); the item pane says `(pinned)` |
 | `'` | your pinned items, in your order: `Enter` goes to one, `p` or `Delete` unpins, `J` `K` move it down or up, `Esc` closes; a pin made in another UI or with `tyr pin` shows within 2 s |
 | `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `p` pins it, `d` done, `l` later, `Delete` dismisses, `Esc` closes; a web UI open beside it gets them too, and an answer in either counts in both |
 

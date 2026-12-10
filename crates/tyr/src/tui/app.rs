@@ -718,8 +718,8 @@ fn none_or_swallow(key: KeyEvent) -> Option<Action> {
 impl App {
     pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
         // Watched: each rescan reuses the parses of the files that did not change.
-        let ws = ws.watched();
-        let pins_root = ws.project().model.root.clone();
+        let ws = super::pins::with_opened(ws.watched());
+        let pins_root = tyr_core::api::pins::list_root(&ws);
         let focus = match start {
             Some(r) => Some(ws.resolve_any(r)?),
             None => (!ws.project().items.is_empty()).then_some(ItemRef::local(0)),
@@ -4396,11 +4396,11 @@ impl App {
                 MenuItem {
                     on: None,
                     key: 'p',
-                    label: match self.doc_pinned(path) {
+                    label: match self.doc_pinned(k, path) {
                         true => "unpin the document".into(),
                         false => "pin the document".into(),
                     },
-                    blocked: (k != 0).then(|| "it belongs to another project".to_string()),
+                    blocked: None,
                 },
             ],
             selected: 0,
