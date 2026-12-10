@@ -25,7 +25,8 @@ pub struct Spec {
     /// The rule's name, by which an item type's or a field's `autolinks:` list names it.
     pub name: String,
     /// A regular expression (Rust syntax) for the text that becomes a link, such as
-    /// `BUG-(\d+)`. A match that starts or ends inside a word is left as it is.
+    /// `BUG-(\d+)`. A match that starts or ends inside a word (a hyphen between letters
+    /// or digits joins one: `12-BUG-3` holds no `BUG-3`) is left as it is.
     #[serde(rename = "match")]
     pub pattern: String,
     /// The address a match links to: `https://` or `http://` and the host written out, then
@@ -173,7 +174,8 @@ impl Autolinks {
 
     /// The links in `text`: the matches of the rules `which` names, outside what is not
     /// prose (code, math, links, addresses, HTML, tyr's tags), in the order they stand. A
-    /// match that starts or ends inside a word, holds a line break or `|`, or that
+    /// match that starts or ends inside a word (a hyphen between letters or digits joins
+    /// one), holds a line break or `|`, or that
     /// `is_key` says is a key tyr knows is left out. Of overlapping matches the leftmost
     /// wins; at the same place, the rule `which` lists first.
     pub fn find(&self, text: &str, which: Which, is_key: &dyn Fn(&str) -> bool) -> Vec<Found> {
@@ -595,22 +597,19 @@ fn is_word(c: char) -> bool {
 }
 
 /// Whether `before` ends in a word: a letter or digit, or underscores after one
-/// (`foo_BUG-1`); underscores alone are emphasis (`_BUG-1_`).
+/// (`foo_BUG-1`), or a hyphen after one (`12-BUG-1`: a hyphen joins an id); underscores
+/// alone are emphasis (`_BUG-1_`).
 fn word_before(before: &str) -> bool {
-    before
-        .trim_end_matches('_')
-        .chars()
-        .next_back()
-        .is_some_and(|c| c.is_alphanumeric())
+    let b = before.trim_end_matches('_');
+    let b = b.strip_suffix('-').unwrap_or(b);
+    b.chars().next_back().is_some_and(char::is_alphanumeric)
 }
 
-/// Whether `after` starts with a word, as [`word_before`] says.
+/// Whether `after` starts with a word, as [`word_before`] says (`BUG-1-V2`).
 fn word_after(after: &str) -> bool {
-    after
-        .trim_start_matches('_')
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_alphanumeric())
+    let a = after.trim_start_matches('_');
+    let a = a.strip_prefix('-').unwrap_or(a);
+    a.chars().next().is_some_and(char::is_alphanumeric)
 }
 
 /// Whether a match may become a link; if not, `Err` with where the search may go on: past
@@ -628,8 +627,9 @@ fn acceptable(
         return Err(r.end);
     };
     // A word boundary where the match starts or ends with a word character, as GitHub's
-    // autolinks: `XBUG-1` and `BUG-12x` are no `BUG-1` and `BUG-12`. Every start inside
-    // the same word fails alike.
+    // autolinks: `XBUG-1` and `BUG-12x` are no `BUG-1` and `BUG-12`; a hyphen between
+    // letters or digits joins an id, so neither are `12-BUG-1` and `BUG-1-V2`. Every
+    // start inside the same word fails alike.
     if is_word(first) && word_before(&text[..r.start]) {
         let word = text[r.start..].find(|c| !is_word(c));
         return Err(word.map_or(text.len(), |w| r.start + w));
@@ -909,10 +909,11 @@ mod tests {
     }
 
     /// <tyr-item id="1d6d2036-9049-4dee-ab9e-62eecb5fbc45" type="unittest">
-    /// A match becomes a link only in prose: not inside a word, nor in code (span, fence,
-    /// indented), a link, an address, math, a footnote, a definition, HTML or a tyr tag;
-    /// not across a line or a table cell, and not when it is a key tyr knows. A rejected
-    /// match hides no other.
+    /// A match becomes a link only in prose: not inside a word (a hyphen between letters
+    /// or digits joins one, a lone or doubled hyphen, `/` and `.` do not), nor in code
+    /// (span, fence, indented), a link, an address, math, a footnote, a definition, HTML or
+    /// a tyr tag; not across a line or a table cell, and not when it is a key tyr knows. A
+    /// rejected match hides no other.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -927,6 +928,10 @@ mod tests {
         for text in [
             "XBUG-1",
             "BUG-12x",
+            "12-BUG-345",
+            "FEAT-12-BUG-345",
+            "BUG-345-V2",
+            "BUG-1-2",
             "BUG-1_x",
             "x_BUG-1",
             "`BUG-1`",
@@ -955,6 +960,20 @@ mod tests {
             linked(&a, "costs $5 and BUG-1 costs $6"),
             format!("costs $5 and [BUG-1]({url}) costs $6")
         );
+        // A hyphen joins only between letters or digits; `/` and `.` never join.
+        let one = format!("[BUG-1]({url})");
+        let two = "[BUG-2](https://issues.example.com/browse/BUG-2)";
+        for (text, want) in [
+            ("- BUG-1", format!("- {one}")),
+            ("-BUG-1", format!("-{one}")),
+            ("--BUG-1", format!("--{one}")),
+            ("BUG-1-", format!("{one}-")),
+            ("BUG-1 - done", format!("{one} - done")),
+            ("BUG-1/BUG-2", format!("{one}/{two}")),
+            ("BUG-1.BUG-2", format!("{one}.{two}")),
+        ] {
+            assert_eq!(linked(&a, text), want, "{text}");
+        }
         // Inside a word, then a match further on: the first rejection hides nothing.
         assert_eq!(linked(&a, "XBUG-1 BUG-1"), format!("XBUG-1 [BUG-1]({url})"));
         let lines = Autolinks::compile(vec![spec(
@@ -984,7 +1003,7 @@ mod tests {
     /// <tyr-item id="4e912f05-c84c-408b-bc69-9278cc1c95e4" type="unittest">
     /// Of overlapping matches the leftmost wins; at the same place the rule listed first,
     /// in the model's order or the order of a list naming the rules; an empty list links
-    /// nothing.
+    /// nothing; a shorter match that a hyphen joins to more of an id is none.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1000,9 +1019,9 @@ mod tests {
                 .map(|f| f.url)
                 .collect()
         };
-        // `short` ends at `AB-1`, before `-2`: a match must not end inside a word, so
-        // `AB-1` followed by `-` is a whole match.
-        assert_eq!(urls(Which::All), ["https://a.example.com/AB-1"]);
+        // `short`'s `AB-1` ends where a hyphen joins `-2`: inside the id, so not a match.
+        assert_eq!(urls(Which::All), ["https://b.example.com/AB-1-2"]);
+        assert_eq!(urls(Which::Only(&[0])), Vec::<String>::new());
         assert_eq!(urls(Which::Only(&[1, 0])), ["https://b.example.com/AB-1-2"]);
         assert_eq!(urls(Which::Only(&[2])), Vec::<String>::new());
         assert_eq!(urls(Which::NONE), Vec::<String>::new());
@@ -1010,6 +1029,55 @@ mod tests {
         let f = a.find("AB-1-2", Which::Only(&[2, 1]), &no_key);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].rule, 1);
+        // Two matches at the same place: the rule listed first.
+        let same = Autolinks::compile(vec![
+            spec("short", r"AB-\d+", "https://a.example.com/$0", None),
+            spec("any", r"[A-Z]+-\d+", "https://d.example.com/$0", None),
+        ])
+        .unwrap();
+        let rule = |which| same.find("x AB-1 y", which, &no_key)[0].rule;
+        assert_eq!(rule(Which::All), 0);
+        assert_eq!(rule(Which::Only(&[1, 0])), 1);
+    }
+
+    /// <tyr-item id="45e0f820-ba8b-43c5-86e2-cdc58309d73e" type="unittest">
+    /// A hyphen between letters or digits joins an id: `BUG-345` is not linked inside
+    /// `12-BUG-345`, `X12-BUG-345` or `BUG-345-V2`; a rule for the longer id links it
+    /// whole, in either order, and the shorter one beside it still links.
+    /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn hyphen_joins_an_id() {
+        let bug = spec(
+            "bug",
+            r"BUG-\d+",
+            "https://issues.example.com/browse/$0",
+            None,
+        );
+        let long = spec(
+            "long",
+            r"\d+-BUG-\d+",
+            "https://wiki.example.com/id/$0",
+            None,
+        );
+        let text = "see 12-BUG-345 and BUG-7.";
+        let alone = Autolinks::compile(vec![bug.clone()]).unwrap();
+        assert_eq!(
+            linked(&alone, text),
+            "see 12-BUG-345 and [BUG-7](https://issues.example.com/browse/BUG-7)."
+        );
+        assert_eq!(linked(&alone, "BUG-345-V2"), "BUG-345-V2");
+        for rules in [vec![bug.clone(), long.clone()], vec![long, bug]] {
+            let a = Autolinks::compile(rules).unwrap();
+            assert_eq!(
+                linked(&a, text),
+                concat!(
+                    "see [12-BUG-345](https://wiki.example.com/id/12-BUG-345) and ",
+                    "[BUG-7](https://issues.example.com/browse/BUG-7)."
+                )
+            );
+            assert_eq!(linked(&a, "X12-BUG-345"), "X12-BUG-345");
+        }
     }
 
     /// <tyr-item id="f7d5fe39-9892-4106-975e-eb90b24cb22e" type="unittest">

@@ -37,7 +37,11 @@ compute.
 - **Only in prose.** A match is left as written in code (fenced, indented, spans), math,
   links and their addresses, bare addresses, link reference definitions, footnotes, HTML
   comments and tags, and tyr's reference, query, list and table tags; when it starts or
-  ends inside a word (as GitHub's); when it holds a line break or `|`; and when it is a key
+  ends inside a word (as GitHub's), a hyphen between letters or digits joining one: an
+  id like another tool's `12-BUG-345`, `FEAT-12-BUG-345` or `BUG-345-V2` holds no
+  `BUG-345`, while `- BUG-1`, `(BUG-1)`, `BUG-1/BUG-2`, `BUG-1.` and `BUG-1 - done` link
+  (`.` and `/` never join); a rule for the longer id (`\d+-BUG-\d+`) links it whole;
+  when it holds a line break or `|`; and when it is a key
   of an item tyr knows (the item's own mention wins). Of overlapping matches the leftmost
   wins, at the same place the rule listed first.
 - **Safe addresses.** The url must start, written out, with `http://` or `https://` and a
@@ -65,6 +69,12 @@ Rejected alternatives:
   model says.
 - Other schemes (`mailto:`, custom): http and https only, so that opening a link never runs
   anything but a web page.
+- A `boundary:` per rule (what may stand before and after a match): new syntax for a
+  default that should simply be right; the hyphen rule is that default.
+- A named group `link` that limits what is linked of a match (so that a rule may look
+  at what stands around it): opt-in and general, deferred until a case needs it.
+- The longest match at the same place: it does not help a short id inside a longer one
+  starting earlier, and contradicts the rule order deciding at one place.
 - Resolved links in JSON or MCP: an agent reads the rule in `tyr model` and the text as
   written; added later if asked for.
 
@@ -73,4 +83,6 @@ Rejected alternatives:
 - A model with `autolinks:` is refused by older tyr (unknown key).
 - A rule that matches a project's own keys is harmless: known keys are skipped, but a
   specific prefix (`BUG-`) is better than a generic `[A-Z]+-\d+`.
+- A hyphen-joined suffix or range loses its link: `BUG-7-fix` and `BUG-12-15` are left
+  as written.
 - Plain-text views show mentions as written; only rendered views link them.

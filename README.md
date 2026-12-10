@@ -747,7 +747,8 @@ group `1a`: write `${1}a`).
 Where links appear: an item's text, its `markdown` fields and a document's prose, rendered
 (the TUI's text pane, Document and reader, `tyr show` on a terminal or with `--rendered`
 and the items' text in `tyr doc FILE`, the web UI's reading views). A mention in code, a link, an address, HTML or a tyr
-tag, one that starts or ends inside a word, and the key of an item tyr knows stay as
+tag, one that starts or ends inside a word (a hyphen between letters or digits joins one:
+`12-BUG-3` and `BUG-3-V2` hold no `BUG-3`), and the key of an item tyr knows stay as
 written. An item type or a `text` or `markdown` field picks rules with `autolinks:
 [tracker, wiki]` (in order of precedence where two match at the same place) or none with
 `[]`; without a list every rule applies to texts and `markdown` fields, none to `text`
