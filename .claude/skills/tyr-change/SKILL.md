@@ -48,7 +48,8 @@ stays the full build); then `tyr check --strict` and coverage at 100 %. `--web` 
 browser app (fmt, test, clippy native and wasm32, its quick build, `xtask web --quick`,
 in seconds after a change, with its size shown; tyr rebuilt with it); `--full` CI's
 feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
-when rustup has it (an older clippy flags what a newer one may not), as CI's clippy
+when rustup has it (`rustup toolchain install 1.93.1 --profile minimal -c clippy`; an
+older clippy flags what a newer one may not), as CI's clippy
 step runs it: without the web app (`TYR_NO_WEB=1`, so build.rs's placeholder code is
 linted), and for Windows and macOS too (`--target`, in `target/cross`: `cfg` code Linux
 never compiles; it needs `rustup target add --toolchain 1.93.1 x86_64-pc-windows-gnu

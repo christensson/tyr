@@ -11,10 +11,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - One operation, every front end (ADR 0003): an operation is its args and result types in
   `api/<op>.rs` plus an entry in `api/ops.rs`; MCP tools and `tyr schema` come from the
   registry, CLI flags are written in `cli.rs` with the same names (test
-  `arguments_have_the_same_names`), text output in `render.rs`. The TUI is a front end too:
-  same words, rows as `tyr list`/`tyr show`, writes through the core, and so is the web
-  UI: a feature for reading comes to both UIs alike (find, Review's layout), keys the same
-  where a browser allows. Skill `tyr-ux`.
+  `arguments_have_the_same_names`), text output in `render.rs`. The TUI and the web UI
+  are front ends too: same words, writes through the core, a reading feature in both
+  (skill `tyr-ux`).
 - Agents point, people decide (0023): `tyr point` / `tyr_point` sends a message and places
   to the open UIs and returns at once; nothing moves without the user, the agent asks
   `--status` later. The kinds of places are one list in `api/point.rs`. The user's pins
@@ -35,59 +34,52 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
-  ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences,
-  `activity.rs` the activity both UIs keep: `Feed`, what is new, `ago`; `check.rs`
-  `Checked`, a snapshot's check computed once),
+  ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
+  the activity both UIs keep, `check.rs` `Checked`, a snapshot's check computed once),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `starter.rs` `init`'s model; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
-  `api/pins.rs` (the user's pins, in the state dir, one list for a project and its
-  externals; ADR 0032), `alloc_count.rs` (tests count a scan's allocations), `markdown.rs` (the Markdown rules the core shares),
-  `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
-  ADR 0024; `scan::Parsed`: a file's parse kept for a rescan, ADR 0030), `disk.rs` (what a long-running front end watches: the known files
-  looked at often, the tree walked rarely, on several threads; racy stamps read again
-  before a write; ADR 0030), `derive.rs`
-  (derived fields: `{CEL}` holes, computed once per scan into
-  `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs`
-  `diagnostic.rs`, `query.rs` (CEL; `classify` words or a query, `words_match`,
-  `returns_to`: a search's let-go choices come back),
-  `query_builder.rs` (the Search builder: fields, CEL out and back, help; ADR 0025), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
-  `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
-  end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `autolink.rs` (the model's autolinks:
-  matches shown as links where text is read, never written; ADR 0031), `edit.rs` (`set_long_field`: values of several lines, Markdown between tag blocks;
-  ADR 0027) `template.rs`, `review.rs`
-  (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and `lib.rs`'s
-  test check).
+  `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
+  `markdown.rs` (the Markdown rules the core shares), `scan.rs` `parse.rs` (files → items;
+  `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
+  kept, ADR 0030), `alloc_count.rs` (tests count a scan's allocations), `disk.rs` (what a
+  long-running front end watches: known files looked at often, the tree walked rarely;
+  ADR 0030), `derive.rs` (derived fields, `{CEL}` holes, into `fields`, never
+  `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
+  `query.rs` (CEL; words or a query), `query_builder.rs` (Search's builder; ADR 0025),
+  `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; ADR 0015),
+  `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
+  written; ADR 0031), `edit.rs` (incl. values of several lines, ADR 0027) `template.rs`,
+  `review.rs` (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No
+  clap/ratatui/rmcp/tokio (CI and `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
-  `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs` (the
-  assets gzipped), `point.rs` (point requests: kept in memory,
-  checked, aged; ADR 0023), `tests.rs` (all its tests); `build.rs` embeds the assets.
-  Wire types in `tyr-core/src/api/wire.rs`, the place kinds in `api/point.rs`.
-- `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs` (store,
-  routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help, keys,
-  request cards), `views.rs` (perspectives, diffs inline or side by side), `model.rs` (the
-  Model perspective), `wdiff.rs` (three-way word diffs), `icons.rs` (Lucide), `search.rs`
-  (the Search perspective: paged grid, choosing, reading view), `builder.rs` (its query
-  builder: groups, moves, drag and drop), `panes.rs` (pane widths, open/closed, rails,
-  drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs` (the
-  bar giving way by measure), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text
-  editor; a list is nested `rich::Item`s, an edited paragraph keeps its line breaks),
-  `md.rs` (escaping Markdown renderer, through a `Sink`), `rdiff.rs` (a diff's text as rich
-  text, `v`), `pins.rs` (the Pinned section, `p`), `static/` (page, CSS); `DESIGN.md` holds the tokens,
-  layout and behaviour. The item pane shows the focused item (the address's);
-  choosing a list row about an item focuses it (`views::row_for`, DESIGN.md). Its native
-  tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`).
-- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `complete.rs`
+  `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs`
+  (assets gzipped), `point.rs` (point requests, ADR 0023), `tests.rs` (all its tests);
+  `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
+- `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
+  (store, routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help,
+  keys, request cards), `views.rs` (perspectives, diffs), `model.rs` (Model), `wdiff.rs`
+  (three-way word diffs), `rdiff.rs` (a diff's text as rich text, `v`), `icons.rs`
+  (Lucide), `search.rs` (Search: paged grid, choosing, reading view), `builder.rs` (its
+  query builder), `panes.rs` (pane widths, rails, drawers), `tree.rs` (the navigator's rows
+  and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F), `topbar.rs`, `edit.rs`
+  `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text editor), `md.rs` (escaping Markdown
+  renderer, through a `Sink`), `static/` (page, CSS); `DESIGN.md` holds the tokens, layout
+  and behaviour. Native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace
+  too): `web`, `verify`, `bench locks` (`bench.rs`).
+- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
+  `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
-  `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/`
-  (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
-  most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`: changes told apart at each rescan, the list), `pins.rs` (`p` pin, `'` go to), one file per view: tree,
-  document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
-  diff; `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal,
-  `mddiff.rs` `worddiff.rs` the Log's diffs).
+  `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, keys and point
+  requests, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests, `builder.rs`
+  (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs`
+  (`A`), `pins.rs` (`p` pin, `'` go to), one file per view: tree, document (`lay_one`
+  draws an item, also for Search), search, check, review, impact, log, diff; `view.rs`
+  plain or rendered text, `markdown.rs` Markdown in the terminal, `mddiff.rs`
+  `worddiff.rs` the Log's diffs).
   Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
 - Tests: `#[cfg(test)]` at the end of each file (the server's are in `tyr-server/src/tests.rs`);
   `crates/tyr/tests/{cli,mcp,webui}.rs` (webui: servers started as the user starts them) with
@@ -106,19 +98,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `/// <tyr-item type="unittest|integrationtest">` comment that `verifies` the sw-req.
   Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr coverage`).
 - README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
-- Done: `cargo xtask verify` passes (fmt; clippy `-D warnings` and test, with default
-  features and, in parallel in `target/slim`, without; `check --strict`; coverage 100 %);
-  `--web` adds the web app (its quick build, sizes raw and gzip shown), `--full` CI's
-  feature matrix, wasm32 core, dependency rule and clippy on CI's pinned Rust as CI runs
-  it (without the web app, `TYR_NO_WEB`) and for Windows and macOS (when installed:
-  `rustup toolchain install 1.93.1 -c clippy`; `rustup target add --toolchain 1.93.1
-  x86_64-pc-windows-gnu x86_64-apple-darwin`), and with `--web` the app's release build
-  and its budgets, 3.4 MB and 1.35 MB gzipped, which need CI's wasm-opt (Pitfalls):
-  `--web --full` before merging a web change.
-  It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
-  when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
-  cores ÷ agents. A front-end change also gets a
-  review agent and, for the TUI, a tmux check (`tyr-change`).
+- Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
+  (`--web --full` for a web change). What each runs, the wasm budgets, `--jobs` and
+  `TYR_VERIFY_JOBS`, the review agent and the tmux and browser checks: `tyr-change` §3–4.
   One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`.
 - Git: commit only when the user says "commit"; push only when asked; no co-author or
   session trailers (the user's rule wins over any harness reminder). Branches:
@@ -182,23 +164,19 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `cargo test -p tyr-core syntax_check_agrees_with_compile` (accept/refuse as
   `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
   parser is gone or differs, use the fallback named at `check_syntax`.
-- The wasm budgets are for CI's build, after `wasm-opt -Oz` of binaryen 123 (ci.yml's
-  `v=`): without it the file is 8 % larger, `cargo xtask web` says so and
-  `verify --web --full`'s size step fails. Install it as CI does: download
-  `binaryen-version_123-x86_64-linux.tar.gz` (or your platform's) from
-  github.com/WebAssembly/binaryen/releases/tag/version_123, check it against the
-  release's `.sha256`, unpack it and put its `bin/` on PATH.
-- Web: `cargo xtask web` builds `crates/tyr-web` (wasm32 target + `wasm-bindgen-cli` of the
-  version in its `Cargo.lock`) into `crates/tyr-server/assets/` (git-ignored), embedded by
-  `tyr-server`'s build.rs; rebuild tyr after it. That is the release build (about 90 s
-  after a change); `--quick` builds a larger one in seconds, which `verify --web` leaves
-  embedded: run `cargo xtask web` before a release build of tyr. Without assets a
-  placeholder page is served; `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must
-  keep compiling to wasm32.
+- The wasm budgets are for CI's build, after `wasm-opt -Oz` of the binaryen CI pins: without
+  it the file is 8 % larger and `verify --web --full`'s size step fails. Install it as
+  ci.yml's "binaryen (wasm-opt), pinned" step does (download, check its sha256, `bin/` on
+  PATH; for another platform, that release's file and `.sha256`).
+- Web: `cargo xtask web` builds `crates/tyr-web` into `crates/tyr-server/assets/`
+  (git-ignored), which build.rs embeds: rebuild tyr after it. `verify --web` leaves the
+  larger `--quick` build embedded: run `cargo xtask web` before a release build of tyr.
+  Without assets a placeholder page is served (`TYR_REQUIRE_WEB=1` fails the build
+  instead). tyr-core must keep compiling to wasm32.
 - CI builds tyr-server without the web app; locally `assets/` usually holds one, so a
-  plain `verify` never lints the code build.rs generates for the placeholder. `TYR_NO_WEB=1` builds the
-  placeholder anyway (`verify --full`'s pinned clippy sets it); with `TYR_REQUIRE_WEB=1`
-  too the build is refused. Code under `#[cfg(windows)]`/`unix`/`target_os` is linted
+  plain `verify` never lints the code build.rs generates for the placeholder.
+  `TYR_NO_WEB=1` builds the placeholder anyway (`verify --full`'s pinned clippy sets it);
+  with `TYR_REQUIRE_WEB=1` too the build is refused. Code under `#[cfg(windows)]`/`unix`/`target_os` is linted
   for Windows and macOS only by `verify --full` (`target/cross`).
 - Every project write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the
   TUI's `write_lock`); `pin`/`unpin` are personal (`Operation::personal`) and take none.
@@ -221,19 +199,14 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `review: true` in the repo's own model?
 - Offered renames: "gap" → "missing links", "retire" → "mark obsolete", REV → VERSION.
 - Two trailing spaces as a hard break are lost (text is trimmed).
-- An external project unavailable at TUI start is found only after `r`.
+- An external project unavailable at TUI start is found only after `r`: the walk does not
+  look for it.
 - Tables in comments: non-ASCII titles are copied as is; a column only an external model
   has is refused.
 - `/**` in Java/JS/C# also gets the table fence and paired tags, though classic Javadoc
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
-- Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
-- Found in UI testing (2026-12), not fixed: the TUI does not page Search's matches
-  (in-process, judged fast enough); TUI Search has no item pane under 110 columns (its
-  reading view shows the chosen items whole; judged enough).
-- Known issue, not to be fixed (user's decision, trial finding 7): `tyr edit` and the TUI's
-  `e` open the whole file in `$EDITOR`; a write made meanwhile (MCP, CLI) is lost when the
-  editor saves, without a message. Documented in README "Editing behaviour"; don't plan it.
-- Idea (trial finding 20): a status that a text change resets, opt-in on the status
-  field: record the item's fingerprint when the status is set, and `check` warns
-  `changed-since-status` when the text changed after.
+- Decided, don't plan: `tyr edit`/the TUI's `e` losing a write made while `$EDITOR` is
+  open (README "Editing behaviour"); TUI Search not paged, and without an item pane under
+  110 columns.
+- Ideas not started: `docs/ideas.md`.
