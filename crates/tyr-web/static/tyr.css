@@ -192,10 +192,11 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 /* The navigator's head: its name and close chevron, at its very top (as the inspector's). */
 .nav-head-row { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s1); padding: 0 var(--s2) 0 var(--s3); color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .nav-head .nav-top .seg { flex: 1; width: auto; min-width: 0; }
+.nav-head .nav-top .seg button { padding: 0 7px; }
 /* The tree's head: By trace | By files beside the buttons that act on the tree; a narrow
    navigator keeps the segment's icons, named in their tooltips. */
 .nav-head { container-type: inline-size; }
-@container (max-width: 236px) { .nav-top .seg .seg-label { display: none; } }
+@container (max-width: 250px) { .nav-top .seg .seg-label { display: none; } }
 .inspector > .pane-close { position: sticky; top: var(--s2); float: right; margin: var(--s2) var(--s2) 0 0; z-index: 2; }
 .outline-head { display: flex; align-items: center; justify-content: space-between; padding-left: 6px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 
@@ -320,6 +321,7 @@ span.twisty { visibility: hidden; }
 .cur-list .row { height: 26px; position: absolute; left: 0; right: 0; }
 .cur-list .row .ltype { flex: none; color: var(--muted); font: var(--t-xs) var(--mono); }
 .cur-list .row.root .title { font-weight: 600; }
+.cur-list .row .cur-proj { flex: 0 1 auto; min-width: 2ch; max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--t-xs) var(--mono); margin-right: -4px; }
 .cur-list .row.gone .key, .cur-list .row.gone .title { color: var(--muted); font-style: italic; }
 .cur-at { display: inline-grid; place-items: center; flex: none; color: var(--accent); }
 .cur-at svg.i { width: 14px; height: 14px; }
@@ -783,8 +785,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .hsplit { display: none; }
   .pins { max-height: none; }
   .pins-list { max-height: 140px; }
-  .current { height: auto; min-height: 0; }
-  .cur-list { flex: none; max-height: 140px; }
+  .current { height: auto; min-height: 0; flex: none; }
+  .cur-list { flex: none; max-height: 104px; }
   .nav.closed:not(.drawer) > .rail-pins { flex-direction: row; top: 0; bottom: 0; left: auto; right: var(--s3); }
   .review-cards { gap: var(--s3); }
   .doc { grid-template-columns: minmax(0, 1fr); }

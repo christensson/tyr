@@ -80,6 +80,21 @@ pub fn trace_here() {
         st.open.set(true);
         crate::state::save(OPEN_KEY, "1");
     }
+    // The trace shows in the navigator: open it (a drawer in a narrow window).
+    let shown = untrack(|| crate::panes::is_open(Pane::Nav) || crate::panes::is_drawer(Pane::Nav));
+    if !shown {
+        crate::panes::toggle(Pane::Nav);
+    }
+}
+
+/// The opened project: the one that knows its links to its externals' items, in which
+/// the trace is read and whose items are named without a project.
+fn home() -> Option<String> {
+    store().hello.with_untracked(|h| {
+        (h.as_ref()?.projects.iter())
+            .find(|p| p.home)
+            .map(|p| p.id.clone())
+    })
 }
 
 /// Fold or unfold the section (the palette).
@@ -93,21 +108,23 @@ pub fn toggle_open() {
 /// Read the trace of `root`: all of upstream and the first levels of downstream, both at
 /// once.
 async fn read_trace(root: &Root) -> Result<Read, String> {
+    // Read in the opened project, which knows its links to its externals' items: an
+    // external project does not know what links to it.
+    let (project, item) = match home() {
+        Some(h) if h != root.project => (h, format!("{}:{}", root.project, root.item)),
+        _ => (root.project.clone(), root.item.clone()),
+    };
     let (up, down) = crate::api::join(
+        crate::api::op_as::<TraceResult>(&project, "trace", json!({"item": item, "up": true})),
         crate::api::op_as::<TraceResult>(
-            &root.project,
+            &project,
             "trace",
-            json!({"item": root.item, "up": true}),
-        ),
-        crate::api::op_as::<TraceResult>(
-            &root.project,
-            "trace",
-            json!({"item": root.item, "down": true, "depth": DOWN_DEPTH}),
+            json!({"item": item, "down": true, "depth": DOWN_DEPTH}),
         ),
     )
     .await;
     match (up, down) {
-        (Ok((u, _)), Ok((d, _))) => Ok(Read::new(root.project.clone(), u, d)),
+        (Ok((u, _)), Ok((d, _))) => Ok(Read::new(project, u, d)),
         (Err(e), _) | (_, Err(e)) => Err(e.message),
     }
 }
@@ -247,8 +264,14 @@ pub fn CurrentSection() -> impl IntoView {
             let Some(Shown { read: Ok(read), .. }) = x else {
                 return Built::default();
             };
-            let g: HashMap<String, Vec<Node>> =
-                grafts.with(|g| g.iter().map(|(k, (_, v))| (k.clone(), v.clone())).collect());
+            // Only this revision's: an older one is read again (`wanted`).
+            let rev = s.rev.get();
+            let g: HashMap<String, Vec<Node>> = grafts.with(|g| {
+                (g.iter())
+                    .filter(|(_, (v, _))| *v == rev)
+                    .map(|(k, (_, v))| (k.clone(), v.clone()))
+                    .collect()
+            });
             s.index.with(|idx| {
                 let here = idx.revision > 0;
                 // This project's item read below the depth read: whether the index knows
@@ -264,7 +287,9 @@ pub fn CurrentSection() -> impl IntoView {
                         read,
                         folds: f,
                         grafts: &g,
-                        shown: &project,
+                        // Named as the project read in names them: a click on another
+                        // project's row moves the route, not the names.
+                        shown: &read.project,
                         may_have: &may_have,
                     }
                     .rows()
@@ -276,8 +301,12 @@ pub fn CurrentSection() -> impl IntoView {
     Effect::new(move |_| {
         let wanted = built.with(|b| b.wanted.clone());
         let rev = s.rev.get();
-        let Some(project) = shown.with_untracked(|x| x.as_ref().map(|x| x.root.project.clone()))
-        else {
+        // The project the trace was read in: the items wanted are named as it names them.
+        let Some(project) = shown.with_untracked(|x| {
+            x.as_ref()
+                .and_then(|x| x.read.as_ref().ok())
+                .map(|r| r.project.clone())
+        }) else {
             return;
         };
         let at_root = root.get_untracked();
@@ -500,7 +529,7 @@ pub fn CurrentSection() -> impl IntoView {
         ev.stop_propagation();
     };
     let head_name = move || {
-        let project = s.route.with(|r| r.project.clone());
+        let project = home().unwrap_or_else(|| s.route.with(|r| r.project.clone()));
         root.with(|r| {
             r.as_ref().map(|r| {
                 let n = s
@@ -573,6 +602,13 @@ pub fn CurrentSection() -> impl IntoView {
                         .join("\n");
                     // The tree's marks, for the project shown's items.
                     let marks = (e.at.as_ref()).filter(|(p, _)| *p == here).map(|(_, id)| crate::shell::marks(id));
+                    // Another project's item: PROJECT: muted, giving way before its key.
+                    let (proj, own) = match e.at.as_ref() {
+                        Some((p, _)) if e.name.starts_with(&format!("{p}:")) => {
+                            (Some(format!("{p}:")), e.name[p.len() + 1..].to_string())
+                        }
+                        _ => (None, e.name.clone()),
+                    };
                     view! {
                         <div class="row" id=id role="treeitem" style=style
                             class:focused=is_focus class:cursor=is_cursor class:root=root_row
@@ -593,7 +629,8 @@ pub fn CurrentSection() -> impl IntoView {
                             }}
                             {root_row.then(|| view! { <span class="cur-at" title="Traced from this item">{icon(Icon::Crosshair)}</span> })}
                             {e.link.clone().map(|l| view! { <span class="ltype">{l}</span> })}
-                            <span class="key">{e.name.clone()}</span>
+                            {proj.map(|p| view! { <span class="cur-proj">{p}</span> })}
+                            <span class="key">{own}</span>
                             <span class="title">{e.title.clone()}</span>
                             {e.cycle.then(|| view! { <span class="cur-tag">"cycle"</span> })}
                             {e.review.clone().map(|r| view! { <span class=format!("state {r}")>{r.clone()}</span> })}
@@ -654,6 +691,18 @@ pub fn CurrentSection() -> impl IntoView {
                     aria-label="The focused item's trace: upstream, the item, downstream"
                     aria-activedescendant=move || cursor.get().map(|c| format!("cur-{c}"))
                     on:keydown=on_key
+                    on:focus=move |_| {
+                        // Tabbed into: the cursor on the focused item's row, else the item's.
+                        if cursor.get_untracked().is_none() {
+                            let f = focused.get_untracked();
+                            let at = built.with_untracked(|b| {
+                                let at = |r: &tyr_core::api::current::CurRow| r.entry().and_then(|e| e.at.clone());
+                                (b.rows.iter().position(|r| f.is_some() && at(r) == f))
+                                    .or_else(|| b.rows.iter().position(|r| r.part == Part::Root))
+                            });
+                            cursor.set(at);
+                        }
+                    }
                     on:scroll=move |ev| {
                         if let Some(t) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
                             scroll.set((t.scroll_top().max(0) as usize, t.client_height().max(0) as usize));

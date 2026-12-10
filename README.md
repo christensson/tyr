@@ -1003,8 +1003,9 @@ one; else the row selected there last stays, and its item is focused. The number
 same in every project; a perspective the project cannot use leaves its number unused:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
-  their downstream items below) or by files, or the focused item's trace, current (`z m`
-  in turn, `.` for current). The rest of the screen follows the tree's selection. The tree starts folded, unfolded to the focused item (what only the
+  their downstream items below) or by files, or as current: the focused item's trace (`z m`
+  goes round the three, `.` shows current). The rest of the screen follows the tree's
+  selection. The tree starts folded, unfolded to the focused item (what only the
   focus unfolded folds again when the focus moves on from elsewhere, a search or a link;
   what you unfold stays); `z R` unfolds all of it, `z M` folds it but the rows leading
   to the focused item, the others of each group behind a row "N more" that `Enter`, `→`
@@ -1191,7 +1192,7 @@ window manager takes for itself.
 | `y` / `Y` | copy the focused item's key / its id |
 | `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain |
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |
-| `.` | the tree as current: the focused item's trace, its upstream items with the roots at the top, the item (`◉`), its downstream items, each row naming its link and another project's item as `PROJECT:KEY`; a row chosen in it keeps the trace, an item focused elsewhere (a search, a link) is traced, `.` traces from the focused one; `z R` unfolds a level, `z M` folds it as first shown, `z m` goes on to by trace |
+| `.` | in Browse and Search (in the Log: a newer version), the tree as current: the focused item's trace, its upstream items with the roots at the top, the item (`◉`), its downstream items, each row naming its link and another project's item as `PROJECT:KEY`; a row chosen in it keeps the trace, an item focused elsewhere (a search, a link) is traced, `.` traces from the focused one; `z R` unfolds a level, `z M` folds it as first shown, `z m` goes on to by trace |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
 | `z o` / `z m` / `z R` `z M` / `z c` / `z i` | show obsolete items / tree by trace, by files or current / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Document: items only |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |

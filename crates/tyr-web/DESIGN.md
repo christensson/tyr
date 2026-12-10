@@ -147,7 +147,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   at the very top, as the inspector's close is at its top right. Then the pinned items,
   Current, and the tree's own head (`.nav-head`): By trace | By files with the buttons that
   act on the tree alone beside it (Unfold all, Fold all, Show obsolete: each section's
-  controls sit with it; under 236 px of width the segment keeps its icons, named in their
+  controls sit with it; under 250 px of width the segment keeps its icons, named in their
   tooltips), the filter, the ready-made filters with their counts; and the tree.
 - The pinned items (`pins.rs`, ADR 0032) sit under the navigator's head, above By trace |
   By files, the filter and the tree, absent until the first pin: the same list in every

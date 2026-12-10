@@ -1418,10 +1418,12 @@ impl App {
             KeyCode::Char('\'') => self.open_pins(),
             KeyCode::Char('z') => self.open_view_menu(),
             // Where the tree is: its layout current, traced from the focused item.
-            KeyCode::Char('.')
-                if matches!(self.perspective, Perspective::Browse | Perspective::Search) =>
-            {
-                self.trace_here()
+            KeyCode::Char('.') => {
+                if matches!(self.perspective, Perspective::Browse | Perspective::Search) {
+                    self.trace_here()
+                } else {
+                    self.status = "`.` traces the focused item in Browse and Search".into();
+                }
             }
             KeyCode::Char('y') => return self.copy_focused(false),
             KeyCode::Char('Y') => return self.copy_focused(true),
@@ -4601,6 +4603,10 @@ impl App {
     /// The quick filters: by type, by status, items with a problem, items changed; and
     /// the way to write a query.
     fn open_filters(&mut self) {
+        if self.tree.mode == super::tree::TreeMode::Current && self.tree.visible {
+            self.status = "current shows the whole trace: the filter is the tree's (z m)".into();
+            return;
+        }
         let p = self.ws.project();
         let opt = |label: String, value: String| Opt {
             search: label.clone(),

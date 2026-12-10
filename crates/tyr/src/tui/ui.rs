@@ -863,13 +863,15 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
             Span::styled(" (z m) ", Style::new().fg(Color::DarkGray)),
         ]
     };
-    if app.tree.show_obsolete {
+    // Current shows the trace whole: the filter and obsolete items are the tree's.
+    let current = app.tree.mode == super::tree::TreeMode::Current;
+    if app.tree.show_obsolete && !current {
         title.push(Span::styled(
             "with obsolete (z o) ",
             Style::new().fg(Color::DarkGray),
         ));
     }
-    if let Some(n) = app.tree.match_count() {
+    if let Some(n) = app.tree.match_count().filter(|_| !current) {
         title.push(Span::styled(
             if n == 1 {
                 "1 match ".to_string()
@@ -890,7 +892,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     if let Some(q) = app.filter_label() {
         heads.push((" filter ", q));
     }
-    let area = if heads.is_empty() || !app.tree.filtered() {
+    let area = if heads.is_empty() || !app.tree.filtered() || current {
         area
     } else {
         let inner = outer.clone().inner(area);
@@ -929,7 +931,11 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
     let rows_area = b.inner(area);
     if app.tree.rows.is_empty() {
         let msg = if app.tree.mode == super::tree::TreeMode::Current {
-            " Choose an item: its trace shows here (z m for the tree)."
+            match &app.tree.current {
+                // The item traced is gone (deleted, or its file moved away).
+                Some(_) => " The item traced is gone. Press . to trace from the focused item.",
+                None => " Choose an item: its trace shows here (z m for the tree).",
+            }
         } else if app.filter.is_some() {
             " No items match. Press f to change the filter, F to clear it."
         } else if app.tree.filtered() {

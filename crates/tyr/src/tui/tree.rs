@@ -25,6 +25,7 @@
 //! it as it is, and `.` traces from the focused item.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Weak};
 
 use tyr_core::api::Workspace;
 use tyr_core::api::current as cur;
@@ -160,7 +161,17 @@ pub struct Tree {
     pub current: Option<(usize, String)>,
     /// What the user folded and unfolded in the layout current.
     cur_folds: cur::Folds,
+    /// The layout current's read, of a snapshot and an item, and the groups read since.
+    cur_read: Option<CurRead>,
 }
+
+/// The layout current's read: of which snapshot and item, the trace, the groups read below.
+type CurRead = (
+    Weak<tyr_core::api::Snapshot>,
+    (usize, String),
+    cur::Read,
+    HashMap<String, Vec<cur::Node>>,
+);
 
 /// How a row nobody unfolded or folded is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,6 +242,7 @@ impl Tree {
             prefixes: Vec::new(),
             current: None,
             cur_folds: cur::Folds::default(),
+            cur_read: None,
         }
     }
 
@@ -570,11 +582,19 @@ impl Tree {
         let trace = |r: ItemRef, up: bool, depth: Option<usize>| {
             tyr_core::api::list::trace_ref(ws, r, &args(up, depth))
         };
-        let read = cur::Read::new(
-            this.clone(),
-            trace(root, true, None),
-            trace(root, false, Some(cur::DOWN_DEPTH)),
-        );
+        // Read once per item and snapshot: a fold, `z R` or a redraw reads nothing.
+        let key = (root.project, ws.item_ref(root).id.clone());
+        let (read, mut grafts) = match self.cur_read.take() {
+            Some(c) if c.0.ptr_eq(&Arc::downgrade(snap)) && c.1 == key => (c.2, c.3),
+            _ => (
+                cur::Read::new(
+                    this.clone(),
+                    trace(root, true, None),
+                    trace(root, false, Some(cur::DOWN_DEPTH)),
+                ),
+                HashMap::new(),
+            ),
+        };
         // A ref of the trace's names: this project's by id, another's by its id too.
         let resolve = |project: &str, id: &str| {
             let k = if project == this {
@@ -588,7 +608,6 @@ impl Tree {
             resolve(project, &it.id)
                 .is_some_and(|r| !super::app::neighbours(ws, r, Direction::Down).is_empty())
         };
-        let mut grafts: HashMap<String, Vec<cur::Node>> = HashMap::new();
         let built = loop {
             let b = cur::Build {
                 read: &read,
@@ -615,6 +634,7 @@ impl Tree {
                 grafts.insert(place, cur::nodes(kids, cur::DOWN_DEPTH));
             }
         };
+        self.cur_read = Some((Arc::downgrade(snap), key, read, grafts));
         for r in built.rows {
             let key = if r.part == cur::Part::Root {
                 CUR_ROOT.to_string()
@@ -658,8 +678,8 @@ impl Tree {
             })
             .collect();
         let mut open: Vec<bool> = Vec::new();
-        for i in 0..n {
-            let d = self.rows[i].depth;
+        for (row, &last) in self.rows.iter_mut().zip(&last) {
+            let d = row.depth;
             if d == 0 {
                 open.clear();
                 continue;
@@ -669,8 +689,8 @@ impl Tree {
                 open.push(false);
             }
             let above: String = open.iter().map(|&o| if o { "│ " } else { "  " }).collect();
-            self.rows[i].guides = format!("{above}{}", if last[i] { "└─" } else { "├─" });
-            open.push(!last[i]);
+            row.guides = format!("{above}{}", if last { "└─" } else { "├─" });
+            open.push(!last);
         }
     }
 
