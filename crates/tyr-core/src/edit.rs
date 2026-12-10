@@ -608,15 +608,81 @@ pub(crate) fn take_handed(since: Mark, peek: bool) -> std::collections::HashMap<
 
 /// A parse made before of the file `path` holding `text`, read with `model`, with its raw
 /// tags: the last one an edit on this thread handed over ([`hand_over`]), which an edit
-/// of the same file after it takes instead of parsing the file again. A parse is a pure
-/// function of the model, the path and the text, so that it stands for a parse made now.
+/// of the same file after it takes instead of parsing the file again, else one a
+/// workspace offers ([`offer`]). A parse is a pure function of the model, the path and
+/// the text, so that it stands for a parse made now.
 fn made_before(model: &Model, path: &Path, text: &str) -> Option<Arc<FileScan>> {
-    HANDED.with(|h| {
+    #[cfg(test)]
+    if !REUSE.with(std::cell::Cell::get) {
+        return None;
+    }
+    let handed = HANDED.with(|h| {
         (h.borrow().iter().rev())
             .find(|(p, _)| p == path)
             .filter(|(_, h)| h.text == text && h.model_path == model.model_path)
             .map(|(_, h)| h.scan.clone())
+    });
+    handed.or_else(|| {
+        OFFERED.with(|o| {
+            let o = o.borrow();
+            let (_, parses) = (o.as_ref()?.iter()).find(|(m, _)| *m == model.model_path)?;
+            parses.get(&model.rel_path(path))?.for_edit(text)
+        })
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Off, edits and reads on this thread parse what they read as if no parse were made
+    /// before (but for the read after a write taking the check's), for the tests that
+    /// compare the two.
+    pub(crate) static REUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// The parses a workspace's projects keep, by model file.
+type Offer = Vec<(PathBuf, Arc<crate::scan::Parses>)>;
+
+thread_local! {
+    /// The parses offered to the edits on this thread ([`offer`]); `None` when none are.
+    static OFFERED: std::cell::RefCell<Option<Offer>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While it lives, the edits on its thread take the parses offered ([`offer`]); dropped,
+/// what was offered before is again.
+#[must_use]
+pub struct Offered {
+    was: Option<Offer>,
+}
+
+impl Drop for Offered {
+    fn drop(&mut self) {
+        OFFERED.with(|o| *o.borrow_mut() = self.was.take());
+    }
+}
+
+/// Offer `parses` to the edits on this thread while the guard returned lives
+/// ([`crate::api::Workspace::offer_parses`]): an edit takes one kept whole of the text it
+/// reads ([`crate::scan::Parsed::for_edit`]). Each project's are offered with its model
+/// file, which the edit's model must have.
+pub(crate) fn offer(parses: Offer) -> Offered {
+    Offered {
+        was: OFFERED.with(|o| o.borrow_mut().replace(parses)),
+    }
+}
+
+/// Offer `parses` in the place of those of the same model files, when parses are offered
+/// on this thread: a workspace scanned again while it offers them.
+pub(crate) fn offer_again(parses: Offer) {
+    OFFERED.with(|o| {
+        if let Some(offered) = o.borrow_mut().as_mut() {
+            for (model, p) in parses {
+                match offered.iter_mut().find(|(m, _)| *m == model) {
+                    Some(o) => o.1 = p,
+                    None => offered.push((model, p)),
+                }
+            }
+        }
+    });
 }
 
 fn unpaired(path: &Path) -> crate::Error {

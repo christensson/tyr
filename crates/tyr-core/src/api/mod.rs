@@ -44,7 +44,7 @@ use crate::disk::DiskState;
 use crate::graph::{Cross, Graph, ItemRef, Member, World, item_key};
 use crate::model::Model;
 use crate::resolver::{self, Located, Locations};
-use crate::scan::{Item, Project};
+use crate::scan::{Item, Keep, Project};
 use crate::{Result, bail};
 
 /// Version of the operations' argument and result formats. Raised when a change could
@@ -142,12 +142,13 @@ impl Snapshot {
     /// Load the project containing `start` and its external projects, found through
     /// `locations` (see [`crate::resolver`]).
     pub fn load_with(start: &Path, locations: &Locations) -> Result<Snapshot> {
-        Snapshot::load_keeping(start, locations, false)
+        Snapshot::load_keeping(start, locations, Keep::Nothing)
     }
 
-    /// [`Snapshot::load_with`], keeping each project's parses when `keep` says so, for a
-    /// rescan to reuse ([`Project::parses`]).
-    fn load_keeping(start: &Path, locations: &Locations, keep: bool) -> Result<Snapshot> {
+    /// [`Snapshot::load_with`], keeping what `keep` says of the project's parses, and
+    /// what [`Keep::for_externals`] says of its externals', for a rescan to reuse
+    /// ([`Project::parses`]).
+    fn load_keeping(start: &Path, locations: &Locations, keep: Keep) -> Result<Snapshot> {
         let t0 = Instant::now();
         let model = Model::discover(start)?;
         let t1 = Instant::now();
@@ -160,7 +161,7 @@ impl Snapshot {
             index: t2.elapsed(),
             derive: project.derive_time,
         };
-        let externals = load_externals(&project.model, locations, keep)?;
+        let externals = load_externals(&project.model, locations, keep.for_externals())?;
         let mut snap = Snapshot {
             project,
             graph,
@@ -224,8 +225,8 @@ pub const NOT_FOUND: &str = "not found";
 
 /// The projects `model` declares, and theirs in turn, each loaded once. A project that
 /// cannot be found or read is listed as unavailable; only an unreadable location file is
-/// an error. Their parses are kept when `keep` says so.
-fn load_externals(model: &Model, locations: &Locations, keep: bool) -> Result<Vec<External>> {
+/// an error. Their parses are kept as `keep` says.
+fn load_externals(model: &Model, locations: &Locations, keep: Keep) -> Result<Vec<External>> {
     let mut out: Vec<External> = Vec::new();
     let mut queue: std::collections::VecDeque<(PathBuf, crate::model::ExternalDecl, bool)> = model
         .externals
@@ -298,8 +299,12 @@ pub struct Workspace {
     /// a write here reports what it changed in that project's links
     /// ([`Workspace::home_findings`]).
     home_dir: Option<PathBuf>,
-    /// Each scan keeps the files' parses, for a rescan to reuse ([`Workspace::watched`]).
-    keep_parses: bool,
+    /// What each scan keeps of the files' parses, for a rescan and the edits to reuse
+    /// ([`Workspace::watched`], [`Workspace::open_for_write`]).
+    keep: Keep,
+    /// The process ends after the work of this workspace: a snapshot it replaces is left
+    /// to the system to take back at the end ([`Workspace::leaking`]).
+    leak: bool,
     /// The point in the files tyr wrote on a thread up to which the snapshot shows them
     /// ([`Workspace::refresh_written`]).
     wrote: crate::edit::Mark,
@@ -323,8 +328,28 @@ impl Workspace {
 
     /// Like [`Workspace::open`], finding external projects through `locations`.
     pub fn open_with(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
+        Workspace::open_keeping(start, access, locations, Keep::Nothing)
+    }
+
+    /// [`Workspace::open_with`] for a front end that opens the project to write it once
+    /// and then lets it go (the command line, MCP over standard input), inside the write
+    /// lock: each scan keeps every tagged file's parse whole with its text
+    /// ([`Keep::Whole`]), so that, while it offers them ([`Workspace::offer_parses`]), the
+    /// write's edit takes the parse of the file it edits and the read after the write
+    /// does not parse the files it left as they were. Their texts and raw tags are held
+    /// in memory meanwhile.
+    pub fn open_for_write(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
+        Workspace::open_keeping(start, access, locations, Keep::Whole)
+    }
+
+    fn open_keeping(
+        start: &Path,
+        access: Access,
+        locations: Locations,
+        keep: Keep,
+    ) -> Result<Workspace> {
         let wrote = crate::edit::mark();
-        let snapshot = Snapshot::load_with(start, &locations)?;
+        let snapshot = Snapshot::load_keeping(start, &locations, keep)?;
         let model = &snapshot.project.model;
         let (cwd, opened) = match model.index {
             Some(_) => (model.root.clone(), Some(start.to_path_buf())),
@@ -340,7 +365,8 @@ impl Workspace {
             locations,
             home_vcs: None,
             home_dir: None,
-            keep_parses: false,
+            keep,
+            leak: false,
             wrote,
         })
     }
@@ -348,10 +374,50 @@ impl Workspace {
     /// For a front end that keeps running and watches the disk (ADR 0030): from the next
     /// scan on, each scan keeps every tagged file's parse with the time and length it was
     /// read at, and [`Workspace::refresh_files`] reads again only the files whose parse
-    /// cannot stand for them. Costs a full scan about a tenth more, and memory.
+    /// cannot stand for them. Costs a full scan about a tenth more, and memory. A file a
+    /// write wrote keeps the edit's parse whole with its text ([`Keep::Stamped`]).
     pub fn watched(mut self) -> Workspace {
-        self.keep_parses = true;
+        self.keep = Keep::Stamped;
         self
+    }
+
+    /// For a process that ends when this workspace's work is done (the command line): a
+    /// snapshot it replaces is not freed but left to the system, which takes the memory
+    /// back at once when the process ends, where freeing it piece by piece takes tens of
+    /// milliseconds for a project of many thousand items.
+    pub fn leaking(mut self) -> Workspace {
+        self.leak = true;
+        self
+    }
+
+    /// Offer the parses this workspace's scans keep to the edits run on this thread
+    /// while the returned guard lives (an operation's run): an edit of a file holding the
+    /// text a parse was kept whole with takes that parse instead of parsing the file
+    /// ([`Workspace::open_for_write`], [`Workspace::watched`]). A scan of this workspace
+    /// meanwhile offers its parses instead.
+    pub fn offer_parses(&self) -> crate::edit::Offered {
+        crate::edit::offer(self.kept_parses())
+    }
+
+    /// The parses this workspace's projects keep, by model file.
+    fn kept_parses(&self) -> Vec<(PathBuf, Arc<crate::scan::Parses>)> {
+        let w = self.snapshot.world();
+        (w.members.iter().flatten())
+            .filter(|m| !m.project.parses.is_empty())
+            .map(|m| (m.project.model.model_path.clone(), m.project.parses.clone()))
+            .collect()
+    }
+
+    /// Put `snap` in the place of the snapshot, and offer its parses where this
+    /// workspace's were offered.
+    fn replace_snapshot(&mut self, snap: Snapshot) {
+        let old = std::mem::replace(&mut self.snapshot, Arc::new(snap));
+        if self.leak {
+            std::mem::forget(old);
+        } else {
+            drop(old);
+        }
+        crate::edit::offer_again(self.kept_parses());
     }
 
     /// Opened as an external of the project `home` (`--project`): its history is read
@@ -632,11 +698,8 @@ impl Workspace {
         let wrote = crate::edit::mark();
         // A full scan parses every file: the parses edits handed over are not needed.
         crate::edit::drop_handed();
-        self.snapshot = Arc::new(Snapshot::load_keeping(
-            &self.start,
-            &self.locations,
-            self.keep_parses,
-        )?);
+        let snap = Snapshot::load_keeping(&self.start, &self.locations, self.keep)?;
+        self.replace_snapshot(snap);
         self.wrote = wrote;
         Ok(())
     }
@@ -702,8 +765,9 @@ impl Workspace {
                 read[i] = (p.known_files.iter())
                     .map(|rel| {
                         let f = rel.split('/').fold(p.model.root.clone(), |f, c| f.join(c));
-                        // Stamps only for reusing kept parses.
-                        let s = if self.keep_parses {
+                        // Stamps only for reusing parses kept for them: a one-shot write
+                        // compares the bytes ([`Keep::Whole`]).
+                        let s = if self.keep == Keep::Stamped {
                             crate::disk::stamp(&f)
                         } else {
                             None
@@ -843,20 +907,24 @@ impl Workspace {
         let old = &self.snapshot;
         // Whether every project read again holds what it held: the snapshot's state is the
         // old one's then, and so are its check and what else it computes.
-        let same = std::cell::Cell::new(self.keep_parses);
+        let same = std::cell::Cell::new(self.keep != Keep::Nothing);
         let index = std::cell::Cell::new(Duration::ZERO);
         let handed = std::cell::RefCell::new(handed);
         // A project read again, with its graph: the old one when it reads as it did.
         let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Project, Arc<Graph>) {
-            let kept = self.keep_parses.then_some(&*p.parses);
+            let keep = match m {
+                0 => self.keep,
+                _ => self.keep.for_externals(),
+            };
             let mine = (read[m].iter())
                 .filter_map(|(f, _)| handed.borrow_mut().remove_entry(f))
                 .collect();
-            let project = Project::scan_files(p.model.clone(), &read[m], total[m], kept, mine);
+            let project =
+                Project::scan_files(p.model.clone(), &read[m], total[m], keep, &p.parses, mine);
             // A template read again may have changed: the check reads it (placeholders).
             let template = (read[m].iter())
                 .any(|(path, _)| (p.model.items.iter()).any(|d| d.template.as_ref() == Some(path)));
-            let unchanged = self.keep_parses && !template && project.reads_as(p);
+            let unchanged = keep != Keep::Nothing && !template && project.reads_as(p);
             same.set(same.get() && unchanged);
             let t = Instant::now();
             let graph = match unchanged {
@@ -912,7 +980,7 @@ impl Workspace {
             };
             snap.cross = cross;
         }
-        self.snapshot = Arc::new(snap);
+        self.replace_snapshot(snap);
     }
 
     pub fn snapshot(&self) -> &Arc<Snapshot> {

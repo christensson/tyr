@@ -609,12 +609,17 @@ pub(crate) mod tests {
 
     /// A copy of examples/brake and the customer's project beside it; the root of brake.
     pub(crate) fn brake() -> (tempfile::TempDir, PathBuf) {
+        examples(&["brake", "brake-customer-reqs"])
+    }
+
+    /// A copy of the examples `names` side by side; the root of the first.
+    pub(crate) fn examples(names: &[&str]) -> (tempfile::TempDir, PathBuf) {
         let d = tempfile::tempdir().unwrap();
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-        for p in ["brake", "brake-customer-reqs"] {
+        for p in names {
             copy(&examples.join(p), &d.path().join(p));
         }
-        let root = d.path().join("brake");
+        let root = d.path().join(names[0]);
         (d, root)
     }
 

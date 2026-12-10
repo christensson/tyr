@@ -120,6 +120,7 @@ impl Operation {
         };
         // Only a write's phases are traced.
         let op = writes.then(|| crate::lock::span("op"));
+        let offered = writes.then(|| ws.offer_parses());
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -127,7 +128,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
-        drop(op);
+        drop((op, offered));
         if writes {
             // A failed write puts its files back; refresh either way. A model left invalid
             // by a write keeps the last snapshot. Nothing to read when the operation's last
@@ -273,11 +274,15 @@ impl Operation {
         match self.run {
             Runner::Project(f) => {
                 let open = lock.as_ref().map(|_| crate::lock::span("open"));
-                let mut ws = Workspace::open_with(dir, access, locations)?
-                    .at_root()
-                    .with_home(home);
+                // A write keeps the parses for its edits.
+                let ws = match lock {
+                    Some(_) => Workspace::open_for_write(dir, access, locations)?,
+                    None => Workspace::open_with(dir, access, locations)?,
+                };
+                let mut ws = ws.at_root().with_home(home);
                 drop(open);
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
+                let _offered = lock.as_ref().map(|_| ws.offer_parses());
                 f(&mut ws, args)
             }
             Runner::Dir(f) => {
@@ -1374,79 +1379,295 @@ mod tests {
         assert!(e.is_err());
     }
 
+    /// What a workspace lists and checks, to compare with a fresh one.
+    fn shown(ws: &mut Workspace) -> (Value, Value) {
+        let list = find("list")
+            .unwrap()
+            .run(ws, json!({"full": true}))
+            .unwrap();
+        let check = find("check").unwrap().run(ws, json!({})).unwrap();
+        (list.to_json(), check.to_json())
+    }
+
+    /// An operation, its arguments, and the most times it may parse the file it writes.
+    type Write = (&'static str, Value, usize);
+
+    /// Writes to one file of an example, each with the most times it may parse that
+    /// file, counting the scan that opens a one-shot write: the example, the file, the
+    /// writes.
+    fn writes_to_one_file() -> [(&'static [&'static str], &'static str, Vec<Write>); 2] {
+        let sw = "requirements/software/brake-sw.md";
+        let stk = "requirements/stakeholder/customer.md";
+        [
+            (
+                &["brake", "brake-customer-reqs"],
+                sw,
+                vec![
+                    (
+                        "set",
+                        json!({"item": "SW-BRK-1", "fields": ["status=review"]}),
+                        2,
+                    ),
+                    // The second field takes the first's check.
+                    (
+                        "set",
+                        json!({"item": "SW-BRK-1", "fields": ["status=draft", "latency_ms=12"]}),
+                        3,
+                    ),
+                    (
+                        "set",
+                        json!({"item": "SW-BRK-1", "title": "Brake request latency"}),
+                        2,
+                    ),
+                    (
+                        "set",
+                        json!({"item": "SW-BRK-1", "title": "Pedal latency",
+                        "fields": ["status=review"]}),
+                        3,
+                    ),
+                    (
+                        "set",
+                        json!({"item": "SW-BRK-1", "replace": "within 10 ms",
+                        "with": "within 9 ms"}),
+                        2,
+                    ),
+                    // The title and the edit are tried before the title is written.
+                    (
+                        "set",
+                        json!({"item": "SW-BRK-1", "title": "Pedal to actuator latency",
+                        "replace": "within 9 ms", "with": "within 10 ms"}),
+                        5,
+                    ),
+                    // At the end of the file, and after an item.
+                    (
+                        "create",
+                        json!({"type": "sw_req", "file": sw, "title": "Hold",
+                        "fields": ["key=SW-BRK-9", "asil=B"]}),
+                        2,
+                    ),
+                    (
+                        "create",
+                        json!({"type": "sw_req", "after": "SW-BRK-1", "title": "Release",
+                        "fields": ["key=SW-BRK-8", "asil=B"]}),
+                        2,
+                    ),
+                    ("link", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"}), 2),
+                    // It checks the file without the item too.
+                    (
+                        "move",
+                        json!({"items": ["SW-BRK-9"], "before": "SW-BRK-1"}),
+                        3,
+                    ),
+                    ("unlink", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"}), 2),
+                    ("obsolete", json!({"item": "SW-BRK-8"}), 2),
+                    (
+                        "edit_doc",
+                        json!({"file": sw, "replace": "Software requirements: braking",
+                        "with": "Software requirements: the brakes"}),
+                        2,
+                    ),
+                    ("delete", json!({"items": ["SW-BRK-9"]}), 2),
+                ],
+            ),
+            (
+                // A line width: an attribute set lays the open tag out.
+                &["tractor", "tractor-regulations"],
+                stk,
+                vec![
+                    (
+                        "set",
+                        json!({"item": "STK-FRM-1", "fields": ["status=reviewed"]}),
+                        2,
+                    ),
+                    (
+                        "set",
+                        json!({"item": "STK-FRM-1", "title": "Fuel cost per unit of work done"}),
+                        2,
+                    ),
+                    ("obsolete", json!({"item": "STK-FRM-1"}), 2),
+                    ("obsolete", json!({"item": "STK-FRM-1", "undo": true}), 2),
+                ],
+            ),
+        ]
+    }
+
     /// <tyr-item id="3c2300b8-f07e-4ea6-a904-520cc2de8057" type="unittest">
-    /// Besides the scan that opens it, a write parses the file it writes at most twice, to
-    /// edit it and to check what it writes (a move three times: it checks the file without
-    /// the item too), and the read after it takes the check's parse, also in a workspace
-    /// keeping its parses; set, create, link, move, unlink and delete then leave the
-    /// workspace listing and checking the project as a fresh one does.
+    /// A one-shot write (the command line, MCP over standard input) parses the file it
+    /// writes at most twice, counting the scan that opens it: the edit takes the scan's
+    /// parse, and the read after the write the check's (a move three times, a set of two
+    /// fields or of a title and a field three, and with a title and a text edit five,
+    /// trying both first); it parses no other file again. Set, create (at the end and
+    /// after an item), link, move, unlink, obsolete, `edit_doc` and delete then leave the
+    /// workspace listing and checking the project as a fresh one does; with a line width
+    /// too.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_write_parses_its_file_twice() {
-        let shown = |ws: &mut Workspace| {
-            let list = find("list")
+        for (names, file, writes) in writes_to_one_file() {
+            let (_d, root) = crate::disk::tests::examples(names);
+            let root = Workspace::open(&root, Access::ReadOnly)
                 .unwrap()
-                .run(ws, json!({"full": true}))
-                .unwrap();
-            let check = find("check").unwrap().run(ws, json!({})).unwrap();
-            (list.to_json(), check.to_json())
-        };
-        let sw = "requirements/software/brake-sw.md";
-        let writes = [
-            (
-                "set",
-                json!({"item": "SW-BRK-1", "fields": ["status=review"]}),
-            ),
-            (
-                "set",
-                json!({"item": "SW-BRK-1", "title": "Brake request latency"}),
-            ),
-            (
-                "create",
-                json!({"type": "sw_req", "file": sw, "title": "Hold",
-                "fields": ["key=SW-BRK-9", "asil=B"]}),
-            ),
-            ("link", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"})),
-            ("move", json!({"items": ["SW-BRK-9"], "before": "SW-BRK-1"})),
-            ("unlink", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"})),
-            ("delete", json!({"items": ["SW-BRK-9"]})),
-        ];
-        // As the CLI and MCP write, and as a front end keeping its parses (ADR 0030).
-        for watched in [false, true] {
-            let d = example();
-            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
-            if watched {
-                ws = ws.watched();
-            }
-            let mut disk = DiskState::walk(ws.snapshot());
-            let count = |counts| crate::scan::counted_of(counts, d.path(), sw);
-            for (name, args) in &writes {
-                let (parses, taken) = (count(&crate::scan::PARSES), count(&crate::scan::TAKEN));
-                if watched {
-                    let (r, after) = find(name).unwrap().run_from(&mut ws, args.clone(), &disk);
-                    r.unwrap();
-                    disk = after;
-                } else {
-                    find(name).unwrap().run(&mut ws, args.clone()).unwrap();
-                    // With the scan inside the write lock. (A watched one reads a file
-                    // just written again there.)
-                    let parses = count(&crate::scan::PARSES) - parses;
-                    let most = if *name == "move" { 4 } else { 3 };
-                    assert!(parses <= most, "{name} {args}: {parses} parses");
+                .project()
+                .model
+                .root
+                .clone();
+            let parses = |rel: &str| crate::scan::counted_of(&crate::scan::PARSES, &root, rel);
+            let taken = || crate::scan::counted_of(&crate::scan::TAKEN, &root, file);
+            for (name, args, most) in &writes {
+                // Opened as the command line opens it for a write; the write lock's
+                // scan is the open.
+                let mut ws =
+                    Workspace::open_for_write(&root, Access::ReadWrite, Locations::default())
+                        .unwrap();
+                let others: Vec<String> = (ws.project().known_files.iter())
+                    .filter(|f| *f != file)
+                    .cloned()
+                    .collect();
+                let before: Vec<usize> = others.iter().map(|f| parses(f)).collect();
+                let (was, took) = (parses(file), taken());
+                find(name).unwrap().run(&mut ws, args.clone()).unwrap();
+                let n = parses(file) - was;
+                assert!(n <= *most, "{name} {args}: {n} parses");
+                assert!(taken() > took, "{name} {args}: no parse taken");
+                for (f, b) in others.iter().zip(before) {
+                    assert_eq!(parses(f) - b, 1, "{name} {args}: {f} parsed again");
                 }
-                // The read after the write took the edit's parse.
-                assert!(
-                    count(&crate::scan::TAKEN) > taken,
-                    "{name} {args} watched {watched}: no parse taken"
-                );
-                let fresh = &mut Workspace::open(d.path(), Access::ReadWrite).unwrap();
+                let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
+                assert_eq!(shown(&mut ws), shown(fresh), "{name} {args}");
+            }
+            // As MCP over standard input runs it.
+            let (name, args, most) = &writes[0];
+            let was = parses(file);
+            find(name)
+                .unwrap()
+                .run_in(&root, Access::ReadWrite, Locations::default(), args.clone())
+                .unwrap();
+            assert!(parses(file) - was <= *most, "{name} {args}");
+        }
+    }
+
+    /// The text `t` with the ids of the items created in the other run (`ids`: this run's
+    /// and the other's) given as the other run gave them.
+    fn as_other(t: &str, ids: &[(String, String)]) -> String {
+        let mut t = t.to_string();
+        for (mine, other) in ids {
+            t = t
+                .replace(mine.as_str(), other)
+                .replace(&mine[..8], &other[..8]);
+        }
+        t
+    }
+
+    /// <tyr-item id="465bc3ea-18f2-4490-a195-849771c64a83" type="unittest">
+    /// A one-shot write taking parses made before writes the same bytes, answers the same,
+    /// and fails the same as one parsing every file it reads: each write of the list,
+    /// and a `replace` not in the text, alone and after a title, and a value the field
+    /// does not take; the projects then list and check the same.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_taking_parses_writes_as_one_parsing() {
+        for (names, _, mut writes) in writes_to_one_file() {
+            let item = writes[0].1["item"].clone();
+            for args in [
+                json!({"item": item, "replace": "not in the text", "with": "x"}),
+                json!({"item": item, "title": "T", "replace": "not in the text", "with": "x"}),
+                json!({"item": item, "fields": ["status=bogus"]}),
+            ] {
+                writes.push(("set", args, 0));
+            }
+            let (_a, on) = crate::disk::tests::examples(names);
+            let (_b, off) = crate::disk::tests::examples(names);
+            let mut ids = Vec::new();
+            for (name, args, _) in &writes {
+                let run = |root: &Path, reuse: bool| {
+                    crate::edit::REUSE.with(|r| r.set(reuse));
+                    let out = find(name).unwrap().run_in(
+                        root,
+                        Access::ReadWrite,
+                        Locations::default(),
+                        args.clone(),
+                    );
+                    crate::edit::REUSE.with(|r| r.set(true));
+                    match out {
+                        Ok(o) => Ok(o.to_json()),
+                        Err(e) => Err((e.kind, e.message)),
+                    }
+                };
+                let (a, b) = (run(&on, true), run(&off, false));
+                if let (Ok(a), Ok(b)) = (&a, &b)
+                    && let (Some(x), Some(y)) = (a["id"].as_str(), b["id"].as_str())
+                    && *name == "create"
+                {
+                    ids.push((x.to_string(), y.to_string()));
+                }
+                let (here, there) = (on.display().to_string(), off.display().to_string());
+                let text = |r: &std::result::Result<Value, _>| as_other(&format!("{r:?}"), &ids);
                 assert_eq!(
-                    shown(&mut ws),
-                    shown(fresh),
-                    "{name} {args} watched {watched}"
+                    text(&a),
+                    format!("{b:?}").replace(&there, &here),
+                    "{name} {args}"
+                );
+                let files = |root: &Path| -> Vec<(std::path::PathBuf, String)> {
+                    contents(root)
+                        .into_iter()
+                        .map(|(p, b)| {
+                            (
+                                p.strip_prefix(root).unwrap().to_path_buf(),
+                                String::from_utf8(b).unwrap(),
+                            )
+                        })
+                        .collect()
+                };
+                let mine: Vec<_> = files(&on)
+                    .into_iter()
+                    .map(|(p, t)| (p, as_other(&t, &ids)))
+                    .collect();
+                assert!(mine == files(&off), "{name} {args}: the files differ");
+                let shown_at =
+                    |root: &Path| shown(&mut Workspace::open(root, Access::ReadWrite).unwrap());
+                let (x, y) = (shown_at(&on), shown_at(&off));
+                assert_eq!(
+                    as_other(&format!("{x:?}"), &ids),
+                    format!("{y:?}").replace(&there, &here),
+                    "{name} {args}"
                 );
             }
         }
+    }
+
+    /// <tyr-item id="0748d17b-e8b7-4085-8e67-cc6b3aebff40" type="unittest">
+    /// A one-shot write sees a file another program rewrote after the scan that opened
+    /// it, keeping the file's length and time: the edit compares the bytes, not the
+    /// stamp, parses the new text and applies to it.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_one_shot_write_reads_a_file_rewritten_after_its_open() {
+        let (_d, root) = crate::disk::tests::brake();
+        let mut ws =
+            Workspace::open_for_write(&root, Access::ReadWrite, Locations::default()).unwrap();
+        let _offered = ws.offer_parses();
+        let file = root.join("requirements/software/brake-sw.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let time = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let other = text.replace("3-sample median", "5-sample median");
+        assert_eq!(other.len(), text.len());
+        std::fs::write(&file, &other).unwrap();
+        crate::disk::tests::open(&file).set_modified(time).unwrap();
+        let args = super::super::set::SetArgs {
+            item: "SW-BRK-1".into(),
+            fields: vec!["status=review".into()],
+            ..Default::default()
+        };
+        super::super::set::run(&mut ws, &args).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            now.contains("5-sample median") && now.contains("status=\"review\""),
+            "{now}"
+        );
+        let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
+        assert_eq!(shown(&mut ws), shown(fresh));
     }
 }

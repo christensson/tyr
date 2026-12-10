@@ -293,8 +293,39 @@ pub struct Project {
     pub derive_time: std::time::Duration,
     /// Each tagged file's parse, by project-relative path, with the stamp it was read at,
     /// for a rescan to reuse (ADR 0030). Empty unless the scan was asked to keep them
-    /// ([`Project::scan_with`]); shared by the clones of a project.
+    /// ([`Project::scan_with`], [`Keep`]); shared by the clones of a project.
     pub parses: std::sync::Arc<Parses>,
+}
+
+/// What a scan keeps of each tagged file's parse ([`Project::parses`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Keep {
+    /// Nothing: the project is read once.
+    #[default]
+    Nothing,
+    /// For a front end that keeps running and watches the disk (ADR 0030): each parse
+    /// without its raw tags, with the time and length its file was read at, its items'
+    /// hashes computed; a rescan reuses it when the file's stamp is the same and settled.
+    /// A file a write just wrote keeps the edit's parse whole, with its text: a rescan
+    /// reading the file compares the bytes and reuses it when they are the same, and the
+    /// next write's edit takes it ([`Parsed::for_edit`]).
+    Stamped,
+    /// For a one-shot write (the command line, MCP over standard input): each parse
+    /// whole, with its raw tags and the text it was made of, so that the write's edit
+    /// takes the parse of the file it edits, and the read after the write the parses of
+    /// the files it did not change, while each file holds that text. No stamp is trusted.
+    Whole,
+}
+
+impl Keep {
+    /// What the external projects of a workspace keeping `self` keep: they are not
+    /// written, so a one-shot write keeps nothing of theirs.
+    pub fn for_externals(self) -> Keep {
+        match self {
+            Keep::Whole => Keep::Nothing,
+            k => k,
+        }
+    }
 }
 
 /// The parses a scan kept, by project-relative path.
@@ -306,11 +337,12 @@ pub type Parses = std::collections::HashMap<String, Parsed>;
 pub const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A file's parse kept for the next rescan (ADR 0030): as [`scan_text`] gave it, before a
-/// project was assembled from it, without the raw tags, which only edits use.
+/// project was assembled from it, without the raw tags, which only edits use, unless it is
+/// kept whole with its text ([`Keep`]).
 #[derive(Clone)]
 pub struct Parsed {
     /// The time and length of the file it was read from, from the open file.
-    stamp: (std::time::SystemTime, u64),
+    stamp: crate::disk::Stamp,
     /// Its time lay at least [`SETTLED`] before the scan started reading: a later rewrite
     /// changes the time.
     settled: bool,
@@ -318,12 +350,21 @@ pub struct Parsed {
     /// The file's text, when the model asks the check to read prose (`plain_keys`): a
     /// rescan keeps a state only when it is the same ([`Project::reads_as`]).
     text: Option<std::sync::Arc<str>>,
+    /// When `scan` is whole, with its raw tags: the text it was made of, which a file
+    /// read is compared with to reuse it, and an edit to take it.
+    whole: Option<std::sync::Arc<str>>,
 }
 
 impl Parsed {
     /// Whether it may stand for the file stamped `stamp` now, instead of reading it.
     pub fn reusable(&self, stamp: &crate::disk::Stamp) -> bool {
-        self.settled && stamp.as_ref() == Some(&self.stamp)
+        self.settled && stamp.is_some() && *stamp == self.stamp
+    }
+
+    /// The parse whole, with its raw tags, when it was made of exactly `text`: what
+    /// [`scan_text`] gives for it.
+    pub(crate) fn for_edit(&self, text: &str) -> Option<std::sync::Arc<FileScan>> {
+        (self.whole.as_deref() == Some(text)).then(|| self.scan.clone())
     }
 
     /// The file's text as it was read, when the model has the check read prose.
@@ -501,6 +542,38 @@ impl FileScan {
             || !self.refs.is_empty()
             || !self.lists.is_empty()
             || self.doc.is_some()
+    }
+
+    /// Whether it parses as `other` but for the raw tags: what a project assembled
+    /// from it takes ([`FileScan::kept`]).
+    pub(crate) fn same_kept(&self, other: &FileScan) -> bool {
+        // Every field named, so that a new one is not forgotten.
+        let FileScan {
+            items,
+            raw: _,
+            doc,
+            doc_fields,
+            doc_line,
+            doc_style,
+            doc_title,
+            refs,
+            raw_refs: _,
+            raw_lists: _,
+            lists,
+            queries,
+            raw_queries: _,
+            diagnostics,
+        } = self;
+        *items == other.items
+            && *doc == other.doc
+            && *doc_fields == other.doc_fields
+            && *doc_line == other.doc_line
+            && *doc_style == other.doc_style
+            && *doc_title == other.doc_title
+            && *refs == other.refs
+            && *lists == other.lists
+            && *queries == other.queries
+            && *diagnostics == other.diagnostics
     }
 
     /// What assembling a project takes of it ([`Parsed`]): all but the raw tags, left
@@ -1028,20 +1101,27 @@ struct Found {
     /// Files gone before they could be read.
     gone: std::sync::atomic::AtomicUsize,
     bytes: std::sync::atomic::AtomicU64,
-    /// When the parses are kept ([`Project::parses`]): the moment the scan started
-    /// reading, which a parse's time must lie [`SETTLED`] before to be reused.
-    keep: Option<std::time::SystemTime>,
+    /// What it keeps of the parses ([`Project::parses`]).
+    keep: Keep,
+    /// The moment the scan started reading, which a parse's time must lie [`SETTLED`]
+    /// before to be reused.
+    started: Option<std::time::SystemTime>,
     kept: Mutex<Vec<(String, Parsed)>>,
     /// Parses of files just written, made by the edits that wrote them, by path
     /// ([`crate::edit::take_handed`]): a file reading as the text parsed is not parsed again.
     handed: Mutex<std::collections::HashMap<PathBuf, crate::edit::Handed>>,
+    /// The parses the last scan kept, by project-relative path: a file reading as the
+    /// text of one kept whole is not parsed again ([`Parsed::for_edit`]).
+    before: std::sync::Arc<Parses>,
 }
 
 impl Found {
-    /// Ready to read, keeping the parses when `keep` says so.
-    fn new(keep: bool) -> Found {
+    /// Ready to read, keeping what `keep` says of the parses.
+    fn new(keep: Keep) -> Found {
         Found {
-            keep: keep.then(std::time::SystemTime::now),
+            keep,
+            // Only a parse kept for its stamp is reused by it.
+            started: (keep == Keep::Stamped).then(std::time::SystemTime::now),
             ..Found::default()
         }
     }
@@ -1056,7 +1136,7 @@ impl Found {
             .lock()
             .unwrap()
             .push((rel.clone(), p.scan.kept()));
-        if self.keep.is_some() {
+        if self.keep != Keep::Nothing {
             self.kept.lock().unwrap().push((rel, p.clone()));
         }
     }
@@ -1083,30 +1163,68 @@ impl Found {
                     return;
                 }
                 self.known.lock().unwrap().push(rel.clone());
+                // A parse made before of this very text, whole: the edit's that wrote it,
+                // else one the last scan kept whole.
                 let handed = self.handed.lock().unwrap().remove(path);
-                let handed = handed
+                let made = handed
                     .filter(|h| h.text == text && h.model_path == model.model_path)
-                    .map(|h| std::sync::Arc::try_unwrap(h.scan).unwrap_or_else(|s| s.kept()));
+                    .map(|h| h.scan)
+                    .or_else(|| self.before.get(&rel).and_then(|p| p.for_edit(&text)));
                 #[cfg(test)]
-                if handed.is_some() {
+                if made.is_some() {
                     counted(&TAKEN, &model.root.join(&rel));
                 }
-                if let Some(fs) = handed.or_else(|| scan_text(model, path, &rel, &text)) {
-                    if let (Some(started), Some(stamp)) = (self.keep, stamp) {
-                        // Hashed once, for every rescan that reuses the parse.
-                        for it in &fs.items {
-                            it.hash();
+                let fs = match made {
+                    Some(fs) => fs,
+                    None => match scan_text(model, path, &rel, &text) {
+                        Some(fs) => std::sync::Arc::new(fs),
+                        None => return,
+                    },
+                };
+                // Kept, and whether whole with its text.
+                let whole = match self.keep {
+                    Keep::Nothing => None,
+                    Keep::Whole => Some(true),
+                    // Needs a stamp.
+                    Keep::Stamped => stamp.is_some().then_some(false),
+                };
+                let unshared = |fs: std::sync::Arc<FileScan>| {
+                    std::sync::Arc::try_unwrap(fs).unwrap_or_else(|s| s.kept())
+                };
+                let part = match whole {
+                    None => unshared(fs),
+                    Some(whole) => {
+                        if self.keep == Keep::Stamped {
+                            // Hashed once, for every rescan that reuses the parse.
+                            for it in &fs.items {
+                                it.hash();
+                            }
                         }
+                        let (scan, part) = match whole {
+                            true => (fs.clone(), fs.kept()),
+                            false => {
+                                let fs = unshared(fs);
+                                (std::sync::Arc::new(fs.kept()), fs)
+                            }
+                        };
+                        let plain = model.plain_keys.is_some();
+                        let text: Option<std::sync::Arc<str>> =
+                            (whole || plain).then(|| text.into());
+                        let settled = (stamp.zip(self.started))
+                            .and_then(|((t, _), started)| Some(t.checked_add(SETTLED)? <= started))
+                            .unwrap_or(false);
                         let kept = Parsed {
                             stamp,
-                            settled: (stamp.0.checked_add(SETTLED)).is_some_and(|t| t <= started),
-                            scan: std::sync::Arc::new(fs.kept()),
-                            text: model.plain_keys.is_some().then(|| text.as_str().into()),
+                            settled,
+                            scan,
+                            text: text.clone().filter(|_| plain),
+                            whole: text.filter(|_| whole),
                         };
                         self.kept.lock().unwrap().push((rel.clone(), kept));
+                        part
                     }
-                    self.results.lock().unwrap().push((rel, fs));
-                }
+                };
+                self.results.lock().unwrap().push((rel, part));
                 return;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1227,12 +1345,12 @@ impl Project {
     }
 
     pub fn scan(model: Model) -> Project {
-        Project::scan_with(model, false)
+        Project::scan_with(model, Keep::Nothing)
     }
 
-    /// [`Project::scan`], keeping each tagged file's parse in [`Project::parses`] when
-    /// `keep` says so, for a rescan to reuse ([`Project::scan_files`]).
-    pub fn scan_with(model: Model, keep: bool) -> Project {
+    /// [`Project::scan`], keeping what `keep` says of each tagged file's parse in
+    /// [`Project::parses`], for a rescan to reuse ([`Project::scan_files`]).
+    pub fn scan_with(model: Model, keep: Keep) -> Project {
         let exts = scanned_extensions(&model);
         let builder = walker(&model);
         let found = Found::new(keep);
@@ -1259,24 +1377,32 @@ impl Project {
     /// a scanned type the walk found, for [`Project::files_scanned`]; those gone are taken
     /// off it.
     ///
-    /// With `kept` (the last scan's [`Project::parses`]), a file whose parse there
-    /// [`Parsed::reusable`] at its stamp is not read again, and the parses are kept for
-    /// the next rescan; without, nothing is reused or kept. A file holding the text an edit
+    /// The parses are kept as `keep` says for the next rescan, and those `kept` (the last
+    /// scan's [`Project::parses`]) reused: with [`Keep::Stamped`], a file whose parse
+    /// there [`Parsed::reusable`] at its stamp is not read again; a file read holding the
+    /// text a parse there was kept whole with takes that parse ([`Parsed::for_edit`]).
+    /// With [`Keep::Nothing`] nothing is reused or kept. A file holding the text an edit
     /// parsed before writing it (`handed`, [`crate::edit::take_handed`]) takes that parse.
     pub(crate) fn scan_files(
         model: Model,
         files: &[(PathBuf, crate::disk::Stamp)],
         total: usize,
-        kept: Option<&Parses>,
+        keep: Keep,
+        kept: &std::sync::Arc<Parses>,
         handed: std::collections::HashMap<PathBuf, crate::edit::Handed>,
     ) -> Project {
         let found = Found {
             handed: Mutex::new(handed),
-            ..Found::new(kept.is_some())
+            before: match keep {
+                Keep::Nothing => Default::default(),
+                #[cfg(test)]
+                _ if !crate::edit::REUSE.with(std::cell::Cell::get) => Default::default(),
+                _ => kept.clone(),
+            },
+            ..Found::new(keep)
         };
-        let files: Vec<&Path> = match kept {
-            None => files.iter().map(|(f, _)| f.as_path()).collect(),
-            Some(kept) => {
+        let files: Vec<&Path> = match keep {
+            Keep::Stamped => {
                 let mut read = Vec::new();
                 for (f, stamp) in files {
                     let rel = model.rel_path(f);
@@ -1287,6 +1413,7 @@ impl Project {
                 }
                 read
             }
+            Keep::Nothing | Keep::Whole => files.iter().map(|(f, _)| f.as_path()).collect(),
         };
         // Only the files read are split over threads: one edited file is read here.
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -1319,7 +1446,8 @@ impl Project {
     /// where the check reads prose for plain keys), every one of them with a parse kept on
     /// both sides, and as many files scanned. It is then `old` but for what a scan counts
     /// of its own work (bytes read, time) and the parses' stamps. The parses are compared
-    /// whole, not by a hash: a collision would keep a wrong state.
+    /// whole, not by a hash (a collision would keep a wrong state), but for the raw tags,
+    /// which a parse kept whole has and others not ([`FileScan::same_kept`]).
     pub fn reads_as(&self, old: &Project) -> bool {
         self.files_scanned == old.files_scanned
             && self.known_files == old.known_files
@@ -1328,7 +1456,7 @@ impl Project {
             && self.parses.iter().all(|(rel, p)| {
                 (old.parses.get(rel)).is_some_and(|q| {
                     std::sync::Arc::ptr_eq(&p.scan, &q.scan)
-                        || (p.scan == q.scan && p.text == q.text)
+                        || (p.scan.same_kept(&q.scan) && p.text == q.text)
                 })
             })
     }

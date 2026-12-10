@@ -297,13 +297,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
     };
     // With -C, a relative path not found there is looked up where tyr was started.
-    let open = |access: Access| -> Result<Workspace> {
-        Ok(
-            Workspace::open_with(&dir, access, crate::config::locations())?
-                .with_shell_dir(cwd.clone())
-                .with_home(home.clone()),
-        )
+    let open_for = |access: Access, write: bool| -> Result<Workspace> {
+        let locations = crate::config::locations();
+        let ws = match write {
+            // The write's edits and the read after it take the parses of the scan.
+            true => Workspace::open_for_write(&dir, access, locations)?.leaking(),
+            false => Workspace::open_with(&dir, access, locations)?,
+        };
+        Ok(ws.with_shell_dir(cwd.clone()).with_home(home.clone()))
     };
+    let open = |access: Access| open_for(access, false);
     let f = cli.global.format;
     match cli.command {
         Command::Init(InitCli { force, id, index }) => init(&dir, f, force, id, index),
@@ -792,10 +795,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             // Only a write's phases are traced.
             let opening = lock.as_ref().map(|_| tyr_core::lock::span("open"));
-            let mut ws = open(Access::ReadWrite)?;
+            let mut ws = match lock {
+                Some(_) => open_for(Access::ReadWrite, true)?,
+                None => open(Access::ReadWrite)?,
+            };
             drop(opening);
             let _op = lock.as_ref().map(|_| tyr_core::lock::span("op"));
+            let offered = lock.as_ref().map(|_| ws.offer_parses());
             let result = run_project(&mut ws, cmd, f, &mut lock);
+            drop(offered);
             // The output is written and the write lock goes as before; the workspace's memory
             // the system takes back as the process ends, at once, where freeing it piece by
             // piece took tens of milliseconds for a project of many thousand items.
