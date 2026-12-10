@@ -49,7 +49,7 @@ browser app (fmt, test, clippy native and wasm32, its quick build, `xtask web --
 in seconds after a change, with its size shown; tyr rebuilt with it); `--full` CI's
 feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
 when rustup has it (an older clippy flags what a newer one may not), and with `--web` the
-app's release build and its 4 MB budget instead of the quick build. A failing step shows
+app's release build and its 4.25 MB budget instead of the quick build. A failing step shows
 the end of its output; all of it is in `target/verify/`.
 Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
 agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.

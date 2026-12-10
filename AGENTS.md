@@ -105,7 +105,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `--web` adds the web app (its quick build, size shown), `--full` CI's feature matrix,
   wasm32 core, dependency rule and clippy on CI's pinned Rust (when installed:
   `rustup toolchain install 1.93.1 -c clippy`), and with `--web` the app's release build
-  and its 4 MB budget: `--web --full` before merging a web change.
+  and its 4.25 MB budget: `--web --full` before merging a web change.
   It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
   when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
   cores ÷ agents. A front-end change also gets a
