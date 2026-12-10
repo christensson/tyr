@@ -377,7 +377,9 @@ pub fn index_select(model: &Value) -> Vec<String> {
     c
 }
 
-/// The names of the model's unique fields, each once, in the model's order.
+/// The names of the model's unique fields, each once, in the model's order. One named as
+/// an index column (`status`, `title`, …) is read as that column, not as a name: such a
+/// field's values are not left unlinked in the web UI (rare; the core does leave them).
 pub fn unique_fields(model: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for f in (model["items"].as_array().into_iter().flatten())
@@ -460,12 +462,8 @@ impl Selected {
                     links,
                     status: text(r, 10),
                     names: (extra.iter().filter_map(|&i| r.get(i)))
-                        .filter_map(|v| match v {
-                            Value::String(s) => Some(s.clone()),
-                            Value::Number(n) => Some(n.to_string()),
-                            Value::Bool(b) => Some(b.to_string()),
-                            _ => None,
-                        })
+                        .filter(|v| !v.is_null())
+                        .map(tyr_core::graph::value_text)
                         .collect(),
                     id,
                 }
@@ -635,8 +633,8 @@ pub struct Index {
     has_up: Vec<bool>,
     /// The values of the items' other unique fields ([`Row::names`]).
     names: HashSet<String>,
-    /// The items' ids sorted, made when first asked for ([`Index::ids`]).
-    ids: std::sync::OnceLock<tyr_core::autolink::Ids>,
+    /// The items' ids sorted ([`Index::ids`]).
+    ids: tyr_core::autolink::Ids,
 }
 
 impl Index {
@@ -654,7 +652,6 @@ impl Index {
             names.extend(r.names.iter().cloned());
         }
         let mut idx = Index {
-            rows,
             by_id,
             by_key,
             down_types,
@@ -663,8 +660,9 @@ impl Index {
             docs: Vec::new(),
             kids: Vec::new(),
             has_up: Vec::new(),
+            ids: tyr_core::autolink::Ids::new(rows.iter().map(|r| r.id.as_str())),
+            rows,
             names,
-            ids: std::sync::OnceLock::new(),
         };
         idx.kids = idx.compute_children();
         idx.has_up = vec![false; idx.rows.len()];
@@ -700,8 +698,7 @@ impl Index {
 
     /// The items' ids, sorted: an id or a short id in text is the item's (autolinks).
     pub fn ids(&self) -> &tyr_core::autolink::Ids {
-        (self.ids)
-            .get_or_init(|| tyr_core::autolink::Ids::new(self.rows.iter().map(|r| r.id.as_str())))
+        &self.ids
     }
 
     /// Every document's path, sorted: the documents read with the index, and the files
@@ -867,6 +864,11 @@ pub struct Store {
     /// The names of the other served projects' items, which autolinks leave as written
     /// too ([`Store::read_others`]).
     pub others: StoredValue<Vec<Names>>,
+    /// The projects whose names are being read, so that a burst of changes reads each once.
+    /// Whether another read was asked for meanwhile.
+    pub others_reading: StoredValue<HashMap<String, bool>>,
+    /// Bumped when names of other projects come: reading views draw again with them.
+    pub others_rev: RwSignal<u64>,
     pub diags: RwSignal<Vec<Diag>>,
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
@@ -1062,6 +1064,8 @@ impl Store {
             model: RwSignal::new(Value::Null),
             autolinks: StoredValue::new(None),
             others: StoredValue::new(Vec::new()),
+            others_reading: StoredValue::new(HashMap::new()),
+            others_rev: RwSignal::new(0),
             diags: RwSignal::new(Vec::new()),
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
@@ -1480,6 +1484,11 @@ impl Store {
         self.others.with_value(|o| names_an_item(i, o, s))
     }
 
+    /// Track the other projects' names, for a reading view that skips them.
+    pub fn track_others(&self) {
+        self.others_rev.track();
+    }
+
     /// Read again the names of the other served projects' items whose revision is not
     /// the one read: one `model` and one `list` each, only where autolinks are shown.
     fn read_others(&self) {
@@ -1504,29 +1513,59 @@ impl Store {
             if known {
                 continue;
             }
+            // One read at a time per project; one asked for during it comes after it.
+            let started = (self.others_reading)
+                .try_update_value(|r| match r.get_mut(&project) {
+                    Some(again) => {
+                        *again = true;
+                        false
+                    }
+                    None => {
+                        r.insert(project.clone(), false);
+                        true
+                    }
+                })
+                .unwrap_or(false);
+            if !started {
+                continue;
+            }
             let s = *self;
             spawn_local(async move {
-                let Ok(m) = api::read(&project, "model", json!({})).await else {
-                    return;
+                let read = async {
+                    let m = api::read(&project, "model", json!({})).await.ok()?;
+                    let mut select = vec!["id".to_string(), "key".to_string()];
+                    select.extend(unique_fields(&m).into_iter().filter(|f| f != "key"));
+                    let (rows, rev) = api::op_as::<Selected>(
+                        &project,
+                        "list",
+                        json!({"select": select, "obsolete": true}),
+                    )
+                    .await
+                    .ok()?;
+                    Some(Names::of_rows(&project, rev, &rows.into_rows()))
                 };
-                let mut select = vec!["id".to_string(), "key".to_string()];
-                select.extend(unique_fields(&m).into_iter().filter(|f| f != "key"));
-                let Ok((rows, rev)) = api::op_as::<Selected>(
-                    &project,
-                    "list",
-                    json!({"select": select, "obsolete": true}),
-                )
-                .await
-                else {
-                    return;
-                };
-                let names = Names::of_rows(&project, rev, &rows.into_rows());
-                s.others.update_value(|o| {
-                    if o.iter().all(|n| n.project != project || n.revision < rev) {
-                        o.retain(|n| n.project != project);
-                        o.push(names);
+                let names = read.await;
+                let again = (s.others_reading)
+                    .try_update_value(|r| r.remove(&project))
+                    .flatten()
+                    .unwrap_or(false);
+                if let Some(names) = names {
+                    let rev = names.revision;
+                    let mut stored = false;
+                    s.others.update_value(|o| {
+                        if o.iter().all(|n| n.project != project || n.revision < rev) {
+                            o.retain(|n| n.project != project);
+                            o.push(names);
+                            stored = true;
+                        }
+                    });
+                    if stored {
+                        s.others_rev.update(|n| *n += 1);
                     }
-                });
+                }
+                if again {
+                    s.read_others();
+                }
             });
         }
     }

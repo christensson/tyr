@@ -2166,8 +2166,9 @@ mod tests {
 
     /// <tyr-item id="673d0796-825e-4cec-aedc-982980bf61fa" type="unittest">
     /// Autolinks leave what names an item of any loaded project as written: a key, another
-    /// unique field's value, a key a match lies inside, a short id, of this project and of
-    /// an external one; a longer match that holds a key as a part is linked.
+    /// unique field's value, a value a match lies inside (`#12` in `PR-#12`), a short id, of
+    /// this project and of an external one; a longer match that holds a key as a part is
+    /// linked.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2184,6 +2185,7 @@ mod tests {
                 "  - {name: long, match: '\\d+-[A-Z]+-\\d+', url: 'https://wiki.example.com/id/$0'}\n",
                 "  - {name: any, match: '[A-Z]+-\\d+', url: 'https://issues.example.com/browse/$0'}\n",
                 "  - {name: hash, match: '\\b[0-9a-f]{8}\\b', url: 'https://wiki.example.com/c/$0'}\n",
+                "  - {name: pr, match: '#\\d+', url: 'https://issues.example.com/pull/$0'}\n",
                 "items:\n  - name: r\n    fields:\n",
                 "      - {name: key, type: string, unique: true}\n",
                 "      - {name: alias, type: string, unique: true}\n",
@@ -2194,7 +2196,7 @@ mod tests {
             home.join("a.md"),
             concat!(
                 "<tyr-item id=\"3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70\" type=\"r\" key=\"SW-REF-24\" alias=\"OLD-7\">\nA.\n</tyr-item>\n\n",
-                "<tyr-item id=\"9b8c7d6e-0000-4000-8000-000000000002\" type=\"r\" key=\"TC-12\">\nB.\n</tyr-item>\n",
+                "<tyr-item id=\"9b8c7d6e-0000-4000-8000-000000000002\" type=\"r\" key=\"TC-12\" alias=\"PR-#12\">\nB.\n</tyr-item>\n",
             ),
         )
         .unwrap();
@@ -2214,13 +2216,14 @@ mod tests {
             display_in(
                 &w,
                 0,
-                "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5; 157-TC-12, BUG-1, 0badcafe."
+                "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5, PR-#12; 157-TC-12, BUG-1, 0badcafe, #12."
             ),
             concat!(
                 "SW-REF-24, [REF-24](https://issues.example.com/browse/REF-24), OLD-7, REG-5, ",
-                "3f2a9c1d, e5e5e5e5; [157-TC-12](https://wiki.example.com/id/157-TC-12), ",
+                "3f2a9c1d, e5e5e5e5, PR-#12; [157-TC-12](https://wiki.example.com/id/157-TC-12), ",
                 "[BUG-1](https://issues.example.com/browse/BUG-1), ",
-                "[0badcafe](https://wiki.example.com/c/0badcafe)."
+                "[0badcafe](https://wiki.example.com/c/0badcafe), ",
+                "[#12](https://issues.example.com/pull/%2312)."
             )
         );
     }

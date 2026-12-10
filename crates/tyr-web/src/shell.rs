@@ -50,6 +50,7 @@ pub enum Read<'a> {
 /// Render Markdown for reading: [`markdown`] with the project's autolinks as links.
 pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
     let s = store();
+    s.track_others();
     let links = s.autolinks.get_value();
     s.index.with_untracked(|i| {
         let which = links.as_ref().and_then(|l| which(l, i, what));
@@ -66,6 +67,7 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
 /// A `text` field's value for reading, as HTML: escaped, its autolinks links.
 pub fn plain_read(text: &str, id: &str, field: &str) -> String {
     let s = store();
+    s.track_others();
     let Some(links) = s.autolinks.get_value() else {
         return md::escape(text);
     };

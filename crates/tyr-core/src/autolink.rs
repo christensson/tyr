@@ -27,7 +27,8 @@ pub struct Spec {
     /// A regular expression (Rust syntax) for the text that becomes a link, such as
     /// `BUG-(\d+)`. A match that starts or ends inside a word (a hyphen between letters
     /// or digits joins one: `12-BUG-3` holds no `BUG-3`) is left as it is, as is an
-    /// item's key, unique value or id, or text inside one.
+    /// item's key, unique value or id, or a part of the run of letters, digits, `-` and
+    /// `_` that is one.
     #[serde(rename = "match")]
     pub pattern: String,
     /// The address a match links to: `https://` or `http://` and the host written out, then
@@ -368,9 +369,13 @@ impl Ids {
     }
 
     /// Whether `s` is one of the ids, or a prefix of exactly one of at least 8 hex digits
-    /// (`-` aside, any case).
+    /// (any case), written without `-` or with them where an id has them, as `tyr`
+    /// resolves a short id.
     pub fn names_one(&self, s: &str) -> bool {
-        if s.len() < 8 || !s.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        let in_place = |(i, c): (usize, char)| {
+            c.is_ascii_hexdigit() || (c == '-' && matches!(i, 8 | 13 | 18 | 23))
+        };
+        if s.len() < 8 || !s.char_indices().all(in_place) {
             return false;
         }
         let q = compact_id(s);
@@ -696,7 +701,8 @@ const TOKEN_REACH: usize = 128;
 /// Whether a match may become a link; if not, `Err` with where the search may go on: past
 /// the word it starts inside, or at the first byte it may not hold (a line break, `|`,
 /// code and the like), so that rejected text is not searched again from each of its
-/// characters (linear time for any rule).
+/// characters (linear time for the usual rules; a match that ends inside a word resumes
+/// one character on).
 fn acceptable(
     text: &str,
     r: Range<usize>,
@@ -1223,6 +1229,8 @@ mod tests {
         assert!(ids.names_one("77aa0000-0000-4000-8000-000000000002"));
         assert!(!ids.names_one("77aa0000-0"));
         assert!(!ids.names_one("3f2a-9c1"));
+        assert!(!ids.names_one("3f2a-9c1d"));
+        assert!(ids.names_one("3f2a9c1d-5b7e"));
         assert!(!Ids::default().names_one("3f2a9c1d"));
         assert_eq!(token_around("(BUG-1-)", &(1..6)), 1..6);
         assert_eq!(token_around("x SW-REF-24.", &(5..11)), 2..11);

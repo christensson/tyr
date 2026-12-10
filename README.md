@@ -750,7 +750,8 @@ and the items' text in `tyr doc FILE`, the web UI's reading views). A mention in
 tag, one that starts or ends inside a word (a hyphen between letters or digits joins one:
 `12-BUG-3` and `BUG-3-V2` hold no `BUG-3`), and one that names an item tyr knows (a key or
 another unique field's value, an id or a short id, also an external project's) or lies
-inside such a name (`REF-24` in `SW-REF-24`) stay as written; a longer match that holds a
+inside one, in its run of letters, digits, `-` and `_` (`REF-24` in `SW-REF-24`), stay as
+written; a longer match that holds a
 key as a part (`157-TC-12`) is still a link. An item type or a `text` or `markdown` field picks rules with `autolinks:
 [tracker, wiki]` (in order of precedence where two match at the same place) or none with
 `[]`; without a list every rule applies to texts and `markdown` fields, none to `text`
