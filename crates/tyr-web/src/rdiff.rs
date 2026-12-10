@@ -3,7 +3,7 @@
 //! paragraph, a list item's text, a table row, a line of code), the blocks compared with
 //! the line diff that compares the text as written, and the changed words marked inside
 //! each block's HTML. A list's numbers are not compared; a block whose Markdown alone
-//! changed (its HTML, not its text) reads as unchanged.
+//! changed (its HTML, not its text) is shown with `≈`.
 
 use tyr_core::diff::{self, Line, Op, Options};
 
@@ -360,11 +360,15 @@ pub fn hunk_html(rows: &[Row], side: bool) -> String {
                 let (sign, said) = match class {
                     "delete" => ("−", "removed: "),
                     "insert" => ("+", "added: "),
+                    "markup" => ("≈", "only the Markdown changed: "),
                     _ => ("", ""),
                 };
-                let title = match &r.note {
-                    Some(n) => format!(" title=\"{}\"", md::escape(n)),
-                    None => String::new(),
+                let title = match (class, &r.note) {
+                    (_, Some(n)) => format!(" title=\"{}\"", md::escape(n)),
+                    ("markup", _) => {
+                        " title=\"Only the Markdown changed here (v shows it)\"".to_string()
+                    }
+                    _ => String::new(),
                 };
                 let said = if said.is_empty() {
                     String::new()
@@ -386,7 +390,7 @@ pub fn hunk_html(rows: &[Row], side: bool) -> String {
         };
         match (r.change, side) {
             (Change::Equal, false) => line(&mut out, "equal", &r.new),
-            (Change::Markup, false) => line(&mut out, "equal", &r.new),
+            (Change::Markup, false) => line(&mut out, "markup", &r.new),
             (Change::Changed, false) => {
                 if r.old.is_some() {
                     line(&mut out, "delete", &r.old);
@@ -400,8 +404,8 @@ pub fn hunk_html(rows: &[Row], side: bool) -> String {
                 line(&mut out, "equal", &r.new);
             }
             (Change::Markup, true) => {
-                line(&mut out, "equal", &r.old);
-                line(&mut out, "equal", &r.new);
+                line(&mut out, "markup", &r.old);
+                line(&mut out, "markup", &r.new);
             }
             (Change::Changed, true) => {
                 line(&mut out, "delete", &r.old);
@@ -556,7 +560,7 @@ mod tests {
     /// Inline, a changed block's old version stands over its new and an unchanged one is
     /// shown once; side by side, each row holds the old side and the new, an empty side
     /// where a block was added or removed; changed blocks carry a sign and words read
-    /// to a screen reader, a block whose Markdown alone changed reads as unchanged.
+    /// to a screen reader, a block whose Markdown alone changed the sign ≈.
     /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -567,14 +571,15 @@ mod tests {
         );
         let inline = hunk_html(&h[0], false);
         let count = |s: &str, p: &str| s.matches(p).count();
-        assert_eq!(count(&inline, "class=\"dl equal\""), 2);
+        assert_eq!(count(&inline, "class=\"dl equal\""), 1);
         assert_eq!(count(&inline, "class=\"dl delete\""), 1);
         assert_eq!(count(&inline, "class=\"dl insert\""), 2);
+        assert_eq!(count(&inline, "class=\"dl markup\""), 1);
         assert!(inline.find("Old").unwrap() < inline.find("New").unwrap());
         assert!(inline.contains("<span class=\"vh\">removed: </span>"));
         let side = hunk_html(&h[0], true);
         assert_eq!(count(&side, "class=\"dl "), 8);
         assert_eq!(count(&side, "class=\"dl none\""), 1);
-        assert_eq!(count(&side, "≈"), 0);
+        assert_eq!(count(&side, "≈"), 2);
     }
 }

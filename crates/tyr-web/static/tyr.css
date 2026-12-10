@@ -613,6 +613,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .md.rdiff table.rrow th { border-top: 1px solid var(--border); }
 .rdiff ins.w { background: var(--mark-ins); text-decoration: none; color: inherit; }
 .rdiff del.w { background: var(--mark-del); text-decoration: line-through; color: inherit; }
+.rdiff .dl.markup .sign { color: var(--accent); font-weight: 600; }
 
 /* Overlays: one modal look. */
 .overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 20; }

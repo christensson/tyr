@@ -259,8 +259,9 @@ segment hides; the text as Rich text or Markdown, the segment left of it or `v`,
 compared as the TUI's rendered diff (`rdiff.rs`), in the reading serif, headings scaled
 down, list items indented with their own version's numbers, quotes with their bar, a
 table's rows of equal columns; the changed words `ins` and `del` inside the HTML, a block
-tinted with `+` or `−` and a hidden "added:" or "removed:"; when only the Markdown changed
-a note with a Markdown button), framed blocks for
+tinted with `+` or `−` and a hidden "added:" or "removed:"; a block whose Markdown alone
+changed untinted with `≈` in the accent, its title saying so; when only the Markdown
+changed a note with a Markdown button), framed blocks for
 `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states (`empty_state`: an icon, what is
 empty, what to do), and loading (`loading`, `loading_block`: the loading icon at the text's
 size, then what is read, a `role="status"`; `--spin-*` tokens: shown after `--spin-delay`
