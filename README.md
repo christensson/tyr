@@ -1621,7 +1621,8 @@ it reads, the changed words marked inside it, a block added or removed shown who
 list's numbers no change. **Markdown** shows the text as written, line by line. The switch
 sits above the diff, left of **Inline | Side by side**; `v` and `s` switch them, and each
 choice is kept. A block whose Markdown alone changed (emphasis written otherwise, a
-link's address) is marked `≈`; when only the Markdown changed, not what it shows, the
+link's address) is marked `≈` (the terminal UI notes such a change only when nothing else
+changed); when only the Markdown changed, not what it shows, the
 diff says so and offers **Markdown**.
 
 - The browser app is built into tyr. A tyr built from source without it serves a page

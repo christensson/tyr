@@ -56,8 +56,13 @@ fn name(l: &Leaf) -> String {
         Kind::Label(_) => "label".into(),
         Kind::Footnote => "footnote".into(),
         Kind::Para if l.marker.is_some() => "list item".into(),
-        Kind::Para if l.holders.iter().any(|h| *h != Holder::Item) => "quote".into(),
-        Kind::Para => "paragraph".into(),
+        // The innermost holder that is not a list item names it.
+        Kind::Para => match l.holders.iter().rev().find(|h| **h != Holder::Item) {
+            Some(Holder::Quote) => "quote".into(),
+            Some(Holder::Alert(k)) => k.clone(),
+            Some(Holder::Frame) => "paragraph in a tyr block".into(),
+            _ => "paragraph".into(),
+        },
     }
 }
 
@@ -227,7 +232,9 @@ fn pieces(html: &str) -> impl Iterator<Item = Piece<'_>> {
         let c = rest.chars().next()?;
         let len = match c {
             '<' => rest.find('>').map_or(1, |e| e + 1),
-            '&' => rest[..rest.len().min(8)].find(';').map_or(1, |e| e + 1),
+            '&' => (rest.char_indices().take(8))
+                .find(|&(_, c)| c == ';')
+                .map_or(1, |(e, _)| e + 1),
             c => c.len_utf8(),
         };
         let (p, r) = rest.split_at(len);
@@ -370,10 +377,15 @@ pub fn hunk_html(rows: &[Row], side: bool) -> String {
                     }
                     _ => String::new(),
                 };
-                let said = if said.is_empty() {
-                    String::new()
-                } else {
-                    format!("<span class=\"vh\">{said}</span>")
+                // A screen reader hears the sign's title too.
+                let said = match (said, &r.note) {
+                    ("", _) => String::new(),
+                    (s, Some(n)) => format!(
+                        "<span class=\"vh\">{}, {}: </span>",
+                        s.trim_end_matches(": "),
+                        md::escape(&n.replacen("Changed", "changed", 1))
+                    ),
+                    (s, None) => format!("<span class=\"vh\">{s}</span>"),
                 };
                 out.push_str(&format!(
                     "<div class=\"dl {class}\"><span class=\"sign\" aria-hidden=\"true\"{title}>{sign}</span><div class=\"dt\">{said}{h}</div></div>"
@@ -435,7 +447,7 @@ mod tests {
 
     /// <tyr-item id="85e4e114-6c57-49d3-994e-79945bb5aa7b" type="unittest">
     /// A block's HTML is read as the browser shows it (tags out, entities one character,
-    /// a cell's end a blank) and its changed characters are marked inside it, closed and
+    /// an `&` that starts none a character, a cell's end a blank) and its changed characters are marked inside it, closed and
     /// opened again around every tag, across bold, links and entities.
     /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
     /// </tyr-item>
@@ -455,13 +467,16 @@ mod tests {
             "<td>1</td><td><del class=\"w\">2</del></td>"
         );
         assert_eq!(mark("x", &[], "del"), "x");
+        // An `&` that starts no entity is a character, also before wide ones.
+        assert_eq!(plain("a & éééééé;"), "a & éééééé;");
     }
 
     /// <tyr-item id="224af002-0401-442e-8455-c2af7bac3369" type="unittest">
     /// Compared as rich text, a changed word in a paragraph marks that word in the
     /// rendered block, a list item added is one added block (not every later item, nor
     /// a list's numbers), a renumbered list is no change, a heading's new level is a
-    /// change without words marked and with a note, emphasis or a link's address changed
+    /// change without words marked and with a note (also read to a screen reader), an
+    /// alert's new kind is named, emphasis or a link's address changed
     /// is a change of the Markdown alone, a table's changed cell marks that row's cell, and
     /// a changed line of code is a changed line.
     /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
@@ -515,6 +530,20 @@ mod tests {
             Some("Changed from heading 2 to heading 3")
         );
         assert!(!c[0].new.as_deref().unwrap().contains("class=\"w\""));
+        // A screen reader hears the note too.
+        let html = hunk_html(&h[0], false);
+        assert!(
+            html.contains("<span class=\"vh\">added, changed from heading 2 to heading 3: </span>"),
+            "{html}"
+        );
+        // An alert's kind.
+        let h = rows("> [!NOTE]\n> Mind.\n", "> [!WARNING]\n> Mind.\n");
+        assert!(
+            changed(&h)
+                .iter()
+                .any(|r| r.note.as_deref() == Some("Changed from note to warning")),
+            "{h:?}"
+        );
         // The Markdown alone.
         for (a, b) in [
             ("A *b* c.\n", "A **b** c.\n"),

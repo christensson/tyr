@@ -1473,7 +1473,8 @@ pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
                         }).collect_view()}</ul>
                     })}
                     {(!hunks.is_empty()).then(|| if rich {
-                        rich_text(&d, side)
+                        // Not redrawn when another project changes (`markdown_leaves` follows them).
+                        untrack(|| rich_text(&d, side))
                     } else {
                         view! { <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div> }.into_any()
                     })}
@@ -1632,7 +1633,7 @@ fn diff_panel_with(
                                 <button class:active=move || !rich.get() aria-pressed=move || (!rich.get()).to_string() title="The Markdown as written in the file (v)"
                                     on:click=move |_| set_diff_rich(false)>"Markdown"</button>
                             </div>
-                            <div class="seg layout" role="group" aria-label="How the text is compared">
+                            <div class="seg layout" role="group" aria-label="How the diff is laid out">
                                 <button class:active=move || !side.get() aria-pressed=move || (!side.get()).to_string() title="Old and new text, a line under the other (s)"
                                     on:click=move |_| set_diff_side(false)>"Inline"</button>
                                 <button class:active=move || side.get() aria-pressed=move || side.get().to_string() title="Old text beside the new (s)"

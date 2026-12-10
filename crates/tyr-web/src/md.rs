@@ -205,7 +205,10 @@ impl Sink for Leaves {
 
     fn open(&mut self, h: Holder, marker: Option<Bullet>) {
         self.holders.push(h);
-        self.marker = marker;
+        // An item whose first block is a list or a quote keeps its marker for that block.
+        if marker.is_some() {
+            self.marker = marker;
+        }
     }
 
     fn close(&mut self) {
