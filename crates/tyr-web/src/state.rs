@@ -913,8 +913,11 @@ pub struct Store {
     /// A diff's text as rich text (`true`, at first) or as Markdown: kept.
     pub diff_rich: RwSignal<bool>,
     /// A field of several lines edited in the main pane: the item's id and the field's name
-    /// (ADR 0027). Browse and Document show the editor where the item is.
+    /// (ADR 0027). Browse, Document and Search show the editor where the item is.
     pub field_edit: RwSignal<Option<(String, String)>>,
+    /// An item whose text is edited in the main pane, by id. Browse, Document and Search
+    /// show the editor where the item is.
+    pub text_edit: RwSignal<Option<String>>,
     /// The panes beside the perspective: their widths, and whether they are open.
     pub panes: crate::panes::Panes,
     /// Items' text and fields, by id, as `show` last gave them ([`Store::detail`]).
@@ -1110,6 +1113,7 @@ impl Store {
             diff_wide: RwSignal::new(false),
             diff_rich: RwSignal::new(saved(DIFF_TEXT_KEY).as_deref() != Some("markdown")),
             field_edit: RwSignal::new(None),
+            text_edit: RwSignal::new(None),
             panes: crate::panes::Panes::load(),
             details: RwSignal::new(HashMap::new()),
             asking: StoredValue::new(HashSet::new()),

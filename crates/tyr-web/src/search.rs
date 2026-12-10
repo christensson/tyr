@@ -1497,7 +1497,31 @@ fn fill_laid() {
     });
 }
 
-/// The chosen items, read as Document shows them.
+/// The chosen items read below the matches, in their order: the first [`READ_MAX`] until
+/// all are asked for.
+fn shown_ids(read: &[String], all: bool) -> Vec<String> {
+    read.iter()
+        .take(if all { usize::MAX } else { READ_MAX })
+        .cloned()
+        .collect()
+}
+
+/// Whether Search reads item `id` below the matches (an editor can open there).
+pub fn reads(id: &str) -> bool {
+    let st = state();
+    let read = store().index.with_untracked(|i| {
+        st.results.with_untracked(|r| {
+            st.selected
+                .with_untracked(|sel| reading_order(&r.ids, sel, &i.by_id))
+        })
+    });
+    shown_ids(&read, st.show_all.get_untracked())
+        .iter()
+        .any(|r| r == id)
+}
+
+/// The chosen items, read as Document shows them. Each is kept by its id while it stays
+/// chosen, so that an editor open on one outlives other items chosen or let go.
 fn reading() -> AnyView {
     let s = store();
     let st = state();
@@ -1507,24 +1531,20 @@ fn reading() -> AnyView {
             .with(|r| r.item.clone())
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     });
+    let shown = Memo::new(move |_| read.with(|r| shown_ids(r, st.show_all.get())));
+    let none = move || read.with(Vec::is_empty);
     view! {
         <section class="search-read" aria-label="The chosen items">
+            {move || none().then(|| empty_state(Icon::Search, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range."))}
+            <div class="doc search-doc" class:hidden=none on:click=follow_refs>
+                <For each=move || shown.get() key=|id| id.clone() children=move |id| read_item(id, focus)/>
+            </div>
             {move || {
-                let ids = read.get();
-                if ids.is_empty() {
-                    return empty_state(Icon::Search, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range.").into_any();
-                }
-                let n = ids.len();
-                let shown: Vec<String> = ids.into_iter().take(if st.show_all.get() { usize::MAX } else { READ_MAX }).collect();
-                let rest = n - shown.len();
-                view! {
-                    <div class="doc search-doc" on:click=follow_refs>
-                        {shown.into_iter().map(|id| read_item(id, focus)).collect_view()}
-                    </div>
-                    {(rest > 0).then(|| view! {
-                        <div class="pad"><button class="sm" on:click=move |_| st.show_all.set(true)>{format!("Show all {n} (the first {READ_MAX} are shown)")}</button></div>
-                    })}
-                }.into_any()
+                let n = read.with(Vec::len);
+                let rest = n - shown.with(Vec::len);
+                (rest > 0).then(|| view! {
+                    <div class="pad"><button class="sm" on:click=move |_| st.show_all.set(true)>{format!("Show all {n} (the first {READ_MAX} are shown)")}</button></div>
+                })
             }}
         </section>
     }
@@ -1532,7 +1552,8 @@ fn reading() -> AnyView {
 }
 
 /// An item read in Search: its key, marks and placed values in the margin and around its
-/// text, as in Document; a click focuses it.
+/// text, as in Document; a click focuses it. Its text and fields are edited in place, as
+/// in Document, the editor kept while the project changes.
 fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let s = store();
     let st = state();
@@ -1554,13 +1575,20 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let tip = format!("{name} · {} · {}:{}", row.ty, row.file, row.line);
     let obsolete = row.obsolete;
     let n2 = name.clone();
-    let (id5, id6) = (id.clone(), id.clone());
+    let (id5, id6, id7) = (id.clone(), id.clone(), id.clone());
+    let ed = crate::edit::InPlace::new(&id);
+    let edit_button = crate::edit::writable().then(|| {
+        ed.button(
+            name.clone(),
+            Signal::derive(move || focus.get().as_deref() == Some(id7.as_str())),
+        )
+    });
     view! {
         <div class="doc-item" id=format!("read-{id}") class:focused=move || focus.get().as_deref() == Some(id4.as_str())
             class:obsolete=obsolete
             on:click=move |ev| {
                 let on_link = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                    .is_some_and(|e| e.closest("a, button, [data-item]").ok().flatten().is_some());
+                    .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                 if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
             }>
             {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, "before", &id5))}
@@ -1574,11 +1602,14 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     None => name.clone(),
                 }}</span>
                 {marks(&id)}
+                {edit_button}
             </div>
-            {move || match read.get() {
+            // While an editor is open the item's reading is not followed: the editor
+            // follows changes itself (its banner), and is not built again.
+            {move || ed.editor().unwrap_or_else(|| match read.get() {
                 Some(r) => laid_body(crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6)), &Laid::from(&r.laid), obsolete, &id6),
                 None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
-            }}
+            })}
         </div>
     }
     .into_any()

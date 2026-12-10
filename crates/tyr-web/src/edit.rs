@@ -254,23 +254,135 @@ pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
     .into_any()
 }
 
-/// Open the editor of a Markdown field in the main pane: where the item is in Browse and
-/// Document, else in Browse.
+/// Whether perspective `p` edits an item's text and fields where it shows the item; the
+/// others open the editor in Browse.
+pub fn edits_in_place(p: Persp) -> bool {
+    matches!(p, Persp::Browse | Persp::Document | Persp::Search)
+}
+
+/// Where the editor of the item named `name` opens from route `r`: None where it is
+/// (`shown`: the perspective shows the item and edits in place), else Browse on the item.
+pub fn editor_route(r: &Route, name: &str, shown: bool) -> Option<Route> {
+    (!(shown && edits_in_place(r.persp))).then(|| Route {
+        persp: Persp::Browse,
+        item: Some(name.to_string()),
+        file: None,
+        q: None,
+        ..r.clone()
+    })
+}
+
+/// Whether the main pane shows item `id` where an editor can open in place: Browse its
+/// focused item, Search its chosen items read, Document its items (`text`: those written in
+/// it; a listed item's text is edited where it is written).
+fn shown_here(id: &str, text: bool) -> bool {
+    let s = store();
+    let r = s.route.get_untracked();
+    let row = s.index.with_untracked(|x| x.find(id).cloned());
+    match r.persp {
+        Persp::Browse => {
+            let focused = r
+                .item
+                .as_deref()
+                .and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone())));
+            focused.as_deref() == Some(id)
+        }
+        Persp::Document => !text || row.is_some_and(|row| r.file.as_deref() == Some(&row.file)),
+        Persp::Search => crate::search::reads(id),
+        _ => false,
+    }
+}
+
+/// Go to Browse on item `id` when the main pane cannot edit it in place.
+fn go_to_edit(id: &str, text: bool) {
+    let s = store();
+    // Named as addresses name items: by key, else short id.
+    let name = (s.index.with_untracked(|x| x.find(id).map(|r| r.name())))
+        .unwrap_or_else(|| id.to_string());
+    let r = s.route.get_untracked();
+    if let Some(to) = editor_route(&r, &name, shown_here(id, text)) {
+        s.go(to);
+    }
+}
+
+/// Open the editor of a Markdown field in the main pane: where the item is in Browse,
+/// Document and Search, else in Browse.
 pub fn open_field_editor(id: &str, field: &str) {
     let s = store();
+    if s.text_edit.with_untracked(|e| e.as_deref() == Some(id)) {
+        s.text_edit.set(None);
+    }
     s.field_edit.set(Some((id.to_string(), field.to_string())));
-    let r = s.route.get_untracked();
-    if !matches!(r.persp, Persp::Browse | Persp::Document) {
-        // Named as addresses name items: by key, else short id.
-        let name = (s.index.with_untracked(|x| x.find(id).map(|r| r.name())))
-            .unwrap_or_else(|| id.to_string());
-        s.go(Route {
-            persp: Persp::Browse,
-            item: Some(name),
-            file: None,
-            q: None,
-            ..r
-        });
+    go_to_edit(id, false);
+}
+
+/// What of an item read in Document or Search is edited in place: its text or a field.
+/// Memos, so that only that item's body is built again when an editor opens or closes,
+/// and an open editor is not built again when the project changes.
+#[derive(Clone, Copy)]
+pub struct InPlace {
+    id: StoredValue<String>,
+    /// Its text is edited.
+    pub text: Memo<bool>,
+    /// One of its fields is edited.
+    field: Memo<Option<String>>,
+    /// The index holds the item: the editor needs its row. Read so that an Edit clicked
+    /// before it comes opens once it does.
+    indexed: Memo<bool>,
+}
+
+impl InPlace {
+    pub fn new(id: &str) -> Self {
+        let s = store();
+        let (a, b, c) = (id.to_string(), id.to_string(), id.to_string());
+        InPlace {
+            id: StoredValue::new(id.to_string()),
+            text: Memo::new(move |_| s.text_edit.with(|e| e.as_deref() == Some(a.as_str()))),
+            field: Memo::new(move |_| {
+                s.field_edit
+                    .with(|e| e.as_ref().filter(|(i, _)| *i == b).map(|(_, f)| f.clone()))
+            }),
+            indexed: Memo::new(move |_| s.index.with(|i| i.find(&c).is_some())),
+        }
+    }
+
+    /// The editor open on the item, in place of its body; None while none is.
+    pub fn editor(&self) -> Option<AnyView> {
+        let s = store();
+        let (text, field) = (self.text.get(), self.field.get());
+        if !(text || field.is_some()) || !self.indexed.get() {
+            return None;
+        }
+        let r = self
+            .id
+            .with_value(|id| s.index.with_untracked(|i| i.find(id).cloned()))?;
+        let ed = if text {
+            text_editor_read(&r, None, move || s.text_edit.set(None))
+        } else {
+            text_editor_read(&r, field, move || s.field_edit.set(None))
+        };
+        Some(view! { <div class="doc-item-body editing">{ed}</div> }.into_any())
+    }
+
+    /// The Edit in the item's margin, named `name`: it focuses the item and opens the
+    /// editor of its text in place; hidden while it is open, `edit-text` while focused.
+    pub fn button(self, name: String, focused: Signal<bool>) -> AnyView {
+        let s = store();
+        let text = self.text;
+        let id = self.id;
+        view! {
+            <button class="sm ghost edit-item" id=move || (focused.get() && !text.get()).then_some("edit-text")
+                class:invisible=move || text.get()
+                title="Edit the item's text as written (e)"
+                on:click=move |ev| {
+                    ev.stop_propagation();
+                    crate::shell::focus_in_place(&name);
+                    s.text_edit.set(Some(id.get_value()));
+                }>
+                {icon(Icon::Pencil)}"Edit"
+            </button>
+        }
+        .into_any()
     }
 }
 
@@ -1415,6 +1527,44 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="5dff4b9b-6b7f-4c02-9648-1eb13aabb5e5" type="unittest">
+    /// Browse, Document and Search edit an item's text and fields where they show it, the
+    /// search and its address kept; the other perspectives, or an item they do not show,
+    /// open the editor in Browse on the item, named as addresses name it.
+    /// <tyr-link type="verifies" target="cfcae4ef-91bc-4c34-a123-8003d1dfecdf"></tyr-link>
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn editors_open_where_the_item_is() {
+        let here = [Persp::Browse, Persp::Document, Persp::Search];
+        for p in Persp::ALL {
+            assert_eq!(edits_in_place(p), here.contains(&p), "{p:?}");
+        }
+        let search = Route {
+            project: "p".into(),
+            persp: Persp::Search,
+            item: Some("REQ-1".into()),
+            file: None,
+            q: Some("widget".into()),
+        };
+        assert_eq!(editor_route(&search, "REQ-1", true), None);
+        // Focused but not chosen: Browse, on the item.
+        let to = editor_route(&search, "REQ-1", false).unwrap();
+        assert_eq!(
+            (to.persp, to.item.as_deref(), to.q),
+            (Persp::Browse, Some("REQ-1"), None)
+        );
+        let review = Route {
+            persp: Persp::Review,
+            item: Some("REQ-2".into()),
+            ..search.clone()
+        };
+        let to = editor_route(&review, "REQ-2", true).unwrap();
+        assert_eq!(to.persp, Persp::Browse);
+        assert_eq!(to.item.as_deref(), Some("REQ-2"));
+        assert_eq!(to.project, "p");
+    }
 
     /// <tyr-item id="7ea6cbc3-6c21-41db-85f9-6eb4c5a4441b" type="unittest">
     /// When the item changes while its text is edited, the editor takes theirs if nothing

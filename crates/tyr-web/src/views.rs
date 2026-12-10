@@ -240,7 +240,6 @@ fn other_card(l: &Value, served: &[String]) -> AnyView {
 
 fn browse() -> AnyView {
     let s = store();
-    let editing = RwSignal::new(None::<String>);
     view! {
         {move || {
             let item = s.route.with(|r| r.item.clone());
@@ -261,7 +260,7 @@ fn browse() -> AnyView {
             }
             // The editor is built once: changes to the project reach it through its own
             // signals (the conflict banner), not by building it again.
-            if let Some(eid) = editing.get()
+            if let Some(eid) = s.text_edit.get()
                 && item.is_some()
                 && let Some(row) = s.index.with_untracked(|x| x.find(&eid).cloned())
                 && item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone()))) == Some(eid)
@@ -270,7 +269,7 @@ fn browse() -> AnyView {
                     <div class="browse">
                         <article class="item-page">
                             <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">"Editing the text as written"</span></div>
-                            {crate::edit::text_editor_read(&row, None, move || editing.set(None))}
+                            {crate::edit::text_editor_read(&row, None, move || s.text_edit.set(None))}
                         </article>
                     </div>
                 }.into_any();
@@ -360,7 +359,7 @@ fn browse() -> AnyView {
                             let id = row.id.clone();
                             let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
                             let edit = crate::edit::writable().then(|| view! {
-                                <button id="edit-text" class="sm edit-text" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                                <button id="edit-text" class="sm edit-text" on:click=move |_| s.text_edit.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
                             }.into_any());
                             item_body(&row, edit)
                         }}
@@ -512,7 +511,6 @@ fn document() -> AnyView {
         editing: RwSignal::new(None),
         referring: RwSignal::new(false),
         draft: RwSignal::new(String::new()),
-        item: RwSignal::new(None),
     };
     // The document shown: another item focused in it reads nothing again and keeps an
     // editor open.
@@ -535,7 +533,7 @@ fn document() -> AnyView {
     Effect::new(move |_| {
         place.track();
         ed.editing.set(None);
-        ed.item.set(None);
+        store().text_edit.set(None);
         store().field_edit.set(None);
         ed.referring.set(false);
     });
@@ -767,15 +765,13 @@ struct DocEdit {
     referring: RwSignal<bool>,
     /// What is typed in the prose editor.
     draft: RwSignal<String>,
-    /// The item whose text is being edited in place, by id.
-    item: RwSignal<Option<String>>,
 }
 
 impl DocEdit {
     fn busy(&self) -> bool {
         self.editing.with(Option::is_some)
             || self.referring.get()
-            || self.item.with(Option::is_some)
+            || store().text_edit.with(Option::is_some)
             || store().field_edit.with(Option::is_some)
     }
 }
@@ -821,7 +817,6 @@ fn doc_body(
         editing,
         referring,
         draft,
-        item: _,
     } = ed;
     let file2 = file.clone();
     // The headings a new list or table may end the section of.
@@ -919,14 +914,9 @@ fn doc_body(
                         let before = laid.before.clone();
                         let id2 = id.clone();
                         let n2 = name.clone();
-                        let (id3, id4, id5) = (id.clone(), id.clone(), id.clone());
-                        let item_edit = ed.item;
-                        // Whether this item is the one edited: only its own body is built
-                        // again when an editor opens or closes.
-                        let this = Memo::new(move |_| item_edit.with(|e| e.as_deref() == Some(id5.as_str())));
-                        // A field of this item edited in place (ADR 0027).
-                        let id8 = id.clone();
-                        let field_this = Memo::new(move |_| s.field_edit.with(|e| e.as_ref().filter(|(i, _)| *i == id8).map(|(_, f)| f.clone())));
+                        // Its text, or a field, edited in place (ADR 0027): only its own body
+                        // is built again when an editor opens or closes.
+                        let ed_here = crate::edit::InPlace::new(&id);
                         let id7 = id.clone();
                         // The text is edited in place, as in Browse (`text_editor`); the
                         // fields and links beside it, in the inspector. An item listed here
@@ -942,45 +932,10 @@ fn doc_body(
                             }
                         });
                         let edit_button = writable.then(|| {
-                            let (n3, id6) = (name.clone(), id.clone());
-                            let focused = move || focus().as_deref() == Some(id6.as_str());
-                            view! {
-                                <button class="sm ghost edit-item" id=move || (focused() && !this.get()).then_some("edit-text")
-                                    class:invisible=move || this.get()
-                                    title="Edit the item's text as written (e)"
-                                    on:click=move |ev| { ev.stop_propagation(); crate::shell::focus_in_place(&n3); item_edit.set(Some(id3.clone())); }>
-                                    {icon(Icon::Pencil)}"Edit"
-                                </button>
-                            }
+                            let id6 = id.clone();
+                            ed_here.button(name.clone(), Signal::derive(move || focus().as_deref() == Some(id6.as_str())))
                         });
-                        // Whether the index holds the item yet: the editor needs its row. A
-                        // Memo, so that the body is built again once when it comes (an Edit
-                        // clicked before then opens), not on every revision.
-                        let id9 = id.clone();
-                        let indexed = Memo::new(move |_| s.index.with(|i| i.find(&id9).is_some()));
-                        let body = move || {
-                            if this.get()
-                                && indexed.get()
-                                && let Some(r) = s.index.with_untracked(|i| i.find(&id4).cloned())
-                            {
-                                return view! {
-                                    <div class="doc-item-body editing">
-                                        {crate::edit::text_editor_read(&r, None, move || item_edit.set(None))}
-                                    </div>
-                                }.into_any();
-                            }
-                            if let Some(field) = field_this.get()
-                                && indexed.get()
-                                && let Some(r) = s.index.with_untracked(|i| i.find(&id4).cloned())
-                            {
-                                return view! {
-                                    <div class="doc-item-body editing">
-                                        {crate::edit::text_editor_read(&r, Some(field), move || s.field_edit.set(None))}
-                                    </div>
-                                }.into_any();
-                            }
-                            laid_body(html.clone(), &laid, obsolete, &id7)
-                        };
+                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(html.clone(), &laid, obsolete, &id7));
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).
                         view! {

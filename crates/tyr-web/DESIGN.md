@@ -203,8 +203,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   with its own heading at its level, so that it lines up with the prose's headings, no
   type unless the layout names it; the right values float at the first line's right edge
   (`.laid-right`, a status as its pill), the before and after values are a small muted
-  line of `name value` (`.laid-line`). An item's Edit sits in the margin; the prose's at
-  its text's top right.
+  line of `name value` (`.laid-line`). An item's Edit sits in the margin (also in Search's
+  reading view: `edit::InPlace`, shared), shown on hover, on focus and on the focused item;
+  it opens the editor in place of the item's body; the prose's at its text's top right.
   The document's own id, `tyr-layout` and fields sit in a strip below the bar
   (`.doc-about`), the fields with an Edit as the inspector's (no title: the file's); the
   tree by files and the list of documents take the documents from `doc` (`Index::docs`),
@@ -243,7 +244,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   the grid 15–85 % of the height, 35 % at first (`tyr-h-search`). The chosen items below
   are Document's items (`.doc-item`, the margin, `laid_body`), by each item's own
   document's layout, in the order of the matches; the focused one is marked as in
-  Document and scrolled to. The tree is closed at first, its choice kept apart
+  Document and scrolled to. Its text and fields are edited in place as in Document; the
+  items are kept by id (`For`), so an open editor outlives other items chosen or let go,
+  and while it is open the item's reading is not followed. The tree is closed at first, its choice kept apart
   (`tyr-open-nav-search`).
 - The builder (`builder.rs`, ADR 0028): a head (Build a query, ×), notes (written by
   hand: starts over; or "Applying rewrites it as: …" for a query it reads but would write
@@ -357,14 +360,14 @@ loader).
   with a fade (`mask-image`) and Show all / Show less; below the item's text in Browse and
   where the layout places it in Document and Search, as a block under its name in small
   capitals (`field_blocks`), Markdown in the text's serif. Its Edit opens the text editor
-  for the field (`text_editor` with `field`), in place in Document, else in Browse
-  (`Store::field_edit`); the rich editor then offers no references.
+  for the field (`text_editor` with `field`), in place in Document and Search, else in
+  Browse (`Store::field_edit`, `edit::edits_in_place`); the rich editor then offers no references.
 - **Derived values are marked, never edited.** A derived field (ADR 0026) carries Lucide
   `sigma` after its name, its template as the tooltip on name and value; the field form
   leaves it out and names the derived fields under the inputs. Without a value it shows
   "—" and the item's fields it needs (`edit::needs`).
 - **An open editor outlives changes.** Document builds its body untracked: only a document
-  read again builds it again, so a change elsewhere (the project's revision in `hello`)
+  read again builds it again (Search's reading view: only the item let go), so a change elsewhere (the project's revision in `hello`)
   leaves an open editor and its unsaved text alone. A restored draft is never replaced by
   the item's text: it differs from what is on disk, and the banner asks.
 - **Find marks, it does not change the page.** Ctrl+F in Browse and Document opens a bar
