@@ -143,7 +143,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
   outside closes it). Focus moves to the rail when a pane closes, and to its close button
   when it opens.
-- The pinned items (`pins.rs`, ADR 0032) sit at the top of the navigator, above By trace |
+- The navigator opens with its head (`.nav-head-row`, 28 px): "Tree", the buttons Unfold
+  all, Fold all and Show obsolete, and its close chevron at the very top, as the
+  inspector's close is at its top right. Under the pins: By trace | By files, the
+  filter, the ready-made filters with their counts, and the tree.
+- The pinned items (`pins.rs`, ADR 0032) sit under the navigator's head, above By trace |
   By files, the filter and the tree, absent until the first pin: the same list in every
   served project (the opened project's), another project's pin named PROJECT:KEY or
   PROJECT:path. A 28 px header (a

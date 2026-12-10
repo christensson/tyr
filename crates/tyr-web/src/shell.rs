@@ -1123,14 +1123,29 @@ fn Navigator() -> impl IntoView {
             style=move || format!("--pins-share: {}%", s.panes.pins_share.get())>
             {crate::panes::rail(Pane::Nav)}
             {crate::pins::rail_count()}
+            // The pane's head: its name and close, at its top as the inspector's.
+            <div class="nav-head-row">
+                <span class="nav-name">"Tree"</span>
+                <span class="nav-tools">
+                    <button class="icon sm" title="Unfold the whole tree" aria-label="Unfold the whole tree"
+                        on:click=move |_| fold_tree(folds, false)>{icon(Icon::UnfoldAll)}</button>
+                    <button class="icon sm" title="Fold the tree around the focused item" aria-label="Fold the tree around the focused item"
+                        on:click=move |_| fold_tree(folds, true)>{icon(Icon::FoldAll)}</button>
+                    <button class="icon sm toggle" class:active=move || s.show_obsolete.get()
+                        aria-pressed=move || s.show_obsolete.get().to_string()
+                        title=move || if s.show_obsolete.get() { "Obsolete items are shown: hide them" } else { "Show obsolete items" }
+                        aria-label="Show obsolete items"
+                        on:click=move |_| s.show_obsolete.update(|o| *o = !*o)>{icon(Icon::Archive)}</button>
+                </span>
+                {crate::panes::close_button(Pane::Nav)}
+            </div>
             <crate::pins::PinnedSection/>
             <div class="nav-head">
                 <div class="nav-top">
-                <div class="seg" role="group" aria-label="Tree">
+                <div class="seg" role="group" aria-label="Tree layout">
                     <button class:active=move || !s.nav_files.get() aria-pressed=move || (!s.nav_files.get()).to_string() on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>{icon(Icon::Trace)}"By trace"</button>
                     <button class:active=move || s.nav_files.get() aria-pressed=move || s.nav_files.get().to_string() on:click=move |_| { s.nav_files.set(true); crate::state::save("tyr-nav", "files"); }>{icon(Icon::Files)}"By files"</button>
                 </div>
-                {crate::panes::close_button(Pane::Nav)}
                 </div>
                 <label class="field-icon">
                     {icon(Icon::Filter)}
@@ -1168,17 +1183,7 @@ fn Navigator() -> impl IntoView {
                         title="Items with a problem">"Problems"<span class="n">{move || problems.get()}</span></button>
                     <button on:click=quick(Quick::Changed) aria-pressed=move || pressed(Quick::Changed).to_string() class:active=move || pressed(Quick::Changed)
                         title="Items changed by agents or on disk since you looked">"Changed"<span class="n">{move || changed.get()}</span></button>
-                    <span class="spacer"></span>
-                    <button class="icon sm" title="Unfold the whole tree" aria-label="Unfold the whole tree"
-                        on:click=move |_| fold_tree(folds, false)>{icon(Icon::UnfoldAll)}</button>
-                    <button class="icon sm" title="Fold the tree around the focused item" aria-label="Fold the tree around the focused item"
-                        on:click=move |_| fold_tree(folds, true)>{icon(Icon::FoldAll)}</button>
-                    <button class="icon sm toggle" class:active=move || s.show_obsolete.get()
-                        aria-pressed=move || s.show_obsolete.get().to_string()
-                        title=move || if s.show_obsolete.get() { "Obsolete items are shown: hide them" } else { "Show obsolete items" }
-                        aria-label="Show obsolete items"
-                        on:click=move |_| s.show_obsolete.update(|o| *o = !*o)>{icon(Icon::Archive)}</button>
-                </div>
+                    </div>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
             </div>
             <div class="tree" role="tree" node_ref=tree
@@ -2335,6 +2340,29 @@ mod tests {
         let f = &shell[shell.find("pub fn scroll_to_focus").unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
         assert!(f.contains(r#"closest(".tree")"#) && f.contains("continue"));
+    }
+
+    /// <tyr-item id="0c014a2e-0d7c-482e-994e-831906bb899b" type="unittest">
+    /// The tree's close button is in the pane's head at its very top, with the pane's
+    /// name and the buttons that fold, unfold and show obsolete items, above the pinned
+    /// items, as the inspector's is at its top.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_closes_from_its_top() {
+        let shell = include_str!("shell.rs");
+        let nav = &shell[shell.find("fn Navigator()").unwrap()..];
+        let nav = &nav[nav.find("view! {").unwrap()..nav.find("\n}\n").unwrap()];
+        let at = |s: &str| nav.find(s).unwrap_or_else(|| panic!("no {s}"));
+        let close = at("{crate::panes::close_button(Pane::Nav)}");
+        assert!(at(r#"<div class="nav-head-row">"#) < close);
+        assert!(close < at("<crate::pins::PinnedSection/>"));
+        assert!(at("<crate::pins::PinnedSection/>") < at(r#"<div class="nav-top">"#));
+        assert_eq!(nav.matches("close_button(Pane::Nav)").count(), 1);
+        let head = &nav[at(r#"<div class="nav-head-row">"#)..close];
+        assert!(head.contains("Fold the tree around the focused item"));
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains(".nav-head-row { height: 28px; flex: none;"));
     }
 
     #[test]

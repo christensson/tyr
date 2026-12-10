@@ -188,6 +188,9 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .inspector.drawer { width: var(--insp-w-open); justify-self: end; }
 .outline.drawer { width: var(--outline-w-open); background: var(--panel); border-right: 1px solid var(--border); }
 .nav-top { display: flex; gap: var(--s2); align-items: center; }
+.nav-tools { display: flex; gap: 2px; flex: none; margin-left: auto; }
+/* The navigator's head: its name and close chevron, at its very top (as the inspector's). */
+.nav-head-row { height: 28px; flex: none; display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s3); color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .nav-head .nav-top .seg { flex: 1; width: auto; min-width: 0; }
 .inspector > .pane-close { position: sticky; top: var(--s2); float: right; margin: var(--s2) var(--s2) 0 0; z-index: 2; }
 .outline-head { display: flex; align-items: center; justify-content: space-between; padding-left: 6px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
@@ -216,7 +219,7 @@ button[aria-busy="true"] { cursor: progress; }
 }
 
 /* Navigator */
-.nav-head { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--border); display: grid; gap: var(--s2); }
+.nav-head { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .nav-head .seg { width: 100%; }
 .nav-head .seg button { flex: 1; }
 .filter { width: 100%; }
