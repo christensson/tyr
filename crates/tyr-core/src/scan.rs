@@ -546,7 +546,7 @@ pub(crate) fn scan_text_views(
 ) -> Option<(FileScan, crate::formats::Views)> {
     let ft = model.file_type_for(path)?;
     #[cfg(test)]
-    PARSES.with(|n| *n.borrow_mut().entry(rel.to_string()).or_insert(0) += 1);
+    counted(&PARSES, &model.root.join(rel));
     let views = ft.format.views(text);
     let markdown = ft.is_markdown();
     let parsed = parse::parse(&views);
@@ -945,14 +945,34 @@ pub(crate) fn scan_text_views(
     Some((fs, views))
 }
 
+/// A count per file, kept by the tests, by the file's path as its project's root joined
+/// with its project-relative path: each test's copy has paths of its own, so tests
+/// running at once do not mix, and the threads of a scan are counted too.
 #[cfg(test)]
-thread_local! {
-    /// How many times [`scan_text`] parsed each file on this thread, by project-relative
-    /// path, for the tests that count the parses a write makes.
-    pub(crate) static PARSES: std::cell::RefCell<std::collections::HashMap<String, usize>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-    /// How many parses handed over by edits a read took on this thread instead of parsing.
-    pub(crate) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+pub(crate) type Counts = std::sync::LazyLock<Mutex<std::collections::HashMap<PathBuf, usize>>>;
+
+/// How many times [`scan_text`] parsed each file, for the tests that count the parses a
+/// write makes ([`counted_of`]).
+#[cfg(test)]
+pub(crate) static PARSES: Counts = std::sync::LazyLock::new(Default::default);
+
+/// How many times a read took a parse made before instead of parsing the file.
+#[cfg(test)]
+pub(crate) static TAKEN: Counts = std::sync::LazyLock::new(Default::default);
+
+#[cfg(test)]
+fn counted(counts: &Counts, path: &Path) {
+    *counts
+        .lock()
+        .unwrap()
+        .entry(path.to_path_buf())
+        .or_insert(0) += 1;
+}
+
+/// The count `counts` holds of the file `rel` of the project at `root`.
+#[cfg(test)]
+pub(crate) fn counted_of(counts: &Counts, root: &Path, rel: &str) -> usize {
+    (counts.lock().unwrap().get(&root.join(rel)).copied()).unwrap_or(0)
 }
 
 /// The extensions of the file types the model scans, as `.md`.
@@ -1069,7 +1089,7 @@ impl Found {
                     .map(|h| h.scan);
                 #[cfg(test)]
                 if handed.is_some() {
-                    TAKEN.with(|n| n.set(n.get() + 1));
+                    counted(&TAKEN, &model.root.join(&rel));
                 }
                 if let Some(fs) = handed.or_else(|| scan_text(model, path, &rel, &text)) {
                     if let (Some(started), Some(stamp)) = (self.keep, stamp) {

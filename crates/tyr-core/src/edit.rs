@@ -4681,18 +4681,19 @@ pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Res
         (None, false) => return Ok(false),
     }
     // With a line width, the tag is laid out again: wrapped when it grew too long, back on
-    // one line when it fits again.
+    // one line when it fits again. Laid out from the check's parse, which is parsed again
+    // only when the layout changed the text.
+    let mut check = Doc::from_text(model, path, out.clone())?;
     if let Some(width) = doc.line_width {
-        let grown = Doc::from_text(model, path, out.clone())?;
-        let raw = grown.item(id)?;
-        if let Some((r, t)) = grown
+        let raw = check.item(id)?;
+        if let Some((r, t)) = check
             .lines()
-            .layout_edit(raw.open.clone(), width, grown.nl, true)
+            .layout_edit(raw.open.clone(), width, check.nl, true)
         {
             out.replace_range(r, &t);
+            check = Doc::from_text(model, path, out.clone())?;
         }
     }
-    let check = Doc::from_text(model, path, out.clone())?;
     let back = check.item(id)?;
     if (back.attr("obsolete").map(str::trim) == Some("true")) != obsolete
         || check.parsed.items.len() != doc.parsed.items.len()
@@ -5164,17 +5165,17 @@ pub fn set_field(
         }
     }
     // With a line width, a changed open tag is laid out again, as `obsolete` does.
+    let mut check = Doc::from_text(model, path, out.clone())?;
     if tag_changed && let Some(width) = doc.line_width {
-        let grown = Doc::from_text(model, path, out.clone())?;
-        let raw = grown.item(id)?;
-        if let Some((r, t)) = grown
+        let raw = check.item(id)?;
+        if let Some((r, t)) = check
             .lines()
-            .layout_edit(raw.open.clone(), width, grown.nl, true)
+            .layout_edit(raw.open.clone(), width, check.nl, true)
         {
             out.replace_range(r, &t);
+            check = Doc::from_text(model, path, out.clone())?;
         }
     }
-    let check = Doc::from_text(model, path, out.clone())?;
     let back = check.item(id)?;
     let now = back.attr(name).map(str::to_string).or_else(|| {
         back.fields
@@ -7068,6 +7069,48 @@ B text.
                 "{file} {short}"
             );
         }
+    }
+
+    /// <tyr-item id="164f2043-0acc-43c8-87c8-2de69f9ce6c2" type="unittest">
+    /// With a line width, a field set and `obsolete` lay the open tag out from the parse
+    /// that checks the text: after loading the file they parse it once when the layout
+    /// stays, and twice when the tag is wrapped or put back on one line, which is written
+    /// as laid out.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_tag_is_laid_out_from_its_check() {
+        let d = tempfile::tempdir().unwrap();
+        let m = width_model(d.path(), "");
+        let p = d.path().join("reqs.md");
+        std::fs::write(&p, "").unwrap();
+        insert_item(&m, &Placement::Append(p.clone()), &wide_item(A)).unwrap();
+        let parses = || crate::scan::counted_of(&crate::scan::PARSES, d.path(), "reqs.md");
+        // Each step loads the file (a parse), then parses what it writes.
+        let steps: [(&dyn Fn() -> bool, usize); 5] = [
+            (
+                &|| set_field(&m, &p, A, "status", Some("draft"), false).unwrap(),
+                2,
+            ),
+            (&|| set_field(&m, &p, A, "owner", None, false).unwrap(), 2),
+            // It fits on one line now.
+            (&|| set_field(&m, &p, A, "asil", None, false).unwrap(), 3),
+            (&|| set_obsolete(&m, &p, A, true).unwrap(), 3),
+            (&|| set_obsolete(&m, &p, A, false).unwrap(), 3),
+        ];
+        for (n, (step, want)) in steps.iter().enumerate() {
+            drop_handed();
+            let before = parses();
+            assert!(step(), "step {n}");
+            assert_eq!(parses() - before, *want, "step {n}");
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            text.contains(&format!(
+                "<tyr-item id=\"{A}\" type=\"req\" status=\"draft\">"
+            )),
+            "{text}"
+        );
     }
 
     /// <tyr-item id="9b7d88ec-7877-4f04-b933-086dacf21bf9" type="unittest">

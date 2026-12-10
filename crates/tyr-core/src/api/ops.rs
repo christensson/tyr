@@ -1420,24 +1420,26 @@ mod tests {
                 ws = ws.watched();
             }
             let mut disk = DiskState::walk(ws.snapshot());
+            let count = |counts| crate::scan::counted_of(counts, d.path(), sw);
             for (name, args) in &writes {
-                crate::scan::PARSES.with(|n| n.borrow_mut().clear());
-                crate::scan::TAKEN.with(|n| n.set(0));
+                let (parses, taken) = (count(&crate::scan::PARSES), count(&crate::scan::TAKEN));
                 if watched {
                     let (r, after) = find(name).unwrap().run_from(&mut ws, args.clone(), &disk);
                     r.unwrap();
                     disk = after;
                 } else {
                     find(name).unwrap().run(&mut ws, args.clone()).unwrap();
-                    // The scan inside the write lock reads on threads of its own, not
-                    // counted. (A watched one reads a file just written again there.)
-                    let parses = crate::scan::PARSES.with(|n| n.borrow().get(sw).copied());
-                    let most = if *name == "move" { 3 } else { 2 };
-                    assert!(parses <= Some(most), "{name} {args}: {parses:?} parses");
+                    // With the scan inside the write lock. (A watched one reads a file
+                    // just written again there.)
+                    let parses = count(&crate::scan::PARSES) - parses;
+                    let most = if *name == "move" { 4 } else { 3 };
+                    assert!(parses <= most, "{name} {args}: {parses} parses");
                 }
                 // The read after the write took the edit's parse.
-                let taken = crate::scan::TAKEN.with(|n| n.get());
-                assert!(taken > 0, "{name} {args} watched {watched}: no parse taken");
+                assert!(
+                    count(&crate::scan::TAKEN) > taken,
+                    "{name} {args} watched {watched}: no parse taken"
+                );
                 let fresh = &mut Workspace::open(d.path(), Access::ReadWrite).unwrap();
                 assert_eq!(
                     shown(&mut ws),
