@@ -131,6 +131,8 @@ impl TyrServer {
         let mut tools: Vec<Tool> = ops::operations()
             .into_iter()
             .filter(|o| self.access == Access::ReadWrite || o.kind == Kind::Read)
+            // The user's own state: not offered (yet).
+            .filter(|o| !o.personal())
             .map(|o| {
                 // A hint is left out where MCP's default says it (not read-only, not
                 // idempotent): `tools/list` is read at the start of every session.
@@ -329,6 +331,7 @@ type Served = (String, bool, PathBuf, Option<tyr_core::api::Home>);
 fn find(name: &str) -> tyr_core::Result<ops::Operation> {
     name.strip_prefix(PREFIX)
         .and_then(|n| ops::find(n).ok())
+        .filter(|o| !o.personal())
         .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))
 }
 
@@ -553,6 +556,9 @@ fn text(out: &Output) -> String {
         Output::EditDoc(r) => r.text(&s),
         Output::Delete(r) => r.text(&s),
         Output::Move(r) => r.text(&s),
+        Output::Pins(r) => r.text(&s),
+        Output::Pin(r) => crate::render::pin_text(r, &s, false),
+        Output::Unpin(r) => crate::render::pin_text(r, &s, true),
     }
 }
 

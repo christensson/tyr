@@ -787,6 +787,14 @@ entry starts with the command's summary from the help.
 | `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--write-externals] [--mcp [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](#web-ui). |
 | `tyr point [ITEM] [--file PATH [--line N]] [--perspective NAME] [--targets JSON] [--message TEXT] [--project ID] [--status REQUEST] [--withdraw REQUEST]` | Point the user at places to look at, in every open UI (the web UI and the terminal UI started as `tyr tui --mcp`), with a message in Markdown: for an assistant showing what it did. `--targets` lists several places in order, of the kinds item, document, perspective, link (one to review), change (an item's diff) and problems (`tyr point --help` lists them). The user goes through them, keeps them for later or dismisses them, in any of the UIs: an answer in one counts in all; nothing moves without them. `--status` tells later what the user did with a request, `--withdraw` takes it back from every UI. The MCP tool is `tyr_point`. |
 
+**Your pinned items (not the project's)**
+
+| Command | Does |
+|---|---|
+| `tyr pins` | List the items you pinned in this project: numbered in your order, with key, type, title and place as `tyr list` shows them, and a count; a pin no longer in the project says so, with the `tyr unpin` command that takes it off. The MCP tool is `tyr_pins`. See [Pinned items](#pinned-items). |
+| `tyr pin ITEM… [--at N]` | Pin items to your list in every UI: an id, key, `PROJECT:KEY` or a document's path. New pins go last, or at `--at N` (1 the first), which also moves one already pinned. Changes no project file; works on a read-only project too. |
+| `tyr unpin ITEM…\|--all` | Take items off your pinned list: by what names them, a pin no longer in the project by the key it had, or every one with `--all`. |
+
 **Check**
 
 | Command | Does |
@@ -1194,6 +1202,28 @@ window manager takes for itself.
 In a list of choices (search, pickers, the base of Impact) type to filter; `↑` `↓` or
 `Ctrl+P` `Ctrl+N` select, `Enter` takes it, `Esc` cancels, `Ctrl+W` deletes a word and
 `Ctrl+U` the whole input.
+
+## Pinned items
+
+Pin the items and documents you work on, and every front end keeps them at hand: the
+terminal UI and the web UI show them at the top (`p` pins or unpins the focused item, `'`
+goes to one), `tyr pins` lists them. The list is yours, in the order you choose: it is kept
+in your state directory, one file per project root, not in the project, so pinning
+changes no project file, needs no write lock and works on a read-only project too. A pin
+keeps the item's id, and the key and title it last had: a pin whose item was deleted stays
+until you unpin it, named by that key. Items of external projects and documents can be
+pinned too.
+
+Where they are kept: `$TYR_STATE_DIR` when set; else `$XDG_STATE_HOME/tyr` or
+`~/.local/state/tyr` on Linux, `~/Library/Application Support/tyr` on macOS, and
+`%LOCALAPPDATA%\tyr-state` on Windows; in it `pins/KEY.json`, KEY a hash of the project's
+root (`tyr pins --format json` names the file). The same project reached by another path
+(a link, another case of its letters on macOS and Windows) is the same file; a project
+moved to another directory starts with no pins. Every UI open on the project shows a pin
+made in another within 2 s.
+
+An assistant reads your pins (`tyr_pins`) but does not pin: it shows you places with
+`tyr point`, and you pin what you want to keep.
 
 ## Version control
 
@@ -1677,6 +1707,7 @@ UI's editor does not have this problem: it refuses a save over a change made mea
 | `TYR_CONFIG` | Your configuration file, instead of the usual place ([Your configuration](#your-configuration-tyr-configyml)). |
 | `TYR_PROJECTS` | Where external projects are, for the session: `ID=PATH` entries ([Several projects](#several-projects)). |
 | `TYR_RUNTIME_DIR` | The runtime directory: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
+| `TYR_STATE_DIR` | Your state directory, where your [pinned items](#pinned-items) are kept, instead of the platform's. |
 | `TYR_LOCK_WAIT` | How long a writer waits for the write lock, in seconds, before it gives up as `busy`. |
 | `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |
 | `TYR_MCP_TOKEN` | The bearer token of MCP over HTTP when `--token` is not given. |

@@ -26,6 +26,7 @@ impl Client {
     fn start_with(dir: &std::path::Path, flags: &[&str]) -> Client {
         let mut cmd = Command::new(EXE);
         cmd.arg("-C").arg(dir).arg("mcp").args(flags);
+        cmd.env("TYR_STATE_DIR", common::state_dir());
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -153,6 +154,8 @@ fn read_write_server() {
         .unwrap()
         .iter()
         .map(|o| format!("tyr_{}", o["name"].as_str().unwrap()))
+        // The user's own pinned items: not offered.
+        .filter(|n| !["tyr_pins", "tyr_pin", "tyr_unpin"].contains(&n.as_str()))
         .collect();
     assert_eq!(operation_tools(c.tools()), ops);
 

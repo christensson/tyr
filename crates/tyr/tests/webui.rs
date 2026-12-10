@@ -46,6 +46,7 @@ fn start_with(
         .env("NO_COLOR", "1")
         .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
         .env("TYR_RUNTIME_DIR", runtime.join("tyr"))
+        .env("TYR_STATE_DIR", common::state_dir())
         .env_remove("TYR_MCP_TOKEN")
         .env_remove("TYR_PROJECTS")
         .stdout(Stdio::piped())

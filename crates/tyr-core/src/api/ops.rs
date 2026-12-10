@@ -256,7 +256,7 @@ impl Operation {
         args: Value,
     ) -> Result<Output> {
         self.allowed(access)?;
-        let lock = if self.kind == Kind::Read {
+        let lock = if self.kind == Kind::Read || self.personal() {
             None
         } else {
             let root = crate::model::Model::find_plain(dir)
@@ -287,10 +287,22 @@ impl Operation {
         matches!(self.run, Runner::Project(_))
     }
 
-    /// Whether this call may write: a write operation, unless its arguments only read
-    /// (`review` with `list`, or without `items`). A call that only reads runs without the
+    /// Whether the operation changes only the user's own state, not the project: the
+    /// pinned items (ADR 0032). It runs without the project's write lock, on a read-only
+    /// workspace too, and never reads the project again after; `pin` and `unpin` are the
+    /// user's, so the MCP server does not offer them.
+    pub fn personal(&self) -> bool {
+        super::pins::PERSONAL.contains(&self.name)
+    }
+
+    /// Whether this call may write the project: a write operation, unless its arguments
+    /// only read (`review` with `list`, or without `items`), or it is
+    /// [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others.
     pub fn writes(&self, args: &Value) -> bool {
+        if self.personal() {
+            return false;
+        }
         let lists = self.name == "review"
             && (args.get("list").and_then(Value::as_bool) == Some(true)
                 || args
@@ -301,7 +313,7 @@ impl Operation {
     }
 
     fn allowed(&self, access: Access) -> Result<()> {
-        if self.kind != Kind::Read && access == Access::ReadOnly {
+        if self.kind != Kind::Read && !self.personal() && access == Access::ReadOnly {
             bail!(
                 ReadOnly,
                 "'{}' changes files, but the workspace is read-only",
@@ -338,6 +350,9 @@ pub enum Output {
     EditDoc(EditDocResult),
     Delete(DeleteResult),
     Move(super::moving::MoveResult),
+    Pins(super::pins::PinsResult),
+    Pin(super::pins::PinResult),
+    Unpin(super::pins::PinResult),
 }
 
 impl Output {
@@ -367,6 +382,8 @@ impl Output {
             Output::EditDoc(r) => j(r),
             Output::Delete(r) => j(r),
             Output::Move(r) => j(r),
+            Output::Pins(r) => j(r),
+            Output::Pin(r) | Output::Unpin(r) => j(r),
         }
     }
 }
@@ -403,7 +420,9 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
 
 /// All operations, in a stable order.
 pub fn operations() -> Vec<Operation> {
-    use super::{check, coverage, create, history, info, link, list, obsolete, projects, review};
+    use super::{
+        check, coverage, create, history, info, link, list, obsolete, pins, projects, review,
+    };
     vec![
         Operation {
             name: "init",
@@ -663,6 +682,33 @@ pub fn operations() -> Vec<Operation> {
             run: Runner::Project(|ws, a| Ok(Output::Review(review::run(ws, &args(a)?)?))),
         },
         Operation {
+            name: "pins",
+            title: "Pinned items",
+            description: "The items and documents the user pinned in this project, in their order: their own list, kept outside the project and shown at the top of the terminal and web UIs. `gone`: no longer in the project; `unavailable`: its project is not available now. Pinning is the user's: to suggest items, point at them with `point`.",
+            kind: Kind::Read,
+            args_schema: schema::<pins::PinsArgs>,
+            result_schema: schema::<pins::PinsResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Pins(pins::pins(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "pin",
+            title: "Pin items",
+            description: "Pin items or documents to the user's list in every UI: new ones last, or at `at` (1 the first), moving one already pinned. The list is the user's, kept in their state directory, not in the project; it changes no project file and works on a read-only project too. Not offered over MCP: an assistant points at items with `point`.",
+            kind: Kind::Write,
+            args_schema: schema::<pins::PinArgs>,
+            result_schema: schema::<pins::PinResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Pin(pins::pin(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "unpin",
+            title: "Unpin items",
+            description: "Take items off the user's pinned list, or all of them with `all`; a pin no longer in the project by the key it had. Not offered over MCP.",
+            kind: Kind::Write,
+            args_schema: schema::<pins::UnpinArgs>,
+            result_schema: schema::<pins::PinResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Unpin(pins::unpin(ws, &args(a)?)?))),
+        },
+        Operation {
             name: "assign_ids",
             title: "Assign ids",
             description: "Fix what tyr writes, then check: ids for new items, links and references written by key, tags in the model's style, stale references, lists and tables. `paths` limits it, such as to the file just edited.",
@@ -783,7 +829,8 @@ mod tests {
     /// <tyr-item id="e30abc6d-2d76-4dc1-8e2b-bd2758db39a9" type="unittest">
     /// A read-only workspace refuses every write operation of the registry and every
     /// writing library function, and leaves the files untouched; `review` with `list`, or
-    /// without items, only reads and runs.
+    /// without items, only reads and runs, and `pin` and `unpin`, which change the user's
+    /// pins and no project file, are not refused.
     /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -810,6 +857,10 @@ mod tests {
                     "{}",
                     o.name
                 );
+            } else if o.personal() {
+                // The user's own pins, not the project's files: not refused.
+                let kind = r.err().map(|e| e.kind);
+                assert!(kind != Some(ErrorKind::ReadOnly), "{}", o.name);
             } else if o.kind == Kind::Read {
                 assert!(r.is_ok(), "{}: {:?}", o.name, r.err());
             } else {
@@ -958,7 +1009,7 @@ mod tests {
     fn a_partial_write_refresh_is_a_full_scan() {
         use crate::disk::tests::{brake, contents};
         let writes = writes();
-        for o in operations().iter().filter(|o| o.kind != Kind::Read) {
+        for o in (operations().iter()).filter(|o| o.kind != Kind::Read && !o.personal()) {
             let covered = writes.iter().any(|w| w.0 == o.name);
             assert!(covered, "no write of {}", o.name);
         }

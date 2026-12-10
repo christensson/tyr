@@ -43,6 +43,10 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Find and read",
         &["list", "show", "doc", "trace", "tui", "webui", "point"],
     ),
+    (
+        "Your pinned items (not the project's)",
+        &["pins", "pin", "unpin"],
+    ),
     ("Check", &["check", "coverage"]),
     (
         "Change",
@@ -515,6 +519,34 @@ pub enum Command {
     /// without the user, and nothing waits for them: `--status` tells later what they did.
     #[command(after_help = point_help())]
     Point(PointCli),
+
+    /// List the items you pinned in this project.
+    ///
+    /// Pinned items are your own short list, in your order, that the terminal UI and the
+    /// web UI show at the top (`p` pins the focused item there, `'` goes to one). They
+    /// are kept in your state directory, one list per project root, not in the project:
+    /// pinning changes no project file. A pin no longer in the project stays until you
+    /// unpin it, shown by the key it had. An assistant reads them (MCP `tyr_pins`) and
+    /// points at items with `tyr point`; it does not pin.
+    #[command(after_help = PINS_HELP)]
+    Pins(PinsCli),
+
+    /// Pin items to your list in every UI.
+    ///
+    /// New pins go last, or at --at N (1 the first), which also moves an item already
+    /// pinned; pinning one already pinned otherwise leaves it where it is. ITEM is an id,
+    /// unique id prefix, key, PROJECT:KEY for an external project's item, or a document's
+    /// path. The list is yours, in your state directory, not in the project: it works on a
+    /// read-only project too.
+    #[command(after_help = PINS_HELP)]
+    Pin(PinCli),
+
+    /// Take items off your pinned list.
+    ///
+    /// ITEM as for `tyr pin`; a pin no longer in the project by the key it had. --all
+    /// takes every pin off.
+    #[command(after_help = PINS_HELP)]
+    Unpin(UnpinCli),
 
     /// Print the guide for AI assistants working with tyr.
     ///
@@ -1149,6 +1181,41 @@ pub struct McpCli {
     /// project in your runtime directory, so client settings survive restarts).
     #[arg(long, value_name = "TOKEN", requires = "port")]
     pub token: Option<String>,
+}
+
+const PINS_HELP: &str = "\
+Examples:
+  tyr pin SW-BRK-1 SW-BRK-2          pin two items, last in the list
+  tyr pin requirements/overview.md   pin a document
+  tyr pin SW-BRK-2 --at 1            move it to the top
+  tyr pins                           list them, numbered
+  tyr unpin SW-BRK-1                 take one off (tyr unpin --all: every one)
+
+Where: $TYR_STATE_DIR, else $XDG_STATE_HOME/tyr or ~/.local/state/tyr (Linux),
+~/Library/Application Support/tyr (macOS), %LOCALAPPDATA%\\tyr-state (Windows);
+a file per project root under pins/. `tyr pins` names it.";
+
+#[derive(Args, Debug)]
+pub struct PinsCli {}
+
+#[derive(Args, Debug)]
+pub struct PinCli {
+    /// Items to pin: id, unique id prefix, key, PROJECT:KEY, or a document's path.
+    #[arg(value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub items: Vec<String>,
+    /// Put them at this place in the list, 1 the first (moving one already pinned).
+    #[arg(long, value_name = "N")]
+    pub at: Option<usize>,
+}
+
+#[derive(Args, Debug)]
+pub struct UnpinCli {
+    /// Items to unpin, as for `tyr pin`.
+    #[arg(value_name = "ITEM", conflicts_with = "all", add = ArgValueCompleter::new(complete::items))]
+    pub items: Vec<String>,
+    /// Unpin every item.
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Args, Debug)]

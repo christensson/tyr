@@ -26,7 +26,8 @@ mod webui;
 use crate::cli::{
     CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
     EditCli, Format, ImpactCli, InfoCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, MoveCli,
-    ObsoleteCli, ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli, TuiCli, UnlinkCli,
+    ObsoleteCli, PinCli, PinsCli, ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli,
+    TuiCli, UnlinkCli, UnpinCli,
 };
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
@@ -1703,6 +1704,18 @@ fn run_project(
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Pins(PinsCli {}) => {
+            let r = api::pins::pins(ws, &api::pins::PinsArgs {})?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Pin(PinCli { items, at }) => {
+            let r = api::pins::pin(ws, &api::pins::PinArgs { items, at })?;
+            emit(f, &r, |s| crate::render::pin_text(&r, s, false))?;
+        }
+        Command::Unpin(UnpinCli { items, all }) => {
+            let r = api::pins::unpin(ws, &api::pins::UnpinArgs { items, all })?;
+            emit(f, &r, |s| crate::render::pin_text(&r, s, true))?;
         }
         Command::Obsolete(ObsoleteCli {
             item,

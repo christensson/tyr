@@ -1377,7 +1377,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 25);
+    assert_eq!(ops.len(), 28);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -4325,6 +4325,7 @@ fn top_level_help() {
     let headings = [
         "Start:",
         "Find and read:",
+        "Your pinned items (not the project's):",
         "Check:",
         "Change:",
         "History (needs vcs: git in the model):",
@@ -4386,7 +4387,7 @@ fn readme_follows_help() {
                 .push((name.to_string(), summary.trim().to_string()));
         }
     }
-    assert_eq!(groups.len(), 7, "{body}");
+    assert_eq!(groups.len(), 8, "{body}");
     let mut at = 0;
     for (heading, commands) in &groups {
         let label = format!("\n**{heading}**\n");
@@ -4402,7 +4403,11 @@ fn readme_follows_help() {
             }
             let row = table
                 .lines()
-                .find(|l| l.starts_with(&format!("| `tyr {name}")))
+                .find(|l| {
+                    // `tyr pin` is not `tyr pins`.
+                    let rest = l.strip_prefix(&format!("| `tyr {name}"));
+                    rest.is_some_and(|r| r.starts_with([' ', '`']))
+                })
                 .unwrap_or_else(|| panic!("README: `tyr {name}` not under {heading}"));
             // The command cell ends with "` | "; the rest is what it does.
             let does = row.split_once("` | ").unwrap().1;
@@ -12417,4 +12422,87 @@ fn show_renders_autolinks() {
     let md = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
     let r = tyr(&md, &["show", "MD-19", "--rendered", "--color", "always"]);
     assert_eq!(r.stdout.matches(&link(42)).count(), 1, "{}", r.stdout);
+}
+
+/// <tyr-item id="26c13d17-daeb-4c04-8892-1aa529cf3378" type="integrationtest">
+/// `tyr pin` pins items and a document in the order given, `--at` moves one, `tyr pins`
+/// lists them numbered with their count, in text and JSON, from a file in the tests' state
+/// directory, never the user's; an unknown item is refused as not found, naming no item
+/// with the `tyr pins` hint; `tyr unpin` and `--all` take them off; six processes
+/// pinning at once lose none, and no project file changes.
+/// <tyr-link type="verifies" target="275e4621-0bc4-4c94-96b6-2d4a2316acee"></tyr-link>
+/// </tyr-item>
+#[test]
+fn pin_and_unpin_items() {
+    let e = example();
+    let d = e.path();
+    let before = read(d, "requirements/software/brake-sw.md");
+    let r = tyr(
+        d,
+        &["pin", "SW-BRK-2", "SYS-BRK-1", "requirements/overview.md"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .starts_with("pinned: SW-BRK-2, SYS-BRK-1, requirements/overview.md\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d, &["pin", "SYS-BRK-1", "--at", "1"]);
+    assert!(r.stdout.contains("\n1  SYS-BRK-1"), "{}", r.stdout);
+    let r = tyr(d, &["pins"]);
+    let rows: Vec<&str> = r.stdout.lines().collect();
+    assert!(rows[0].starts_with("1  SYS-BRK-1 "), "{}", r.stdout);
+    assert!(rows[1].starts_with("2  SW-BRK-2 "), "{}", r.stdout);
+    assert!(rows[2].contains("tyr-doc"), "{}", r.stdout);
+    assert_eq!(rows[3], "3 pinned (yours, not in the project)");
+    let j = tyr(d, &["pins", "--format", "json"]).json();
+    assert_eq!(j["pins"][1]["key"], "SW-BRK-2");
+    assert_eq!(j["pins"][2]["doc"], true);
+    let file = j["file"].as_str().unwrap();
+    assert!(
+        std::path::Path::new(file).starts_with(state_dir()),
+        "{file} is not in the tests' state directory"
+    );
+    let r = tyr(d, &["pin", "SW-NOPE-1"]);
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("SW-NOPE-1"), "{}", r.stderr);
+    let r = tyr(d, &["pin", "--format", "json"]);
+    assert!(r.stderr.contains("`tyr pins`"), "{}", r.stderr);
+    let r = tyr(d, &["unpin", "SW-BRK-2"]);
+    assert!(r.stdout.starts_with("unpinned: SW-BRK-2\n"), "{}", r.stdout);
+    // Processes at once: each pin is kept.
+    let children: Vec<_> = [
+        "SW-BRK-1",
+        "SW-BRK-2",
+        "SYS-BRK-2",
+        "CUS-BRK-1",
+        "CUS-BRK-2",
+        "CUS-BRK-3",
+    ]
+    .iter()
+    .map(|k| {
+        std::process::Command::new(EXE)
+            .args(["pin", k])
+            .current_dir(d)
+            .env("TYR_STATE_DIR", state_dir())
+            .env("TYR_CONFIG", d.join(".no-user-config/tyr-config.yml"))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    })
+    .collect();
+    for mut c in children {
+        assert!(c.wait().unwrap().success());
+    }
+    let j = tyr(d, &["pins", "--format", "json"]).json();
+    assert_eq!(j["pins"].as_array().unwrap().len(), 8, "{j}");
+    let r = tyr(d, &["unpin", "--all"]);
+    assert!(
+        r.stdout
+            .ends_with("no pinned items: `tyr pin ITEM` pins one\n"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(read(d, "requirements/software/brake-sw.md"), before);
 }

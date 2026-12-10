@@ -119,6 +119,12 @@ impl Run {
     }
 }
 
+/// The state directory every tyr a test starts uses (pinned items): under the build's
+/// target directory, never the user's own.
+pub fn state_dir() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("tyr-state")
+}
+
 pub fn tyr(dir: &Path, args: &[&str]) -> Run {
     tyr_env(dir, args, &[])
 }
@@ -133,6 +139,7 @@ pub fn tyr_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
         .env_remove("COMPLETE")
         .env_remove("TYR_PROJECTS")
         .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .env("TYR_STATE_DIR", state_dir())
         .envs(env.iter().copied())
         .output()
         .unwrap();
@@ -153,6 +160,7 @@ pub fn tyr_stdin(dir: &Path, args: &[&str], input: &str) -> Run {
         .env_remove("COMPLETE")
         .env_remove("TYR_PROJECTS")
         .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .env("TYR_STATE_DIR", state_dir())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -180,6 +188,7 @@ pub fn complete(dir: &Path, words: &[&str]) -> Vec<String> {
         .args(words)
         .current_dir(dir)
         .env("COMPLETE", "bash")
+        .env("TYR_STATE_DIR", state_dir())
         .env("_CLAP_IFS", "\n")
         .env("_CLAP_COMPLETE_INDEX", (words.len() - 1).to_string())
         .output()
