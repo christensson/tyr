@@ -146,6 +146,18 @@ pub enum ProjectsAction {
     max_term_width = 100
 )]
 pub struct Cli {
+    // The options of every command, in a struct of their own: their builder's frame is
+    // gone before the subcommands' is entered, which a debug build needs to stay within
+    // the stack `command_line_fits_a_small_stack` allows.
+    #[command(flatten)]
+    pub global: GlobalArgs,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Args, Debug)]
+pub struct GlobalArgs {
     /// Run as if tyr was started in DIR. A relative path argument not found there is
     /// looked up in the directory tyr was started in, and a new file goes under the first
     /// of the two where its folder exists in the project.
@@ -177,9 +189,6 @@ pub struct Cli {
     /// When to use colours.
     #[arg(long, value_enum, global = true, default_value_t = ColorArg::Auto)]
     pub color: ColorArg,
-
-    #[command(subcommand)]
-    pub command: Command,
 }
 
 impl Cli {

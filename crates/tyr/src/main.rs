@@ -201,7 +201,7 @@ fn tyr_main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) => e.exit(),
     };
-    anstream::ColorChoice::write_global(match cli.color {
+    anstream::ColorChoice::write_global(match cli.global.color {
         ColorArg::Auto => anstream::ColorChoice::Auto,
         ColorArg::Always => anstream::ColorChoice::Always,
         ColorArg::Never => anstream::ColorChoice::Never,
@@ -262,13 +262,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         _ => "cli",
     });
     let cwd = std::env::current_dir().context("cannot determine the current directory")?;
-    let dir = match &cli.dir {
+    let dir = match &cli.global.dir {
         Some(d) => cwd.join(d),
         None => cwd.clone(),
     };
     config::set_locations(config::build_locations(
-        &cli.project_path,
-        cli.no_externals,
+        &cli.global.project_path,
+        cli.global.no_externals,
     )?);
     // --project: run in that project, as if tyr had been started there (ADR 0013).
     let mut cli = cli;
@@ -276,7 +276,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     // this project writes into them.
     // An external project without `vcs:` reads its history through the opening one's.
     let mut home = None;
-    let dir = match cli.project.as_deref() {
+    let dir = match cli.global.project.as_deref() {
         None => dir,
         Some(p) if matches!(cli.command, Command::List(_)) => {
             if let Command::List(a) = &mut cli.command {
@@ -304,7 +304,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 .with_home(home.clone()),
         )
     };
-    let f = cli.format;
+    let f = cli.global.format;
     match cli.command {
         Command::Init(InitCli { force, id, index }) => init(&dir, f, force, id, index),
         Command::Projects(ProjectsCli {
@@ -393,7 +393,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "status": a.status, "withdraw": a.withdraw,
             });
             let (value, text) = crate::webui::point(&dir, args, from)?;
-            emit(cli.format, &value, |_| format!("{text}\n"))?;
+            emit(cli.global.format, &value, |_| format!("{text}\n"))?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "webui"))]
@@ -2288,11 +2288,16 @@ mod tests {
 
     /// <tyr-item id="ef634947-21c6-49ec-afbb-f0a76c8d2a4d" type="unittest">
     /// The command line is built and parsed within a 512 KB stack, half of what Windows gives
-    /// a main thread, in the debug build the tests use, where frames are largest.
+    /// a main thread, in the debug build the tests use, where frames are largest; within
+    /// 464 KB on Linux, whose frames are up to a tenth smaller than Windows', so that a
+    /// command line grown too deep fails here before it overflows on Windows.
     /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn command_line_fits_a_small_stack() {
+        // A stack overflow aborts all the tests, naming only the thread: named, it says
+        // which test overflowed.
+        let kb = if cfg!(target_os = "linux") { 464 } else { 512 };
         let parse = || {
             for args in [
                 &["tyr", "--help"][..],
@@ -2308,10 +2313,11 @@ mod tests {
             }
         };
         std::thread::Builder::new()
-            .stack_size(512 * 1024)
+            .name(format!("command line in {kb} KB"))
+            .stack_size(kb * 1024)
             .spawn(parse)
             .unwrap()
             .join()
-            .expect("the command line needs more than 512 KB of stack");
+            .unwrap_or_else(|_| panic!("the command line needs more than {kb} KB of stack"));
     }
 }
