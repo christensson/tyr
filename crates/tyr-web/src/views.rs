@@ -1520,6 +1520,27 @@ pub fn diff_shown(
     }
 }
 
+/// Whether a diff's part goes back to its top as what it shows goes from `was` to `now`:
+/// another row chosen, or none; not the first choice, nor the same row read again.
+pub fn back_to_top(was: Option<&Value>, now: Option<&Value>) -> bool {
+    was.is_some() && was != now
+}
+
+/// Scroll the part holding the diff `panel` (Log's and Impact's diff, Review's card) to
+/// its top when another row is chosen (`back_to_top`); a rescan keeps where it is. Not
+/// generic, unlike `diff_panel_with`: one copy in the app.
+fn top_on_another_row(args: Signal<Option<Value>>, panel: NodeRef<leptos::html::Div>) {
+    Effect::new(move |was: Option<Option<Value>>| {
+        let now = args.get();
+        if was.is_some_and(|w| back_to_top(w.as_ref(), now.as_ref()))
+            && let Some(part) = panel.get_untracked().and_then(|p| p.parent_element())
+        {
+            part.set_scroll_top(0);
+        }
+        now
+    });
+}
+
 /// A diff, with what `extra` adds for the arguments it was read with and its answer: in
 /// place of the diff when that has no change, after it otherwise. Read again when `args`,
 /// `keyed` (what the diff shows changed) or the history moves; while the arguments read
@@ -1572,6 +1593,7 @@ fn diff_panel_with(
             measure();
         }
     });
+    top_on_another_row(args, panel);
     // And again, once drawn, as a list's share or a pane beside the perspective moves it.
     Effect::new(move |_| {
         let _ = (
@@ -2755,6 +2777,31 @@ mod tests {
         );
         assert_eq!(diff_shown(Some(None), None, true), DiffShown::Comparing);
         assert_eq!(diff_shown(None, None, false), DiffShown::Comparing);
+    }
+
+    /// <tyr-item id="9a4e89cf-1a30-4cdd-9690-5b06d788bd0b" type="unittest">
+    /// A newly chosen row's diff is shown from its top, as is the place left when the
+    /// choice goes; the same row read again (a rescan) keeps the diff where it was, and
+    /// so does the first row chosen; one Effect does it for the Log, Impact and Review.
+    /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_row_shows_its_diff_from_the_top() {
+        let a = json!({"item": "a"});
+        let b = json!({"item": "b"});
+        let a_since = json!({"item": "a", "base": "v1"});
+        assert!(back_to_top(Some(&a), Some(&b)));
+        assert!(back_to_top(Some(&a), Some(&a_since)));
+        assert!(back_to_top(Some(&a), None));
+        assert!(!back_to_top(Some(&a), Some(&json!({"item": "a"}))));
+        assert!(!back_to_top(None, Some(&a)));
+        assert!(!back_to_top(None, None));
+        // In the one panel all three perspectives draw their diff in, on its own part.
+        let views = include_str!("views.rs");
+        let panel = views.find("fn diff_panel_with(").expect("the panel");
+        let body = &views[panel..panel + views[panel..].find("\n}\n").expect("its end")];
+        assert!(body.contains("top_on_another_row(args, panel);"));
+        assert!(views.contains("part.set_scroll_top(0);"));
     }
 
     /// <tyr-item id="dec51c42-cc0f-403d-812c-d055c220334e" type="unittest">
