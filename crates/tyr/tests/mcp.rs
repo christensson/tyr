@@ -4,7 +4,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 
 use common::*;
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ impl Client {
     }
 
     fn start_with(dir: &std::path::Path, flags: &[&str]) -> Client {
-        let mut cmd = Command::new(EXE);
+        let mut cmd = tyr_core::vcs::command_outside_repository(EXE);
         cmd.arg("-C").arg(dir).arg("mcp").args(flags);
         cmd.env("TYR_STATE_DIR", common::state_dir());
         let mut child = cmd
@@ -434,7 +434,7 @@ fn start_a_project_over_mcp() {
 
     // A read-only server could do nothing here: it does not start.
     let e = tempfile::tempdir().unwrap();
-    let out = Command::new(EXE)
+    let out = tyr_core::vcs::command_outside_repository(EXE)
         .arg("-C")
         .arg(e.path())
         .args(["mcp", "--readonly"])
@@ -665,7 +665,10 @@ fn guidance_for_an_assistant() {
         "{r}"
     );
     drop(c);
-    let out = Command::new(EXE).arg("guide").output().unwrap();
+    let out = tyr_core::vcs::command_outside_repository(EXE)
+        .arg("guide")
+        .output()
+        .unwrap();
     assert!(out.status.success());
     let guide = String::from_utf8(out.stdout).unwrap();
     assert!(
@@ -1574,7 +1577,7 @@ fn the_projects_text_is_not_renamed() {
 #[test]
 fn log_goes_on_over_mcp() {
     let git = |dir: &std::path::Path, args: &[&str]| -> bool {
-        Command::new("git")
+        tyr_core::vcs::command_outside_repository("git")
             .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
             .args([
                 "-c",
@@ -1667,7 +1670,7 @@ fn log_goes_on_over_mcp() {
 fn ends_cleanly_when_input_closes() {
     let d = example();
     for call in ["tyr_check", "tyr_info"] {
-        let mut child = Command::new(EXE)
+        let mut child = tyr_core::vcs::command_outside_repository(EXE)
             .arg("-C")
             .arg(d.path())
             .arg("mcp")

@@ -131,6 +131,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
 - Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
   both ways: with a `git init`ed copy and without `vcs:` (it must say why it is absent).
+- Never run the tests under `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported.
+  Tests spawn git and tyr through `tyr_core::vcs::command_outside_repository`, which clears
+  them; in-process tests then read that repository (`Git::command` keeps them) and fail.
 - A tag written in a code comment is parsed for real: put it in backticks.
 - Editing an example shifts line numbers that tests assert, and also counts (`info`,
   `doc`), the document margin (the widest key sets it) and what its query lists: a new

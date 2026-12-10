@@ -722,9 +722,9 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         assert_eq!(c[2].files[0].old, None);
     }
 
-    /// Run git in `dir` without the user's configuration.
+    /// Run git in `dir` without the user's configuration or git's environment.
     fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
+        let ok = crate::vcs::command_outside_repository("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args([
                 "-c",
@@ -748,7 +748,11 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// </tyr-item>
     #[test]
     fn repository_tells_shared_history() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }
@@ -783,7 +787,11 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// </tyr-item>
     #[test]
     fn contents_and_history_from_git() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }
@@ -857,7 +865,11 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// </tyr-item>
     #[test]
     fn show_one_commit() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }

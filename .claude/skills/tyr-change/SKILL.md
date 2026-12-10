@@ -59,6 +59,9 @@ the end of its output; all of it is in `target/verify/`.
 Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
 agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
 Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
+Never verify inside `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md
+Pitfalls): rebase first, then verify the result; spawn git or tyr in a test through
+`tyr_core::vcs::command_outside_repository`.
 For a write or a TUI change, try it on a copy, never on `examples/`:
 ```sh
 S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/

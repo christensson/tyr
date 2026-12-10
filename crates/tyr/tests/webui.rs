@@ -39,7 +39,7 @@ fn start_with(
     n: usize,
     env: &[(&str, &str)],
 ) -> Running {
-    let mut child = Command::new(EXE)
+    let mut child = tyr_core::vcs::command_outside_repository(EXE)
         .args(args)
         .envs(env.iter().copied())
         .current_dir(dir)

@@ -7,6 +7,7 @@
 //! of the trait and one more name in [`VcsKind`]. See `docs/adr/0007-optional-vcs-layer.md`.
 
 use std::path::Path;
+use std::process::Command;
 
 use crate::model::Model;
 use crate::{Result, bail};
@@ -252,9 +253,67 @@ pub fn detect(root: &Path) -> Option<VcsKind> {
         .then_some(VcsKind::Git)
 }
 
+/// git's environment variables that point it at another repository, work tree, index,
+/// object store or configuration: those `git rev-parse --local-env-vars` names, and
+/// `GIT_NAMESPACE` and `GIT_CEILING_DIRECTORIES`. tyr's own git calls keep them: a user
+/// or a hook (a pre-commit's `GIT_INDEX_FILE`) sets them on purpose, and tyr only reads.
+pub const REPOSITORY_ENV: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
+/// A command for `program` without [`REPOSITORY_ENV`], for tests: they run git (directly,
+/// or through the `tyr` program) in copies, which must never reach a repository that
+/// `GIT_DIR` names when the shell, a hook or a `git --git-dir … rebase --exec` exports it.
+pub fn command_outside_repository(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    for name in REPOSITORY_ENV {
+        c.env_remove(name);
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The test helper leaves out every variable git itself names as pointing at a
+    /// repository, so that a newer git's addition is noticed.
+    #[test]
+    fn tests_run_git_outside_any_repository() {
+        let c = command_outside_repository("git");
+        let removed: Vec<_> = c.get_envs().filter(|(_, v)| v.is_none()).collect();
+        assert_eq!(removed.len(), REPOSITORY_ENV.len());
+        let Ok(out) = command_outside_repository("git")
+            .args(["rev-parse", "--local-env-vars"])
+            .output()
+        else {
+            eprintln!("git is not installed: skipped");
+            return;
+        };
+        assert!(
+            out.status.success(),
+            "git rev-parse --local-env-vars failed"
+        );
+        for name in String::from_utf8_lossy(&out.stdout).lines() {
+            assert!(REPOSITORY_ENV.contains(&name), "{name} is not cleared");
+        }
+    }
 
     /// <tyr-item id="2fc72ad7-0105-46ee-9483-b09541bf777f" type="unittest">
     /// A hunk touches an item when its new lines overlap the item's lines, or when lines

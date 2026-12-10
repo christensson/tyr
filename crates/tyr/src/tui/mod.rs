@@ -1139,10 +1139,10 @@ mod tests {
         }
     }
 
-    /// Run git in `dir` without the user's or system's configuration; false when it fails
-    /// or git is missing.
+    /// Run git in `dir` without the user's or system's configuration or git's
+    /// environment (`GIT_DIR`, …); false when it fails or git is missing.
     fn git(dir: &Path, args: &[&str]) -> bool {
-        std::process::Command::new("git")
+        tyr_core::vcs::command_outside_repository("git")
             .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
             .args(["-c", "commit.gpgsign=false"])
             .args(args)

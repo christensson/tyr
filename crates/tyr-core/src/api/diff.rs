@@ -949,7 +949,6 @@ mod tests {
     use super::*;
     use crate::api::Access;
     use std::path::Path;
-    use std::process::Command;
 
     fn copy(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
@@ -964,9 +963,9 @@ mod tests {
         }
     }
 
-    /// Run git in `dir` without the user's configuration.
+    /// Run git in `dir` without the user's configuration or git's environment.
     fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
+        let ok = crate::vcs::command_outside_repository("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
@@ -1004,7 +1003,11 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn versions_of_items() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }
@@ -1372,7 +1375,11 @@ mod tests {
     #[test]
     fn log_with_diffs() {
         use crate::api::history::{LogArgs, log};
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }
@@ -1537,7 +1544,7 @@ mod tests {
 
     /// The commit id `rev` names in the repository at `dir`.
     fn rev_parse(dir: &Path, rev: &str) -> String {
-        let o = Command::new("git")
+        let o = crate::vcs::command_outside_repository("git")
             .args(["rev-parse", rev])
             .current_dir(dir)
             .output()
@@ -1557,7 +1564,11 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn external_item_in_its_own_repository() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }

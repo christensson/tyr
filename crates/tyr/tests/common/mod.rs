@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 pub const EXE: &str = env!("CARGO_BIN_EXE_tyr");
 
@@ -132,7 +132,7 @@ pub fn tyr(dir: &Path, args: &[&str]) -> Run {
 /// Run tyr with extra environment variables. The user's own configuration and project
 /// locations are kept out: `TYR_CONFIG` points into `dir` unless given.
 pub fn tyr_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
-    let out: Output = Command::new(EXE)
+    let out: Output = tyr_core::vcs::command_outside_repository(EXE)
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
@@ -153,7 +153,7 @@ pub fn tyr_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
 /// Run tyr with `input` on its standard input.
 pub fn tyr_stdin(dir: &Path, args: &[&str], input: &str) -> Run {
     use std::io::Write;
-    let mut child = Command::new(EXE)
+    let mut child = tyr_core::vcs::command_outside_repository(EXE)
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
@@ -183,7 +183,7 @@ pub fn tyr_stdin(dir: &Path, args: &[&str], input: &str) -> Run {
 /// Ask for completions the way the bash script does. `words` are the words on the command
 /// line; the last one is completed.
 pub fn complete(dir: &Path, words: &[&str]) -> Vec<String> {
-    let out = Command::new(EXE)
+    let out = tyr_core::vcs::command_outside_repository(EXE)
         .arg("--")
         .args(words)
         .current_dir(dir)

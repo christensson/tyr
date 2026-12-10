@@ -1949,7 +1949,7 @@ fn editor_from_user_config() {
     )
     .unwrap();
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(EXE)
+        let out = tyr_core::vcs::command_outside_repository(EXE)
             .args(args)
             .current_dir(d.path())
             .env("NO_COLOR", "1")
@@ -2024,7 +2024,7 @@ fn create_with_text() {
     assert!(!t.contains("When [trigger]"), "{t}");
 
     // The built-in template has one; `-` reads standard input.
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_tyr"))
+    let mut child = tyr_core::vcs::command_outside_repository(env!("CARGO_BIN_EXE_tyr"))
         .args(["create", "note", "--title", "Piped", "--text", "-"])
         .current_dir(p)
         .env("NO_COLOR", "1")
@@ -2126,10 +2126,10 @@ fn create_next_free_key() {
     assert_eq!(tyr(p, &["check"]).code, 0);
 }
 
-/// Run git in `dir` without the user's or system's configuration; false when it fails or
-/// git is missing.
+/// Run git in `dir` without the user's or system's configuration or git's environment
+/// (`GIT_DIR`, …); false when it fails or git is missing.
 fn git(dir: &std::path::Path, args: &[&str]) -> bool {
-    std::process::Command::new("git")
+    tyr_core::vcs::command_outside_repository("git")
         .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
         .args([
             "-c",
@@ -2147,7 +2147,7 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
 
 /// Run git as [`git`] does, with author and commit date `date`.
 fn git_at(dir: &std::path::Path, date: &str, args: &[&str]) -> bool {
-    std::process::Command::new("git")
+    tyr_core::vcs::command_outside_repository("git")
         .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
         .args([
             "-c",
@@ -2883,7 +2883,7 @@ fn tyr_within(
     env: &[(&str, &str)],
     secs: u64,
 ) -> Option<Run> {
-    let mut child = std::process::Command::new(EXE)
+    let mut child = tyr_core::vcs::command_outside_repository(EXE)
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
@@ -3026,7 +3026,7 @@ fn tui_stops_when_the_terminal_goes_away() {
         "trap '' HUP; stty cols 100 rows 30; echo $$ > '{}'; exec '{EXE}' tui",
         pid_file.display()
     );
-    let script = std::process::Command::new("script")
+    let script = tyr_core::vcs::command_outside_repository("script")
         .args(["-qfec", &command, "/dev/null"])
         .current_dir(p)
         .env("SHELL", "/bin/sh")
@@ -4786,7 +4786,7 @@ fn history_needs_version_control() {
         r.stderr
     );
     // git cannot be run at all.
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tyr"))
+    let out = tyr_core::vcs::command_outside_repository(env!("CARGO_BIN_EXE_tyr"))
         .arg("impact")
         .current_dir(p)
         .env("PATH", "")
@@ -8244,7 +8244,7 @@ fn runs_with_a_small_main_stack() {
     let d = example();
     let run = |args: &str, input: &str| {
         use std::io::Write;
-        let mut child = std::process::Command::new("sh")
+        let mut child = tyr_core::vcs::command_outside_repository("sh")
             .arg("-c")
             .arg(format!("ulimit -s 256 && exec \"$0\" {args}"))
             .arg(env!("CARGO_BIN_EXE_tyr"))
@@ -12129,7 +12129,7 @@ fn review_diff_of_an_external_in_another_repository() {
     std::fs::write(&f, text.replacen("150 ms", "120 ms", 1)).unwrap();
     assert!(git(&lib, &["commit", "-q", "-am", "Amend"]));
     let rev_parse = |dir: &std::path::Path, rev: &str| {
-        let o = std::process::Command::new("git")
+        let o = tyr_core::vcs::command_outside_repository("git")
             .args(["rev-parse", rev])
             .current_dir(dir)
             .output()
@@ -12220,7 +12220,7 @@ fn impact_base_with_an_external_in_another_repository() {
     };
 
     // HEAD~1 here is another commit there: not counted, with the reason.
-    let o = std::process::Command::new("git")
+    let o = tyr_core::vcs::command_outside_repository("git")
         .args(["rev-parse", "HEAD"])
         .current_dir(p)
         .output()
@@ -12268,7 +12268,7 @@ fn impact_base_with_an_external_in_another_repository() {
 /// 10 s; one still running then (waiting for the write lock) is stopped.
 #[cfg(unix)]
 fn creates_soon(dir: &std::path::Path, title: &str) -> bool {
-    let mut c = std::process::Command::new(EXE)
+    let mut c = tyr_core::vcs::command_outside_repository(EXE)
         .args(["create", "note", "notes.md", "--title", title])
         .current_dir(dir)
         .env("NO_COLOR", "1")
@@ -12305,7 +12305,7 @@ fn waiting_for_the_user_holds_no_lock() {
     let d = example();
     let p = d.path();
     // Standard input stays open until the second writer is done.
-    let mut first = std::process::Command::new(EXE)
+    let mut first = tyr_core::vcs::command_outside_repository(EXE)
         .args([
             "create", "note", "notes.md", "--title", "Typed", "--text", "-",
         ])
@@ -12347,7 +12347,7 @@ fn waiting_for_the_user_holds_no_lock() {
     let cfg = tmp.path().join("tyr-config.yml");
     let command = format!("editor:\n  command: ['{}', '{{file}}']\n", script.display());
     std::fs::write(&cfg, command).unwrap();
-    let mut first = std::process::Command::new(EXE)
+    let mut first = tyr_core::vcs::command_outside_repository(EXE)
         .args(["create", "note", "notes.md", "--title", "Edited", "--edit"])
         .current_dir(p)
         .env("NO_COLOR", "1")
@@ -12605,7 +12605,7 @@ fn pin_and_unpin_items() {
     ]
     .iter()
     .map(|k| {
-        std::process::Command::new(EXE)
+        tyr_core::vcs::command_outside_repository(EXE)
             .args(["pin", k])
             .current_dir(d)
             .env("TYR_STATE_DIR", state_dir())
