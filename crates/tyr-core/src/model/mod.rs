@@ -130,7 +130,7 @@ impl FileType {
 
     /// Markdown block rules apply, and with them the `tags` style.
     pub fn is_markdown(&self) -> bool {
-        self.layout().markdown
+        self.format.is_markdown()
     }
 }
 

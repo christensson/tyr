@@ -523,6 +523,7 @@ pub(crate) fn scan_text_views(
     #[cfg(test)]
     PARSES.with(|n| *n.borrow_mut().entry(rel.to_string()).or_insert(0) += 1);
     let views = ft.format.views(text);
+    let markdown = ft.is_markdown();
     let parsed = parse::parse(&views);
     let idx = LineIndex::new(text);
     let mut diagnostics: Vec<Diagnostic> = parsed
@@ -676,8 +677,7 @@ pub(crate) fn scan_text_views(
             title,
             terminated: raw.close.is_some(),
             // Only Markdown items have a tag style; check.rs compares it with the model.
-            tag_style: (ft.is_markdown() && raw.convertible(text))
-                .then(|| raw.written_style(text, &views)),
+            tag_style: (markdown && raw.convertible(text)).then(|| raw.written_style(text, &views)),
             short: String::new(),
             anchor: None,
             ref_targets: Vec::new(),
@@ -685,7 +685,7 @@ pub(crate) fn scan_text_views(
             hashed: Hashed::default(),
         });
     }
-    if ft.is_markdown() {
+    if markdown {
         crate::refs::set_anchors(&mut items, text, ft.anchors);
     }
     let (refs, mut lists, queries) =
@@ -884,11 +884,21 @@ pub(crate) fn scan_text_views(
         .map_or((1, 1), |d| idx.pos(text, d.span.start));
     // As for items: Markdown only, and only a tag that can be rewritten.
     let doc_style = (parsed.doc.as_ref())
-        .filter(|d| ft.is_markdown() && d.convertible(text))
+        .filter(|d| markdown && d.convertible(text))
         .map(|d| d.written_style(text, &views));
-    let doc_title = ft
-        .is_markdown()
-        .then(|| ft.format.title(&crate::refs::without_tags(text)))
+    let doc_title = markdown
+        .then(|| {
+            // The lines before the first tag's are the same without tags: a heading there is
+            // also the first heading of the text without tags, found without copying it.
+            let first = (text.find("<tyr-").into_iter())
+                .chain(text.find("</tyr-"))
+                .min();
+            let head = first.map_or(text, |f| {
+                &text[..text[..f].rfind('\n').map_or(0, |p| p + 1)]
+            });
+            crate::formats::markdown_heading(head)
+                .or_else(|| ft.format.title(&crate::refs::without_tags(text)))
+        })
         .flatten();
     let fs = FileScan {
         items,
@@ -1371,6 +1381,42 @@ mod tests {
             id(n),
             id(0)
         )
+    }
+
+    /// <tyr-item id="4f8d5cd6-97d0-4f80-a881-b2ece0ab27a9" type="unittest">
+    /// A Markdown document's title is its first heading, references left out, wherever tags
+    /// stand: before the first tag, after it, on the heading's line, in an item, as a setext
+    /// heading's text under a tag; without a heading, its first line.
+    /// <tyr-link type="verifies" target="caa36905-40d6-4f87-8f99-8dde42ceb3e5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_document_is_titled_by_its_first_heading() {
+        let item = format!(
+            "<tyr-item id=\"{}\" type=\"req\">\nText.\n</tyr-item>\n",
+            id(1)
+        );
+        let r = "<tyr-ref target=\"R-1\"/>";
+        for (text, title) in [
+            (
+                format!("# Top\r\n\r\nIntro.\r\n\r\n{item}\n# Later\n"),
+                "Top",
+            ),
+            (format!("Intro.\n\n{item}\n# After\n"), "After"),
+            (format!("Plan\n====\n\n{item}\n# After\n"), "Plan"),
+            (format!("Intro.\n\n# Plan {r} `x`\n\n{item}"), "Plan `x`"),
+            (
+                format!(
+                    "{item}\n<tyr-item id=\"{}\" type=\"req\">\n## In\n</tyr-item>\n",
+                    id(2)
+                ),
+                "In",
+            ),
+            (format!("{r}\nShown\n---\n\n{item}"), "Shown"),
+            (format!("Intro\n{r}\n---\n\n{item}"), "Intro"),
+            (format!("Words first.\n\n{item}"), "Words first."),
+        ] {
+            assert_eq!(scan(&text).doc_title.as_deref(), Some(title), "{text:?}");
+        }
     }
 
     /// <tyr-item id="20e8b74f-0a7d-4773-9acb-da378aad6b5b" type="unittest">

@@ -27,6 +27,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 pub use comment::{BlockComment, CommentFormat, CommentSpec, LineComment, StringRule};
+pub(crate) use markdown::markdown_heading;
 pub use markdown::{MarkdownFormat, is_tag_block_info, markdown_title, tag_block_fence};
 
 /// The two views of a file that the tag parser works on.
@@ -113,6 +114,11 @@ pub trait Format: Send + Sync + Debug {
     fn views(&self, text: &str) -> Views;
     /// How new tags are written.
     fn layout(&self) -> Layout;
+    /// Markdown block rules apply ([`Layout::markdown`]); asked per item, so a format whose
+    /// layout is dear to build says so without building it.
+    fn is_markdown(&self) -> bool {
+        self.layout().markdown
+    }
     /// The comment syntax, for formats that read items from comments.
     fn comments(&self) -> Option<&CommentSpec> {
         None
@@ -219,12 +225,15 @@ pub fn first_sentence_title(data: &str) -> Option<String> {
 fn sentence_end(s: &str) -> Option<usize> {
     const ABBREVIATIONS: [&str; 5] = ["e.g.", "i.e.", "etc.", "cf.", "vs."];
     s.char_indices().find_map(|(i, c)| {
+        // Only these end one; the word before them is looked at only then.
+        if !matches!(c, '.' | '?' | '!') {
+            return None;
+        }
         let end = i + c.len_utf8();
         let after = &s[end..];
         let word = s[..end].rsplit(char::is_whitespace).next().unwrap_or("");
         let word = word.trim_start_matches(['(', '"', '\'']).to_lowercase();
-        (matches!(c, '.' | '?' | '!')
-            && (after.is_empty() || after.starts_with(char::is_whitespace))
+        ((after.is_empty() || after.starts_with(char::is_whitespace))
             && !(c == '.' && ABBREVIATIONS.contains(&word.as_str())))
         .then_some(end)
     })

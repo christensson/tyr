@@ -275,7 +275,7 @@ fn known_attributes(name: TagName) -> Option<(&'static str, &'static [&'static s
 fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
     let b = s.as_bytes();
     let mut i = from;
-    while let Some(p) = s[i..].find("<") {
+    while let Some(p) = s[i..].find('<') {
         let start = i + p;
         let (closing, name_at) = if b.get(start + 1) == Some(&b'/') {
             (true, start + 2)

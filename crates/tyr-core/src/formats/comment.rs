@@ -189,6 +189,10 @@ impl Format for CommentFormat {
         super::markdown::markdown_heading(data).or_else(|| super::first_sentence_title(data))
     }
 
+    fn is_markdown(&self) -> bool {
+        false
+    }
+
     fn layout(&self) -> Layout {
         Layout {
             markdown: false,
