@@ -225,17 +225,20 @@ fn title_then_text(
     let path = it.path.clone();
     let saved = std::fs::read(&path)?;
     let first = match title {
-        Some(title) => Some(apply(
-            ws,
-            &SetArgs {
-                item: id.to_string(),
-                title: Some(title.to_string()),
-                ..Default::default()
-            },
-        )?),
+        Some(title) => Some(
+            apply(
+                ws,
+                &SetArgs {
+                    item: id.to_string(),
+                    title: Some(title.to_string()),
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| put_back(&path, &saved, "", e))?,
+        ),
         None => None,
     };
-    let it = ws.item(ws.resolve(id)?);
+    let it = ws.item(ws.resolve(id).map_err(|e| put_back(&path, &saved, "", e))?);
     let data = it.data.trim_matches(['\n', '\r']);
     let mut lines = data.lines();
     let mut head = lines.next().unwrap_or_default().to_string();
@@ -257,7 +260,8 @@ fn title_then_text(
     let second = match second {
         Ok(r) => r,
         Err(e) => {
-            crate::edit::write_atomic(&path, saved)?;
+            // The title, when written, is taken back with the rest.
+            let e = put_back(&path, &saved, "", e);
             ws.refresh_written()?;
             return Err(e);
         }
@@ -383,12 +387,20 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
         plan.push((name, Some(value)));
     }
     let path = model.root.join(key);
+    let saved = std::fs::read(&path)?;
     let mut changed = Vec::new();
     for (name, value) in plan {
         let old = (raw_fields.iter())
             .find(|f| f.name == name)
             .map(|f| f.value.trim().to_string());
-        if crate::edit::set_doc_field(&ws.project().model, &path, &name, value.as_deref())? {
+        let written =
+            crate::edit::set_doc_field(&ws.project().model, &path, &name, value.as_deref())
+                .map_err(|e| {
+                    let what = format!("field '{name}'");
+                    let what = if e.message.contains(&what) { "" } else { &what };
+                    put_back(&path, &saved, what, e)
+                })?;
+        if written {
             changed.push(FieldChange {
                 name,
                 old,
@@ -437,6 +449,38 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     }
     out.extend(super::stale_line(&diags));
     Ok(out)
+}
+
+/// The end of the error of a `set` that put the file back as it was.
+const NOTHING: &str = "; nothing was changed";
+
+/// The error of a part of `set` (`what`, prefixed when not empty) that could not be
+/// written: the file put back as it was before the first part was written (`before`, byte
+/// for byte), so that nothing was changed, or, when even that fails, why.
+fn put_back(path: &std::path::Path, before: &[u8], what: &str, e: crate::Error) -> crate::Error {
+    let what = if what.is_empty() {
+        String::new()
+    } else {
+        format!("{what}: ")
+    };
+    // Said once: an inner part may have put the file back already.
+    let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
+    let restored = if std::fs::read(path).is_ok_and(|now| now == before) {
+        Ok(())
+    } else {
+        crate::edit::write_atomic(path, before)
+    };
+    match restored {
+        Ok(()) => crate::Error::new(e.kind, format!("{what}{message}{NOTHING}")),
+        Err(w) => crate::Error::new(
+            e.kind,
+            format!(
+                "{what}{message}; {} could not be put back as it was: {}",
+                path.display(),
+                w.message
+            ),
+        ),
+    }
 }
 
 fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
@@ -630,7 +674,8 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             }
         })?;
     }
-    let before = std::fs::read_to_string(&path).ok();
+    // The file as it was, put back when a later part cannot be written: all or nothing.
+    let before = std::fs::read(&path)?;
     let old_text = it.data.clone();
     let mut changed = Vec::new();
     let mut text_changed = false;
@@ -650,14 +695,8 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {
             Ok(done) => text_changed |= done,
             Err(e) => {
-                if let Some(b) = &before {
-                    crate::edit::write_atomic(&path, b)?;
-                }
                 let e = not_in_text(ws, &it, old, e);
-                return Err(crate::Error::new(
-                    e.kind,
-                    format!("{}: {}; nothing was changed", names[n], e.message),
-                ));
+                return Err(put_back(&path, &before, &names[n], e));
             }
         }
     }
@@ -668,7 +707,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             .find(|f| f.name == name)
             .map(|f| f.value.trim().to_string());
         let long = def.field(&name).map(|f| &f.kind).filter(|k| k.is_long());
-        let done = match long {
+        let written = match long {
             Some(k) => crate::edit::set_long_field(
                 &ws.project().model,
                 &path,
@@ -676,7 +715,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 &name,
                 value.as_deref(),
                 matches!(k, crate::model::FieldKind::Markdown),
-            )?,
+            ),
             None => crate::edit::set_field(
                 &ws.project().model,
                 &path,
@@ -684,8 +723,14 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 &name,
                 value.as_deref(),
                 show,
-            )?,
+            ),
         };
+        // Named by the field, unless its message names it.
+        let done = written.map_err(|e| {
+            let what = format!("field '{name}'");
+            let what = if e.message.contains(&what) { "" } else { &what };
+            put_back(&path, &before, what, e)
+        })?;
         if done {
             let (mut added, mut removed) = (Vec::new(), Vec::new());
             if let Some(fd) = def.field(&name).filter(|f| f.multiple) {

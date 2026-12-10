@@ -7644,6 +7644,79 @@ fn set_several_edits_and_the_whole_text() {
     assert_eq!(j["title"], "Lamp", "{j}");
 }
 
+/// <tyr-item id="e8e7f211-7cbc-40aa-aa94-dbef2c7ae6cf" type="integrationtest">
+/// `tyr set` whose field cannot be written after another field or the title was puts the
+/// file back as it was, byte for byte, and says that nothing was changed; so does a
+/// document's field.
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn set_puts_the_file_back_when_a_later_field_fails() {
+    let d = example();
+    let p = d.path();
+    let file = "requirements/system/extra.md";
+    let text = concat!(
+        "# Extra\r\n\r\n```xml tyr\r\n",
+        "<tyr-item id=\"565a520e-3d05-4a00-98d1-f0f32dafdc63\" type=\"sys_req\" key=\"SYS-BRK-90\" asil=\"QM\"/>\r\n",
+        "```\r\n",
+    );
+    std::fs::write(p.join(file), text).unwrap();
+    // `status` is an attribute, written first; `standard` is shown, a node the
+    // self-closing item has no body for.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-90",
+            "status=review",
+            "standard=https://example.com/x",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("field 'standard'")
+            && r.stderr.contains("no body")
+            && r.stderr.contains("nothing was changed"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, file), text, "the file as it was");
+
+    // With `title` and `text` the title is written first, then taken back.
+    let brake = "requirements/system/brake.md";
+    let was = read(p, brake);
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-2",
+            "--title",
+            "Lamp",
+            "--text",
+            "Some text.",
+            "bogus=1",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("no field 'bogus'") && r.stderr.contains("nothing was changed"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, brake), was, "the title taken back");
+
+    // A document's second field, a line break in a string the write refuses.
+    let r = tyr(p, &["set", brake, "status=draft", "owner=a\nb"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("field 'owner'") && r.stderr.contains("nothing was changed"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, brake), was, "the document as it was");
+}
+
 /// <tyr-item id="6c4e9b2a-7d1f-4a85-b3e0-9f2d5c8a1e76" type="integrationtest">
 /// A query names an item of the customer project by key or `PROJECT:REF`: `reaches`,
 /// `reached_by` and `related` follow the links into it; an unknown reference is still an
