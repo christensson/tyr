@@ -494,19 +494,21 @@ fn keys() {
                     }
                     return;
                 }
-                let order = views::ORDER.with(|o| o.borrow().clone());
-                let cur = s.route.with_untracked(|r| r.item.clone());
-                let at = cur.and_then(|c| {
-                    let id = s.index.with_untracked(|i| i.find(&c).map(|r| r.id.clone()));
-                    order.iter().position(|o| Some(o) == id.as_ref() || *o == c)
-                });
-                let Some(next) = views::stepped(order.len(), at, down) else {
+                // From the tree's row of the focus kept (the one clicked or stepped to).
+                let rows = views::ORDER.with(|o| o.borrow().clone());
+                let cur = s
+                    .route
+                    .with_untracked(|r| r.item.clone())
+                    .and_then(|c| s.index.with_untracked(|i| i.find(&c).map(|r| r.id.clone())));
+                let at = cur.and_then(|id| kept_row(&rows, &id));
+                let Some(next) = crate::tree::step_rows(&rows, at, down) else {
                     return;
                 };
                 e.prevent_default();
+                keep_row(&rows, next);
                 let name = s
                     .index
-                    .with_untracked(|i| i.find(&order[next]).map(Row::name));
+                    .with_untracked(|i| i.find(&rows[next].id).map(Row::name));
                 if let Some(n) = name {
                     s.focus(&n);
                     scroll_to_focus();
@@ -582,6 +584,20 @@ fn keys() {
 thread_local! {
     /// The next scroll to the focus is skipped: the item was clicked where it is.
     static CLICKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The tree's row of the focus clicked or stepped to, by its place
+    /// (`tree::path_of_row`): an item shown in several places stays where it was chosen.
+    static KEPT: std::cell::RefCell<Option<Vec<(String, String)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Keep row `at` of the tree's `rows` as the focus's row.
+fn keep_row(rows: &[NavRow], at: usize) {
+    let place = crate::tree::path_of_row(rows, at);
+    KEPT.with(|k| *k.borrow_mut() = Some(place));
+}
+
+/// The tree's row of item `id`: the one kept, else its first.
+fn kept_row(rows: &[NavRow], id: &str) -> Option<usize> {
+    KEPT.with(|k| crate::tree::place_of(rows, k.borrow().as_deref(), id))
 }
 
 /// Focus an item clicked in place (a document item): the view does not jump to it.
@@ -895,13 +911,8 @@ fn Navigator() -> impl IntoView {
         })
     });
     Effect::new(move |_| {
-        let order: Vec<String> = rows.with(|r| {
-            r.iter()
-                .filter(|x| matches!(x.kind, NavKind::Item { .. }))
-                .map(|x| x.id.clone())
-                .collect()
-        });
-        views::ORDER.with(|o| *o.borrow_mut() = order);
+        let order = rows.get();
+        views::ORDER.with(|o| *o.borrow_mut() = std::rc::Rc::new(order));
     });
     let focused = move || {
         s.route
@@ -963,10 +974,23 @@ fn Navigator() -> impl IntoView {
         let _ = (filtering.get(), s.show_obsolete.get(), loaded.get());
         let doc = doc_file.get();
         let p = project.get();
-        let path = id
-            .as_deref()
+        // The row clicked or stepped to stays as it is: an item under several parents is
+        // not moved to its first place, nor anything unfolded for it.
+        let shown = id.as_deref().is_some_and(|i| {
+            KEPT.with(|k| {
+                k.borrow().as_deref().is_some_and(|k| {
+                    k.last().is_some_and(|(_, x)| x == i)
+                        && rows.with_untracked(|r| crate::tree::keeps(r, k))
+                })
+            })
+        });
+        let path = (id.as_deref())
+            .filter(|_| !shown)
             .map(|i| s.index.with_untracked(|x| path_to(x, files, i)))
             .unwrap_or_default();
+        if !shown {
+            KEPT.with(|k| *k.borrow_mut() = (!path.is_empty()).then(|| path.clone()));
+        }
         folds.update(|fs| {
             if was.as_ref().is_some_and(|w| *w != p) {
                 *fs = Default::default();
@@ -984,10 +1008,7 @@ fn Navigator() -> impl IntoView {
             let Some(t) = tree.get_untracked() else {
                 return;
             };
-            let pos = rows.with_untracked(|r| {
-                r.iter()
-                    .position(|x| x.id == id && matches!(x.kind, NavKind::Item { .. }))
-            });
+            let pos = rows.with_untracked(|r| kept_row(r, &id));
             if let Some(pos) = pos {
                 // The tree's top padding lies above the first row.
                 let (y, h) = (TREE_PAD + pos * ROW_H, t.client_height().max(0) as usize);
@@ -1071,9 +1092,9 @@ fn Navigator() -> impl IntoView {
                     let n = all.len();
                     let (first, last) = in_view(n, top, height);
                     let shown: Vec<(usize, NavRow)> = all.into_iter().enumerate().skip(first).take(last - first).collect();
-                    let body = shown.into_iter().map(|(at, row)| {
+                    let body = shown.into_iter().map(|(i, row)| {
                         // Placed by its index: no spacer above it changes as the tree scrolls.
-                        let pad = format!("top:{}px;padding-left:{}px", at * ROW_H, 8 + row.depth * 14);
+                        let pad = format!("top:{}px;padding-left:{}px", i * ROW_H, 8 + row.depth * 14);
                         match row.kind {
                             NavKind::File { file, open, empty } => {
                                 let f1 = file.clone();
@@ -1100,12 +1121,13 @@ fn Navigator() -> impl IntoView {
                                 let id = r.id.clone();
                                 let name = r.name();
                                 let n2 = name.clone();
+                                let at = i;
                                 view! {
                                     <div class="row" class:focused=is_focus class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style={pad}
                                         {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
                                         aria-expanded=has_children.then(|| open.to_string())
                                         tabindex=if is_focus { "0" } else { "-1" }
-                                        on:click=move |_| s.focus(&n2)>
+                                        on:click=move |_| { rows.with_untracked(|r| keep_row(r, at)); s.focus(&n2) }>
                                         {if has_children {
                                             let id = id.clone();
                                             view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&id); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()

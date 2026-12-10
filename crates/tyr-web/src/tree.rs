@@ -195,6 +195,64 @@ pub fn path_to(idx: &Index, files: bool, id: &str) -> Vec<(String, String)> {
     Vec::new()
 }
 
+/// The place of row `at` of `rows`: each group from the top down with its row on the way,
+/// as [`path_to`] gives it, but for this very row (an item shown under several parents is
+/// a row under each).
+pub fn path_of_row(rows: &[NavRow], at: usize) -> Vec<(String, String)> {
+    let Some(row) = rows.get(at) else {
+        return Vec::new();
+    };
+    let mut chain = vec![row.id.clone()];
+    let mut depth = row.depth;
+    for r in rows[..at].iter().rev() {
+        if depth == 0 {
+            break;
+        }
+        if r.depth < depth {
+            chain.push(r.id.clone());
+            depth = r.depth;
+        }
+    }
+    chain.reverse();
+    let groups = std::iter::once(TOP.to_string()).chain(chain.iter().cloned());
+    groups.zip(chain.iter().cloned()).collect()
+}
+
+/// The row of item `id` the tree keeps: the one at place `kept` (from [`path_of_row`],
+/// the row clicked or stepped to) when it is still shown, else the item's first row.
+pub fn place_of(rows: &[NavRow], kept: Option<&[(String, String)]>, id: &str) -> Option<usize> {
+    let kept = kept.filter(|k| k.last().is_some_and(|(_, x)| x == id));
+    let mut first = None;
+    for (i, r) in rows.iter().enumerate() {
+        if r.id != id || !matches!(r.kind, NavKind::Item { .. }) {
+            continue;
+        }
+        if kept.is_some_and(|k| k.len() == r.depth + 1 && path_of_row(rows, i) == k) {
+            return Some(i);
+        }
+        first = first.or(Some(i));
+    }
+    first
+}
+
+/// Whether place `kept` is shown among `rows`.
+pub fn keeps(rows: &[NavRow], kept: &[(String, String)]) -> bool {
+    kept.last().is_some_and(|(_, id)| {
+        place_of(rows, Some(kept), id).is_some_and(|i| path_of_row(rows, i) == kept)
+    })
+}
+
+/// The item row ↓ (`down`) or ↑ goes to from row `at`: the next item row or the one
+/// before, as [`crate::views::stepped`] steps a list.
+pub fn step_rows(rows: &[NavRow], at: Option<usize>, down: bool) -> Option<usize> {
+    let items: Vec<usize> = (rows.iter().enumerate())
+        .filter(|(_, r)| matches!(r.kind, NavKind::Item { .. }))
+        .map(|(i, _)| i)
+        .collect();
+    let pos = at.and_then(|a| items.iter().position(|&i| i == a));
+    crate::views::stepped(items.len(), pos, down).map(|k| items[k])
+}
+
 /// What the tree shows of the items: `matches` (a filter, or everything) and `visible`
 /// (obsolete items shown or not); `filtering` when a filter is given.
 pub struct Shown<'a> {
@@ -571,6 +629,74 @@ mod tests {
                 "STK-1", "  SYS-1", "    SW-1", "    SW-2", "  SYS-2", "STK-2"
             ]
         );
+    }
+
+    /// <tyr-item id="db26d952-6091-462b-b972-d004e3efb698" type="unittest">
+    /// A row clicked is kept where it is: an item under two parents chosen at its second
+    /// place keeps that place, ↑ ↓ step from it, and only once that row is folded away is
+    /// the item's first place the one shown.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_keeps_the_row_clicked() {
+        let row = |id: &str, line: usize, up: &[&str]| {
+            let links: Vec<(&str, &str)> = up.iter().map(|t| ("refines", *t)).collect();
+            Row::test(id, id, "a.md", line, &links)
+        };
+        let idx = Index::new(
+            vec![
+                row("STK-1", 1, &[]),
+                row("STK-2", 2, &[]),
+                row("SYS-1", 3, &["STK-1"]),
+                row("SYS-2", 4, &["STK-1"]),
+                row("SW-1", 5, &["SYS-1"]),
+                row("SW-2", 6, &["SYS-1", "SYS-2"]),
+            ],
+            Default::default(),
+            1,
+        );
+        let all = |_: &Row| true;
+        let shown = Shown {
+            files: false,
+            filtering: false,
+            matches: &all,
+            visible: &all,
+        };
+        let mut f = Folds::default();
+        f.unfold_all(groups(&idx, false));
+        let rows = nav_rows(&idx, &shown, &f);
+        assert_eq!(
+            names(&rows),
+            [
+                "STK-1", "  SYS-1", "    SW-1", "    SW-2", "  SYS-2", "    SW-2", "STK-2"
+            ]
+        );
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let second = path_of_row(&rows, 5);
+        assert_eq!(
+            second,
+            [
+                pair("", "STK-1"),
+                pair("STK-1", "SYS-2"),
+                pair("SYS-2", "SW-2")
+            ]
+        );
+        assert_eq!(path_of_row(&rows, 3), path_to(&idx, false, "SW-2"));
+        // The place kept, else the first.
+        assert_eq!(place_of(&rows, Some(&second), "SW-2"), Some(5));
+        assert!(keeps(&rows, &second));
+        assert_eq!(place_of(&rows, None, "SW-2"), Some(3));
+        assert_eq!(place_of(&rows, Some(&second), "SW-1"), Some(2));
+        // ↑ ↓ from the row kept.
+        assert_eq!(step_rows(&rows, Some(5), false), Some(4));
+        assert_eq!(step_rows(&rows, Some(5), true), Some(6));
+        assert_eq!(step_rows(&rows, Some(6), true), Some(6));
+        assert_eq!(step_rows(&rows, None, true), Some(0));
+        // Folded away: the first place.
+        f.toggle("SYS-2", false);
+        let rows = nav_rows(&idx, &shown, &f);
+        assert!(!keeps(&rows, &second));
+        assert_eq!(place_of(&rows, Some(&second), "SW-2"), Some(3));
     }
 
     /// <tyr-item id="dd16ff29-304a-4d15-a2fe-ea67bed0a9f7" type="unittest">

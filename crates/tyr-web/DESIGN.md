@@ -280,7 +280,9 @@ loader).
   middle when out of view, at once (`tree.rs`). Only the navigator scrolls the tree
   (`scroll_to_focus` leaves it and the pins alone); its rows are placed absolutely in a
   box as tall as all of them, and `overflow-anchor: none`, so the browser never moves it
-  to follow a row. Fold all keeps only that path, each group's other
+  to follow a row. A row clicked or stepped to is kept by its place (`KEPT`,
+  `tree::path_of_row`): an item under several parents stays where it was chosen, nothing
+  unfolds or scrolls for it, and ↑ ↓ step from that row, as in the TUI. Fold all keeps only that path, each group's other
   rows behind an "N more" row; Unfold all opens every group. Nothing is saved.
 - **The item pane follows the chosen row.** It shows the focused item, the one the
   address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
@@ -295,8 +297,8 @@ loader).
   address they go to, for hovering and a new tab.
 - **↑ ↓ (j k) step the list shown.** In Log, Impact and Review they choose the list's next
   row or the one before, in the order drawn (Impact's groups), as a click on it does
-  (focusing its item), and scroll it into view; elsewhere they step the tree's items
-  (`views::ORDER`), in Search the matches. The view drawn registers its list
+  (focusing its item), and scroll it into view; elsewhere they step the tree's item rows
+  from the row kept (`views::ORDER`), in Search the matches. The view drawn registers its list
   (`views::steps_list`); `stepped` is the step, shared with the tree's.
 - **Autolinks are for reading.** A mention the model's `autolinks:` matches (ADR 0031)
   is a link, `target="_blank" rel="noreferrer"`, wherever text is read (`markdown_read`,
