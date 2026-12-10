@@ -6,6 +6,9 @@
 //! see no other writer. It is advisory across processes: editors ignore it, so the
 //! `expected` hashes and the atomic rename are what protect against them.
 //!
+//! Writers get the lock in the order they came: a queue in the process, the system's
+//! queue of a blocking file lock across processes ([`WriteLock::wait`]).
+//!
 //! A writer waits for the lock with a time limit ([`WriteLock::wait`]): the holder writes
 //! down who it is (its pid and command line, [`Holder`]), a writer still waiting after
 //! [`NOTICE`] is told who it waits for, and one past its limit fails with
@@ -16,9 +19,10 @@
 //! what they hold the lock for ([`trace`]).
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -241,8 +245,39 @@ pub fn root_key(root: &Path) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-static HELD: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
-static FREED: Condvar = Condvar::new();
+/// The writes of this process waiting for each project's lock or holding it, by ticket in
+/// the order they came: the first holds the lock, or takes it across processes.
+static QUEUES: Mutex<Option<HashMap<PathBuf, VecDeque<u64>>>> = Mutex::new(None);
+/// Signalled when a write leaves a queue: the next one may be first now.
+static TURN: Condvar = Condvar::new();
+/// The next ticket.
+static TICKETS: AtomicU64 = AtomicU64::new(1);
+
+/// A write's place in the queue of its process until it holds the lock: left when dropped.
+struct Place<'a> {
+    root: &'a Path,
+    ticket: u64,
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let mut queues = QUEUES.lock().unwrap_or_else(|e| e.into_inner());
+        leave(&mut queues, self.root, self.ticket);
+    }
+}
+
+/// Take `ticket` out of the queue of `root` (holding it or waiting), and wake the others.
+fn leave(queues: &mut Option<HashMap<PathBuf, VecDeque<u64>>>, root: &Path, ticket: u64) {
+    if let Some(map) = queues.as_mut()
+        && let Some(q) = map.get_mut(root)
+    {
+        q.retain(|t| *t != ticket);
+        if q.is_empty() {
+            map.remove(root);
+        }
+    }
+    TURN.notify_all();
+}
 
 /// How long a writer waits for the lock unless its front end says otherwise: an MCP call
 /// and a write of the web UI's server.
@@ -480,9 +515,11 @@ impl Drop for Span {
 /// The write lock of one project, released when dropped.
 pub struct WriteLock {
     root: PathBuf,
+    /// Its place in the queue of this process ([`QUEUES`]).
+    ticket: u64,
     /// The file where this holder wrote itself down, removed before the lock is released.
     holder: Option<PathBuf>,
-    _file: Option<File>,
+    file: Option<File>,
     /// When it was acquired, and the project's key, while the trace is on.
     traced: Option<(Instant, String)>,
 }
@@ -496,6 +533,11 @@ impl WriteLock {
 
     /// Wait for the project's write lock: first in this process, then across processes.
     /// Without a usable runtime directory only the lock in this process is taken.
+    ///
+    /// Writers get it in the order they came (ADR 0022): in this process each waits for
+    /// its turn in a queue; across processes it waits in the system's queue of the lock
+    /// file (`flock`, `LockFileEx`), on a thread of its own so that it can give up,
+    /// never trying again and again, which would let a newcomer in first.
     ///
     /// A writer still waiting after [`NOTICE`] calls `waiting` once with the holder, and
     /// one still waiting after `limit` (the caller applies `TYR_LOCK_WAIT`, [`limit`]) fails with
@@ -517,7 +559,7 @@ impl WriteLock {
         let start = Instant::now();
         let told = std::cell::Cell::new(false);
         // Called while the lock is not free: says whom it waits for once, gives up at the
-        // limit. Returns how long to wait before looking again.
+        // limit. Returns how long to wait before calling it again.
         let still = || -> Result<Duration> {
             let waited = start.elapsed();
             let holder = || match &files {
@@ -534,42 +576,56 @@ impl WriteLock {
                 waiting(&holder());
             }
             let next = if told.get() { limit } else { NOTICE.min(limit) };
-            let next = next.saturating_sub(waited);
-            Ok(next.clamp(Duration::from_millis(1), Duration::from_millis(100)))
+            Ok(next.saturating_sub(waited).max(Duration::from_millis(1)))
+        };
+        let ticket = TICKETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let first = |q: &Option<HashMap<PathBuf, VecDeque<u64>>>| {
+            q.as_ref().and_then(|m| m.get(&root)?.front().copied()) == Some(ticket)
+        };
+        // Leaves the queue however this returns before the lock is built, a panic of
+        // `waiting` too.
+        let place = Place {
+            root: &root,
+            ticket,
         };
         {
-            let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-            while held.as_ref().is_some_and(|h| h.contains(&root)) {
-                let pause = still()?;
-                held = FREED
-                    .wait_timeout(held, pause)
-                    .unwrap_or_else(|e| e.into_inner())
-                    .0;
-            }
-            held.get_or_insert_with(HashSet::new).insert(root.clone());
+            let mut queues = QUEUES.lock().unwrap_or_else(|e| e.into_inner());
+            (queues.get_or_insert_with(HashMap::new))
+                .entry(root.clone())
+                .or_default()
+                .push_back(ticket);
         }
+        loop {
+            // Not under the queues' lock: `still` reads the holder's file and calls
+            // `waiting`.
+            if first(&QUEUES.lock().unwrap_or_else(|e| e.into_inner())) {
+                break;
+            }
+            let pause = still()?;
+            let queues = QUEUES.lock().unwrap_or_else(|e| e.into_inner());
+            if !first(&queues) {
+                drop(TURN.wait_timeout(queues, pause));
+            }
+        }
+        std::mem::forget(place);
         // From here the lock in this process is ours; dropping `lock` releases it.
         let mut lock = WriteLock {
             root,
+            ticket,
             holder: None,
-            _file: None,
+            file: None,
             traced: None,
         };
         if let Some((path, holder)) = &files {
             let file = open_lock_file(path)?;
-            let mut pause = Duration::from_millis(5);
-            loop {
-                match file.try_lock() {
-                    Ok(()) => break,
-                    Err(std::fs::TryLockError::WouldBlock) => {}
-                    Err(std::fs::TryLockError::Error(e)) => {
-                        return Err(err!(Io, "cannot lock {}: {e}", path.display()));
-                    }
+            let file = match file.try_lock() {
+                Ok(()) => file,
+                Err(std::fs::TryLockError::WouldBlock) => wait_for_file(file, path, &still)?,
+                Err(std::fs::TryLockError::Error(e)) => {
+                    return Err(err!(Io, "cannot lock {}: {e}", path.display()));
                 }
-                std::thread::sleep(pause.min(still()?));
-                pause = (pause * 2).min(Duration::from_millis(100));
-            }
-            lock._file = Some(file);
+            };
+            lock.file = Some(file);
             // A file of its own: on Windows the locked file cannot be read by others.
             let this = Holder::this();
             let text = format!("{}\n{}\n", this.pid.unwrap_or_default(), this.command);
@@ -582,6 +638,41 @@ impl WriteLock {
             lock.traced = Some((Instant::now(), k));
         }
         Ok(lock)
+    }
+}
+
+/// Wait for the lock of `file` (at `path`), held by another process, in the system's
+/// queue: a blocking lock on a thread of its own, while this one asks `still` whether to
+/// go on waiting. A writer that gives up leaves the thread behind; when it gets the lock
+/// it finds no one to hand it to, and lets it go at once.
+fn wait_for_file(file: File, path: &Path, still: &dyn Fn() -> Result<Duration>) -> Result<File> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("tyr-lock".into())
+        .spawn(move || {
+            let got = loop {
+                match file.lock() {
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    got => break got,
+                }
+            };
+            // Dropped, and so unlocked, when the writer gave up meanwhile.
+            let _ = tx.send(got.map(|()| file));
+        })
+        .with_context(|| format!("cannot wait for {}", path.display()))?;
+    loop {
+        match rx.recv_timeout(still()?) {
+            Ok(Ok(file)) => return Ok(file),
+            Ok(Err(e)) => return Err(err!(Io, "cannot lock {}: {e}", path.display())),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(err!(
+                    Io,
+                    "cannot lock {}: its waiting thread ended",
+                    path.display()
+                ));
+            }
+        }
     }
 }
 
@@ -628,12 +719,11 @@ impl Drop for WriteLock {
         if let Some(h) = &self.holder {
             let _ = std::fs::remove_file(h);
         }
-        // The file lock is released when the file closes, after this.
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(h) = held.as_mut() {
-            h.remove(&self.root);
-        }
-        FREED.notify_all();
+        // Released across processes first (the file closes), then in this one: a writer of
+        // another process already waiting for the file gets it before the next one here.
+        drop(self.file.take());
+        let mut queues = QUEUES.lock().unwrap_or_else(|e| e.into_inner());
+        leave(&mut queues, &self.root, self.ticket);
     }
 }
 
@@ -781,6 +871,119 @@ mod tests {
             t.join().unwrap();
         }
         assert_eq!(most.load(Ordering::SeqCst), 1);
+    }
+
+    /// How many writes of this process wait for the lock of `root` or hold it.
+    fn queued(root: &Path) -> usize {
+        let root = root.canonicalize().unwrap();
+        let q = QUEUES.lock().unwrap();
+        q.as_ref()
+            .and_then(|m| m.get(&root))
+            .map_or(0, VecDeque::len)
+    }
+
+    /// Wait until `n` writes of this process wait for the lock of `root` or hold it.
+    fn until_queued(root: &Path, n: usize) {
+        let start = Instant::now();
+        while queued(root) != n {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "{} queued",
+                queued(root)
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// <tyr-item id="110d0947-4eb6-4c8d-8971-0a1696fed8f5" type="unittest">
+    /// Writers of one process waiting for the write lock get it in the order they came,
+    /// and one that gives up at its limit leaves its place to the next.
+    /// <tyr-link type="verifies" target="32b94227-8b94-41a6-8f5a-dc5e9229ee51"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn writers_get_the_lock_in_the_order_they_came() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let held = WriteLock::acquire(&root).unwrap();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let mut waiters = Vec::new();
+        for n in 0..6 {
+            let (r, order) = (root.clone(), order.clone());
+            // The fourth gives up while the first still holds it.
+            let limit = match n {
+                3 => Duration::from_secs(1),
+                _ => Duration::from_secs(30),
+            };
+            waiters.push(std::thread::spawn(move || {
+                match WriteLock::wait(&r, limit, &|_| {}) {
+                    Ok(_lock) => {
+                        order.lock().unwrap().push(n);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => {
+                        assert_eq!(e.kind, crate::ErrorKind::Busy);
+                        order.lock().unwrap().push(100 + n);
+                    }
+                }
+            }));
+            until_queued(&root, n + 2);
+        }
+        // The fourth gave up while the lock was held.
+        let start = Instant::now();
+        while !order.lock().unwrap().contains(&103) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "it did not give up"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(held);
+        for w in waiters {
+            w.join().unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), [103, 0, 1, 2, 4, 5]);
+        assert_eq!(queued(&root), 0);
+    }
+
+    /// <tyr-item id="dde0ffd6-5ffe-4dc7-8d8c-e4e41ed4ddc2" type="unittest">
+    /// A writer waiting for a write lock held by another process gets it as soon as the
+    /// other lets it go, before a writer that comes after: it waits in the system's queue
+    /// of the lock file, not looking again now and then.
+    /// <tyr-link type="verifies" target="32b94227-8b94-41a6-8f5a-dc5e9229ee51"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_waiting_writer_is_not_overtaken_by_a_later_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        // Another process's hold: the lock file locked through a handle of its own.
+        let path = runtime_dir()
+            .unwrap()
+            .join(format!("{}.lock", root_key(&root)));
+        let other = || {
+            let f = open_lock_file(&path).unwrap();
+            f.lock().unwrap();
+            f
+        };
+        let held = other();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let waiter = {
+            let (root, order) = (root.clone(), order.clone());
+            std::thread::spawn(move || {
+                let _lock = WriteLock::wait(&root, Duration::from_secs(30), &|_| {}).unwrap();
+                order.lock().unwrap().push("first");
+                std::thread::sleep(Duration::from_millis(50));
+            })
+        };
+        // Long enough for a writer looking again and again to look only every 100 ms.
+        until_queued(&root, 1);
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+        std::thread::sleep(Duration::from_millis(70));
+        let again = other();
+        order.lock().unwrap().push("later");
+        drop(again);
+        waiter.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), ["first", "later"]);
     }
 
     /// <tyr-item id="6072aa1d-0765-4000-a390-2c026850f82b" type="unittest">

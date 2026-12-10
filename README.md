@@ -1695,7 +1695,9 @@ was read. `model --raw` gives the model file's hash for `model --expected`, and 
 
 A write holds the lock only while it writes: standard input (`--text -`, `--from -`,
 `NAME=@-`, `model --content -`) is read before the lock is taken, and `create --edit` releases it before your
-editor opens. A writer that finds the lock held waits, and after 1.5 s says whom it waits
+editor opens. A writer that finds the lock held waits for its turn (in the order they came
+within a program, in the system's queue across programs: never passed by one that came
+later while it pauses), and after 1.5 s says whom it waits
 for: `waiting for another tyr writing to this project (pid 4242: tyr check --fix)` (the
 command line on standard error, the TUI in its status line, the web UI as a notice). It
 gives up with an error of kind `busy` naming that pid after 60 s on the command line, 30 s

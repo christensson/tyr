@@ -58,8 +58,8 @@ UI's writes queued behind it.
   (shortened to 100 characters) into `<project>.holder` beside the lock file, readable by
   the user only, and removes it before releasing the lock. A file of its own, because on
   Windows a locked file cannot be read by others.
-- **A waiter says whom it waits for and gives up.** It tries the lock without blocking,
-  again and again; after 1.5 s it says `waiting for another tyr writing to this project
+- **A waiter says whom it waits for and gives up.** It waits for its turn (below); after
+  1.5 s it says `waiting for another tyr writing to this project
   (pid N: COMMAND)`, and at its time limit it fails with the new error kind `Busy`
   (`busy`, HTTP 503; ADR 0002) naming the holder, writing nothing. The limits: 30 s for an
   MCP call and a write of the web UI's server (the message is sent to its windows as a
@@ -85,6 +85,45 @@ UI's writes queued behind it.
 - **Same runtime directory.** The lock is only shared by writers that use the same
   runtime directory: every writer of a project must run with the same `TYR_RUNTIME_DIR`
   (or none). Two front ends started with different ones do not see each other's lock.
+
+## Writers in the order they came
+
+Added 2026-12. A waiter first tried the lock without blocking, again and again, its pause
+doubling from 5 ms to 100 ms. A writer that had waited a while looked only every 100 ms,
+and a newcomer, looking first after 5 ms, took the lock before it: on a project of
+55,000 paths with seven writers (each holding the lock ~190 ms) waits were 0 for most
+writes and 10-20 s for some; one writer waited 19.5 s while 86 others took the lock. The
+writers of one process (a server) were woken all at once by a condition variable, and
+the first to run won.
+
+- **In a process**, each write takes a ticket and waits until it is the first of its
+  project's queue; the first holds the lock or takes it across processes. One that gives
+  up at its limit leaves the queue, and the next moves up.
+- **Across processes**, the first of a process tries the lock file once, and when it is
+  held waits for it with a blocking lock (`File::lock`: `flock` on Linux and macOS,
+  `LockFileEx` on Windows) on a thread of its own, the system keeping the waiters until
+  the holder lets go. The writer's own thread keeps the time limit and the message: at
+  its limit it fails with `busy` as before and leaves the thread behind, which lets the
+  lock go at once if it gets it (nobody to hand it to; a process that ends releases it
+  anyway). A holder closes the lock file before the next write of its own process
+  is woken, so that a writer of another process already waiting has its chance too.
+- **What the system guarantees.** Neither `flock` nor `LockFileEx` promises a strict
+  order among the waiters of several processes (Linux and macOS wake every waiter of a
+  `flock` when it is let go, and the first to run takes it), so across processes the
+  order is the system's. But a waiter asleep in the system is woken at once, and a
+  newcomer can get in first only in that moment, not during a pause of up to 100 ms.
+  Measured with `cargo xtask bench locks` (3 command lines, 3 MCP servers on standard
+  input and a web UI writing to the project above, 20 writes each, a machine with 16
+  cores under a load of 11-26): the longest wait went from 17-27 s to 2.6-3.3 s, about
+  the sum of the six other writers' holds (~350 ms each), and the median from 0 to
+  ~2 s, as each writer now waits its turn; on 9,500 paths, from 3.1-7.9 s to
+  0.6-0.9 s. The throughput stayed the same.
+
+Considered: a queue of ticket files in the runtime directory (strict order across
+processes, but a crashed waiter's ticket must be found and removed, and every waiter
+must look at the others' tickets again and again); a lock file per writer in a chain
+(the same, with more files). The system's queue is simpler and releases a dead holder's
+lock by itself.
 
 ## Alternatives considered
 

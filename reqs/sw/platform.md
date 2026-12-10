@@ -86,6 +86,20 @@ A writer holding a project's write lock shall write down its pid and command lin
 ```
 
 ```xml tyr
+<tyr-item id="32b94227-8b94-41a6-8f5a-dc5e9229ee51" type="sw-req" status="implemented">
+```
+
+### Writers in the order they came
+
+Writers waiting for a project's write lock shall take their turns so that none waits while many writers that came after it pass: in a process, each write shall wait for its turn behind the writes of the same process that came before it; across processes, a writer shall wait in the system's queue of the lock file (a blocking `flock`, or `LockFileEx` on Windows), on a thread of its own while it keeps its time limit and message (SW-PLAT-6), never by trying the lock again after a pause, which lets a writer that comes later in first. A writer that gives up at its limit shall leave its place to the next. Across processes the order shall be the system's, so that with several writers waiting none waits much longer than the writes of the others take.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-8</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="8c8ae6c4-58e9-4fa5-b3af-eda3d4fb0d9e" type="sw-req" status="implemented">
 ```
 
