@@ -1039,9 +1039,10 @@ mod tests {
     /// <tyr-item id="f849afd3-6830-4df1-a9bb-35808c51bf7a" type="unittest">
     /// In the Log, Impact and Review the list and the diff (or the cards) beside it each
     /// scroll on its own and the perspective not at all, the diff's placed labels kept
-    /// inside their part; stacked below 760 px the page scrolls instead. Each part is a
-    /// labelled region that Page Down, Home and End scroll once it is clicked or tabbed
-    /// into, its focus ring shown for the keyboard only. The switches above a diff stick
+    /// inside their part; stacked below 760 px the page scrolls instead. Each part (in
+    /// Review, each card's body) is focusable, the list and the diff labelled regions, so
+    /// that Page Down, Home and End scroll it once it is clicked or tabbed into, its focus
+    /// ring shown for the keyboard only. The switches above a diff stick
     /// at the top of its part, on the part's background, as the diff scrolls.
     /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
     /// </tyr-item>
@@ -1076,6 +1077,10 @@ mod tests {
             .expect("the parts reset");
         assert!(reset.contains(".split > .list-pane, .split > .diff-pane"));
         assert!(reset.contains("height: auto") && reset.contains("overflow: visible"));
+        assert!(
+            css.lines()
+                .any(|l| l == "  .split { grid-template-rows: none; }")
+        );
         // Log and Impact put their diff in such a part. Each part is a region the
         // keyboard scrolls once it is clicked or tabbed into, its ring for the keyboard.
         let views = include_str!("views.rs");
@@ -1090,10 +1095,13 @@ mod tests {
             let pane = format!("id=\"{list}\" {region} aria-label=\"{label}\"");
             assert!(views.contains(&pane), "{pane}");
         }
-        for label in ["Item", "Diff"] {
-            let card = format!("<div class=\"rcard-body\" {region} aria-label=\"{label}\">");
-            assert!(views.contains(&card), "{card}");
-        }
+        // Review's card bodies: in their labelled sections already, not regions again.
+        assert_eq!(
+            views
+                .matches("<div class=\"rcard-body\" tabindex=\"0\">")
+                .count(),
+            2
+        );
         let ring = rule(
             ".split > .list-pane:focus-visible, .split > .diff-pane:focus-visible, \
              .rcard-body:focus-visible",

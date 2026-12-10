@@ -1520,10 +1520,12 @@ pub fn diff_shown(
     }
 }
 
-/// Whether a diff's part goes back to its top as what it shows goes from `was` to `now`:
-/// another row chosen, or none; not the first choice, nor the same row read again.
-pub fn back_to_top(was: Option<&Value>, now: Option<&Value>) -> bool {
-    was.is_some() && was != now
+/// Whether a diff's part goes back to its top as what it shows goes from `was` (`None`:
+/// the panel just drawn) to `now`: another row chosen, or none, or a panel drawn anew in a
+/// part that stays (Review's, after a row whose target is shown as it is now); not the
+/// same row read again.
+pub fn back_to_top(was: Option<Option<&Value>>, now: Option<&Value>) -> bool {
+    was != Some(now)
 }
 
 /// Scroll the part holding the diff `panel` (Log's and Impact's diff, Review's card) to
@@ -1532,7 +1534,7 @@ pub fn back_to_top(was: Option<&Value>, now: Option<&Value>) -> bool {
 fn top_on_another_row(args: Signal<Option<Value>>, panel: NodeRef<leptos::html::Div>) {
     Effect::new(move |was: Option<Option<Value>>| {
         let now = args.get();
-        if was.is_some_and(|w| back_to_top(w.as_ref(), now.as_ref()))
+        if back_to_top(was.as_ref().map(Option::as_ref), now.as_ref())
             && let Some(part) = panel.get_untracked().and_then(|p| p.parent_element())
         {
             part.set_scroll_top(0);
@@ -2010,7 +2012,7 @@ fn review() -> AnyView {
                                 <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
                                 {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
                             </div>
-                            <div class="rcard-body" tabindex="0" role="region" aria-label="Item">
+                            <div class="rcard-body" tabindex="0">
                                 {match row {
                                     Some(r) => item_body(&r, None),
                                     None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
@@ -2049,7 +2051,7 @@ fn review() -> AnyView {
                             </div>
                         }
                     })}
-                    <div class="rcard-body" tabindex="0" role="region" aria-label="Diff">{move || match why.get() {
+                    <div class="rcard-body" tabindex="0">{move || match why.get() {
                         Some((w, t)) => view! {
                             <p class="warn why">{sentence(w)}</p>
                             <p class="muted">"The target as it is now:"</p>
@@ -2781,8 +2783,9 @@ mod tests {
 
     /// <tyr-item id="9a4e89cf-1a30-4cdd-9690-5b06d788bd0b" type="unittest">
     /// A newly chosen row's diff is shown from its top, as is the place left when the
-    /// choice goes; the same row read again (a rescan) keeps the diff where it was, and
-    /// so does the first row chosen; one Effect does it for the Log, Impact and Review.
+    /// choice goes and a diff drawn anew in a part that stays; the same row read again (a
+    /// rescan) keeps the diff where it was; one Effect does it for the Log, Impact and
+    /// Review.
     /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2790,12 +2793,14 @@ mod tests {
         let a = json!({"item": "a"});
         let b = json!({"item": "b"});
         let a_since = json!({"item": "a", "base": "v1"});
-        assert!(back_to_top(Some(&a), Some(&b)));
-        assert!(back_to_top(Some(&a), Some(&a_since)));
-        assert!(back_to_top(Some(&a), None));
-        assert!(!back_to_top(Some(&a), Some(&json!({"item": "a"}))));
-        assert!(!back_to_top(None, Some(&a)));
-        assert!(!back_to_top(None, None));
+        assert!(back_to_top(Some(Some(&a)), Some(&b)));
+        assert!(back_to_top(Some(Some(&a)), Some(&a_since)));
+        assert!(back_to_top(Some(Some(&a)), None));
+        assert!(back_to_top(Some(None), Some(&a)));
+        // Drawn anew (Review's card after a row with no diff): from the top too.
+        assert!(back_to_top(None, Some(&a)));
+        assert!(!back_to_top(Some(Some(&a)), Some(&json!({"item": "a"}))));
+        assert!(!back_to_top(Some(None), None));
         // In the one panel all three perspectives draw their diff in, on its own part.
         let views = include_str!("views.rs");
         let panel = views.find("fn diff_panel_with(").expect("the panel");

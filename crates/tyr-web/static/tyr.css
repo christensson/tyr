@@ -789,6 +789,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .closed > .rail { flex-direction: row; height: auto; min-height: 0; padding: 6px var(--s3); }
   .rail-label { writing-mode: horizontal-tb; }
   .split, .split > .list-pane, .split > .diff-pane, .review-cards, .rcard { height: auto; max-height: none; overflow: visible; }
+  .split { grid-template-rows: none; }
   .rcard.item-card, .rcard.changed-card { flex: none; }
   .hsplit { display: none; }
   .pins { max-height: none; }
