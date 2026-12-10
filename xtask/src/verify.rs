@@ -18,7 +18,8 @@
 //! `tyr-core` and `tyr-server`. `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
 //! (default lane, in `<target>/pinned`), as CI's clippy job runs it: without the browser
-//! app (`TYR_NO_WEB=1`).
+//! app (`TYR_NO_WEB=1`), and for Windows and macOS too (`--target`, in `<target>/cross`,
+//! when rustup has their targets for that Rust).
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs and test threads: several runs at once
@@ -130,9 +131,10 @@ pub fn usage() -> &'static str {
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
      clippy with CI's pinned Rust when installed, as CI runs it: without\n            \
-     the web app (TYR_NO_WEB=1); with --web the app's release build and its\n            \
-     size budgets, 3.4 MB and 1.35 MB gzipped (it needs CI's wasm-opt),\n            \
-     instead of the quick build\n  \
+     the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
+     target/cross, when rustup has their targets); with --web the app's\n            \
+     release build and its size budgets, 3.4 MB and 1.35 MB gzipped (it\n            \
+     needs CI's wasm-opt), instead of the quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -320,8 +322,9 @@ impl Env {
         }
     }
 
-    /// clippy and test with the default features, in the usual target directory.
-    fn default_lane(&self, full: bool) -> Vec<Step> {
+    /// clippy and test with the default features, in the usual target directory; with
+    /// `full` then clippy on CI's Rust `pinned` and the steps `extra`.
+    fn default_lane(&self, full: bool, pinned: Option<&str>, extra: Vec<Step>) -> Vec<Step> {
         let r = &self.root;
         let mut steps = vec![
             Env::step(
@@ -341,22 +344,13 @@ impl Env {
             Env::step("test", self.cargo(r, &["test", "--locked"])),
         ];
         if full {
-            if let Some(v) = pinned_rust(r) {
-                // Through rustup's `cargo` proxy: `+VERSION` picks the toolchain.
-                let mut c = Command::new("cargo");
-                c.current_dir(r)
-                    .arg(format!("+{v}"))
-                    .args(["clippy", "--workspace", "--all-targets", "--locked"])
-                    .arg("--target-dir")
-                    .arg(self.target.join("pinned"))
-                    .args(["--", "-D", "warnings"])
-                    .env("CARGO_TERM_COLOR", "never")
-                    // CI has no browser app: tyr-server's build script takes that path
-                    // even when `assets/` holds one.
-                    .env("TYR_NO_WEB", "1")
-                    .env_remove("TYR_REQUIRE_WEB");
-                steps.push(Env::step(&format!("clippy (Rust {v}, CI's)"), c));
+            if let Some(v) = pinned {
+                steps.push(Env::step(
+                    &format!("clippy (Rust {v}, CI's)"),
+                    pinned_clippy(r, v, &self.target.join("pinned"), None),
+                ));
             }
+            steps.extend(extra);
             steps.push(Env::step(
                 "tyr-core for wasm32",
                 self.cargo(
@@ -376,8 +370,9 @@ impl Env {
     }
 
     /// clippy and test without default features, in a target directory of their own and
-    /// with a runtime directory of their own (lock and registry files of the test copies).
-    fn slim_lane(&self, full: bool) -> Vec<Step> {
+    /// with a runtime directory of their own (lock and registry files of the test copies);
+    /// with `full` CI's feature matrix and then the steps `extra`.
+    fn slim_lane(&self, full: bool, extra: Vec<Step>) -> Vec<Step> {
         let slim = |args: &[&str]| {
             let mut c = self.cargo(&self.root, args);
             c.arg("--target-dir")
@@ -419,7 +414,27 @@ impl Env {
                 steps.push(Env::step(&format!("clippy --features {f}"), c));
             }
         }
+        steps.extend(extra);
         steps
+    }
+
+    /// clippy on CI's Rust `pinned` for CI's other systems, one step per target rustup
+    /// has, all in `<target>/cross` (whose host part they share): CI lints on Windows
+    /// and macOS too, and their `cfg` code is never compiled on Linux.
+    fn cross_steps(&self, pinned: Option<&str>) -> Vec<Step> {
+        let Some(v) = pinned else {
+            return Vec::new();
+        };
+        let cross = self.target.join("cross");
+        installed_targets(v, CROSS_TARGETS)
+            .into_iter()
+            .map(|(os, t)| {
+                Env::step(
+                    &format!("clippy {os} (Rust {v})"),
+                    pinned_clippy(&self.root, v, &cross, Some(t)),
+                )
+            })
+            .collect()
     }
 
     /// `cargo ARGS` in the browser app, in its own target directory (`crates/tyr-web/
@@ -578,6 +593,59 @@ fn pinned_rust(root: &Path) -> Option<String> {
     Some(v)
 }
 
+/// A system's name in a step's name, and its target triple.
+type Target = (&'static str, &'static str);
+
+/// The targets of CI's other systems linted with `--full` (its Windows and macOS jobs run
+/// clippy natively; these check the same `cfg` code without their linkers).
+const CROSS_TARGETS: &[Target] = &[
+    ("windows", "x86_64-pc-windows-gnu"),
+    ("macos", "x86_64-apple-darwin"),
+];
+
+/// clippy as CI's clippy runs it: Rust `version`, the workspace, and without the browser
+/// app (CI has none: `TYR_NO_WEB` makes tyr-server's build script take that path even
+/// when `assets/` holds one), in `target_dir`; for `target` when given.
+fn pinned_clippy(root: &Path, version: &str, target_dir: &Path, target: Option<&str>) -> Command {
+    // Through rustup's `cargo` proxy: `+VERSION` picks the toolchain.
+    let mut c = Command::new("cargo");
+    c.current_dir(root)
+        .arg(format!("+{version}"))
+        .args(["clippy", "--workspace", "--all-targets", "--locked"])
+        .args(target.map(|t| ["--target", t]).into_iter().flatten())
+        .arg("--target-dir")
+        .arg(target_dir)
+        .args(["--", "-D", "warnings"])
+        .env("CARGO_TERM_COLOR", "never")
+        .env("TYR_NO_WEB", "1")
+        .env_remove("TYR_REQUIRE_WEB");
+    c
+}
+
+/// Those of `targets` that rustup has for Rust `version`; says how to add the others,
+/// whose lints are then left out.
+fn installed_targets(version: &str, targets: &[Target]) -> Vec<Target> {
+    let list = Command::new("rustup")
+        .args(["target", "list", "--installed", "--toolchain", version])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let (have, missing): (Vec<_>, Vec<_>) = targets
+        .iter()
+        .copied()
+        .partition(|(_, t)| list.lines().any(|l| l.trim() == *t));
+    let missing: Vec<&str> = missing.into_iter().map(|(_, t)| t).collect();
+    if !missing.is_empty() {
+        println!(
+            "note: Rust {version} has no target {}: lints for it left out: \
+             `rustup target add --toolchain {version} {}`",
+            missing.join(" or "),
+            missing.join(" ")
+        );
+    }
+    have
+}
+
 /// Runs `tyr coverage --format json` and fails unless every rule covers all its items.
 fn coverage_complete(mut cmd: Command) -> Result<String, String> {
     let o = cmd
@@ -701,10 +769,30 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         .map(|(n, j)| format!("{n} {j}"))
         .collect();
     println!("verify: {jobs} jobs ({from}): {}", each.join(", "));
+    // With `full`, the cross-target lints go one to each building lane, which take
+    // about as long without them: after CI's clippy in the default lane, at the end of
+    // the slim lane. They share `<target>/cross`: should they meet,
+    // cargo's lock runs one after the other.
+    let pinned = if opts.full {
+        pinned_rust(&env.root)
+    } else {
+        None
+    };
+    let (mut cross_default, mut cross_slim) = (Vec::new(), Vec::new());
+    for (i, step) in env.cross_steps(pinned.as_deref()).into_iter().enumerate() {
+        if i % 2 == 0 {
+            cross_default.push(step);
+        } else {
+            cross_slim.push(step);
+        }
+    }
     let lanes = [
         fmt,
-        limited(env.default_lane(opts.full), shares[0]),
-        limited(env.slim_lane(opts.full), shares[1]),
+        limited(
+            env.default_lane(opts.full, pinned.as_deref(), cross_default),
+            shares[0],
+        ),
+        limited(env.slim_lane(opts.full, cross_slim), shares[1]),
         if opts.web {
             limited(env.web_lane(opts.full), shares[2])
         } else {

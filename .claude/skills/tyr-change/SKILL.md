@@ -50,9 +50,11 @@ in seconds after a change, with its size shown; tyr rebuilt with it); `--full` C
 feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
 when rustup has it (an older clippy flags what a newer one may not), as CI's clippy
 step runs it: without the web app (`TYR_NO_WEB=1`, so build.rs's placeholder code is
-linted), and with `--web` the app's release build and its budgets (3.4 MB, 1.35 MB
-gzipped) instead of the quick build (sizes raw and gzip shown; the budgets need wasm-opt
-of binaryen as CI pins it, AGENTS.md Pitfalls). A failing step shows
+linted), and for Windows and macOS too (`--target`, in `target/cross`: `cfg` code Linux
+never compiles; it needs `rustup target add --toolchain 1.93.1 x86_64-pc-windows-gnu
+x86_64-apple-darwin`), and with `--web` the app's release build and its budgets (3.4 MB,
+1.35 MB gzipped) instead of the quick build (sizes raw and gzip shown; the budgets need
+wasm-opt of binaryen as CI pins it, AGENTS.md Pitfalls). A failing step shows
 the end of its output; all of it is in `target/verify/`.
 Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
 agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
