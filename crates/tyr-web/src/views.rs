@@ -354,17 +354,15 @@ fn browse() -> AnyView {
                         }}
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
-                        {item_body(&row)}
                         {{
+                            // Edit text at the right end of the item's first line, above
+                            // its title and text, whatever fields follow them.
                             let id = row.id.clone();
                             let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
-                            view! {
-                                {crate::edit::writable().then(|| view! {
-                                    <div class="form-actions">
-                                        <button id="edit-text" class="sm" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
-                                    </div>
-                                })}
-                            }.into_any()
+                            let edit = crate::edit::writable().then(|| view! {
+                                <button id="edit-text" class="sm edit-text" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                            }.into_any());
+                            item_body(&row, edit)
                         }}
                     </article>
                     <section class="lane down" aria-label="Downstream">
@@ -389,7 +387,8 @@ fn browse() -> AnyView {
 
 /// An item as Browse shows it, and Review's card: its key, type, status and fields, its
 /// title and its text. The fields and the text come once read ([`Store::detail`]).
-fn item_body(row: &Row) -> AnyView {
+/// `action` ends the first line (Browse's Edit text).
+fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
     let s = store();
     let id = row.id.clone();
     let (id2, id3) = (row.id.clone(), row.id.clone());
@@ -413,6 +412,7 @@ fn item_body(row: &Row) -> AnyView {
                     .map(|(k, v)| view! { <span class="field"><span class="muted">{k.clone()}</span>{crate::edit::field_view(v)}</span> })
                     .collect_view()
             }))}
+            {action}
         </div>
         <h1 class="item-title">{row.title()}</h1>
         {move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&d.data, true, Read::Item(&id3)))) {
@@ -2011,7 +2011,7 @@ fn review() -> AnyView {
                             </div>
                             <div class="rcard-body">
                                 {match row {
-                                    Some(r) => item_body(&r),
+                                    Some(r) => item_body(&r, None),
                                     None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
                                 }}
                             </div>
@@ -2109,7 +2109,7 @@ fn target_now(id: String) -> AnyView {
     let held = Memo::new(move |_| row.with(Option::is_some));
     view! {
         {move || if held.get() {
-            view! { {move || row.get().map(|r| item_body(&r))} }.into_any()
+            view! { {move || row.get().map(|r| item_body(&r, None))} }.into_any()
         } else {
             shown_now(id.clone())
         }}
@@ -3501,5 +3501,27 @@ mod tests {
             )
         );
         assert!(!css.contains(".diff-bar { display: none"));
+    }
+
+    /// <tyr-item id="35119489-b5ff-46de-ab6d-114b4ef4f068" type="unittest">
+    /// Browse's Edit text ends the item's first line, above its title, text and fields,
+    /// keeps its size when the line wraps, and is drawn in one place only.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn edit_text_tops_the_item() {
+        let css = include_str!("../static/tyr.css");
+        let rule = css
+            .lines()
+            .find(|l| l.starts_with(".item-meta .edit-text {"))
+            .expect("no rule for Browse's Edit text");
+        assert!(rule.contains("margin-left: auto"), "{rule}");
+        assert!(rule.contains("flex: none"), "{rule}");
+        let src = include_str!("views.rs");
+        assert_eq!(
+            src.matches("id=\"edit-text\" class=\"sm edit-text\"")
+                .count(),
+            1
+        );
     }
 }

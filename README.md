@@ -1504,7 +1504,8 @@ the item pane, and the other perspectives open on it. A new search keeps chosen 
 it still finds. The address keeps the search, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
-(**Edit** beside Fields), the text as written (**Edit text**), links (**Add link**, and ×,
+(**Edit** beside Fields), the text as written (**Edit text**, at the right end of the item's
+first line in Browse, above its title and fields), links (**Add link**, and ×,
 which asks first), new items after or downstream of an item (asking for the title, the text and the fields
 its type requires, the key offered as the next free number), obsolete, delete (the confirm
 lists the references, lists and tables that name the item, which then dangle), review, and
