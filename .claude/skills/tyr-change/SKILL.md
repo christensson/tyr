@@ -63,10 +63,13 @@ Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
 Never verify inside `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md
 Pitfalls): rebase first, then verify the result; spawn git or tyr in a test through
 `tyr_core::vcs::command_outside_repository`.
-For a write or a TUI change, try it on a copy, never on `examples/`:
+A change to writes, the lock or the hub: compare `cargo xtask bench locks` before and after.
+For a write or a TUI change, try it on a copy, never on `examples/`, with the runtime and
+state directories in scratch too (else a pin made while trying lands in the user's list):
 ```sh
 S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/
 # vcs features: cd $S/brake && git init -q && git add -A && git commit -qm base
+export TYR_RUNTIME_DIR=$S/rt TYR_STATE_DIR=$S/state
 T=$PWD/target/debug/tyr; cd $S/brake
 X="tmux -L tyrcheck"   # a server of its own: never touch the user's sessions
 $X new-session -d -s v -x 160 -y 40 "$T tui SW-BRK-1"; sleep 1.5
@@ -76,8 +79,8 @@ $X kill-server
 Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
 
 For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a
-git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` set to a scratch
-directory) and open the one-time address it prints, in a headless Chrome driven
+git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` and `TYR_STATE_DIR` set
+to scratch directories) and open the one-time address it prints, in a headless Chrome driven
 over CDP or the Chrome extension; after a restart, open its new address (the old cookie
 is gone). Try the flows end to end (create, link, delete, review), not only the view. Check the change at 1440, 1150, 900 and 700 px: no
 label clipped (`scrollWidth` > `clientWidth`), panes open, closed and as drawers, a
