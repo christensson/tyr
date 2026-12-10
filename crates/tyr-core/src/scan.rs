@@ -1374,6 +1374,58 @@ mod tests {
         );
     }
 
+    /// How many times longer `large` takes than `small`, best of five each, taken in turn so
+    /// that a burst of load elsewhere slows both alike.
+    fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> f64 {
+        let time = |f: &mut dyn FnMut()| {
+            let t = std::time::Instant::now();
+            f();
+            t.elapsed()
+        };
+        let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            s = s.min(time(&mut small));
+            l = l.min(time(&mut large));
+        }
+        l.as_secs_f64() / s.as_secs_f64()
+    }
+
+    /// <tyr-item id="f4e5584e-fa70-46b2-af68-90b6f337f2a0" type="unittest">
+    /// Each lookup a scan makes per tag or item grows with the file, not with its square:
+    /// for 32 times as many items (quadratic: 1,024 times as long), asking for the tag
+    /// block of every tag takes less than 160 times as long and giving every item its
+    /// heading's anchor less than 80 times, best of five.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn each_lookup_grows_linearly() {
+        let [small, large] = [1000, 32000].map(|n| (0..n).map(item).collect::<String>());
+        let views = [&small, &large].map(|t| crate::formats::views("markdown", t));
+        let tags =
+            [&small, &large].map(|t| t.match_indices("<tyr-").map(|(o, _)| o).collect::<Vec<_>>());
+        let blocks = |k: usize| {
+            let n = tags[k]
+                .iter()
+                .filter(|&&o| views[k].in_tag_block(o))
+                .count();
+            assert_eq!(n, tags[k].len());
+        };
+        let ratio = growth(|| blocks(0), || blocks(1));
+        eprintln!("tag blocks: {ratio:.1}");
+        // A bisection each: 32 times as many, each a little dearer (measured: 45).
+        assert!(ratio < 160.0, "tag blocks: {ratio:.1}");
+
+        // Each call sets every item's anchor anew: the same items serve every round.
+        let [mut a, mut b] = [&small, &large].map(|t| scan(t).items);
+        let anchors = |items: &mut Vec<Item>, text: &str| {
+            crate::refs::set_anchors(items, text, Default::default());
+            assert!(items.iter().all(|i| i.anchor.is_some()));
+        };
+        let ratio = growth(|| anchors(&mut a, &small), || anchors(&mut b, &large));
+        eprintln!("anchors: {ratio:.1}");
+        assert!(ratio < 80.0, "anchors: {ratio:.1}");
+    }
+
     /// <tyr-item id="6ffee02c-fc1e-4144-b259-050bb1d3c427" type="unittest">
     /// An item takes the anchor of the first heading between its tags: none for an item
     /// without a heading, not one that follows its end, and repeated anchors numbered in

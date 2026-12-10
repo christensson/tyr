@@ -228,20 +228,37 @@ fn unworded(ws: &Workspace, scope: &Scope) -> Option<String> {
 }
 
 /// Name the item each diagnostic is in, so that a reader need not open the file to see it.
-/// Each diagnostic is looked up among its file's items only.
+/// Each diagnostic is looked up among its file's items only, by bisection on their lines,
+/// so that one file of many items with a diagnostic each is named in linear time.
 fn name_items(snap: &super::Snapshot, diagnostics: &mut [crate::diagnostic::Diagnostic]) {
     let project = &snap.project;
     let items = &project.items;
-    let mut by_file: std::collections::HashMap<&str, Vec<usize>> = Default::default();
+    // Per file: its items in the order they start (a stable sort: of two on one line, the
+    // order of the project), with the furthest end line so far.
+    let mut by_file: std::collections::HashMap<&str, (Vec<usize>, Vec<usize>)> = Default::default();
     for (i, it) in items.iter().enumerate() {
-        by_file.entry(it.file.as_str()).or_default().push(i);
+        by_file.entry(it.file.as_str()).or_default().0.push(i);
+    }
+    for (order, reach) in by_file.values_mut() {
+        order.sort_by_key(|&i| items[i].line);
+        *reach = (order.iter())
+            .scan(0, |m, &i| {
+                *m = (*m).max(items[i].end_line);
+                Some(*m)
+            })
+            .collect();
     }
     for d in diagnostics.iter_mut().filter(|d| d.item.is_none()) {
-        // The innermost item holding the line; of two starting on one line, the later.
-        let found = (by_file.get(d.file.as_str()).into_iter().flatten())
-            .map(|&i| &items[i])
-            .filter(|it| it.line <= d.line && d.line <= it.end_line)
-            .max_by_key(|it| it.line);
+        // The innermost item holding the line; of two starting on one line, the later:
+        // back from the last item starting on or before it, while one so far reaches it.
+        let found = by_file.get(d.file.as_str()).and_then(|(order, reach)| {
+            let starts = order.partition_point(|&i| items[i].line <= d.line);
+            (0..starts)
+                .rev()
+                .take_while(|&k| reach[k] >= d.line)
+                .map(|k| &items[order[k]])
+                .find(|it| d.line <= it.end_line)
+        });
         if let Some(it) = found {
             let s = super::ItemSummary::new(project, it);
             // A key another item shares names neither: the short id then.
@@ -842,10 +859,11 @@ pub(crate) mod tests {
     }
 
     /// <tyr-item id="2888e084-f45a-473c-b2f5-8066e6dcb6bf" type="unittest">
-    /// A diagnostic is named by the item it is in, looked up among its file's items only,
-    /// as it was named by a look among all items: on every line of a file with two items
-    /// starting on one line (the later named), an item read into one missing its closing
-    /// tag, and an item without an id, and on every line of the brake example.
+    /// A diagnostic is named by the item it is in, looked up among its file's items only
+    /// (by bisection on their lines), as it was named by a look among all items: on every
+    /// line of a file with two items starting on one line (the later named), an item read
+    /// into one missing its closing tag, and an item without an id, and on every line of
+    /// the brake example.
     /// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -905,6 +923,61 @@ pub(crate) mod tests {
                 assert_eq!(at(14).unwrap().item.as_deref(), Some("\"Untitled one\""));
             }
         }
+    }
+
+    /// <tyr-item id="b9999d34-133f-44cf-82ef-fce6c48eca65" type="unittest">
+    /// Naming the item of a diagnostic on every item of one file takes less than 80 times
+    /// as long for 32 times as many items (quadratic: 1,024 times), best of five: each is
+    /// found by bisection, not by a look at every item of the file.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn naming_items_grows_linearly() {
+        let setup = |n: usize| {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+            let text: String = (0..n)
+                .map(|k| format!("<tyr-item id=\"{k:08x}-1111-4111-8111-111111111111\" type=\"req\">\nItem {k}.\n</tyr-item>\n\n"))
+                .collect();
+            std::fs::write(d.path().join("a.md"), text).unwrap();
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            let diags: Vec<Diagnostic> = (ws.project().items.iter())
+                .map(|it| Diagnostic {
+                    file: "a.md".into(),
+                    line: it.line + 1,
+                    col: 1,
+                    severity: Severity::Warning,
+                    code: crate::diagnostic::Code::Placeholder,
+                    message: String::new(),
+                    item: None,
+                })
+                .collect();
+            assert_eq!(diags.len(), n);
+            (d, ws, diags)
+        };
+        let (small, large) = (setup(500), setup(16000));
+        let name = |(_, ws, diags): &(tempfile::TempDir, Workspace, Vec<Diagnostic>)| {
+            let mut diags = diags.clone();
+            name_items(ws.snapshot(), &mut diags);
+            assert!(diags.iter().all(|d| d.item.is_some()));
+        };
+        let time = |f: &dyn Fn()| {
+            let t = std::time::Instant::now();
+            f();
+            t.elapsed()
+        };
+        // In turn, so that a burst of load elsewhere slows both alike.
+        let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            s = s.min(time(&|| name(&small)));
+            l = l.min(time(&|| name(&large)));
+        }
+        let ratio = l.as_secs_f64() / s.as_secs_f64();
+        eprintln!("500 items {s:?}, 16000 items {l:?}: {ratio:.1}");
+        assert!(
+            ratio < 80.0,
+            "500 items {s:?}, 16000 items {l:?}: {ratio:.1}"
+        );
     }
 
     /// `diagnostics` as it was, without the snapshot's check: a check of its own each call.
