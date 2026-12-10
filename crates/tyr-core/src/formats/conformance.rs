@@ -202,6 +202,86 @@ fn edits_round_trip_in_every_format() {
     assert!(runs >= 40, "{runs}");
 }
 
+/// <tyr-item id="ba78b101-cb4a-491c-8bc8-2fbda4f4515d" type="unittest">
+/// The comment lexer of every format skips only bytes that nothing starts with: wherever a
+/// block opener, a line marker or a string literal starts, in probes of every byte before
+/// each kind of literal and in tyr's own sources and examples, its first byte is one the
+/// lexer stops at.
+/// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_lexer_skips_only_bytes_nothing_starts_with() {
+    let d = tempfile::tempdir().unwrap();
+    let m = model(d.path());
+    // Every byte, alone and after a space, before the rest of each kind of literal.
+    let rests: [&[u8]; 14] = [
+        b"\"a\"",
+        b"'a'",
+        b"\"\"a\"\"\"",
+        b"''a'''",
+        b"#\"a\"#",
+        b"r\"a\"",
+        b"r#\"a\"#",
+        b"\"(a)\"",
+        b"8R\"(a)\"",
+        b"R\"(a)\"",
+        b"b\"a\"",
+        b"'\\n'",
+        b"* a */",
+        b"-- a -->",
+    ];
+    let mut texts: Vec<Vec<u8>> = Vec::new();
+    for c in 0..=255u8 {
+        for rest in rests {
+            texts.push([&[c][..], rest].concat());
+            texts.push([&[b' ', c][..], rest].concat());
+        }
+    }
+    let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut dirs = vec![
+        top.join("crates/tyr-core/src/formats"),
+        top.join("examples"),
+    ];
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else {
+                texts.push(std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut specs = 0;
+    for (name, f, _) in file_types(&m) {
+        let Some(spec) = f.comments() else { continue };
+        specs += 1;
+        let table = comment::starts(spec);
+        for b in &texts {
+            for i in (0..b.len()).filter(|&i| !table[b[i] as usize]) {
+                let at = &b[i..];
+                assert!(
+                    !spec
+                        .block
+                        .iter()
+                        .any(|bc| at.starts_with(bc.open.as_bytes()))
+                        && !spec
+                            .line
+                            .iter()
+                            .any(|l| at.starts_with(l.marker.as_bytes()))
+                        && !spec
+                            .strings
+                            .iter()
+                            .any(|r| comment::string(r, b, i).is_some()),
+                    "{name}: something starts at {:?}",
+                    String::from_utf8_lossy(&at[..at.len().min(20)])
+                );
+            }
+        }
+    }
+    assert!(specs >= 18, "{specs}");
+}
+
 /// A file type of the conformance model with one of its comment styles.
 type Case = (String, Arc<dyn Format>, String, CommentStyle);
 

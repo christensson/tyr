@@ -65,6 +65,22 @@ pub enum StringRule {
     CppRaw,
 }
 
+impl StringRule {
+    /// Every byte a literal of this rule can start with: the lexer skips the others.
+    fn first_bytes(&self) -> &[u8] {
+        match self {
+            StringRule::Quoted { quote, .. } | StringRule::Triple { quote, .. } => {
+                std::slice::from_ref(quote)
+            }
+            // Prefixes in either case (`py_string`), then a quote.
+            StringRule::Python => b"\"'rRbBuUfF",
+            StringRule::Rust => b"\"'rbc",
+            // `u8`, `u`, `U`, `L` or none, then `R`.
+            StringRule::CppRaw => b"uULR",
+        }
+    }
+}
+
 impl CommentSpec {
     /// Every style new items can be written in: each line marker, alone and with each doc
     /// character, then each block opener the same way. Line comments come first, since they
@@ -350,12 +366,32 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
 // ---------------------------------------------------------------------------------------------
 // The lexer
 
+/// Which bytes a comment or a string literal of `spec` can start with: at any other byte
+/// the lexer moves on without trying each opener, marker and string rule.
+pub(super) fn starts(spec: &CommentSpec) -> [bool; 256] {
+    let mut table = [false; 256];
+    let openers = (spec.block.iter().map(|bc| bc.open.as_bytes()))
+        .chain(spec.line.iter().map(|lc| lc.marker.as_bytes()));
+    for first in openers.filter_map(|o| o.first()) {
+        table[*first as usize] = true;
+    }
+    for &c in spec.strings.iter().flat_map(StringRule::first_bytes) {
+        table[c as usize] = true;
+    }
+    table
+}
+
 fn comments_only(spec: &CommentSpec, text: &str) -> String {
     let b = text.as_bytes();
     let n = b.len();
     let mut keep = vec![false; n];
+    let starts = starts(spec);
     let mut i = 0;
     'outer: while i < n {
+        if !starts[b[i] as usize] {
+            i += 1;
+            continue;
+        }
         for bc in &spec.block {
             if b[i..].starts_with(bc.open.as_bytes()) {
                 i = block_comment(b, i, bc, &mut keep);
@@ -399,8 +435,13 @@ pub(crate) fn comment_ranges(
     let mut out = Vec::new();
     let mut strings = Vec::new();
     let mut scratch = vec![false; n];
+    let starts = starts(spec);
     let mut i = 0;
     'outer: while i < n {
+        if !starts[b[i] as usize] {
+            i += 1;
+            continue;
+        }
         for bc in &spec.block {
             if b[i..].starts_with(bc.open.as_bytes()) {
                 let end = block_comment(b, i, bc, &mut scratch);
@@ -432,7 +473,7 @@ pub(crate) fn comment_ranges(
 }
 
 /// If a string literal of `rule` starts at `i`, the index after it.
-fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
+pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
     match *rule {
         StringRule::Quoted {
             quote,

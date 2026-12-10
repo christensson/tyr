@@ -126,7 +126,9 @@ flowchart LR
 3. The file type's `Format` produces two views with the same byte length as the file: the
    scan view, where tags are searched for, and the data view, where item text is read.
    Everything outside comments (for source code) or inside code spans and fences (for
-   Markdown) is blanked, so offsets, lines and columns stay those of the file. Markdown
+   Markdown) is blanked, so offsets, lines and columns stay those of the file. The comment
+   lexer passes over each byte that no opener, marker or string literal starts with
+   (`comment::starts`) without trying its rules. Markdown
    fences with the info string `xml tyr` (tag blocks) are the exception: their content is
    scanned, and only their fence lines are blanked, in both views. See
    [ADR 0008](adr/0008-fenced-markdown-tags.md).
