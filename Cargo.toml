@@ -17,7 +17,11 @@ anstream = "1.0.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
 anstyle = "1.0.15"
 anyhow = "1.0.105"
-cel = { version = "0.16.1", default-features = false, features = ["regex"] }
+# Pinned: `query::check_syntax` uses cel's hidden, unfinished `PrattParser`
+# (`parser_pratt`), which a release may change or remove. On a bump, run
+# `cargo test -p tyr-core syntax_check_agrees_with_compile` and read check_syntax's
+# caveat (AGENTS.md Pitfalls).
+cel = { version = "=0.16.1", default-features = false, features = ["regex", "parser_pratt"] }
 clap = { version = "4.6.10", features = ["derive"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 globset = "0.4.22"

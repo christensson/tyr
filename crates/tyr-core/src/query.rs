@@ -227,6 +227,28 @@ pub fn words_rank(
         .then_some(1)
 }
 
+/// Whether `source` is a query by CEL's grammar, as [`Query::compile`] decides it (but
+/// for `[,]` and `{,}`, which only this refuses), without the interpreter: the web UI checks what is typed in the search box with it,
+/// which keeps `Env::stdlib` (its functions) and the ANTLR parser out of the browser's
+/// wasm, 436 KB of 3.7 MB. The server runs the query with [`Query::compile`].
+///
+/// Caveat: `cel::parser::PrattParser` is `#[doc(hidden)]`, behind cel's feature
+/// `parser_pratt`, a parser still being written upstream; a cel release may change or
+/// remove it. The test `syntax_check_agrees_with_compile` fails when it accepts or
+/// refuses otherwise than [`Query::compile`], and cel's version is pinned (workspace
+/// `Cargo.toml`) so that a bump is deliberate. If it goes, use the public
+/// `cel::parser::Parser::new().enable_optional_syntax(true)` here (ANTLR without
+/// `Env::stdlib`: 107 KB saved instead of 436 KB).
+pub fn check_syntax(source: &str) -> Result<()> {
+    cel::parser::PrattParser::new()
+        // As `Env::stdlib`, which allows `a.?b`, `a[?b]`, `[?a]` and `{?k: v}`; its
+        // macros are the standard ones, the parser's default.
+        .enable_optional_syntax(true)
+        .parse(source)
+        .map(|_| ())
+        .map_err(|e| err!(InvalidInput, "invalid query: {e}"))
+}
+
 impl Query {
     pub fn compile(source: &str) -> Result<Query> {
         let env = Arc::new(Env::stdlib());
@@ -1603,6 +1625,143 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// <tyr-item id="cdf4ef2f-06f8-4ee3-ae4d-6480e8327801" type="unittest">
+    /// The search box's syntax check, without the interpreter, accepts and refuses what
+    /// `Query::compile` does: for every query of these tests, the examples' documents and
+    /// the builder's help, and for invalid ones (parentheses, operators, literals, macros,
+    /// the optional syntax), so that a `cel` upgrade that changes its hidden parser fails
+    /// here.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn syntax_check_agrees_with_compile() {
+        let valid = [
+            r#"type == "sw""#,
+            r#"asil in ["C", "D"]"#,
+            "has(fields.prio) && prio >= 3",
+            r#"data.contains("Log") || text.contains("pedal")"#,
+            r#"id.startsWith("1") || file.endsWith(".md") && line > 3"#,
+            "obsolete",
+            "!obsolete && size(links) > 0",
+            r#"links.exists(l, l.type == "refines")"#,
+            r#"links.all(l, l.type != "x") && links.exists_one(l, true)"#,
+            r#"[1].map(x, x + 1).size() == 1 && [2].filter(y, y > 1) == []"#,
+            "[1, 2].map(x, x > 1, x * 2)",
+            "latency_ms < 100.0 && prio % 2 == 1 && -prio < 0",
+            r#"reaches("SYS-BRK-1", "refines") || reached_by("R-1")"#,
+            r#"links_to("refines") && !linked_from("verifies")"#,
+            "a ? b : c ? d : e",
+            "{\"k\": 1, 2: [3u, 4.5e-1, 0x1F]}.size() > 0",
+            "r'raw \\d' == R\"x\" && b'\\x00' != b\"\"",
+            "'''three\nlines''' + \"\"\"more\"\"\"",
+            "\"\\u00e5\\n\\t\\\"\" == 'å'",
+            "a.?b == optional.none() && a[?0].hasValue() && [?x, 1] == [] && {?\"k\": v} == {}",
+            "[1, 2,] == [1, 2] && {1: 2,} == {1: 2}",
+            "!!a && --1 == 1",
+            "null == null && true != false",
+            "a.b[0][\"c\"]",
+            "Msg{field: 1}",
+            ".a.b == 1",
+            "typ == 1",
+            "1 + 1",
+            // Not a macro's arity: an ordinary call, refused only when run.
+            "has(a.b, c) || [1].map(x) || [1].filter(x, y, z, w)",
+        ];
+        let invalid = [
+            "",
+            "   ",
+            "type ==",
+            "(a",
+            "a)",
+            "((a) && b",
+            "[1, 2",
+            "{1: 2",
+            "a &&",
+            "|| a",
+            "a ||| b",
+            "1 +",
+            "a == == b",
+            "a ? b",
+            "a ? b :",
+            "a.b.",
+            "a..b",
+            "a.",
+            "!",
+            "-",
+            "a in",
+            "1e",
+            "0x",
+            "1..2",
+            "\"unterminated",
+            "'single",
+            "'''open",
+            "'\\q'",
+            "\"\\u12\"",
+            "b'\\u00e5'",
+            "r\"a\" \"b\"",
+            "a b",
+            "in",
+            "a.in",
+            "f(,)",
+            "x.y(",
+            "f(a, b,)",
+            "x.y.z(1)(2)",
+            "has(a)",
+            "[1].all(1, true)",
+            "[1].exists(x.y, true)",
+            "a.?",
+            "a[?]",
+            "a.`b`",
+            "a = b",
+            "a & b",
+            "a | b",
+            "a ++ b",
+            "1 +* 2",
+            "#",
+            "@a",
+            "a;b",
+        ];
+        let mut queries: Vec<String> = valid
+            .iter()
+            .chain(&invalid)
+            .map(|q| q.to_string())
+            .collect();
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for e in ["examples/brake", "examples/tractor", "examples/markdown"] {
+            let snap = crate::api::Snapshot::load(&top.join(e)).unwrap();
+            queries.extend(snap.project.queries.iter().map(|q| q.spec.q.clone()));
+            let cat = crate::query_builder::Catalog::from_model(&snap.project.model);
+            let help = crate::query_builder::help(&cat);
+            let examples = help.into_iter().find(|s| s.title == "Examples").unwrap();
+            queries.extend(examples.lines.into_iter().map(|(q, _)| q));
+        }
+        // The one known difference: an empty list or map written with a comma, which
+        // ANTLR's grammar allows and the Pratt parser refuses. Listed, so that a cel
+        // release that changes it shows here too.
+        let known = ["[,]", "{,}"];
+        for q in known {
+            assert!(
+                Query::compile(q).is_ok() && check_syntax(q).is_err(),
+                "{q:?}"
+            );
+        }
+        let differ: Vec<String> = queries
+            .iter()
+            .filter(|q| check_syntax(q).is_ok() != Query::compile(q).is_ok())
+            .map(|q| format!("{q:?}: compiles {}", Query::compile(q).is_ok()))
+            .collect();
+        assert!(differ.is_empty(), "{differ:#?}");
+        // Not vacuous: each list is what it says.
+        for q in valid {
+            assert!(check_syntax(q).is_ok(), "{q:?}");
+        }
+        for q in invalid {
+            let e = check_syntax(q).unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::InvalidInput, "{q:?}");
+            assert!(e.message.starts_with("invalid query: "), "{q:?}: {e}");
         }
     }
 }

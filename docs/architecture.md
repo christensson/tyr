@@ -351,3 +351,7 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **Storage abstraction only when needed.** A `Store` trait (list, read, write) in front
   of `ignore` and `std::fs` is added only when a non-filesystem backend becomes real. The
   core compiles to `wasm32` for its types and pure functions; it never reads files there.
+  The browser checks a query's syntax with `query::check_syntax`, CEL's parser without the
+  interpreter (`Env::stdlib`), which keeps the interpreter out of the wasm; it uses cel's
+  hidden `PrattParser` (feature `parser_pratt`), so `cel` is pinned and a bump runs the
+  test that it agrees with `Query::compile` (AGENTS.md Pitfalls).

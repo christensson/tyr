@@ -461,8 +461,8 @@ pub fn run() {
             });
         }
         QueryMode::Cel => {
-            // Checked here first: a query that does not compile is not sent.
-            if let Err(e) = tyr_core::query::Query::compile(&text) {
+            // Checked here first: a query that does not parse is not sent.
+            if let Err(e) = tyr_core::query::check_syntax(&text) {
                 st.results.update(|r| {
                     r.error = Some(e.to_string());
                     r.loading = false;
@@ -938,13 +938,14 @@ fn search_bar() -> AnyView {
     let st = state();
     let typed = StoredValue::new(0u64);
     let mode = Memo::new(move |_| st.text.with(|t| mode_of(t, st.forced.get())));
-    // A query that does not compile, said while typing.
+    // A query that does not parse, said while typing (by the parser alone: the
+    // interpreter stays out of the app).
     let syntax = Memo::new(move |_| {
         if mode.get() != QueryMode::Cel {
             return None;
         }
         st.text.with(|t| {
-            tyr_core::query::Query::compile(t)
+            tyr_core::query::check_syntax(t)
                 .err()
                 .map(|e| e.to_string())
         })

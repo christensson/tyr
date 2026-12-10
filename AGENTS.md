@@ -161,6 +161,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Splitting one file's changes over two commits: stage an intermediate version with
   `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
+- Bumping `cel` (pinned `=` in the workspace `Cargo.toml`): `query::check_syntax`, the
+  web UI's syntax check while typing, uses cel's `#[doc(hidden)]`, unfinished
+  `PrattParser` (feature `parser_pratt`), which a release may change or remove. Run
+  `cargo test -p tyr-core syntax_check_agrees_with_compile` (accept/refuse as
+  `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
+  parser is gone or differs, use the fallback named at `check_syntax`.
 - The wasm budget is for CI's build, after `wasm-opt -Oz` of binaryen 123 (ci.yml's
   `v=`): without it the file is 8 % larger, `cargo xtask web` says so and
   `verify --web --full`'s size step fails. Install it as CI does: download
