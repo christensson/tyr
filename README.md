@@ -56,7 +56,8 @@ cargo install --path crates/tyr
 
 Then enable tab completion (see [Tab completion](#tab-completion)). The history commands
 also need `git` on `PATH`. `cargo install --path crates/tyr --no-default-features` builds
-the command line alone, without the terminal UI and the MCP server.
+the command line alone, without the terminal UI, the MCP server (over stdio and HTTP) and
+the web UI.
 
 ### Development builds
 
@@ -711,7 +712,7 @@ writes the current one, and `tyr review` alone lists what needs review: with ver
 control, each suspect link with the commit it was reviewed against, and the `tyr diff
 TARGET --base COMMIT` that shows what changed since (in JSON, `history` says whether the
 target's history can be read at all). The TUI's
-[Review perspective](#terminal-ui) (`4`) goes through them one link at a time, each beside
+[Review perspective](#terminal-ui) (`5`) goes through them one link at a time, each beside
 that diff. `check --fix` never writes one: a fingerprint says that someone looked. To
 adopt it in a project:
 
@@ -807,14 +808,14 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--line N] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing), inserted after or before ITEM (in a source file, in its comment, about the same code), or with `--line N` above the code at line N of a source FILE and above the attributes or decorators over it, joining a doc comment there after its description (the answer names that code: "above `fn name`"). Without FILE, `--after` or `--before`, the item is printed for pasting. `--text` gives the text below the title, or with a heading first (`#### Title`) the title too, at that heading's level (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
-| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a field of [several lines](#the-model-tyr-modelyaml) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`); a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. ITEM may also be a document's path, to set the [document's fields](#the-model-tyr-modelyaml). |
+| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a field of [several lines](#the-model-tyr-modelyaml) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`); a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. ITEM may also be a document's path, to set the [document's fields](#the-model-tyr-modelyaml). All or nothing: when a later part fails, the file is put back as it was. |
 | `tyr link FROM [LINKTYPE] TO [--unreviewed]` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A new list or table in a document goes at its end, or `--before`/`--after` an item or a heading. `--remove` takes references out again: those to TO (only in the list or table on line N with `--line N`), or that list or table whole. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
 | `tyr delete ITEM… [--force]` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in, and naming the places while a reference, list or table names one (`--force` deletes anyway, leaving those dangling). |
 | `tyr move ITEM… (--before ITEM\|--after ITEM\|--to FILE)` | Move items next to another item or into a file: next to an item in the same file or another, or at the end of FILE (created if missing). Several keep the order given. Ids, fields, links and text stay, so links to them and review fingerprints stay current; into or out of a source file an item is written in that file's comment style; in a source file it goes after an item or at the end, not before one. Refused where the item type's files or paths forbid the destination; all or nothing; a file left empty is removed. References now out of date are reported (`tyr check --fix` rewrites them). In the TUI: `m` in the actions menu. |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. A link the model does not allow, or one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be removed or retargeted. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. A link the model does not allow, or one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be removed or retargeted. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. All or nothing: when an item's links cannot be marked after another's were, every file written is put back. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
 Every write ends with what it changed in `check`'s report about the items it touched, one
@@ -995,11 +996,11 @@ agent, a pipe) it refuses to start, and an agent shows the user places with `tyr
 instead. It stops when its terminal goes away (the window closed, the tmux session killed),
 also where SIGHUP is ignored.
 
-The left pane shows one of six **perspectives**; the focused item, its links and every key
+The left pane shows one of seven **perspectives**; the focused item, its links and every key
 stay the same in each, except in the Review and the Log, which have panes and keys of their
-own. `3`, `4` and `5` select the focused item's row when it has one; else the row selected
-there last stays, and its item is focused. The numbers are the same in every project; a
-perspective the project cannot use leaves its number unused:
+own. `3` to `6` (Search, Check, Review, Impact) select the focused item's row when it has
+one; else the row selected there last stays, and its item is focused. The numbers are the
+same in every project; a perspective the project cannot use leaves its number unused:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`z m`). The rest of the screen follows the
@@ -1368,12 +1369,14 @@ has the same layout.
 
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants. The read tools
 are `tyr_model`, `tyr_check`, `tyr_info`, `tyr_coverage`, `tyr_projects`, `tyr_list`,
-`tyr_show`, `tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_log` and `tyr_diff`; the write tools are
-`tyr_init`, `tyr_edit_model`, `tyr_create`, `tyr_set`, `tyr_edit_doc`, `tyr_link`,
-`tyr_unlink`, `tyr_ref`, `tyr_obsolete`, `tyr_delete`, `tyr_review` and `tyr_assign_ids`, so an
-assistant writes the model, the items and the prose around them without editing a file by
-hand. The tools are generated from tyr's operations registry, with the schemas `tyr schema`
-prints. With `--readonly` only the read tools are offered and write calls fail.
+`tyr_show`, `tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_log`, `tyr_diff` and `tyr_pins`; the
+write tools are `tyr_init`, `tyr_edit_model`, `tyr_create`, `tyr_set`, `tyr_edit_doc`,
+`tyr_link`, `tyr_unlink`, `tyr_ref`, `tyr_obsolete`, `tyr_delete`, `tyr_move`, `tyr_review`
+and `tyr_assign_ids`, so an assistant writes the model, the items and the prose around them
+without editing a file by hand. The tools are generated from tyr's operations registry, with
+the schemas `tyr schema` prints; `tyr_point`, in a tyr built with the web UI, is the
+server's own: it points the user at places in the open UIs, as `tyr point` does. With
+`--readonly` only the read tools are offered and write calls fail.
 
 Started in a directory without a model, the server offers `tyr_init` and the model
 reference (`tyr_model` with `schema`); the other tools answer that there is no project yet.
@@ -1475,6 +1478,7 @@ opening in a new tab; the editors show the text as written.
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |
+| Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
 | `?` | Keys and help |
 
 **Search** (`3`) finds items by words from their titles, keys or text (the text's matches after the others), matched as you type, or
@@ -1529,11 +1533,11 @@ and fields show below its bar in the Document perspective; when the model declar
 for documents, **Edit** there sets them (`tyr set FILE`). The item pane names the item's
 document with the document's fields.
 
-**Log** (`6`) reads the history a page at a time, as the terminal UI does: **Show older
+**Log** (`7`) reads the history a page at a time, as the terminal UI does: **Show older
 history** under the list adds the next page, and the note beside it says how far back the
 history was read, or that it reached the beginning.
 
-**Model** (`7`) shows what `tyr-model.yaml` allows: each item type with where its items are
+**Model** (`8`) shows what `tyr-model.yaml` allows: each item type with where its items are
 written and its fields, each link type with its rules, and the file as written. **Edit**
 changes the file as text: **Check** validates it without writing, and **Save** writes only
 a valid model, refused when the file changed since you opened it, with **Keep mine** and
@@ -1604,7 +1608,7 @@ closes it). Below 760 pixels the panes are shown one above the other.
 In the Log, Impact and Review, drag the border between the list and what is beside it
 (or focus it and press ← →) to share the width between them; each keeps its own.
 
-**Review** (`4`) lists the links to review; beside the list, the chosen link's item and the
+**Review** (`5`) lists the links to review; beside the list, the chosen link's item and the
 linked item that changed are shown one above the other, as in the terminal UI: the item as
 Browse shows it, and the change since the link was reviewed, word by word, with **Mark
 reviewed** (`R`). The list and each card scroll on their own; drag the border between the
@@ -1644,8 +1648,8 @@ diff says so and offers **Markdown**.
 
 Settings that belong to you rather than to a project live in `tyr-config.yml`: the editor
 that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's line, whether
-the TUI starts with the mouse on, and how often the web UI, `tyr mcp --port` and the TUI walk
-the whole tree:
+the TUI starts with the mouse on, how often the web UI, `tyr mcp --port` and the TUI walk
+the whole tree, and the web UI's port and browser:
 
 ```yaml
 editor:
@@ -1655,6 +1659,9 @@ tui:
   mouse: true              # the TUI starts with the mouse on (M toggles it while it runs)
 watch:
   walk_every: 15           # seconds between walks through the whole tree (1 to 86400)
+webui:
+  port: 7878               # the port tyr webui serves on; else a free one
+  browser: firefox --new-tab   # the browser it opens; else $TYR_BROWSER, $BROWSER, the system's
 ```
 
 The UIs that stay open look at the model, the directories and the files with tags every
@@ -1771,9 +1778,11 @@ waiting for one another. `cargo xtask bench locks` reads it.
 
 ## Development
 
-The workspace has two crates: `crates/tyr-core`, the library with all of tyr's logic and
-its API, and `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends (the TUI and
-MCP server are the default cargo features `tui` and `mcp`). See
+The workspace has three crates: `crates/tyr-core`, the library with all of tyr's logic and
+its API; `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends; and
+`crates/tyr-server`, the web UI's server, also serving MCP over HTTP. The browser app
+`crates/tyr-web` and the build tasks `xtask` are workspaces of their own. The binary's
+default cargo features are `tui`, `mcp`, `mcp-http` (`tyr mcp --port`) and `webui`. See
 [docs/architecture.md](docs/architecture.md) for the design, how to add an operation, a
 frontend or a file format, and [docs/adr/](docs/adr/) for the decisions behind it.
 Diagnostic codes are listed in [docs/diagnostics.md](docs/diagnostics.md).
@@ -1790,7 +1799,13 @@ cargo build -p tyr --no-default-features   # CLI only
 
 `cargo xtask verify` runs clippy and the tests with and without default features in
 parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` (or
-`TYR_VERIFY_JOBS`) caps its parallel jobs, by default at 70 % of the cores. CI runs fmt, clippy,
-the tests and the build without frontends, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
-`reqs/`, and every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at
-100 % coverage.
+`TYR_VERIFY_JOBS`) caps its parallel jobs, by default at 70 % of the cores. `--web` adds
+the browser app's checks and quick build; `--full` adds CI's feature matrix, tyr-core
+built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for Windows and
+macOS when those targets are installed (with `--web`, the app's release build and its size
+budgets). CI runs clippy, the tests and the build without frontends, with `--locked`, on
+Linux, macOS and Windows on Rust 1.93.1, and on Linux also fmt, the feature matrix, tyr-core
+for wasm32 and its dependency rule; a job builds the web app with `wasm-opt` and checks its size budgets, and a
+non-blocking job runs clippy and the tests on the latest stable Rust. tyr's own
+requirements are tyr items under `reqs/`, and every test is an item that verifies one:
+`tyr check` and `tyr coverage` must stay at 100 % coverage.
