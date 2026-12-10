@@ -119,9 +119,16 @@ impl Folds {
     }
 
     /// Every group folded but those on `path`, which show only the row leading to the
-    /// focused item. Under a filter the groups are folded by the user (`folded`), which
-    /// a filter started later forgets ([`Folds::filter_started`]).
-    pub fn fold_all(&mut self, groups: Vec<String>, path: &[(String, String)], filtering: bool) {
+    /// focused item; by `files` every file stays listed, folded. Under a filter the groups
+    /// are folded by the user (`folded`), which a filter started later forgets
+    /// ([`Folds::filter_started`]).
+    pub fn fold_all(
+        &mut self,
+        groups: Vec<String>,
+        path: &[(String, String)],
+        filtering: bool,
+        files: bool,
+    ) {
         self.open.clear();
         self.folded = if filtering {
             groups.into_iter().collect()
@@ -132,7 +139,9 @@ impl Folds {
         self.shown.clear();
         for (group, row) in path {
             self.show(group);
-            self.trimmed.insert(group.clone(), row.clone());
+            if !(files && group == TOP) {
+                self.trimmed.insert(group.clone(), row.clone());
+            }
         }
     }
 
@@ -545,8 +554,9 @@ mod tests {
     /// first place); a filter unfolds what matches unless the user folded it; "Fold all"
     /// folds all but the path to the focused item and shows there only the row leading to
     /// it with "N more", which shows the others again; moving the focus to a row hidden so
-    /// shows its group whole; a filter started later unfolds its matches again; "Unfold
-    /// all" unfolds everything.
+    /// shows its group whole; by files every file stays listed, folded, the focused item's
+    /// file showing only its row; a filter started later unfolds its matches again;
+    /// "Unfold all" unfolds everything.
     /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -585,7 +595,7 @@ mod tests {
         h.toggle("SYS-1", true);
         assert_eq!(rows(&idx, false, Some("SW-1"), &h), ["STK-1", "  SYS-1"]);
         // Fold all around SW-2: the path only, with what else is there.
-        f.fold_all(groups(&idx, false), &path, false);
+        f.fold_all(groups(&idx, false), &path, false, false);
         assert_eq!(
             rows(&idx, false, None, &f),
             [
@@ -597,10 +607,15 @@ mod tests {
                 "1 more"
             ]
         );
-        g.fold_all(groups(&idx, true), &path_to(&idx, true, "SW-2"), false);
+        g.fold_all(
+            groups(&idx, true),
+            &path_to(&idx, true, "SW-2"),
+            false,
+            true,
+        );
         assert_eq!(
             rows(&idx, true, None, &g),
-            ["b.md", "  SW-2", "  1 more", "1 more"]
+            ["a.md", "b.md", "  SW-2", "  1 more"]
         );
         // The focus moves to SW-1, hidden: its group shows whole again.
         f.reveal(&path_to(&idx, false, "SW-1"));
@@ -619,13 +634,13 @@ mod tests {
             ]
         );
         // Without a focus everything folds; unfold all shows everything.
-        f.fold_all(groups(&idx, false), &path, false);
+        f.fold_all(groups(&idx, false), &path, false, false);
         f.filter_started();
         assert_eq!(
             rows(&idx, false, Some("SW-1"), &f),
             ["STK-1", "  SYS-1", "    SW-1"]
         );
-        f.fold_all(groups(&idx, false), &[], false);
+        f.fold_all(groups(&idx, false), &[], false, false);
         assert_eq!(rows(&idx, false, None, &f), ["STK-1", "STK-2"]);
         // A filter typed after that unfolds what matches; one folded under the filter stays
         // folded until a filter starts anew.
@@ -633,7 +648,7 @@ mod tests {
             rows(&idx, false, Some("SW-1"), &f),
             ["STK-1", "  SYS-1", "    SW-1"]
         );
-        f.fold_all(groups(&idx, false), &[], true);
+        f.fold_all(groups(&idx, false), &[], true, false);
         assert_eq!(rows(&idx, false, Some("SW-1"), &f), ["STK-1"]);
         f.filter_started();
         assert_eq!(

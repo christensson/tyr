@@ -814,14 +814,20 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
     let filtering = s.filter.with_untracked(|f| !f.trim().is_empty());
     s.index.with_untracked(|idx| {
         let groups = crate::tree::groups(idx, files);
-        let path = focus
-            .as_deref()
-            .map(|i| path_to(idx, files, i))
+        // Around the focus's row kept (an item may be under several parents), else its
+        // first place.
+        let rows = views::ORDER.with(|o| o.borrow().clone());
+        let kept = KEPT.with(|k| k.borrow().clone()).filter(|k| {
+            k.last().map(|(_, id)| id) == focus.as_deref().and_then(|i| idx.find(i)).map(|r| &r.id)
+                && crate::tree::keeps(&rows, k)
+        });
+        let path = kept
+            .or_else(|| focus.as_deref().map(|i| path_to(idx, files, i)))
             .unwrap_or_default();
         folds.update(|fs| {
             let f = &mut fs[usize::from(files)];
             if fold {
-                f.fold_all(groups, &path, filtering);
+                f.fold_all(groups, &path, filtering, files);
             } else {
                 f.unfold_all(groups);
             }

@@ -5690,6 +5690,41 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="94334b8a-821d-4446-94f4-263f1617f5aa" type="unittest">
+    /// "Fold all" by files keeps every project, directory and file listed, folded; only
+    /// the focused item's file shows just its row and "N more".
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_by_files_folds_all_keeping_every_file() {
+        let (_d, mut app) = example();
+        view(&mut app, 'm');
+        assert_eq!(app.tree.mode, super::tree::TreeMode::Files);
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SW-BRK-2");
+        app.handle_key(key(KeyCode::Enter));
+        let top = |app: &App| -> Vec<String> {
+            let labels = tree_labels(app);
+            (app.tree.rows.iter().zip(labels))
+                .filter(|(r, _)| r.depth <= 1)
+                .map(|(_, l)| l)
+                .collect()
+        };
+        let before = top(&app);
+        view(&mut app, 'M');
+        let labels = tree_labels(&app);
+        // The top levels whole: nothing of them behind "N more".
+        assert_eq!(top(&app), before, "{labels:?}");
+        let more: Vec<&String> = labels.iter().filter(|l| l.ends_with(" more")).collect();
+        assert_eq!(more.len(), 1, "{labels:?}");
+        let at = labels.iter().position(|l| l.trim() == "SW-BRK-2").unwrap();
+        assert_eq!(&labels[at + 1], more[0], "{labels:?}");
+        assert_eq!(
+            focused_key_of(&app, app.tree.selected().unwrap().item().unwrap()),
+            "SW-BRK-2"
+        );
+    }
+
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
     /// The tree by files lists directories, files and their items, and draws next to the
     /// other panes with guides and fold markers.

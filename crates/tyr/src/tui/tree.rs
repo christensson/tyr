@@ -939,7 +939,8 @@ impl Tree {
     }
 
     /// "Fold all": every row folded but those leading to item `focus`, and there only the
-    /// row on the way shown, the others of each group behind a row "N more".
+    /// row on the way shown, the others of each group behind a row "N more"; by files only
+    /// in the focused item's file.
     pub fn fold_all(&mut self, ws: &Workspace, focus: Option<ItemRef>) {
         self.fold = Fold::Closed;
         self.expanded.clear();
@@ -952,8 +953,13 @@ impl Tree {
             .and_then(|r| self.selected_path(r).or_else(|| self.path(ws, r)))
             .unwrap_or_default();
         self.revealed.clear();
+        // By files every project, directory and file stays listed, folded: only the
+        // focused item's file shows just its row.
+        let listed = self.mode == TreeMode::Files;
         for (k, (group, row)) in path.iter().enumerate() {
-            self.trimmed.insert(group.clone(), row.clone());
+            if !listed || k + 1 == path.len() {
+                self.trimmed.insert(group.clone(), row.clone());
+            }
             if k + 1 < path.len() {
                 self.revealed.insert(row.clone());
             }

@@ -1007,8 +1007,8 @@ same in every project; a perspective the project cannot use leaves its number un
   tree's selection. The tree starts folded, unfolded to the focused item (what only the
   focus unfolded folds again when it moves on; what you unfold stays); `z R` unfolds
   all of it, `z M` folds it but the rows leading to the focused item, the others of each
-  group behind a row "N more" that `Enter`, `→` or a click shows. By files, every
-  document shows, also one without items; on a file row the item pane shows the
+  group behind a row "N more" that `Enter`, `→` or a click shows (by files every
+  directory and file stays listed, folded). By files, every document shows, also one without items; on a file row the item pane shows the
   document (its id, layout and fields), `Space` `s` sets one of its fields and `2` reads
   it. An item's pane names its document, with the document's fields.
 - **`2` Document:** the focused item's file read as a document: its headings and text, and
@@ -1598,7 +1598,8 @@ The tree starts folded: a group opens when you unfold it, when the focused item 
 unless you unfolded it) or when the filter matches in it, and
 switching between by trace and by files keeps the focused item in view. The buttons beside
 **Show obsolete** unfold the whole tree, or fold it around the focused item: only the rows
-leading to it stay, each group's others behind a row **N more** that shows them again.
+leading to it stay, each group's others behind a row **N more** that shows them again; by
+files every document stays listed, folded.
 
 Drag the edge of the tree, the item pane or the Document outline to resize it (or focus the edge and press ← →; a double-click resets it), and close or open it with its
 button, `t`, `i` or `o`; a closed pane is a narrow rail that opens it again. The browser

@@ -284,8 +284,10 @@ loader).
   box as tall as all of them, and `overflow-anchor: none`, so the browser never moves it
   to follow a row. A row clicked or stepped to is kept by its place (`KEPT`,
   `tree::path_of_row`): an item under several parents stays where it was chosen, nothing
-  unfolds or scrolls for it, and ↑ ↓ step from that row, as in the TUI. Fold all keeps only that path, each group's other
-  rows behind an "N more" row; Unfold all opens every group. Nothing is saved.
+  unfolds or scrolls for it, and ↑ ↓ step from that row, as in the TUI. Fold all keeps
+  only the path to the row kept, each group's other rows behind an "N more" row (by
+  files every file stays listed, folded: only the focus's file is cut to its row);
+  Unfold all opens every group. Nothing is saved.
 - **The item pane follows the chosen row.** It shows the focused item, the one the
   address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
   Check: the row's item); a row about no item (a commit, a file's problem) does not.

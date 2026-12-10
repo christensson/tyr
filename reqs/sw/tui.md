@@ -62,7 +62,7 @@ Setting a multiple enum field in the TUI, and giving one when an item is created
 
 ### Tree pane
 
-`tyr tui` shall show a tree pane of all items, by trace (items without upstream links at the top, their downstream items below) or by files (directories, files, items in file order), switched in the view menu (`z m`). Rows shall fold and unfold; the view menu shall unfold the whole tree (`z R`) and fold it around the focused item (`z M`): only the rows leading to it shown, the others of each group behind a row "N more" that shows them; the rest of the screen shall follow the tree's selection, an item focused elsewhere shall be revealed in the tree, the rows unfolded only for it folding again when the focus moves on, unless the user unfolded them, and `t` shall show and hide the pane; `Tab` moves between the tree and the lists.
+`tyr tui` shall show a tree pane of all items, by trace (items without upstream links at the top, their downstream items below) or by files (directories, files, items in file order), switched in the view menu (`z m`). Rows shall fold and unfold; the view menu shall unfold the whole tree (`z R`) and fold it around the focused item (`z M`): only the rows leading to it shown, the others of each group behind a row "N more" that shows them (by files every project, directory and file stays listed, folded, and only the focused item's file shows just its row and "N more"); the rest of the screen shall follow the tree's selection, an item focused elsewhere shall be revealed in the tree, the rows unfolded only for it folding again when the focus moves on, unless the user unfolded them, and `t` shall show and hide the pane; `Tab` moves between the tree and the lists.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-4</tyr-field>
