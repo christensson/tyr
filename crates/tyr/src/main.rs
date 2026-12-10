@@ -795,7 +795,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let mut ws = open(Access::ReadWrite)?;
             drop(opening);
             let _op = lock.as_ref().map(|_| tyr_core::lock::span("op"));
-            run_project(&mut ws, cmd, f, &mut lock)
+            let result = run_project(&mut ws, cmd, f, &mut lock);
+            // The output is written and the write lock goes as before; the workspace's memory
+            // the system takes back as the process ends, at once, where freeing it piece by
+            // piece took tens of milliseconds for a project of many thousand items.
+            std::mem::forget(ws);
+            result
         }
     }
 }
