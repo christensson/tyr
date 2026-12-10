@@ -1637,7 +1637,7 @@ In the Log, Impact and Review, drag the border between the list and what is besi
 (or focus it and press ← →) to share the width between them; each keeps its own. The
 list and the diff beside it scroll on their own; another row chosen shows its diff from
 the top. Click in either (or Tab to it) and **Page Up**, **Page Down**, **Home** and
-**End** scroll it.
+**End** scroll it. The switches above a diff stay in view as it scrolls.
 
 **Review** (`5`) lists the links to review; beside the list, the chosen link's item and the
 linked item that changed are shown one above the other, as in the terminal UI: the item as

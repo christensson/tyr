@@ -140,6 +140,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   Each part is a focusable region (`tabindex="0"`, labelled: Commits, Changes, Links to
   review, Diff, Review's Item), so that PgUp/PgDn/Space/Home/End scroll the one clicked
   or tabbed into; its ring is inset, on `:focus-visible` only. j/k stay as they are.
+  The diff bar (Rich text | Markdown, Inline | Side by side) sticks at the top of its
+  part, on the part's background; the list's heading scrolls with the list.
 - Each of the three panes opens and closes (`t`, `i`, `o`, a chevron in its header, the
   palette). A closed pane is a 28 px rail with a panel icon and its name written
   vertically, the whole rail a button that opens it. The choice is saved per pane

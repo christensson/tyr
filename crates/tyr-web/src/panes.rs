@@ -1041,7 +1041,8 @@ mod tests {
     /// scroll on its own and the perspective not at all, the diff's placed labels kept
     /// inside their part; stacked below 760 px the page scrolls instead. Each part is a
     /// labelled region that Page Down, Home and End scroll once it is clicked or tabbed
-    /// into, its focus ring shown for the keyboard only.
+    /// into, its focus ring shown for the keyboard only. The switches above a diff stick
+    /// at the top of its part, on the part's background, as the diff scrolls.
     /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1098,6 +1099,19 @@ mod tests {
              .rcard-body:focus-visible",
         );
         assert!(ring.contains("outline-offset: -2px"));
+        let bar = rule(".diff-bar");
+        // At the part's very top: over its padding (`.pad`'s, the card body's).
+        for d in [
+            "position: sticky",
+            "top: calc(-1 * var(--s4))",
+            "background: var(--bg)",
+        ] {
+            assert!(bar.contains(d), "{d}");
+        }
+        assert!(rule(".pad").contains("padding: var(--s4) "));
+        let card = rule(".rcard-body .diff-bar");
+        assert!(card.contains("top: calc(-1 * var(--s3))") && card.contains("var(--panel)"));
+        assert!(rule(".rcard-body").contains("padding: var(--s3) "));
     }
 
     #[test]

@@ -629,7 +629,11 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .dl.delete mark { background: var(--mark-del); color: inherit; text-decoration: line-through; }
 /* Old beside new: rows of two cells, an unchanged line on both sides, a run removed
    beside the run added after it. One scroll for both. */
-.diff-bar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s2); }
+/* The switches stay at the top of the part as a long diff scrolls under them: at its very
+   top, over the part's padding (a sticky box keeps clear of it otherwise); the padding and
+   its negative margin keep the bar where it was at rest. */
+.diff-bar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); position: sticky; top: calc(-1 * var(--s4)); z-index: 1; padding: var(--s2) 0; margin-top: calc(-1 * var(--s2)); background: var(--bg); }
+.rcard-body .diff-bar { top: calc(-1 * var(--s3)); background: var(--panel); }
 .diff-bar .seg button svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
 .hunk.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .hunk.side .dl:nth-child(odd) { border-right: 1px solid var(--border); }
