@@ -131,8 +131,7 @@ impl TyrServer {
         let mut tools: Vec<Tool> = ops::operations()
             .into_iter()
             .filter(|o| self.access == Access::ReadWrite || o.kind == Kind::Read)
-            // The user's own state: not offered (yet).
-            .filter(|o| !o.personal())
+            .filter(offered)
             .map(|o| {
                 // A hint is left out where MCP's default says it (not read-only, not
                 // idempotent): `tools/list` is read at the start of every session.
@@ -327,12 +326,25 @@ impl TyrServer {
 /// (id, whether it is the opened project, directory, home) of a project a call names.
 type Served = (String, bool, PathBuf, Option<tyr_core::api::Home>);
 
-/// The operation of the tool `name`.
+/// The operation of the tool `name`. `pin` and `unpin` are refused: the pinned items are
+/// the user's, an assistant points at items instead (ADR 0023, 0032).
 fn find(name: &str) -> tyr_core::Result<ops::Operation> {
-    name.strip_prefix(PREFIX)
+    let op = (name.strip_prefix(PREFIX))
         .and_then(|n| ops::find(n).ok())
-        .filter(|o| !o.personal())
-        .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))
+        .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))?;
+    if !offered(&op) {
+        return Err(tyr_core::err!(
+            NotAllowed,
+            "the pinned items are the user's: an assistant does not change them; point the user at the items with `tyr point`, and they pin what they keep"
+        ));
+    }
+    Ok(op)
+}
+
+/// Whether the operation is offered as a tool: all but the writes of the user's own
+/// state (`pin`, `unpin`).
+fn offered(op: &ops::Operation) -> bool {
+    !op.personal() || op.kind == Kind::Read
 }
 
 /// Run `f` off the async workers: a tool call reads and writes files, and a slow one must

@@ -219,6 +219,10 @@ point again. When you come back to the work, `tyr_point {status: id}` says what 
 `{withdraw: id}` takes back a request that no longer holds. Do not start those UIs
 yourself: the user opens them, and the terminal UI refuses to start without a terminal.
 
+The user's pinned items (`tyr_pins`) are the items and documents they keep at hand, in
+their order: a hint of what they work on. The list is theirs, not the project's; no tool
+changes it. To suggest items for it, point at them; the user pins what they keep.
+
 ## Documents
 
 A document is a Markdown file: a `#` title, an introduction, `##` sections, the items

@@ -143,6 +143,7 @@ fn read_write_server() {
             "tyr_delete",
             "tyr_move",
             "tyr_review",
+            "tyr_pins",
             "tyr_assign_ids"
         ]
     );
@@ -154,8 +155,8 @@ fn read_write_server() {
         .unwrap()
         .iter()
         .map(|o| format!("tyr_{}", o["name"].as_str().unwrap()))
-        // The user's own pinned items: not offered.
-        .filter(|n| !["tyr_pins", "tyr_pin", "tyr_unpin"].contains(&n.as_str()))
+        // The user's own: an assistant points at items instead.
+        .filter(|n| n != "tyr_pin" && n != "tyr_unpin")
         .collect();
     assert_eq!(operation_tools(c.tools()), ops);
 
@@ -291,7 +292,8 @@ fn readonly_server() {
             "tyr_trace",
             "tyr_impact",
             "tyr_log",
-            "tyr_diff"
+            "tyr_diff",
+            "tyr_pins"
         ]
     );
     let r = c.call("tyr_create", json!({"type": "note", "file": "x.md"}));
@@ -1755,4 +1757,36 @@ fn review_without_items_lists() {
     assert_eq!(v["reviewed"], false, "{r}");
     assert_eq!(v["links"][0]["state"], "suspect", "{r}");
     assert_eq!(v["links"][0]["target"]["key"], "SYS-BRK-1", "{r}");
+}
+
+/// <tyr-item id="6df040eb-b782-43bb-a901-6e01c44e1f87" type="integrationtest">
+/// `tyr_pins` lists the items pinned with `tyr pin`, on a read-only server too, as
+/// `tyr pins --format json` does; `tyr_pin` and `tyr_unpin` are not offered and a call
+/// naming them is refused as not allowed, pointing at `tyr_point`, the pins unchanged.
+/// <tyr-link type="verifies" target="99838051-83b5-4151-9499-b80be64c111c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn pins_are_read_never_written() {
+    let d = example();
+    let r = tyr(d.path(), &["pin", "SW-BRK-1", "requirements/overview.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for readonly in [false, true] {
+        let mut c = Client::start(d.path(), readonly);
+        let tools = c.tools();
+        assert!(tools.iter().any(|t| t == "tyr_pins"), "{tools:?}");
+        assert!(!tools.iter().any(|t| t == "tyr_pin" || t == "tyr_unpin"));
+        let r = c.call("tyr_pins", json!({}));
+        let cli = tyr(d.path(), &["pins", "--format", "json"]).json();
+        assert_eq!(r["structuredContent"], cli, "{r}");
+        assert_eq!(cli["pins"][0]["key"], "SW-BRK-1");
+        for name in ["tyr_pin", "tyr_unpin"] {
+            let r = c.call(name, json!({"items": ["SW-BRK-1"]}));
+            assert_eq!(r["isError"], true, "{r}");
+            let e = &r["structuredContent"]["error"];
+            assert_eq!(e["kind"], "not-allowed", "{r}");
+            assert!(e["message"].as_str().unwrap().contains("tyr_point"), "{r}");
+        }
+    }
+    let j = tyr(d.path(), &["pins", "--format", "json"]).json();
+    assert_eq!(j["pins"].as_array().unwrap().len(), 2, "{j}");
 }
