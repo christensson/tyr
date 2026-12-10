@@ -1554,6 +1554,38 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="cf94cba3-6d57-4169-b20f-c47f6cc3ffd2" type="unittest">
+    /// Scanning a Markdown file of 1,000 items, each with a heading, a key and a link,
+    /// allocates fewer than 60 times per item, and a Rust file of 1,000 items in `///`
+    /// comments fewer than 40: a guard on the work per item that does not depend on load.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_scan_allocates_little_per_item() {
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
+        let rust = |n: usize| {
+            format!(
+                "/// <tyr-item id=\"{}\" type=\"req\">\n/// Case {n} holds, `x < y`.\n/// <tyr-link type=\"refines\" target=\"{}\"></tyr-link>\n/// </tyr-item>\nfn case_{n}() {{\n    let s = \"<b>\"; // see\n}}\n\n",
+                id(n),
+                id(0)
+            )
+        };
+        for (file, text, limit) in [
+            ("r.md", (0..1000).map(item).collect::<String>(), 60),
+            ("r.rs", (0..1000).map(rust).collect(), 40),
+        ] {
+            let path = d.path().join(file);
+            let (fs, n) =
+                crate::alloc_count::allocations(|| scan_text(&model, &path, file, &text).unwrap());
+            assert_eq!(fs.items.len(), 1000);
+            assert!(fs.diagnostics.is_empty(), "{:?}", fs.diagnostics);
+            let per_item = n / 1000;
+            eprintln!("{file}: {per_item} allocations per item");
+            assert!(per_item < limit, "{file}: {per_item} allocations per item");
+        }
+    }
+
     /// How many times longer `large` takes than `small`, best of five each, taken in turn so
     /// that a burst of load elsewhere slows both alike.
     fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> f64 {

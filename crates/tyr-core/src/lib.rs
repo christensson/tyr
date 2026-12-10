@@ -6,6 +6,8 @@
 //! TUI, MCP server) and any other frontend build on [`api`]. See
 //! `docs/architecture.md`.
 
+#[cfg(test)]
+mod alloc_count;
 pub mod api;
 pub mod autolink;
 pub mod check;
