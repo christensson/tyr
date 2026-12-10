@@ -372,11 +372,10 @@ mod tests {
     use super::*;
     use crate::api::Access;
     use std::path::Path;
-    use std::process::Command;
 
     /// Run git in `dir` without the user's configuration.
     fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
+        let ok = crate::vcs::command_outside_repository("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
@@ -434,7 +433,11 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn reason_follows_the_targets_history() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }
@@ -527,7 +530,11 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn listing_reads_each_commit_once() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("git is not installed: skipped");
             return;
         }
