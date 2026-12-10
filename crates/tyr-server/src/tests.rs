@@ -1848,9 +1848,12 @@ async fn a_read_that_looks_first_sees_a_named_file() {
 }
 
 /// <tyr-item id="f7721091-0714-4704-8a7f-2e406727c9f8" type="unittest">
-/// A pin through the hub, on a read-only server too, sends `pins` with the list and no
-/// `changed` nor a new revision, and the next look sends nothing; a pin another front end
-/// writes to the file is sent by the next look, once.
+/// A pin through the hub, on a read-only server too, in the opened project or in its
+/// external project, sends `pins` for every served project, each with the one list as it
+/// names it, and no `changed` nor a new revision, and the next look sends nothing; a pin
+/// another front end writes to the opened project's file is sent by the next look, once,
+/// for both projects; one written to the external's own file (opened on its own) sends
+/// nothing.
 /// <tyr-link type="verifies" target="4c7238a1-f62f-4e70-83de-aac6670f91f1"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -1866,19 +1869,44 @@ async fn pins_become_events() {
     }
     let mut rx = hub.events.subscribe();
     let home = hub.home().id.clone();
+    let ext = "tyr/brake-customer-reqs";
     let look = || hub.rescan_by(Source::Disk, crate::hub::Scan::Look(Default::default()));
-    let pins = |e: Result<Event, _>| match e {
-        Ok(Event::Pins { list, .. }) => (list.pins.iter()).map(|p| p.name()).collect::<Vec<_>>(),
-        other => panic!("not a pins event: {other:?}"),
+    // The `pins` events sent now: each project's list, by name.
+    let mut sent = || {
+        let mut out = std::collections::BTreeMap::new();
+        while let Ok(e) = rx.try_recv() {
+            match e {
+                Event::Pins { project, list } => {
+                    let names = (list.pins.iter()).map(|p| p.name()).collect::<Vec<_>>();
+                    assert!(out.insert(project, names).is_none(), "sent twice");
+                }
+                other => panic!("not a pins event: {other:?}"),
+            }
+        }
+        out
+    };
+    let both = |h: &[&str], e: &[&str]| {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        std::collections::BTreeMap::from([(home.clone(), v(h)), (ext.to_string(), v(e))])
     };
     let args = serde_json::json!({"items": ["SW-BRK-1"]});
     let (out, rev) = hub.run(&home, "pin", args, Source::Web, "you").await;
     out.unwrap();
     assert_eq!(rev, 1);
-    assert_eq!(pins(rx.try_recv()), ["SW-BRK-1"]);
-    assert!(rx.try_recv().is_err(), "more than one event");
+    assert_eq!(sent(), both(&["SW-BRK-1"], &["tyr/brake-example:SW-BRK-1"]));
     look().await;
-    assert!(rx.try_recv().is_err(), "an echo of the pin");
+    assert!(sent().is_empty(), "an echo of the pin");
+    // Pinned while looking at the external project: the same list.
+    let args = serde_json::json!({"items": ["CUS-BRK-2"]});
+    let (out, _) = hub.run(ext, "pin", args, Source::Web, "you").await;
+    out.unwrap();
+    assert_eq!(
+        sent(),
+        both(
+            &["SW-BRK-1", "tyr/brake-customer-reqs:CUS-BRK-2"],
+            &["tyr/brake-example:SW-BRK-1", "CUS-BRK-2"]
+        )
+    );
 
     // Another front end (the command line) pins.
     let r3 = root.clone();
@@ -1889,16 +1917,28 @@ async fn pins_become_events() {
             at: None,
         };
         tyr_core::api::pins::pin(&ws, &args).unwrap();
+        // The external opened on its own: its own list, not watched.
+        let alone = r3.parent().unwrap().join("brake-customer-reqs");
+        let ws = tyr_core::api::Workspace::open(&alone, tyr_core::api::Access::ReadOnly).unwrap();
+        let args = tyr_core::api::pins::PinArgs {
+            items: vec!["CUS-BRK-1".into()],
+            at: None,
+        };
+        tyr_core::api::pins::pin(&ws, &args).unwrap();
     })
     .await;
     look().await;
-    assert_eq!(pins(rx.try_recv()), ["SW-BRK-1", "SYS-BRK-1"]);
+    let got = sent();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(got[&home].last().unwrap(), "SYS-BRK-1");
+    assert_eq!(got[ext].last().unwrap(), "tyr/brake-example:SYS-BRK-1");
+    assert!(!got[ext].iter().any(|n| n.contains("CUS-BRK-1")), "{got:?}");
     look().await;
-    assert!(rx.try_recv().is_err(), "sent twice");
+    assert!(sent().is_empty(), "sent twice");
     let args = serde_json::json!({"all": true});
-    let (out, _) = hub.run(&home, "unpin", args, Source::Web, "you").await;
+    let (out, _) = hub.run(ext, "unpin", args, Source::Web, "you").await;
     out.unwrap();
-    assert_eq!(pins(rx.try_recv()), Vec::<String>::new());
+    assert_eq!(sent(), both(&[], &[]));
 }
 
 /// <tyr-item id="9eb613a8-da98-4ca7-9e22-e7d52a5cc41d" type="unittest">

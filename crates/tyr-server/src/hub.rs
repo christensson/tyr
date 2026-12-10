@@ -45,8 +45,9 @@ pub struct Project {
     pub dir: PathBuf,
     pub access: Access,
     state: Mutex<State>,
-    /// What the server knows of the user's pins file of the project (ADR 0032), looked
-    /// at with the files; `None` until the project is loaded.
+    /// What the server knows of the user's pins file (ADR 0032), looked at with the
+    /// files: the opened project's, whose list every served project shows; `None` for an
+    /// external, and until the project is loaded.
     pins: Mutex<Option<tyr_core::pins::Watch>>,
 }
 
@@ -438,7 +439,7 @@ impl Hub {
             let Some(gate) = gate else {
                 let out = op.run(&mut ws, args);
                 if op.personal() && matches!(out, Ok(Output::Pin(_) | Output::Unpin(_))) {
-                    hub.pins_written(&p, &ws);
+                    hub.pins_written();
                 }
                 return (out.map(then), revision);
             };
@@ -473,19 +474,22 @@ impl Hub {
     /// `ws` of the project `p`, which for an external is seen from the served project: a
     /// write's findings also name the served project's links to what it changed, read from
     /// the files before and after it (`home_findings`; the served project's snapshot still
-    /// holds the external as it was), and its history is read through the served
-    /// project's version control when its own model names none.
+    /// holds the external as it was), its history is read through the served
+    /// project's version control when its own model names none, and its pins are the
+    /// served project's list, described with its published workspace (ADR 0032).
     fn seen_from_home(&self, p: &Project, ws: Workspace) -> Workspace {
         if p.home {
             return ws;
         }
         let home = self.home();
-        let vcs = (home.workspace().ok()).and_then(|(h, _)| h.project().model.vcs);
+        let opened = home.workspace().ok().map(|(h, _)| Arc::new(h));
+        let vcs = (opened.as_ref()).and_then(|h| h.project().model.vcs);
         ws.with_home(Some(tyr_core::api::Home {
             dir: home.dir.clone(),
             vcs,
             id: p.id.clone(),
         }))
+        .with_home_workspace(opened)
     }
 
     /// Wait for the gate: the turn of a write or a rescan, in the order they came.
@@ -634,48 +638,50 @@ impl Hub {
             let _gate = gate;
             for p in &hub.projects {
                 hub.rescan_one_by(p, source, &scan, &|| {});
-                hub.look_at_pins(p);
             }
+            hub.look_at_pins();
         })
         .await;
     }
 
-    /// Send `pins` when the user's pins file of the project changed since the last look:
-    /// another front end pinned (a stat, and a read only while its time is recent).
-    pub(crate) fn look_at_pins(&self, p: &Project) {
-        let Ok((ws, _)) = p.workspace() else { return };
-        let mut w = p.pins.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(watch) = w.as_mut() else {
-            // Loaded since (an external available later): from now on.
-            *w = Some(tyr_core::pins::Watch::new(&ws.project().model.root));
-            return;
-        };
+    /// Send `pins` when the user's pins file of the opened project changed since the last
+    /// look: another front end pinned (a stat, and a read only while its time is recent).
+    pub(crate) fn look_at_pins(&self) {
+        let home = self.home();
+        let mut w = home.pins.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(watch) = w.as_mut() else { return };
         if watch.changed() {
             drop(w);
-            self.send_pins(p, &ws);
+            self.send_pins();
         }
     }
 
-    /// After a pin or unpin through the hub: the file as it is now is seen, and every
-    /// window is told at once. The list is read after the look, so a pin another front end
-    /// made meanwhile is in it, or found by the next look.
-    fn pins_written(&self, p: &Project, ws: &Workspace) {
-        let mut w = p.pins.lock().unwrap_or_else(|e| e.into_inner());
-        match w.as_mut() {
-            Some(watch) => watch.seen(),
-            None => *w = Some(tyr_core::pins::Watch::new(&ws.project().model.root)),
+    /// After a pin or unpin through the hub, in any served project: the file as it is now
+    /// is seen, and every window is told at once. The list is read after the look, so a
+    /// pin another front end made meanwhile is in it, or found by the next look.
+    fn pins_written(&self) {
+        let home = self.home();
+        let mut w = home.pins.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(watch) = w.as_mut() {
+            watch.seen();
         }
         drop(w);
-        self.send_pins(p, ws);
+        self.send_pins();
     }
 
-    fn send_pins(&self, p: &Project, ws: &Workspace) {
+    /// Send `pins` for every served project that is loaded: the one list, as each names
+    /// it. An external loaded later reads it when a window switches to it.
+    fn send_pins(&self) {
         let args = tyr_core::api::pins::PinsArgs {};
-        if let Ok(list) = tyr_core::api::pins::pins(ws, &args) {
-            let _ = self.events.send(Event::Pins {
-                project: p.id.clone(),
-                list,
-            });
+        for p in &self.projects {
+            let Ok((ws, _)) = p.workspace() else { continue };
+            let ws = self.seen_from_home(p, ws);
+            if let Ok(list) = tyr_core::api::pins::pins(&ws, &args) {
+                let _ = self.events.send(Event::Pins {
+                    project: p.id.clone(),
+                    list,
+                });
+            }
         }
     }
 
@@ -837,7 +843,10 @@ impl Project {
         ws: Option<Workspace>,
         unavailable: Option<String>,
     ) -> Project {
-        let pins = (ws.as_ref()).map(|w| tyr_core::pins::Watch::new(&w.project().model.root));
+        // The opened project's file only: its list is every served project's.
+        let pins = (ws.as_ref())
+            .filter(|_| home)
+            .map(|w| tyr_core::pins::Watch::new(&w.project().model.root));
         Project {
             id,
             name,

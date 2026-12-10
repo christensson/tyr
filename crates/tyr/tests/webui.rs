@@ -804,6 +804,101 @@ fn webui_walks_as_often_as_configured() {
     panic!("the item was not served: {answer}");
 }
 
+/// <tyr-item id="46f5b49b-cf5c-408c-9bed-d858eba08ad3" type="integrationtest">
+/// The user's scenario in `tyr webui`: an item pinned in the project opened and one
+/// pinned while looking at its external project, then another project's item pinned
+/// from the opened project (as the Log's item pane does, by id), are one list, which
+/// `pins` gives alike for both projects, in pin order; every pin sends `pins` on the
+/// events socket for both projects.
+/// <tyr-link type="verifies" target="4c7238a1-f62f-4e70-83de-aac6670f91f1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn pins_shown_in_every_project() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+    );
+    let port = port_of(&s.lines[0]);
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let mut ws = events(port, &bearer);
+    let op = |project: &str, name: &str, body: &str| {
+        let path = format!("/api/v1/projects/{project}/ops/{name}");
+        let (status, answer) = http(port, "POST", &path, &headers, body);
+        assert_eq!(status, 200, "{answer}");
+    };
+    // The projects each `pins` event of the next moment is for.
+    let sent = |ws: &mut std::net::TcpStream| {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(800);
+        let mut p: Vec<String> = text_frames(ws, until)
+            .iter()
+            .filter_map(|f| serde_json::from_str::<serde_json::Value>(f).ok())
+            .filter(|v| v["type"] == "pins")
+            .map(|v| v["project"].as_str().unwrap().to_string())
+            .collect();
+        p.sort();
+        p
+    };
+    let both = ["tyr/brake-customer-reqs", "tyr/brake-example"];
+    op("_", "pin", r#"{"items":["SYS-BRK-1"]}"#);
+    assert_eq!(sent(&mut ws), both);
+    op("brake-customer-reqs", "pin", r#"{"items":["CUS-BRK-2"]}"#);
+    assert_eq!(sent(&mut ws), both);
+    let id = tyr(d.path(), &["show", "CUS-BRK-1", "--format", "json"]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    op("_", "pin", &format!(r#"{{"items":["{id}"]}}"#));
+    assert_eq!(sent(&mut ws), both);
+    let pins = |project: &str| {
+        let path = format!("/api/v1/projects/{project}/ops/pins");
+        let (status, answer) = http(port, "POST", &path, &headers, "{}");
+        assert_eq!(status, 200, "{answer}");
+        let body = &answer[answer.find("\r\n\r\n").unwrap() + 4..];
+        let v: serde_json::Value = serde_json::from_str(body).unwrap();
+        let v = if v.get("result").is_some() {
+            v["result"].clone()
+        } else {
+            v
+        };
+        (v["pins"].as_array().unwrap().iter())
+            .map(|p| match p["project"].as_str() {
+                Some(project) => format!("{project}:{}", p["key"].as_str().unwrap()),
+                None => p["key"].as_str().unwrap().to_string(),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pins("_"),
+        [
+            "SYS-BRK-1",
+            "tyr/brake-customer-reqs:CUS-BRK-2",
+            "tyr/brake-customer-reqs:CUS-BRK-1"
+        ]
+    );
+    // In the external project: its own items plain, the Log's pin among them.
+    assert_eq!(
+        pins("brake-customer-reqs"),
+        ["tyr/brake-example:SYS-BRK-1", "CUS-BRK-2", "CUS-BRK-1"]
+    );
+    drop(s);
+}
+
 /// `tyr webui --mcp` started in `dir`: the server, its port, its MCP token and the web
 /// API's bearer header.
 fn webui_with_mcp(dir: &Path, runtime: &Path, extra: &[&str]) -> (Running, u16, String, String) {
