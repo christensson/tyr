@@ -4429,19 +4429,32 @@ pub fn assign_ids(model: &Model, path: &Path) -> Result<Vec<String>> {
         .filter(|r| r.attr("id").is_none())
         .map(|r| r.open.start)
         .collect();
-    opens.sort_by_key(|&o| std::cmp::Reverse(o));
-    let mut out = doc.text.clone();
-    let mut ids = Vec::new();
-    for o in opens {
-        let id = new_id();
-        out.insert_str(o + "<tyr-item".len(), &format!(" id=\"{id}\""));
-        ids.push(id);
+    if opens.is_empty() {
+        return Ok(Vec::new());
     }
-    if !ids.is_empty() {
-        doc.save(&out)?;
-    }
-    ids.reverse();
+    let (out, ids) = with_ids(&doc.text, &mut opens);
+    doc.save(&out)?;
     Ok(ids)
+}
+
+/// `text` with a new id written into each open tag starting at `opens`, and the ids in the
+/// order of the text. In one pass from the start: inserting into the text once per item
+/// would copy the rest of the file each time, which grows with the square of the items.
+fn with_ids(text: &str, opens: &mut [usize]) -> (String, Vec<String>) {
+    opens.sort_unstable();
+    let ids: Vec<String> = opens.iter().map(|_| new_id()).collect();
+    let mut out = String::with_capacity(text.len() + ids.len() * (" id=\"\"".len() + 36));
+    let mut from = 0;
+    for (o, id) in opens.iter().zip(&ids) {
+        let at = o + "<tyr-item".len();
+        out.push_str(&text[from..at]);
+        out.push_str(" id=\"");
+        out.push_str(id);
+        out.push('"');
+        from = at;
+    }
+    out.push_str(&text[from..]);
+    (out, ids)
 }
 
 /// Mark the item `id` obsolete (`obsolete="true"` on its open tag) or, with `obsolete`
@@ -6118,6 +6131,74 @@ mod tests {
         let ids = assign_ids(&m, &p).unwrap();
         assert_eq!(ids.len(), 1);
         assert!(std::fs::read_to_string(&p).unwrap().contains(&ids[0]));
+    }
+
+    /// <tyr-item id="24b1c883-b8ef-4cd1-bdf0-5fc33e3d86af" type="unittest">
+    /// Missing ids are given in one pass: each item without an id gets its own, in the
+    /// order of the file, with the rest of the file (CRLF included) as it was; and writing
+    /// the ids into 16 times as many items takes less than 40 times as long, best of
+    /// five, not a copy of the rest of the file per item.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn assign_ids_in_one_pass() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let p = d.path().join("r.md");
+        let item = |n: usize| {
+            format!(
+                "```xml tyr\r\n<tyr-item type=\"req\">\r\n```\r\n\r\nItem {n}.\r\n\r\n```xml tyr\r\n</tyr-item>\r\n```\r\n\r\n"
+            )
+        };
+        let text = format!(
+            "{}```xml tyr\r\n<tyr-item id=\"{A}\" type=\"req\">\r\n</tyr-item>\r\n```\r\n{}",
+            item(0),
+            item(1)
+        );
+        std::fs::write(&p, &text).unwrap();
+        let ids = assign_ids(&m, &p).unwrap();
+        assert_eq!(ids.len(), 2);
+        let mut expected = text.clone();
+        for id in ids.iter().rev() {
+            let at = expected.rfind("<tyr-item type").unwrap() + "<tyr-item".len();
+            expected.insert_str(at, &format!(" id=\"{id}\""));
+        }
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), expected);
+        assert!(assign_ids(&m, &p).unwrap().is_empty());
+
+        // Writing the ids into 16 times as many items of a 16 times larger text takes less
+        // than 40 times as long (linear: 16), not a copy of the rest of the text per item
+        // (quadratic: 256). In turn, best of five, so that load elsewhere slows both alike.
+        let texts: Vec<(String, Vec<usize>)> = [1000, 16000]
+            .map(|n| {
+                let text: String = (0..n).map(item).collect();
+                let opens = text.match_indices("<tyr-item").map(|(o, _)| o).collect();
+                (text, opens)
+            })
+            .into();
+        let time = |(text, opens): &(String, Vec<usize>)| {
+            let mut opens = opens.clone();
+            let t = std::time::Instant::now();
+            let (out, ids) = with_ids(text, &mut opens);
+            let e = t.elapsed();
+            assert_eq!(ids.len(), opens.len());
+            assert_eq!(
+                out.len(),
+                text.len() + ids.len() * " id=\"\"".len() + 36 * ids.len()
+            );
+            e
+        };
+        let (mut small, mut large) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            small = small.min(time(&texts[0]));
+            large = large.min(time(&texts[1]));
+        }
+        let ratio = large.as_secs_f64() / small.as_secs_f64();
+        eprintln!("1000 items {small:?}, 16000 items {large:?}: {ratio:.1}");
+        assert!(
+            ratio < 40.0,
+            "1000 items {small:?}, 16000 items {large:?}: {ratio:.1}"
+        );
     }
 
     /// <tyr-item id="6ba79d64-7aca-463e-94e6-5cfa407b5c97" type="unittest">
