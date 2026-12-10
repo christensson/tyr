@@ -13,11 +13,17 @@ include = ["Cargo.toml", "build.rs", "src/**", "assets/**"]
 [dependencies]
 tyr-core.workspace = true
 axum.workspace = true
+# Inflates the app's gzipped files for a client that does not take gzip.
+miniz_oxide.workspace = true
 notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time", "signal"] }
 uuid.workspace = true
+
+# Gzips the app's files (src/gz.rs).
+[build-dependencies]
+miniz_oxide.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

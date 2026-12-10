@@ -338,6 +338,12 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   user at places, sent again whenever its answer or marks change;
   [ADR 0023](adr/0023-point-requests.md)). Every response and
   event carries the revision.
+- **Assets.** `build.rs` embeds the browser app from `assets/`, its text files and wasm
+  gzipped only (`src/gz.rs`, `miniz_oxide` at level 9; fonts and images as they are):
+  sent so with `Content-Encoding: gzip` and `Vary: Accept-Encoding` to a client that
+  takes gzip (every browser), else inflated once and kept. Each form has its own ETag;
+  every file but the fonts is revalidated on each use (`no-cache`), so a page and its
+  code are never of two builds.
 - **Security.** Loopback by default, an exact `Host`, a same-origin `Origin` and a JSON
   content type on every non-GET request, a one-time code exchanged for a session cookie
   (browser) or a bearer token (API, MCP). Access is set per project when the server

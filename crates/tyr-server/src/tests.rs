@@ -41,6 +41,8 @@ struct Answer {
     status: u16,
     head: String,
     body: String,
+    /// The body as sent, for one that is not text.
+    bytes: Vec<u8>,
 }
 
 /// One HTTP/1.1 request with the given headers, by hand (no client library here).
@@ -59,14 +61,20 @@ fn http(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &st
     req.push_str("\r\n");
     req.push_str(body);
     s.write_all(req.as_bytes()).unwrap();
-    let mut out = String::new();
-    s.read_to_string(&mut out).unwrap();
-    let (head, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+    let mut out = Vec::new();
+    s.read_to_end(&mut out).unwrap();
+    let end = out
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or(out.len());
+    let head = String::from_utf8_lossy(&out[..end]).into_owned();
+    let bytes = out.get(end + 4..).unwrap_or_default().to_vec();
     let status = head[9..12].parse().unwrap();
     Answer {
         status,
-        head: head.to_string(),
-        body: body.to_string(),
+        head,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+        bytes,
     }
 }
 
@@ -921,8 +929,8 @@ async fn pages_carry_a_policy() {
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
 async fn assets_are_revalidated() {
-    assert_eq!(etag(b"a"), etag(b"a"));
-    assert_ne!(etag(b"a"), etag(b"b"));
+    assert_eq!(etag(b"a", ""), etag(b"a", ""));
+    assert_ne!(etag(b"a", ""), etag(b"b", ""));
     if !has_web() {
         return;
     }
@@ -955,6 +963,98 @@ async fn assets_are_revalidated() {
     let head = font.head.to_lowercase();
     assert!(head.contains("content-type: font/woff2"), "{head}");
     assert!(head.contains("max-age=31536000, immutable"), "{head}");
+}
+
+/// <tyr-item id="a0d01d2e-55c7-4720-aebf-0ef8268bc74f" type="unittest">
+/// The app's text and wasm are sent gzipped (with `Vary: Accept-Encoding` and an ETag of
+/// their own) to a client that takes gzip, and inflated to the same bytes for one that
+/// does not or refuses it with `q=0`; either answers 304 to its own ETag; fonts are
+/// never compressed.
+/// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn assets_are_compressed() {
+    let text = b"tyr tyr tyr tyr tyr tyr tyr tyr, a text that compresses".repeat(50);
+    assert_eq!(gz::gunzip(&gz::gzip(&text)), text);
+    assert_eq!(gz::gunzip(&gz::gzip(b"")), b"");
+    assert!(gz::compressible("/tyr-web_bg.wasm") && gz::compressible("/tyr.css"));
+    assert!(!gz::compressible("/fonts/a.woff2") && !gz::compressible("/icon.png"));
+    let accepts = |v: &str| {
+        let mut h = HeaderMap::new();
+        h.insert(header::ACCEPT_ENCODING, HeaderValue::from_str(v).unwrap());
+        accepts_gzip(&h)
+    };
+    assert!(accepts("gzip, deflate, br, zstd"));
+    assert!(accepts("br;q=1.0, GZIP;q=0.5"));
+    assert!(accepts("*"));
+    assert!(!accepts("gzip;q=0, *"));
+    assert!(!accepts("br, identity"));
+    assert!(!accepts_gzip(&HeaderMap::new()));
+    if !has_web() {
+        return;
+    }
+    let (_d, root) = example();
+    let (port, ..) = serve(&root).await;
+    for path in ["/tyr.css", "/tyr-web_bg.wasm", "/index.html"] {
+        let zipped = blocking(move || {
+            http(
+                port,
+                "GET",
+                path,
+                &[("Accept-Encoding", "gzip, deflate, br")],
+                "",
+            )
+        })
+        .await;
+        let plain = blocking(move || http(port, "GET", path, &[], "")).await;
+        let refused =
+            blocking(move || http(port, "GET", path, &[("Accept-Encoding", "gzip;q=0")], "")).await;
+        let (zh, ph) = (zipped.head.to_lowercase(), plain.head.to_lowercase());
+        assert!(zh.contains("content-encoding: gzip"), "{path}: {zh}");
+        assert!(zh.contains("vary: accept-encoding"), "{path}: {zh}");
+        assert!(!ph.contains("content-encoding"), "{path}: {ph}");
+        assert!(ph.contains("vary: accept-encoding"), "{path}: {ph}");
+        assert!(!refused.head.to_lowercase().contains("content-encoding"));
+        assert!(zipped.bytes.len() < plain.bytes.len(), "{path}");
+        assert_eq!(gz::gunzip(&zipped.bytes), plain.bytes, "{path}");
+        assert_eq!(refused.bytes, plain.bytes, "{path}");
+        let tag = |h: &str| {
+            h.lines()
+                .find_map(|l| l.strip_prefix("etag: "))
+                .unwrap()
+                .to_string()
+        };
+        let (ztag, ptag) = (tag(&zh), tag(&ph));
+        assert!(ztag.ends_with("-gz\""), "{ztag}");
+        assert_ne!(ztag, ptag);
+        let again = blocking(move || {
+            http(
+                port,
+                "GET",
+                path,
+                &[("Accept-Encoding", "gzip"), ("If-None-Match", &ztag)],
+                "",
+            )
+        })
+        .await;
+        assert_eq!(again.status, 304, "{path}: {}", again.head);
+        let again =
+            blocking(move || http(port, "GET", path, &[("If-None-Match", &ptag)], "")).await;
+        assert_eq!(again.status, 304, "{path}: {}", again.head);
+    }
+    let font = blocking(move || {
+        http(
+            port,
+            "HEAD",
+            "/fonts/IBMPlexSans-Regular-Latin1.woff2",
+            &[("Accept-Encoding", "gzip")],
+            "",
+        )
+    })
+    .await;
+    let head = font.head.to_lowercase();
+    assert!(!head.contains("content-encoding"), "{head}");
+    assert!(!head.contains("vary"), "{head}");
 }
 
 /// <tyr-item id="69cab424-7db4-419b-89f1-ee629812beb0" type="unittest">

@@ -1,10 +1,16 @@
 //! Embeds the browser app from `assets/` (written by `cargo xtask web`) as a table of
 //! files, with a build id. Without the assets a placeholder page says how to build them;
 //! with `TYR_REQUIRE_WEB=1` (release builds) their absence fails the build instead.
-//! tyr's icon is embedded either way.
+//! tyr's icon is embedded either way. Text and wasm are embedded gzipped only
+//! (`src/gz.rs`): the server sends them so, or inflates them once for a client that does
+//! not take gzip.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+
+#[allow(dead_code)]
+#[path = "src/gz.rs"]
+mod gz;
 
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
@@ -17,6 +23,7 @@ fn main() {
         println!("cargo:rerun-if-changed=.");
     }
     println!("cargo:rerun-if-env-changed=TYR_REQUIRE_WEB");
+    println!("cargo:rerun-if-changed=src/gz.rs");
     let mut files = Vec::new();
     if dir.join("index.html").is_file() {
         collect(&dir, &dir, &mut files);
@@ -24,21 +31,45 @@ fn main() {
         panic!("crates/tyr-server/assets has no web UI: run `cargo xtask web` first");
     }
     files.sort();
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     // A build id from the contents (FNV-1a), so a page of another build can tell.
     let mut hash: u64 = 0xcbf29ce484222325;
-    let mut table = String::from("pub static ASSETS: &[(&str, &[u8])] = &[\n");
-    for (rel, path) in &files {
-        for b in std::fs::read(path).unwrap_or_default() {
-            hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
+    let mut table = String::from(
+        "/// The app's files: path, bytes, and whether the bytes are gzipped.\n\
+         pub static ASSETS: &[(&str, &[u8], bool)] = &[\n",
+    );
+    for (n, (rel, path)) in files.iter().enumerate() {
+        let bytes = std::fs::read(path).unwrap_or_default();
+        for b in &bytes {
+            hash = (hash ^ *b as u64).wrapping_mul(0x100000001b3);
+        }
+        let mut embedded = path.clone();
+        let mut gzipped = false;
+        if gz::compressible(rel) {
+            let packed = gz::gzip(&bytes);
+            if packed.len() < bytes.len() {
+                embedded = out_dir.join(format!("asset{n}.gz"));
+                std::fs::write(&embedded, packed).unwrap();
+                gzipped = true;
+            }
         }
         writeln!(
             table,
-            "    ({rel:?}, include_bytes!({:?})),",
-            path.display().to_string()
+            "    ({rel:?}, include_bytes!({:?}), {gzipped}),",
+            embedded.display().to_string()
         )
         .unwrap();
     }
     table.push_str("];\n");
+    writeln!(
+        table,
+        "/// A gzipped file inflated, once, for a client that does not take gzip.\n\
+         pub static INFLATED: [std::sync::OnceLock<Vec<u8>>; {}] = \
+         [const {{ std::sync::OnceLock::new() }}; {}];",
+        files.len(),
+        files.len()
+    )
+    .unwrap();
     writeln!(table, "pub const BUILD: &str = \"{hash:016x}\";").unwrap();
     // tyr's icon, served also without the browser app (the placeholder page shows it): the
     // source's in a checkout of the repository (never a stale copy), else the app's copy in
@@ -59,7 +90,7 @@ fn main() {
         None => writeln!(table, "pub static FAVICON: &[u8] = b\"\";"),
     }
     .unwrap();
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("assets.rs");
+    let out = out_dir.join("assets.rs");
     std::fs::write(out, table).unwrap();
 }
 

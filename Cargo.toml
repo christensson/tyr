@@ -23,6 +23,8 @@ clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 globset = "0.4.22"
 ignore = "0.4.35"
 notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
+# The web UI's files gzipped at build time (tyr-server; never in tyr-core).
+miniz_oxide = "0.9.1"
 minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 regex = "1.13.2"
@@ -47,3 +49,11 @@ lto = "thin"
 # smaller (`cargo xtask verify` keeps two or three).
 [profile.dev]
 debug = "line-tables-only"
+
+# tyr-server's build script gzips the 3.6 MB wasm: unoptimised (as build scripts and
+# their dependencies are built by default, in release builds too), that takes seconds.
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3

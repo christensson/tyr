@@ -35,6 +35,8 @@ pub use hub::{By, Hub};
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 }
+#[allow(dead_code)]
+mod gz;
 
 /// The id of the embedded browser app's build; empty when there is none.
 pub fn build_id() -> &'static str {
@@ -629,20 +631,28 @@ async fn asset(req: Request<Body>) -> Response {
         )
             .into_response();
     }
-    let (name, bytes) = if icon {
-        ("/favicon.svg", assets::FAVICON)
+    let (name, bytes, gzipped, n) = if icon {
+        ("/favicon.svg", assets::FAVICON, false, usize::MAX)
     } else {
-        assets::ASSETS
-            .iter()
-            .find(|(p, _)| *p == path)
-            .or_else(|| assets::ASSETS.iter().find(|(p, _)| *p == "/index.html"))
-            .map(|(p, b)| (*p, *b))
-            .unwrap_or(("/index.html", b""))
+        let at = |path: &str| assets::ASSETS.iter().position(|(p, ..)| *p == path);
+        at(path)
+            .or_else(|| at("/index.html"))
+            .map(|n| {
+                let (p, b, z) = assets::ASSETS[n];
+                (p, b, z, n)
+            })
+            .unwrap_or(("/index.html", b"", false, usize::MAX))
+    };
+    // Text and wasm are embedded gzipped: sent so to a client that takes gzip (every
+    // browser), else inflated once. Each has its own ETag; both are of the gzipped bytes.
+    let send_gzip = gzipped && accepts_gzip(req.headers());
+    let tag = match (gzipped, send_gzip) {
+        (true, true) => etag(bytes, "-gz"),
+        _ => etag(bytes, ""),
     };
     // Every file is checked again on each use (an unchanged one answers 304 by its
     // ETag): after an upgrade, the page and its code are never of two versions. Fonts
     // never change under their name: kept for a year.
-    let tag = etag(bytes);
     let cache = if name.starts_with("/fonts/") && name.ends_with(".woff2") {
         "public, max-age=31536000, immutable"
     } else {
@@ -653,26 +663,64 @@ async fn asset(req: Request<Body>) -> Response {
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.split(',').any(|t| t.trim() == tag));
-    let headers = [
-        (header::CONTENT_TYPE, content_type(name).to_string()),
-        (header::CACHE_CONTROL, cache.to_string()),
-        (header::ETAG, tag),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-        (header::CONTENT_SECURITY_POLICY, CSP.to_string()),
-        (header::REFERRER_POLICY, "no-referrer".to_string()),
-    ];
+    let mut headers = HeaderMap::new();
+    let mut put = |k: header::HeaderName, v: &str| {
+        if let Ok(v) = HeaderValue::from_str(v) {
+            headers.insert(k, v);
+        }
+    };
+    put(header::CONTENT_TYPE, content_type(name));
+    put(header::CACHE_CONTROL, cache);
+    put(header::ETAG, &tag);
+    put(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    put(header::CONTENT_SECURITY_POLICY, CSP);
+    put(header::REFERRER_POLICY, "no-referrer");
+    if gzipped {
+        put(header::VARY, "Accept-Encoding");
+    }
+    if send_gzip {
+        put(header::CONTENT_ENCODING, "gzip");
+    }
     if fresh {
         return (StatusCode::NOT_MODIFIED, headers).into_response();
+    }
+    if gzipped && !send_gzip {
+        let raw = assets::INFLATED[n].get_or_init(|| gz::gunzip(bytes));
+        return (headers, raw.as_slice()).into_response();
     }
     (headers, bytes).into_response()
 }
 
-/// A file's ETag: a hash of its bytes (FNV-1a), quoted.
-fn etag(bytes: &[u8]) -> String {
+/// Whether the request's `Accept-Encoding` takes gzip: named (or `*`) without `q=0`.
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    let mut gzip = None;
+    let mut any = None;
+    for v in headers.get_all(header::ACCEPT_ENCODING) {
+        for part in v.to_str().unwrap_or("").split(',') {
+            let mut it = part.split(';');
+            let coding = it.next().unwrap_or("").trim().to_ascii_lowercase();
+            let refused = it.any(|p| {
+                p.trim()
+                    .strip_prefix("q=")
+                    .and_then(|q| q.trim().parse::<f32>().ok())
+                    .is_some_and(|q| q <= 0.0)
+            });
+            match coding.as_str() {
+                "gzip" | "x-gzip" => gzip = Some(!refused),
+                "*" => any = Some(!refused),
+                _ => {}
+            }
+        }
+    }
+    gzip.or(any).unwrap_or(false)
+}
+
+/// A file's ETag: a hash of its bytes (FNV-1a) and their length, then `suffix`, quoted.
+fn etag(bytes: &[u8], suffix: &str) -> String {
     let h = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     });
-    format!("\"{h:016x}-{}\"", bytes.len())
+    format!("\"{h:016x}-{}{suffix}\"", bytes.len())
 }
 
 #[cfg(test)]

@@ -1394,6 +1394,7 @@ made them. The server looks at the files with tags every 2 s and walks the whole
 without tags that gains its first one in place shows at that walk, unless the file watcher
 reports it at once (it does on local disks). The browser reads only what its tree and lists show, an item's text when it is
 shown, and after a change only the files it touched, so a large project opens at once;
+the app itself is sent gzipped;
 `?perf` in the address logs timings to the browser console. A second `tyr webui` for the
 same project opens the running server. [Autolinks](#autolinks) are links where text is read,
 opening in a new tab; the editors show the text as written.
