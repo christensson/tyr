@@ -17,10 +17,17 @@
 //! "Unfold all" unfolds every row; "Fold all" folds every row but those leading to the
 //! focused item, and there shows only the row on the way, the others of each group behind a
 //! row "N more" (`RowKind::More`) that shows them again.
+//!
+//! The layout "current" shows instead the trace of one item, as the web UI's section
+//! Current does, from the same `trace` and the same rows (`tyr_core::api::current`): its
+//! upstream items with the roots at the top, the item, its downstream items. It follows
+//! the focus when it moves from elsewhere (a search, a link); a row selected in it leaves
+//! it as it is, and `.` traces from the focused item.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tyr_core::api::Workspace;
+use tyr_core::api::current as cur;
 use tyr_core::graph::{ItemRef, Member};
 use tyr_core::model::Direction;
 
@@ -32,6 +39,8 @@ pub enum TreeMode {
     Trace,
     /// Items by place: directories, files, and the items in each file.
     Files,
+    /// The trace of one item: upstream, the item, downstream.
+    Current,
 }
 
 impl TreeMode {
@@ -39,6 +48,7 @@ impl TreeMode {
         match self {
             TreeMode::Trace => "trace",
             TreeMode::Files => "files",
+            TreeMode::Current => "current",
         }
     }
 }
@@ -70,11 +80,15 @@ pub enum RowKind {
         path: String,
         items: usize,
     },
-    /// After "Fold all": the rows of group `group` left out, `n` of them.
+    /// After "Fold all": the rows of group `group` left out, `n` of them; in the layout
+    /// current, a wide group's rows past its first.
     More {
         group: String,
         n: usize,
     },
+    /// A line of the layout current that is no item: a broken link's target, or that the
+    /// item has no links.
+    Note(String),
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +156,10 @@ pub struct Tree {
     hidden: HashSet<ItemRef>,
     /// Row-key prefix of each project: empty without external projects.
     prefixes: Vec<String>,
+    /// The layout current's item: its project and id (kept across rescans by id).
+    pub current: Option<(usize, String)>,
+    /// What the user folded and unfolded in the layout current.
+    cur_folds: cur::Folds,
 }
 
 /// How a row nobody unfolded or folded is shown.
@@ -211,6 +229,8 @@ impl Tree {
             show_obsolete: false,
             hidden: HashSet::new(),
             prefixes: Vec::new(),
+            current: None,
+            cur_folds: cur::Folds::default(),
         }
     }
 
@@ -363,6 +383,15 @@ impl Tree {
     pub fn rebuild(&mut self, ws: &Workspace) {
         let keep = self.selected().map(|r| r.key.clone());
         self.rows.clear();
+        if self.mode == TreeMode::Current {
+            self.push_current(ws);
+            self.sel = keep
+                .and_then(|k| self.rows.iter().position(|r| r.key == k))
+                .or_else(|| self.rows.iter().position(|r| r.key == CUR_ROOT))
+                .unwrap_or(0)
+                .min(self.rows.len().saturating_sub(1));
+            return;
+        }
         let snap = ws.snapshot();
         let w = snap.world();
         let several = w.members.len() > 1;
@@ -510,6 +539,8 @@ impl Tree {
                     let list: Vec<(&str, Vec<ItemRef>)> = files.into_iter().collect();
                     self.push_dir(ws, k, &prefix, "", &list, depth, &guides);
                 }
+                // Built by `push_current` alone.
+                TreeMode::Current => {}
             }
         }
         self.push_more(TOP, more, 0, "");
@@ -517,6 +548,141 @@ impl Tree {
             .and_then(|k| self.rows.iter().position(|r| r.key == k))
             .unwrap_or(self.sel)
             .min(self.rows.len().saturating_sub(1));
+    }
+
+    /// The layout current's rows: the core's rows of the item's trace, the groups unfolded
+    /// below the levels read read as they are unfolded.
+    fn push_current(&mut self, ws: &Workspace) {
+        let Some(root) = self.current.as_ref().and_then(|(k, id)| find(ws, *k, id)) else {
+            return;
+        };
+        let snap = ws.snapshot();
+        let w = snap.world();
+        let this = w.ids[0].unwrap_or("").to_string();
+        let args = |up: bool, depth: Option<usize>| tyr_core::api::list::TraceArgs {
+            item: String::new(),
+            up,
+            down: !up,
+            depth,
+            link: Vec::new(),
+            obsolete: false,
+        };
+        let trace = |r: ItemRef, up: bool, depth: Option<usize>| {
+            tyr_core::api::list::trace_ref(ws, r, &args(up, depth))
+        };
+        let read = cur::Read::new(
+            this.clone(),
+            trace(root, true, None),
+            trace(root, false, Some(cur::DOWN_DEPTH)),
+        );
+        // A ref of the trace's names: this project's by id, another's by its id too.
+        let resolve = |project: &str, id: &str| {
+            let k = if project == this {
+                Some(0)
+            } else {
+                (1..w.ids.len()).find(|&k| w.ids[k] == Some(project))
+            };
+            k.and_then(|k| find(ws, k, id))
+        };
+        let may_have = |it: &tyr_core::api::ItemSummary, project: &str| {
+            resolve(project, &it.id)
+                .is_some_and(|r| !super::app::neighbours(ws, r, Direction::Down).is_empty())
+        };
+        let mut grafts: HashMap<String, Vec<cur::Node>> = HashMap::new();
+        let built = loop {
+            let b = cur::Build {
+                read: &read,
+                folds: &self.cur_folds,
+                grafts: &grafts,
+                shown: &this,
+                may_have: &may_have,
+            }
+            .rows();
+            if b.wanted.is_empty() {
+                break b;
+            }
+            for (place, item) in b.wanted {
+                let (project, id) = item
+                    .rsplit_once(':')
+                    .unwrap_or((this.as_str(), item.as_str()));
+                let kids = resolve(project, id)
+                    .map(|r| {
+                        trace(r, false, Some(cur::DOWN_DEPTH))
+                            .downstream
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default();
+                grafts.insert(place, cur::nodes(kids, cur::DOWN_DEPTH));
+            }
+        };
+        for r in built.rows {
+            let key = if r.part == cur::Part::Root {
+                CUR_ROOT.to_string()
+            } else {
+                format!("c:{}", r.place)
+            };
+            let (kind, open) = match r.kind {
+                cur::Kind::Item(e) => match e.at.as_ref().and_then(|(p, id)| resolve(p, id)) {
+                    Some(item) => (
+                        RowKind::Item {
+                            item,
+                            link: e.link.clone(),
+                            cycle: e.cycle,
+                        },
+                        e.open,
+                    ),
+                    None => (RowKind::Note(format!("{} {}", e.name, e.title)), None),
+                },
+                cur::Kind::More { group, n } => (RowKind::More { group, n }, None),
+                cur::Kind::NoLinks => (RowKind::Note("no links to or from it".into()), None),
+                cur::Kind::Reading => continue,
+            };
+            self.rows.push(Row {
+                key,
+                depth: r.depth,
+                guides: String::new(),
+                kind,
+                expandable: open.is_some(),
+                expanded: open == Some(true),
+                context: false,
+            });
+        }
+        // Guides as the tree's: each row's to the last row at its depth under its parent.
+        let n = self.rows.len();
+        let last: Vec<bool> = (0..n)
+            .map(|i| {
+                let d = self.rows[i].depth;
+                !(self.rows[i + 1..].iter().map(|r| r.depth))
+                    .take_while(|&e| e >= d && !(e == 0 && d == 0))
+                    .any(|e| e == d)
+            })
+            .collect();
+        let mut open: Vec<bool> = Vec::new();
+        for i in 0..n {
+            let d = self.rows[i].depth;
+            if d == 0 {
+                open.clear();
+                continue;
+            }
+            open.truncate(d - 1);
+            while open.len() < d - 1 {
+                open.push(false);
+            }
+            let above: String = open.iter().map(|&o| if o { "│ " } else { "  " }).collect();
+            self.rows[i].guides = format!("{above}{}", if last[i] { "└─" } else { "├─" });
+            open.push(!last[i]);
+        }
+    }
+
+    /// Trace from item `r` in the layout current: its own folds, its row selected.
+    pub fn trace_from(&mut self, ws: &Workspace, r: ItemRef) {
+        self.current = Some((r.project, ws.item_ref(r).id.clone()));
+        self.cur_folds = cur::Folds::default();
+        self.sel = 0;
+        if self.mode == TreeMode::Current {
+            self.rebuild(ws);
+            self.select_row(CUR_ROOT);
+        }
     }
 
     /// Whether a project has any row to show below it (it may match nothing).
@@ -710,6 +876,13 @@ impl Tree {
     fn set_expanded(&mut self, ws: &Workspace, on: bool) {
         if let Some(r) = self.selected() {
             let key = r.key.clone();
+            if self.mode == TreeMode::Current {
+                if let Some(place) = key.strip_prefix("c:") {
+                    self.cur_folds.toggle(place, !on);
+                }
+                self.rebuild(ws);
+                return;
+            }
             self.unfold(&key, on);
             self.trimmed.remove(&key);
             self.rebuild(ws);
@@ -725,7 +898,11 @@ impl Tree {
         let (group, depth) = (group.clone(), self.selected().map_or(0, |r| r.depth));
         let before: HashSet<String> = self.rows.iter().map(|r| r.key.clone()).collect();
         let at = self.sel;
-        self.trimmed.remove(&group);
+        if self.mode == TreeMode::Current {
+            self.cur_folds.whole.insert(group);
+        } else {
+            self.trimmed.remove(&group);
+        }
         self.rebuild(ws);
         self.sel = (self.rows.iter())
             .position(|r| r.depth == depth && !before.contains(&r.key))
@@ -789,12 +966,21 @@ impl Tree {
         }
     }
 
+    /// `z m`: by trace, by files, the trace of the focused item (current), and round.
     pub fn switch_mode(&mut self, ws: &Workspace, focus: Option<ItemRef>) {
         self.mode = match self.mode {
             TreeMode::Trace => TreeMode::Files,
-            TreeMode::Files => TreeMode::Trace,
+            TreeMode::Files => TreeMode::Current,
+            TreeMode::Current => TreeMode::Trace,
         };
         self.sel = 0;
+        if self.mode == TreeMode::Current {
+            match focus {
+                Some(f) => self.trace_from(ws, f),
+                None => self.rebuild(ws),
+            }
+            return;
+        }
         self.rebuild(ws);
         if let Some(f) = focus {
             self.reveal(ws, f);
@@ -857,6 +1043,7 @@ impl Tree {
                 out.push((group, key.clone()));
                 out.push((key, format!("{prefix}i:{file}#{}", node_id(ws, r))));
             }
+            TreeMode::Current => return None,
         }
         Some(out)
     }
@@ -876,6 +1063,7 @@ impl Tree {
         let root = match self.mode {
             TreeMode::Trace => format!("{prefix}t:"),
             TreeMode::Files => format!("{prefix}d:"),
+            TreeMode::Current => return None,
         };
         let several = !prefix.is_empty();
         let mut out = Vec::new();
@@ -895,7 +1083,14 @@ impl Tree {
     /// folds again, what the user unfolded stays. Does nothing when the selected row
     /// already shows `r` (an item can appear under several parents).
     pub fn reveal(&mut self, ws: &Workspace, r: ItemRef) {
-        if self.selected().and_then(Row::item) == Some(r) || !self.shows(r) {
+        if self.selected().and_then(Row::item) == Some(r) {
+            return;
+        }
+        // The layout current follows a focus moved from elsewhere.
+        if self.mode == TreeMode::Current {
+            return self.trace_from(ws, r);
+        }
+        if !self.shows(r) {
             return;
         }
         let Some(path) = self.path(ws, r) else {
@@ -932,6 +1127,17 @@ impl Tree {
 
     /// "Unfold all": every row unfolded, until the user folds one.
     pub fn unfold_all(&mut self, ws: &Workspace) {
+        // The layout current: every row shown unfolded, one level further.
+        if self.mode == TreeMode::Current {
+            let shut: Vec<String> = (self.rows.iter())
+                .filter(|r| r.expandable && !r.expanded)
+                .filter_map(|r| r.key.strip_prefix("c:").map(str::to_string))
+                .collect();
+            for p in shut {
+                self.cur_folds.toggle(&p, false);
+            }
+            return self.rebuild(ws);
+        }
         self.fold = Fold::Open;
         self.folded.clear();
         self.trimmed.clear();
@@ -942,6 +1148,12 @@ impl Tree {
     /// row on the way shown, the others of each group behind a row "N more"; by files only
     /// in the focused item's file.
     pub fn fold_all(&mut self, ws: &Workspace, focus: Option<ItemRef>) {
+        // The layout current: folded as it was first shown.
+        if self.mode == TreeMode::Current {
+            self.cur_folds = cur::Folds::default();
+            self.rebuild(ws);
+            return self.select_row(CUR_ROOT);
+        }
         self.fold = Fold::Closed;
         self.expanded.clear();
         self.folded.clear();
@@ -967,6 +1179,18 @@ impl Tree {
         self.sel = 0;
         self.select_key(ws, &path);
     }
+}
+
+/// The key of the layout current's row of its item.
+pub const CUR_ROOT: &str = "c:i";
+
+/// Item `id` of project `k`.
+fn find(ws: &Workspace, k: usize, id: &str) -> Option<ItemRef> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let m = w.member(k)?;
+    let item = m.graph.resolve(&m.project.items, id).ok()?;
+    Some(ItemRef { project: k, item })
 }
 
 /// This project's name for its row: its model's name, else its directory's.

@@ -2582,7 +2582,10 @@ mod tests {
         assert!(s.contains(" View "), "{s}");
         assert!(s.contains("o  [ ] show obsolete items"), "{s}");
         assert!(s.contains("t  [x] show the tree"), "{s}");
-        assert!(s.contains("m  [ ] tree by files"), "{s}");
+        assert!(
+            s.contains("m  tree by trace, by files, current (now trace)"),
+            "{s}"
+        );
         press(&mut app, KeyCode::Char('o'));
         assert!(matches!(app.mode, Mode::Browse));
         assert!(app.tree.show_obsolete);
@@ -5485,6 +5488,7 @@ mod tests {
                     super::tree::RowKind::File { path, .. } => path.clone(),
                     super::tree::RowKind::Project { name, .. } => format!("[{name}]"),
                     super::tree::RowKind::More { n, .. } => format!("{n} more"),
+                    super::tree::RowKind::Note(t) => t.clone(),
                 };
                 format!("{}{}", "  ".repeat(r.depth), name)
             })
@@ -5725,6 +5729,66 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="cee2c138-0766-4e14-865d-fcbe47e94e26" type="unittest">
+    /// The tree's layout current (`z m` after by files, or `.`) shows the focused item's
+    /// trace as the web UI's Current does: its upstream items with the roots at the top,
+    /// each row naming the link to the row it hangs under, another project's item as
+    /// PROJECT:KEY, then the item, then its downstream items. Selecting a row in it
+    /// focuses that item and leaves the trace as it is; a focus moved from elsewhere (a
+    /// search) traces from that item, `.` from the focused one; `z m` goes on to by trace.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_current_traces_the_focus() {
+        use super::tree::{CUR_ROOT, TreeMode};
+        let (_d, mut app) = example();
+        let search = |app: &mut App, k: &str| {
+            app.handle_key(key(KeyCode::Char('/')));
+            typed(app, k);
+            app.handle_key(key(KeyCode::Enter));
+        };
+        search(&mut app, "SW-BRK-1");
+        view(&mut app, 'm');
+        view(&mut app, 'm');
+        assert_eq!(app.tree.mode, TreeMode::Current);
+        let labels = tree_labels(&app);
+        let at = |labels: &[String], k: &str| labels.iter().position(|l| l.trim() == k);
+        let root = at(&labels, "SW-BRK-1").unwrap_or_else(|| panic!("{labels:?}"));
+        assert_eq!(app.tree.rows[root].key, CUR_ROOT);
+        assert_eq!(app.tree.sel, root);
+        let sys = at(&labels, "SYS-BRK-1").unwrap_or_else(|| panic!("{labels:?}"));
+        assert!(sys < root, "upstream above the item: {labels:?}");
+        // The roots at the top: SYS-BRK-1 hangs under its customer requirement.
+        assert!(app.tree.rows[sys].depth > 0, "{labels:?}");
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("Current: SW-BRK-1 (z m)"), "{s}");
+        assert!(s.contains("satisfies SYS-BRK-1"), "{s}");
+        assert!(
+            s.contains("satisfies SYS-BRK-1") && s.contains(" brake-customer-reqs:CUS-BRK-"),
+            "{s}"
+        );
+        assert!(s.contains("◉ SW-BRK-1"), "{s}");
+        // A row selected inside: its item focused, the trace kept.
+        app.pane = super::app::Pane::Tree;
+        while app.tree.sel != sys {
+            app.handle_key(key(KeyCode::Up));
+        }
+        assert_eq!(focused_key_of(&app, app.focus.unwrap()), "SYS-BRK-1");
+        assert_eq!(tree_labels(&app), labels);
+        // `.` traces from it.
+        app.handle_key(key(KeyCode::Char('.')));
+        let now = tree_labels(&app);
+        assert_eq!(app.tree.rows[app.tree.sel].key, CUR_ROOT, "{now:?}");
+        assert_eq!(now[app.tree.sel].trim(), "SYS-BRK-1");
+        // A search elsewhere: traced from what it found.
+        search(&mut app, "SW-BRK-2");
+        let sel = app.tree.selected().unwrap();
+        assert_eq!(sel.key, CUR_ROOT);
+        assert_eq!(focused_key_of(&app, sel.item().unwrap()), "SW-BRK-2");
+        view(&mut app, 'm');
+        assert_eq!(app.tree.mode, TreeMode::Trace);
+    }
+
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
     /// The tree by files lists directories, files and their items, and draws next to the
     /// other panes with guides and fold markers.
@@ -5753,6 +5817,8 @@ mod tests {
         assert!(s.contains("▾ requirements/"), "{s}");
         assert!(s.contains("└─") || s.contains("├─"), "{s}");
         assert!(s.contains("Downstream (2)"), "{s}");
+        // Past current, back to by trace.
+        view(&mut app, 'm');
         view(&mut app, 'm');
         app.handle_key(key(KeyCode::Right));
         let s = screen(&app, 140, 30);
@@ -5937,6 +6003,8 @@ mod tests {
         let files = tree_labels(&app);
         assert_eq!(files.last().unwrap().trim(), "SW-BRK-2", "{files:?}");
         assert!(files.iter().all(|l| !l.contains("system")), "{files:?}");
+        // Past current, back to by trace.
+        view(&mut app, 'm');
         view(&mut app, 'm');
 
         // A broken query keeps the prompt open with the error; Esc leaves the filter as is.
@@ -7009,6 +7077,8 @@ mod tests {
                 .iter()
                 .any(|l| l.ends_with("requirements/customer.md"))
         );
+        // Past current, back to by trace.
+        view(&mut app, 'm');
         view(&mut app, 'm');
         // And back: the tree selects SYS-BRK-1 again.
         app.pane = super::app::Pane::Lists;

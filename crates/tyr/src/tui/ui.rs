@@ -13,7 +13,7 @@ use super::check;
 use super::diff::{self, DiffView, Versions};
 use super::log::{History, Pane as LogPane, Subject};
 use super::review::{self, Pane as RevPane, ReviewView};
-use super::tree::RowKind;
+use super::tree::{Row, RowKind};
 use super::view;
 use tyr_core::api::diff::{ItemChange, ItemDiff};
 use tyr_core::graph::{item_key, value_text};
@@ -835,14 +835,34 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         Perspective::Browse | Perspective::Log | Perspective::Review | Perspective::Search => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
-    let mut title = vec![
-        Span::raw(" Tree by "),
-        Span::styled(
-            app.tree.mode.label(),
+    let mut title = if app.tree.mode == super::tree::TreeMode::Current {
+        // The trace of one item: named after it.
+        let of = app
+            .tree
+            .rows
+            .iter()
+            .find(|r| r.key == super::tree::CUR_ROOT)
+            .and_then(Row::item);
+        let mut t = vec![Span::styled(
+            " Current",
             Style::new().add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(" (z m) ", Style::new().fg(Color::DarkGray)),
-    ];
+        )];
+        if let Some(r) = of {
+            let s = app.ws.summary_ref(r);
+            t.push(Span::raw(format!(": {}", s.key.unwrap_or(s.short_id))));
+        }
+        t.push(Span::styled(" (z m) ", Style::new().fg(Color::DarkGray)));
+        t
+    } else {
+        vec![
+            Span::raw(" Tree by "),
+            Span::styled(
+                app.tree.mode.label(),
+                Style::new().add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" (z m) ", Style::new().fg(Color::DarkGray)),
+        ]
+    };
     if app.tree.show_obsolete {
         title.push(Span::styled(
             "with obsolete (z o) ",
@@ -908,7 +928,9 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, active: bool) {
     let rows_area = b.inner(area);
     if app.tree.rows.is_empty() {
-        let msg = if app.filter.is_some() {
+        let msg = if app.tree.mode == super::tree::TreeMode::Current {
+            " Choose an item: its trace shows here (z m for the tree)."
+        } else if app.filter.is_some() {
             " No items match. Press f to change the filter, F to clear it."
         } else if app.tree.filtered() {
             " No items here."
@@ -931,7 +953,10 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
         .rows
         .iter()
         .map(|r| {
+            let current = app.tree.mode == super::tree::TreeMode::Current;
             let marker = match (r.expandable, r.expanded) {
+                // The layout current's item.
+                _ if current && r.key == super::tree::CUR_ROOT => "◉ ",
                 (true, true) => "▾ ",
                 (true, false) => "▸ ",
                 (false, _) if r.depth == 0 || matches!(r.kind, RowKind::More { .. }) => "  ",
@@ -971,7 +996,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                         spans.push(Span::styled(format!("  {what}"), guide));
                     }
                 }
-                RowKind::Item { item, cycle, .. } => {
+                RowKind::Item { item, cycle, link } => {
                     let Some(m) = world.member(item.project) else {
                         return ListItem::new(Line::default());
                     };
@@ -981,7 +1006,26 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     // Context for a filter's matches is dimmed, and so are obsolete items;
                     // the matches read as usual.
                     let dim = r.context || it.obsolete;
-                    spans.extend(name_spans(item_key(p, it), it, dim, here));
+                    let mut key = item_key(p, it);
+                    if current {
+                        // The link to the row it hangs under, and another project's
+                        // item as PROJECT:KEY, as the web UI's Current.
+                        if let Some(l) = link {
+                            spans.push(Span::styled(format!("{l} "), guide));
+                        }
+                        if let (Some(id), Some(k)) =
+                            (world.ids[item.project].filter(|_| item.project > 0), &key)
+                        {
+                            // Its last part, as `tyr` takes it, when no other ends so.
+                            let last = id.rsplit('/').next().unwrap_or(id);
+                            let alone = (world.ids.iter().flatten())
+                                .filter(|o| o.rsplit('/').next() == Some(last))
+                                .count()
+                                == 1;
+                            key = Some(format!("{}:{k}", if alone { last } else { id }));
+                        }
+                    }
+                    spans.extend(name_spans(key, it, dim, here));
                     if *cycle {
                         spans.push(Span::styled(" ↺ cycle", guide));
                     }
@@ -1016,6 +1060,8 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                 }
                 // After "Fold all" (z M): Enter shows them.
                 RowKind::More { n, .. } => spans.push(Span::styled(format!("{n} more"), guide)),
+                // The layout current: a broken link's target, or no links.
+                RowKind::Note(t) => spans.push(Span::styled(t.clone(), guide)),
             }
             ListItem::new(row(spans, right, width))
         })
@@ -2945,7 +2991,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
         concat!(
             "  z t z s z v   the left pane, the layout, rendered text (as t s v)\n",
             "  z o           show / hide obsolete items (tree, lists, search, document)\n",
-            "  z m           the tree by trace (top-level items first) or by files\n",
+            "  z m           the tree by trace (top-level items first), by files, or\n",
+            "                current: the focused item's trace (. traces from it)\n",
             "  z R z M       unfold the whole tree / fold it around the focused item\n",
             "  z c           in Check: the coverage of each rule, or the problems\n",
             "  z i           in Document: items only, the text around them hidden\n",
@@ -3031,10 +3078,14 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  enter         to the item's links (a folder row: fold or unfold)\n",
             "  enter → click on a row N more: show the rows it stands for\n",
             "  g G           first / last row\n",
-            "  z m           tree by trace (top-level items first) or by files; by\n",
-            "                files every document shows, and on a file row the item pane\n",
+            "  z m           tree by trace (top-level items first), by files, or current;\n",
+            "                by files every document shows, and on a file row the item pane\n",
             "                shows the document: its id, layout and fields (space s sets one,\n",
             "                2 reads it); an item's pane names its document and its fields\n",
+            "  .             current: the focused item's trace, upstream with the roots at\n",
+            "                the top, the item (◉), downstream; each row names its link.\n",
+            "                A row chosen in it keeps the trace, a focus from elsewhere\n",
+            "                traces from that item; z R unfolds a level, z M as first shown\n",
             "  z R z M       unfold all / fold all but the focused item's rows (N more)\n",
             "  z o           show / hide obsolete items (here, in the lists and in search)",
         ),

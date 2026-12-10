@@ -1417,6 +1417,12 @@ impl App {
             KeyCode::Char('p') => self.toggle_pin(),
             KeyCode::Char('\'') => self.open_pins(),
             KeyCode::Char('z') => self.open_view_menu(),
+            // Where the tree is: its layout current, traced from the focused item.
+            KeyCode::Char('.')
+                if matches!(self.perspective, Perspective::Browse | Perspective::Search) =>
+            {
+                self.trace_here()
+            }
             KeyCode::Char('y') => return self.copy_focused(false),
             KeyCode::Char('Y') => return self.copy_focused(true),
             KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => self.go_back(),
@@ -1688,11 +1694,16 @@ impl App {
         items.push(setting('t', &format!("show {left}"), self.tree.visible));
         match self.perspective {
             Perspective::Browse => {
-                items.push(setting(
-                    'm',
-                    "tree by files (else by trace)",
-                    self.tree.mode == super::tree::TreeMode::Files,
-                ));
+                // Three layouts in turn: an action naming the one shown.
+                items.push(MenuItem {
+                    key: 'm',
+                    label: format!(
+                        "tree by trace, by files, current (now {})",
+                        self.tree.mode.label()
+                    ),
+                    blocked: None,
+                    on: None,
+                });
                 // Actions, as vim's z R and z M.
                 for (key, label) in [
                     ('R', "unfold the whole tree"),
@@ -1841,6 +1852,22 @@ impl App {
         self.apply_view(c)
     }
 
+    /// `.`: the tree in its layout current, the trace of the focused item.
+    fn trace_here(&mut self) {
+        let Some(f) = self.focus else {
+            self.status = "nothing to trace: focus an item".into();
+            return;
+        };
+        self.tree.visible = true;
+        self.tree.mode = super::tree::TreeMode::Current;
+        self.tree.trace_from(&self.ws, f);
+        let s = self.ws.summary_ref(f);
+        self.status = format!(
+            "current: the trace of {} (z m for the tree)",
+            s.key.unwrap_or(s.short_id)
+        );
+    }
+
     /// Change setting `c` of the view menu.
     fn apply_view(&mut self, c: char) -> Action {
         match c {
@@ -1850,7 +1877,11 @@ impl App {
             }
             'm' => {
                 self.tree.switch_mode(&self.ws, self.focus);
-                self.status = format!("tree by {}", self.tree.mode.label());
+                self.status = if self.tree.mode == super::tree::TreeMode::Current {
+                    "current: the trace of the focused item (. traces from another)".into()
+                } else {
+                    format!("tree by {}", self.tree.mode.label())
+                };
             }
             'R' => {
                 self.tree.unfold_all(&self.ws);
