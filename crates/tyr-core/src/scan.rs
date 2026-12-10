@@ -803,7 +803,7 @@ pub(crate) fn scan_text_views(
         }
     }
     // Only tags belong in an `xml tyr` block: report the first other text in each.
-    let mut tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
+    let mut tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tags()).collect();
     tags.extend(parsed.doc.iter().map(|d| d.span.clone()));
     // References and lists in a tag block are reported as misplaced, not as stray text.
     tags.extend(parsed.refs.iter().map(|r| r.span.clone()));

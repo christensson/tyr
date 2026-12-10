@@ -392,28 +392,28 @@ pub(crate) fn memchr_nl(bytes: &[u8], from: usize) -> usize {
 /// remove the indentation common to all non-blank lines, drop leading and trailing blank lines
 /// and collapse runs of blank lines to one.
 pub fn clean_block(s: &str) -> String {
-    let lines: Vec<&str> = s
-        .split('\n')
-        .map(|l| l.trim_end_matches(['\r', ' ', '\t']))
-        .collect();
-    let indent = lines
-        .iter()
+    let lines = || s.split('\n').map(|l| l.trim_end_matches(['\r', ' ', '\t']));
+    let indent = lines()
         .filter(|l| !l.trim().is_empty())
         .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
         .min()
         .unwrap_or(0);
-    let mut out: Vec<&str> = Vec::new();
-    for l in &lines {
+    let mut out = String::with_capacity(s.len());
+    // A blank line is written only once a line with text follows it.
+    let mut blank = false;
+    for l in lines() {
         let l = if l.len() >= indent { &l[indent..] } else { "" };
-        if l.is_empty() && out.last().is_none_or(|p| p.is_empty()) {
+        if l.is_empty() {
+            blank = !out.is_empty();
             continue;
         }
-        out.push(l);
+        if !out.is_empty() {
+            out.push_str(if blank { "\n\n" } else { "\n" });
+        }
+        blank = false;
+        out.push_str(l);
     }
-    while out.last().is_some_and(|l| l.is_empty()) {
-        out.pop();
-    }
-    out.join("\n")
+    out
 }
 
 /// The views of `text` in the built-in format `name`; for tests.
@@ -477,12 +477,20 @@ mod tests {
     }
 
     /// <tyr-item id="dde71f40-c001-4b19-98ef-d124e93fc1eb" type="unittest">
-    /// Item data from comments is dedented with blank lines collapsed.
+    /// Item data from comments is dedented with blank lines collapsed: leading and trailing
+    /// blank lines dropped, CR and trailing tabs left out, tabs counted as indentation, and
+    /// a line of only white space blank.
     /// <tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn clean_block_dedents() {
         assert_eq!(clean_block("\n   a\n     b\n\n\n   c  \n\n"), "a\n  b\n\nc");
+        assert_eq!(
+            clean_block(" \r\n\t\ta\t\r\n\t\t\tb\r\n \r\n\t\r\n\t\tc\r\n\r\n"),
+            "a\n\tb\n\nc"
+        );
+        assert_eq!(clean_block("  a\n \n  b"), "a\n\nb");
+        assert_eq!(clean_block(" \n\n"), "");
     }
 
     /// <tyr-item id="4069117b-b16f-4030-9b0f-50b149ea88e1" type="unittest">

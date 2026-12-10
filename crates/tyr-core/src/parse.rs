@@ -63,7 +63,7 @@ impl RawItem {
     /// `views` are the file's views (for its tag blocks).
     pub fn written_style(&self, text: &str, views: &Views) -> WrittenStyle {
         let mut style = None;
-        for r in self.tag_spans() {
+        for r in self.tags() {
             let s = span_style(text, views, &r);
             match style {
                 None => style = Some(s),
@@ -76,12 +76,17 @@ impl RawItem {
 
     /// The tag spans of the item: open tag, fields, links and close tag, in file order.
     pub fn tag_spans(&self) -> Vec<Range<usize>> {
-        let mut spans = vec![self.open.clone()];
-        spans.extend(self.fields.iter().map(|f| f.span.clone()));
-        spans.extend(self.links.iter().map(|l| l.span.clone()));
-        spans.extend(self.close.clone().filter(|c| !c.is_empty()));
+        let mut spans: Vec<Range<usize>> = self.tags().collect();
         spans.sort_by_key(|r| r.start);
         spans
+    }
+
+    /// [`Self::tag_spans`] in no particular order, for questions about all of them.
+    pub(crate) fn tags(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        std::iter::once(self.open.clone())
+            .chain(self.fields.iter().map(|f| f.span.clone()))
+            .chain(self.links.iter().map(|l| l.span.clone()))
+            .chain(self.close.clone().filter(|c| !c.is_empty()))
     }
 
     /// Whether the item's tags can be rewritten in another style: it is terminated, each tag
@@ -90,9 +95,8 @@ impl RawItem {
     pub fn convertible(&self, text: &str) -> bool {
         self.close.is_some()
             && self
-                .tag_spans()
-                .iter()
-                .all(|r| !quoted(text, r) && (*r == self.open || !text[r.clone()].contains('\n')))
+                .tags()
+                .all(|r| !quoted(text, &r) && (r == self.open || !text[r.clone()].contains('\n')))
     }
 }
 
@@ -629,11 +633,13 @@ pub fn parse(views: &Views) -> Parsed {
                     );
                     continue;
                 };
-                let get = |k: &str| {
-                    tag.attrs
-                        .iter()
+                // Each attribute is asked for once: its value is taken, not copied.
+                let mut attrs = tag.attrs;
+                let mut get = |k: &str| {
+                    attrs
+                        .iter_mut()
                         .find(|(n, _)| n == k)
-                        .map(|(_, v)| v.clone())
+                        .map(|(_, v)| std::mem::take(v))
                 };
                 if tag.name == TagName::Link {
                     let text = inner
@@ -939,7 +945,7 @@ fn finish(it: &mut RawItem, views: &Views) {
         .chain(it.fields.iter().map(|f| f.span.clone()))
         .collect();
     cuts.sort_by_key(|r| r.start);
-    let mut text = String::new();
+    let mut text = String::with_capacity(it.body.len());
     let mut at = it.body.start;
     for c in cuts {
         if c.start > at {
