@@ -106,8 +106,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `--web` adds the web app (its quick build, sizes raw and gzip shown), `--full` CI's
   feature matrix, wasm32 core, dependency rule and clippy on CI's pinned Rust (when
   installed: `rustup toolchain install 1.93.1 -c clippy`), and with `--web` the app's
-  release build and its 4 MB budget, which needs CI's wasm-opt (Pitfalls):
-  `--web --full` before merging a web change.
+  release build and its budgets, 3.4 MB and 1.35 MB gzipped, which need CI's wasm-opt
+  (Pitfalls): `--web --full` before merging a web change.
   It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
   when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
   cores ÷ agents. A front-end change also gets a
@@ -154,6 +154,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows
   code under scripted patches. Multi-line strings (help, test expectations) use `concat!`:
   a `\` continuation drops the next line's leading spaces, such as a comment's indent.
+- Web: a component called from several places with different closures (`close`, `on_save`)
+  takes a `Callback`, or wraps the closure in one and calls a non-generic body
+  (`edit::text_editor_read`, `build::refer_form`): each closure type copies the whole
+  view into the wasm (`text_editor` was 4 copies, 138 KB).
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item
@@ -167,7 +171,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `cargo test -p tyr-core syntax_check_agrees_with_compile` (accept/refuse as
   `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
   parser is gone or differs, use the fallback named at `check_syntax`.
-- The wasm budget is for CI's build, after `wasm-opt -Oz` of binaryen 123 (ci.yml's
+- The wasm budgets are for CI's build, after `wasm-opt -Oz` of binaryen 123 (ci.yml's
   `v=`): without it the file is 8 % larger, `cargo xtask web` says so and
   `verify --web --full`'s size step fails. Install it as CI does: download
   `binaryen-version_123-x86_64-linux.tar.gz` (or your platform's) from

@@ -1708,7 +1708,7 @@ Notes for coding agents are in [AGENTS.md](AGENTS.md), with skills in `.claude/s
 ```sh
 cargo xtask verify                          # fmt, clippy, test, check --strict, coverage
 cargo xtask verify --web --full             # also the web UI (release wasm and its size
-                                            # budget) and CI's feature matrix
+                                            # budgets) and CI's feature matrix
 cargo build -p tyr --no-default-features   # CLI only
 ```
 

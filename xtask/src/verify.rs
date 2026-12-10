@@ -11,7 +11,7 @@
 //!   change), with `--full` the release build.
 //!
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
-//! the wasm's size, raw and gzipped (the budget checked on the release build, with
+//! the wasm's size, raw and gzipped (the budgets checked on the release build, with
 //! `--full`, which needs CI's wasm-opt; the quick build's sizes only shown) and tyr
 //! rebuilt with the app; `tyr check --strict` and
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
@@ -47,8 +47,10 @@ fn web_profile(full: bool) -> WebProfile {
 
 /// The lines of a failing step's output shown.
 const TAIL: usize = 60;
-/// CI's budget for the browser app's wasm, in bytes, after wasm-opt.
-const WASM_BUDGET: u64 = 4_000_000;
+/// CI's budgets for the browser app's wasm, in bytes, after wasm-opt: as built, and
+/// gzipped (level 9), as the server sends it. Each about 10 % above the size when set.
+const WASM_BUDGET: u64 = 3_400_000;
+const WASM_GZIP_BUDGET: u64 = 1_350_000;
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -127,8 +129,8 @@ pub fn usage() -> &'static str {
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
      clippy with CI's pinned Rust when installed; with --web the app's release\n            \
-     build and its 4 MB size budget (it needs CI's wasm-opt) instead of the\n            \
-     quick build\n  \
+     build and its size budgets, 3.4 MB and 1.35 MB gzipped (it needs CI's\n            \
+     wasm-opt), instead of the quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -481,7 +483,8 @@ impl Env {
             Env::check("wasm size", move || {
                 let wasm = std::fs::read(&bg).map_err(|e| format!("{}: {e}", bg.display()))?;
                 let size = wasm.len() as u64;
-                let sizes = format!("tyr-web_bg.wasm: {size} bytes, gzip {}", gzip_size(&wasm));
+                let gzip = gzip_size(&wasm) as u64;
+                let sizes = format!("tyr-web_bg.wasm: {size} bytes, gzip {gzip}");
                 if !full {
                     return Ok(format!(
                         "{sizes} (quick build; the budget is checked with --web --full)"
@@ -494,11 +497,11 @@ impl Env {
                         wasm_opt_hint(&root)
                     ));
                 };
-                let mut line = format!("{sizes}, budget {WASM_BUDGET}");
+                let mut line = format!("{sizes}, budgets {WASM_BUDGET} and {WASM_GZIP_BUDGET}");
                 if let Some(pin) = binaryen_pin(&root).filter(|pin| *pin != have) {
                     line.push_str(&format!(" (wasm-opt {have}, CI's is {pin})"));
                 }
-                if size < WASM_BUDGET {
+                if size < WASM_BUDGET && gzip < WASM_GZIP_BUDGET {
                     Ok(line)
                 } else {
                     Err(line)

@@ -1074,6 +1074,8 @@ pub fn text_editor_read(
         },
     );
     let ready = Memo::new(move |_| start.with(Option::is_some));
+    // One editor for every caller: a closure type of its own would copy it (65 KB each).
+    let close = Callback::new(move |()| close());
     (move || match ready.get() {
         true => start
             .get_untracked()
@@ -1140,7 +1142,7 @@ pub fn text_editor(
     row: &Row,
     field: Option<String>,
     start: crate::state::Detail,
-    close: impl Fn() + Copy + 'static,
+    close: Callback<()>,
 ) -> AnyView {
     let s = store();
     let project = s.project();
@@ -1268,7 +1270,7 @@ pub fn text_editor(
                             |_| {},
                         );
                     }
-                    close();
+                    close.run(());
                 }
                 Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
                 Err(e) => saved_err.set(Some(e.message)),
@@ -1389,7 +1391,7 @@ pub fn text_editor(
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
                     title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                <button on:click=move |_| { drop_draft(&project, &id); close(); }>"Cancel"</button>
+                <button on:click=move |_| { drop_draft(&project, &id); close.run(()); }>"Cancel"</button>
                 <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
             </div>
         </div>

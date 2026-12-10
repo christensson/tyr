@@ -88,12 +88,14 @@ jobs:
           echo "$RUNNER_TEMP/binaryen-version_$v/bin" >> "$GITHUB_PATH"
       - name: Build the browser app
         run: cargo xtask web
-      - name: Size budget (wasm, 4 MB)
+      # The same budgets as `cargo xtask verify --web --full` (xtask/src/verify.rs).
+      - name: Size budgets (wasm, 3.4 MB, gzipped 1.35 MB)
         run: |
           size=$(stat -c %s crates/tyr-server/assets/tyr-web_bg.wasm)
           gz=$(gzip -9 -c crates/tyr-server/assets/tyr-web_bg.wasm | wc -c)
           echo "tyr-web_bg.wasm: $size bytes, gzip $gz"
-          test "$size" -lt 4000000
+          test "$size" -lt 3400000
+          test "$gz" -lt 1350000
       - name: The app's native tests
         run: cargo test --manifest-path crates/tyr-web/Cargo.toml --locked
       - name: tyr with the app built in
