@@ -422,17 +422,22 @@ impl Document {
 /// Line and column (both 1-based, column in characters) of a byte offset.
 pub struct LineIndex {
     starts: Vec<usize>,
+    /// The line last found (1-based): a scan asks for offsets mostly in order.
+    last: std::cell::Cell<usize>,
 }
 
 impl LineIndex {
     pub fn new(text: &str) -> LineIndex {
         let mut starts = vec![0];
         starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
-        LineIndex { starts }
+        LineIndex {
+            starts,
+            last: std::cell::Cell::new(1),
+        }
     }
 
     pub fn pos(&self, text: &str, offset: usize) -> (usize, usize) {
-        let line = self.starts.partition_point(|&s| s <= offset);
+        let line = self.line(offset);
         let start = self.starts[line - 1];
         let col = text[start..offset.min(text.len())]
             .trim_start_matches('\u{feff}')
@@ -440,6 +445,25 @@ impl LineIndex {
             .count()
             + 1;
         (line, col)
+    }
+
+    /// The 1-based line of `offset`: the number of lines starting at or before it. Looked
+    /// for a few lines on from the line last found, else by bisection, which for every tag
+    /// of a large file would jump about its many line starts.
+    fn line(&self, offset: usize) -> usize {
+        let s = &self.starts;
+        let mut line = self.last.get();
+        if s[line - 1] <= offset {
+            let near = (line + 16).min(s.len());
+            while line < near && s[line] <= offset {
+                line += 1;
+            }
+        }
+        if s[line - 1] > offset || s.get(line).is_some_and(|&n| n <= offset) {
+            line = s.partition_point(|&n| n <= offset);
+        }
+        self.last.set(line);
+        line
     }
 }
 
@@ -792,8 +816,8 @@ pub(crate) fn scan_text_views(
     );
     // In the order they start (a stable sort keeps the order above for equal starts), with
     // the furthest end so far: the first tag whose running end passes `pos` is the first
-    // to start of those ending after `pos`, found by bisection rather than by comparing
-    // every tag for every block and tag.
+    // to start of those ending after `pos`, found by walking on from the last one found
+    // rather than by comparing every tag for every block and tag.
     tags.sort_by_key(|t| t.start);
     let reach: Vec<usize> = tags
         .iter()
@@ -802,12 +826,13 @@ pub(crate) fn scan_text_views(
             Some(*m)
         })
         .collect();
+    // Blocks come in order and `pos` only grows.
+    let mut first = 0;
     for block in &views.tag_blocks {
         let mut pos = block.start;
         let stray = loop {
-            let next = tags
-                .get(reach.partition_point(|&e| e <= pos))
-                .filter(|t| t.start < block.end);
+            first += reach[first..].iter().take_while(|&&e| e <= pos).count();
+            let next = tags.get(first).filter(|t| t.start < block.end);
             // A field of several lines may run on past the block (ADR 0027).
             let gap_end = next.map_or(block.end, |t| t.start.max(pos)).min(block.end);
             if let Some(o) = text[pos..gap_end.max(pos)].find(|c: char| !c.is_whitespace()) {
@@ -1416,6 +1441,51 @@ mod tests {
             (format!("Words first.\n\n{item}"), "Words first."),
         ] {
             assert_eq!(scan(&text).doc_title.as_deref(), Some(title), "{text:?}");
+        }
+    }
+
+    /// <tyr-item id="62817cbd-144a-414c-9b7e-6c51d39c5124" type="unittest">
+    /// The line and column of an offset do not depend on the offsets asked for before it:
+    /// in order, in reverse or at random, at line starts and ends, near and far, with CRLF
+    /// line ends and a byte-order mark, they are those counted from the start of the text.
+    /// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn line_and_column_do_not_depend_on_the_order_asked() {
+        let mut text = String::from("\u{feff}first\r\n\r\nä b\n");
+        for n in 0..200 {
+            text += &"x".repeat(n % 7);
+            text += if n % 3 == 0 { "\r\n" } else { "\n" };
+        }
+        let counted = |o: usize| {
+            let before = &text[..o];
+            let line = before.matches('\n').count() + 1;
+            let start = before.rfind('\n').map_or(0, |p| p + 1);
+            (
+                line,
+                before[start..]
+                    .trim_start_matches('\u{feff}')
+                    .chars()
+                    .count()
+                    + 1,
+            )
+        };
+        let offsets: Vec<usize> = (0..=text.len())
+            .filter(|&o| text.is_char_boundary(o))
+            .collect();
+        let mut seed = 1u64;
+        let random: Vec<usize> = (0..2000)
+            .map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                offsets[(seed >> 33) as usize % offsets.len()]
+            })
+            .collect();
+        let idx = LineIndex::new(&text);
+        for o in (offsets.iter().chain(offsets.iter().rev()))
+            .chain(&random)
+            .chain(offsets.iter().step_by(37))
+        {
+            assert_eq!(idx.pos(&text, *o), counted(*o), "offset {o}");
         }
     }
 
