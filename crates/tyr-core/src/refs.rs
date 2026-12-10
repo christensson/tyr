@@ -204,10 +204,12 @@ pub(crate) fn set_anchors(items: &mut [Item], text: &str, style: AnchorStyle) {
         seen.insert(anchor.clone(), 0);
         anchors.push((line + 1, anchor));
     }
+    // Headings come in line order: an item's first is the first after its open tag's line.
     for it in items.iter_mut() {
+        let first = anchors.partition_point(|(l, _)| *l <= it.line);
         it.anchor = anchors
-            .iter()
-            .find(|(l, _)| it.line < *l && *l <= it.end_line)
+            .get(first)
+            .filter(|(l, _)| *l <= it.end_line)
             .map(|(_, a)| a.clone())
             .filter(|a| !a.is_empty());
     }

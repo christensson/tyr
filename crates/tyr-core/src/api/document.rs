@@ -409,7 +409,7 @@ fn list_parts(w: &World, k: usize, li: usize) -> Vec<Part> {
 /// The range `start..end` widened to the fence lines of the tag blocks it starts and ends
 /// in, so that a block's fences go with its tags.
 fn widen(views: &Views, text: &str, start: usize, end: usize) -> (usize, usize) {
-    let block = |o: usize| views.tag_blocks.iter().find(|b| b.contains(&o)).cloned();
+    let block = |o: usize| crate::formats::tag_block_at(&views.tag_blocks, o);
     let from = match block(start) {
         // The opening fence is the line before the block's content.
         Some(b) => text[..b.start.saturating_sub(1)]

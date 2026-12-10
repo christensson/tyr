@@ -687,7 +687,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         };
         for (l, raw) in lists.iter_mut().zip(&parsed.lists) {
             let Some(columns) = &l.columns else { continue };
-            if views.tag_blocks.iter().any(|b| b.contains(&raw.open.start)) {
+            if views.in_tag_block(raw.open.start) {
                 // Misplaced (reported as such): rows written there would show as code.
                 l.columns = Some(Vec::new());
                 continue;
@@ -789,13 +789,24 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             .iter()
             .flat_map(|l| [l.open.clone(), l.close.clone()]),
     );
+    // In the order they start (a stable sort keeps the order above for equal starts), with
+    // the furthest end so far: the first tag whose running end passes `pos` is the first
+    // to start of those ending after `pos`, found by bisection rather than by comparing
+    // every tag for every block and tag.
+    tags.sort_by_key(|t| t.start);
+    let reach: Vec<usize> = tags
+        .iter()
+        .scan(0, |m, t| {
+            *m = (*m).max(t.end);
+            Some(*m)
+        })
+        .collect();
     for block in &views.tag_blocks {
         let mut pos = block.start;
         let stray = loop {
             let next = tags
-                .iter()
-                .filter(|t| t.end > pos && t.start < block.end)
-                .min_by_key(|t| t.start);
+                .get(reach.partition_point(|&e| e <= pos))
+                .filter(|t| t.start < block.end);
             // A field of several lines may run on past the block (ADR 0027).
             let gap_end = next.map_or(block.end, |t| t.start.max(pos)).min(block.end);
             if let Some(o) = text[pos..gap_end.max(pos)].find(|c: char| !c.is_whitespace()) {
@@ -1295,6 +1306,128 @@ pub fn assign_short_ids(items: &mut [Item]) {
     for it in items.iter_mut() {
         if let Some(&l) = len.get(&it.id) {
             it.short = it.id.get(..l).unwrap_or(&it.id).to_string();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::Code;
+
+    const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: notes, type: markdown}\nlinks:\n  - name: refines\n";
+
+    /// The scan of `text` as the file `r.md` of a project with `MODEL`.
+    fn scan(text: &str) -> FileScan {
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
+        scan_text(&model, &d.path().join("r.md"), "r.md", text).unwrap()
+    }
+
+    /// Where `text-in-tag-block` is reported, as (line, column).
+    fn stray(fs: &FileScan) -> Vec<(usize, usize)> {
+        (fs.diagnostics.iter())
+            .filter(|d| d.code == Code::TextInTagBlock)
+            .map(|d| (d.line, d.col))
+            .collect()
+    }
+
+    fn id(n: usize) -> String {
+        format!("{n:08x}-0000-4000-8000-000000000000")
+    }
+
+    /// A fenced item with a heading, a key and a link.
+    fn item(n: usize) -> String {
+        format!(
+            "```xml tyr\n<tyr-item id=\"{}\" type=\"req\">\n```\n\n### Requirement {n}\n\nThe system shall do thing {n}.\n\n```xml tyr\n<tyr-field name=\"key\">R-{n}</tyr-field>\n<tyr-link type=\"refines\" target=\"{}\"/>\n</tyr-item>\n```\n\n",
+            id(n),
+            id(0)
+        )
+    }
+
+    /// <tyr-item id="20e8b74f-0a7d-4773-9acb-da378aad6b5b" type="unittest">
+    /// Scanning one file of 4,000 items takes less than 40 times as long as one of 250
+    /// (16 times as many), best of five each, taken in turn: no step compares every tag,
+    /// heading or item with every other, which made it grow with the square of the items.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_large_file_scans_in_linear_time() {
+        let texts: Vec<(usize, String)> =
+            [250, 4000].map(|n| (n, (0..n).map(item).collect())).into();
+        let time = |(n, text): &(usize, String)| {
+            let t = std::time::Instant::now();
+            assert_eq!(scan(text).items.len(), *n);
+            t.elapsed()
+        };
+        // In turn, so that a burst of load elsewhere slows both sizes alike.
+        let (mut small, mut large) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            small = small.min(time(&texts[0]));
+            large = large.min(time(&texts[1]));
+        }
+        let ratio = large.as_secs_f64() / small.as_secs_f64();
+        eprintln!("250 items {small:?}, 4000 items {large:?}: {ratio:.1}");
+        assert!(
+            ratio < 40.0,
+            "250 items {small:?}, 4000 items {large:?}: {ratio:.1}"
+        );
+    }
+
+    /// <tyr-item id="6ffee02c-fc1e-4144-b259-050bb1d3c427" type="unittest">
+    /// An item takes the anchor of the first heading between its tags: none for an item
+    /// without a heading, not one that follows its end, and repeated anchors numbered in
+    /// the order of the file; the same with CRLF line endings.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn anchors_are_the_first_heading_inside_an_item() {
+        let text = format!(
+            "# Intro\n\n<tyr-item id=\"{}\" type=\"req\">\n\nNo heading.\n\n</tyr-item>\n\n## Intro\n\n<tyr-item id=\"{}\" type=\"req\">\n\n### Intro\n\nText.\n\n### Later\n\n</tyr-item>\n\n<tyr-item id=\"{}\" type=\"req\">\n\n### Intro\n\n</tyr-item>\n",
+            id(1),
+            id(2),
+            id(3)
+        );
+        for text in [text.clone(), text.replace('\n', "\r\n")] {
+            let anchors: Vec<Option<String>> =
+                scan(&text).items.into_iter().map(|i| i.anchor).collect();
+            assert_eq!(
+                anchors,
+                [None, Some("intro-2".into()), Some("intro-3".into())],
+                "CRLF: {}",
+                text.contains('\r')
+            );
+        }
+    }
+
+    /// <tyr-item id="65855f17-e6a6-476b-9b46-38456b2b6908" type="unittest">
+    /// `text-in-tag-block` names the first text that is not a tag in each `xml tyr` block:
+    /// after hundreds of tags in one block, before the first tag of another, after a tag
+    /// on its line, and not the Markdown of a field of several lines that runs on past its
+    /// block (ADR 0027); the same with CRLF line endings.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn stray_text_in_tag_blocks() {
+        let links: String = (1..=300)
+            .map(|n| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(n)))
+            .collect();
+        let text = format!(
+            "```xml tyr\n<tyr-item id=\"{a}\" type=\"req\">\n{links}stray\n<tyr-field name=\"key\">A</tyr-field>\n</tyr-item>\n```\n\n```xml tyr\nfirst\n<tyr-item id=\"{b}\" type=\"req\">\n```\n\nText.\n\n```xml tyr\n<tyr-field name=\"notes\">\n```\n\nSome *notes*.\n\n```xml tyr\n</tyr-field>\n</tyr-item>\n```\n\n```xml tyr\n<tyr-item id=\"{c}\" type=\"req\">\n```\n\nText.\n\n```xml tyr\n<tyr-field name=\"key\">C</tyr-field> late\n</tyr-item>\n```\n",
+            a = id(1000),
+            b = id(1001),
+            c = id(1002)
+        );
+        for text in [text.clone(), text.replace('\n', "\r\n")] {
+            let fs = scan(&text);
+            assert_eq!(fs.items.len(), 3);
+            assert_eq!(fs.items[1].fields["notes"], "Some *notes*.");
+            assert_eq!(
+                stray(&fs),
+                [(303, 1), (309, 1), (333, 37)],
+                "CRLF: {}",
+                text.contains('\r')
+            );
         }
     }
 }

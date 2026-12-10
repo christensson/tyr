@@ -114,6 +114,20 @@ For a front end that keeps running, tyr shall keep a state of what a scan reads:
 ```
 
 ```xml tyr
+<tyr-item id="ac5a56d5-e712-4075-9e4d-5cb8f75802cb" type="sw-req" status="implemented">
+```
+
+### A large file read in linear time
+
+Reading a file shall take time that grows with its size, not with the square of its items, so that one file of tens of thousands of items is read, checked and written in seconds: no step of reading it shall compare every tag, heading or item in it with every other.
+
+```xml tyr
+<tyr-field name="key">SW-SCAN-3</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented">
 ```
 

@@ -360,7 +360,7 @@ As a team, I need tyr to work without version control and to use ours, which may
 
 ### Responsive on large projects and long histories
 
-As a user of a large repository, I need answers to start at once and to cost little when I only want the first part of them, such as the last commits, and a web UI that opens a large project and its documents at once and follows a change by reading again only what it touched, and a web UI or terminal UI left open that costs next to nothing while nothing changes, so that I keep using the tool on every change.
+As a user of a large repository, I need answers to start at once and to cost little when I only want the first part of them, such as the last commits, and a web UI that opens a large project and its documents at once and follows a change by reading again only what it touched, a web UI or terminal UI left open that costs next to nothing while nothing changes, and one file of tens of thousands of items to be read, checked and written in seconds, not minutes, so that I keep using the tool on every change.
 
 ```xml tyr
 <tyr-field name="key">STK-28</tyr-field>

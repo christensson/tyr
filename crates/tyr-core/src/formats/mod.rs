@@ -36,15 +36,28 @@ pub struct Views {
     /// Where item data and field text are read from.
     pub data: String,
     /// Content ranges of tag blocks (Markdown fences with the info string `xml tyr`), whose
-    /// tags are real; empty for other formats.
+    /// tags are real; empty for other formats. In the order of the text and disjoint, so
+    /// that the block at an offset is found by bisection.
     pub tag_blocks: Vec<std::ops::Range<usize>>,
 }
 
 impl Views {
     /// Whether `offset` lies in a tag block.
     pub fn in_tag_block(&self, offset: usize) -> bool {
-        self.tag_blocks.iter().any(|r| r.contains(&offset))
+        tag_block_at(&self.tag_blocks, offset).is_some()
     }
+}
+
+/// The block of `blocks` (in the order of the text, disjoint) holding `offset`, if any;
+/// found by bisection, so that asking for every tag of a large file stays linear.
+pub(crate) fn tag_block_at(
+    blocks: &[std::ops::Range<usize>],
+    offset: usize,
+) -> Option<std::ops::Range<usize>> {
+    let i = blocks.partition_point(|r| r.start <= offset);
+    i.checked_sub(1)
+        .map(|i| blocks[i].clone())
+        .filter(|r| r.contains(&offset))
 }
 
 /// How tyr writes new tags into a file of a format.
@@ -305,6 +318,8 @@ pub fn clean_title(s: &str) -> String {
 /// whose indentation includes the blanked comment markers.
 pub(crate) fn markdown_views(data: String, max_fence_indent: usize, tag_blocks: bool) -> Views {
     let m = markdown::mask_markdown_code(&data, max_fence_indent, tag_blocks);
+    // One pass over the lines finds them: in order and disjoint, as `tag_block_at` needs.
+    debug_assert!(m.tag_blocks.windows(2).all(|w| w[0].end <= w[1].start));
     // The backticks around a visible tag, and the fence lines of a tag block, are not part
     // of the item's text either.
     let mut keep = vec![true; data.len()];
@@ -391,6 +406,53 @@ pub(crate) fn views(name: &str, text: &str) -> Views {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="00654c80-850d-45b5-98e1-423288030d8c" type="unittest">
+    /// The tag block at an offset, found by bisection: its first byte is in it and the
+    /// closing fence's is not, an empty block (a fence closed at once) holds nothing, and
+    /// offsets before, between and after the blocks have none; with CRLF line endings too.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tag_block_at_its_boundaries() {
+        let blocks = [3..5, 9..9, 20..22];
+        let at = |o| tag_block_at(&blocks, o);
+        assert_eq!(at(2), None);
+        assert_eq!(at(3), Some(3..5));
+        assert_eq!(at(4), Some(3..5));
+        assert_eq!(at(5), None);
+        assert_eq!(at(9), None);
+        assert_eq!(at(15), None);
+        assert_eq!(at(20), Some(20..22));
+        assert_eq!(at(21), Some(20..22));
+        assert_eq!(at(22), None);
+        assert_eq!(tag_block_at(&[], 0), None);
+        for nl in ["\n", "\r\n"] {
+            let t = [
+                "a",
+                "```xml tyr",
+                "<x/>",
+                "```",
+                "```xml tyr",
+                "```",
+                "b",
+                "```xml tyr",
+                "<y/>",
+            ]
+            .join(nl);
+            let v = views("markdown", &t);
+            let (x, y) = (t.find("<x/>").unwrap(), t.find("<y/>").unwrap());
+            assert_eq!(v.tag_blocks.len(), 3, "{t:?}");
+            assert!(v.in_tag_block(x) && v.in_tag_block(y));
+            assert!(v.in_tag_block(t.len() - 1));
+            assert!(!v.in_tag_block(x - 1), "the opening fence's line end");
+            let close = x + "<x/>".len() + nl.len();
+            assert!(v.in_tag_block(close - 1) && !v.in_tag_block(close));
+            let empty = v.tag_blocks[1].clone();
+            assert!(empty.is_empty() && !v.in_tag_block(empty.start));
+            assert!(!v.in_tag_block(t.find('b').unwrap()));
+        }
+    }
 
     /// <tyr-item id="dde71f40-c001-4b19-98ef-d124e93fc1eb" type="unittest">
     /// Item data from comments is dedented with blank lines collapsed.

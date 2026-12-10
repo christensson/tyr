@@ -379,10 +379,7 @@ impl Doc {
 
     /// The tag block holding `offset`, if any.
     fn block_at(&self, offset: usize) -> Option<Range<usize>> {
-        self.tag_blocks
-            .iter()
-            .find(|r| r.contains(&offset))
-            .cloned()
+        crate::formats::tag_block_at(&self.tag_blocks, offset)
     }
 
     /// Start of the opening fence line of the tag block whose content starts at `start`.
