@@ -571,13 +571,13 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 
 /* Lists with a diff */
 /* The list takes its share of the width (--list-share, set by the separator beside it,
-   panes.rs ShareSplitter), never under 300 px; the separator sits on the list's border. */
-.split { display: grid; grid-template-columns: minmax(300px, var(--list-share, 40%)) minmax(0, 1fr); min-height: 100%; position: relative; }
+   panes.rs ShareSplitter), never under 300 px; the separator sits on the list's border.
+   The list and the diff (Review: each card) scroll each on its own, the perspective not at
+   all; placed, so that the diff's hidden labels (.vh) stay inside the part they are in. */
+.split { display: grid; grid-template-columns: minmax(300px, var(--list-share, 40%)) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; position: relative; }
+.split > .list-pane, .split > .diff-pane { overflow: auto; min-height: 0; position: relative; }
 .list-split { left: max(300px, var(--list-share, 40%)); }
 .list-pane { border-right: 1px solid var(--border); background: var(--panel); }
-/* Review: the list and the two cards scroll each on its own, the perspective not at all. */
-.review-split { height: 100%; min-height: 0; }
-.review-split > .list-pane { overflow: auto; min-height: 0; }
 .review-cards { display: flex; flex-direction: column; padding: var(--s3); min-height: 0; overflow: hidden; }
 .rcard { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
 /* The item card takes its share of the height (--share, set by the separator below it). */
@@ -587,7 +587,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .rcard-what { margin: 0; font-size: var(--t-ui); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
 .rcard-at { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rcard-head #mark-reviewed { margin-left: auto; flex: none; }
-.rcard-body { overflow: auto; min-height: 0; padding: var(--s3) var(--s4); }
+.rcard-body { overflow: auto; min-height: 0; padding: var(--s3) var(--s4); position: relative; }
 /* The target as it is now, folded under its diff. */
 .target-now { margin-top: var(--s4); border-top: 1px solid var(--border); padding-top: var(--s2); }
 .target-now > summary { cursor: pointer; color: var(--muted); font-size: var(--t-ui); }
@@ -781,7 +781,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .outline, .splitter { display: none; }
   .closed > .rail { flex-direction: row; height: auto; min-height: 0; padding: 6px var(--s3); }
   .rail-label { writing-mode: horizontal-tb; }
-  .review-split, .review-cards, .rcard, .review-split > .list-pane { height: auto; max-height: none; overflow: visible; }
+  .split, .split > .list-pane, .split > .diff-pane, .review-cards, .rcard { height: auto; max-height: none; overflow: visible; }
   .rcard.item-card, .rcard.changed-card { flex: none; }
   .hsplit { display: none; }
   .pins { max-height: none; }

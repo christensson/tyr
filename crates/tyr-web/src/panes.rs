@@ -967,14 +967,7 @@ mod tests {
             assert_eq!(which.label().1, list);
             // In views.rs: the share on the grid, then the list, its separator, the diff.
             let views = include_str!("views.rs");
-            let style = format!(
-                "class=\"split{}\" style=crate::panes::Share::{which:?}.style()",
-                if which == Share::ReviewList {
-                    " review-split"
-                } else {
-                    ""
-                }
-            );
+            let style = format!("class=\"split\" style=crate::panes::Share::{which:?}.style()");
             let at = views.find(&style).unwrap_or_else(|| panic!("no {style}"));
             let next = |from: usize, s: &str| {
                 from + views[from..]
@@ -1041,6 +1034,48 @@ mod tests {
         assert!(rule(".split").contains("minmax(300px, var(--list-share, 40%)) minmax(0, 1fr)"));
         assert!(rule(".split").contains("position: relative"));
         assert!(rule(".list-split").contains("left: max(300px, var(--list-share, 40%))"));
+    }
+
+    /// <tyr-item id="f849afd3-6830-4df1-a9bb-35808c51bf7a" type="unittest">
+    /// In the Log, Impact and Review the list and the diff (or the cards) beside it each
+    /// scroll on its own and the perspective not at all, the diff's placed labels kept
+    /// inside their part; stacked below 760 px the page scrolls instead.
+    /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn lists_and_diffs_scroll_on_their_own() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        let split = rule(".split");
+        for d in [
+            "grid-template-rows: minmax(0, 1fr)",
+            "height: 100%",
+            "min-height: 0",
+        ] {
+            assert!(split.contains(d), "{d}");
+        }
+        let parts = rule(".split > .list-pane, .split > .diff-pane");
+        assert!(parts.contains("overflow: auto") && parts.contains("position: relative"));
+        assert!(rule(".rcard-body").contains("position: relative"));
+        assert!(
+            !css.contains("review-split"),
+            "Review has its own grid again"
+        );
+        // Stacked, the page scrolls: the parts grow with what they show (a rule of the
+        // narrow block).
+        let reset = css
+            .lines()
+            .find(|l| l.starts_with("  .split, "))
+            .expect("the parts reset");
+        assert!(reset.contains(".split > .list-pane, .split > .diff-pane"));
+        assert!(reset.contains("height: auto") && reset.contains("overflow: visible"));
+        // Log and Impact put their diff in such a part.
+        let views = include_str!("views.rs");
+        assert_eq!(views.matches("<div class=\"pad diff-pane\">").count(), 2);
     }
 
     #[test]

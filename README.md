@@ -1634,7 +1634,8 @@ narrow for the panes closes the item pane, then the tree, then the outline, on i
 again; opened from its rail, such a pane slides over the view (**Esc** or a click outside
 closes it). Below 760 pixels the panes are shown one above the other.
 In the Log, Impact and Review, drag the border between the list and what is beside it
-(or focus it and press ← →) to share the width between them; each keeps its own.
+(or focus it and press ← →) to share the width between them; each keeps its own. The
+list and the diff beside it scroll on their own.
 
 **Review** (`5`) lists the links to review; beside the list, the chosen link's item and the
 linked item that changed are shown one above the other, as in the terminal UI: the item as

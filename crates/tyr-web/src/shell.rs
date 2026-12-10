@@ -2900,8 +2900,8 @@ mod tests {
                 .find(|l| l.starts_with(&format!("{sel} {{")))
                 .unwrap_or_else(|| panic!("no rule for {sel}"))
         };
-        assert!(rule(".review-split").contains("height: 100%"));
-        assert!(rule(".review-split > .list-pane").contains("overflow: auto"));
+        assert!(rule(".split").contains("height: 100%"));
+        assert!(rule(".split > .list-pane, .split > .diff-pane").contains("overflow: auto"));
         assert!(rule(".review-cards").contains("flex-direction: column"));
         assert!(rule(".review-cards").contains("overflow: hidden"));
         assert!(rule(".rcard.item-card").contains("var(--share, 40%)"));
@@ -2914,7 +2914,8 @@ mod tests {
         assert!(rule(".rcard-body").contains("overflow: auto"));
         let views = include_str!("views.rs");
         let at = |s: &str| views.find(s).unwrap_or_else(|| panic!("no {s}"));
-        assert!(at("class=\"split review-split\"") < at("class=\"review-cards\""));
+        let split = "class=\"split\" style=crate::panes::Share::ReviewList";
+        assert!(at(split) < at("class=\"review-cards\""));
         assert!(at("class=\"rcard item-card\"") < at("<crate::panes::ShareSplitter/>"));
         assert!(at("<crate::panes::ShareSplitter/>") < at("class=\"rcard changed-card\""));
     }

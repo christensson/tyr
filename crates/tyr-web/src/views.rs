@@ -1934,7 +1934,7 @@ fn review() -> AnyView {
         s.index.with(|i| diff_key(i.find(&t), s.rev.get()))
     });
     view! {
-        <div class="split review-split" style=crate::panes::Share::ReviewList.style()>
+        <div class="split" style=crate::panes::Share::ReviewList.style()>
             <div class="pad list-pane" id="review-list">
                 {move || match list.get() {
                     None => crate::shell::loading_block("Reading links to review…"),

@@ -132,6 +132,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   moving the share on unseen), kept per perspective in `tyr-w-log`, `tyr-w-impact` and
   `tyr-w-review`. A diff measures again whether it has room for old beside new as the
   share or a pane moves. Stacked below 760 px, the separator is hidden and the share kept.
+  The list and the diff (Review: the cards) scroll each on its own, the perspective not at
+  all (`.split` is the perspective's height, its parts `overflow: auto` and placed, so
+  that the diff's hidden labels stay inside); stacked under 760 px the page scrolls.
 - Each of the three panes opens and closes (`t`, `i`, `o`, a chevron in its header, the
   palette). A closed pane is a 28 px rail with a panel icon and its name written
   vertically, the whole rail a button that opens it. The choice is saved per pane
@@ -224,7 +227,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   is read: the TUI's reason, as a sentence in
   `--warn`, stands over "The target as it is now:" and the target (another project's read
   with `show`, `target_now`). The
-  list and each card scroll on their own; the perspective does not scroll.
+  list and each card scroll on their own, as in the Log and Impact (`.split`).
 - Search: the search box over the matches over the chosen items, as Review the
   perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the
   Words / CEL chip at its right end that switches how it is read) is followed by Run (a
