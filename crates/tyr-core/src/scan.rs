@@ -419,7 +419,8 @@ impl Document {
     }
 }
 
-/// Line and column (both 1-based, column in characters) of a byte offset.
+/// Line and column (both 1-based, column in characters) of a byte offset. It remembers the
+/// line it found last, so it is not shared between threads (not `Sync`).
 pub struct LineIndex {
     starts: Vec<usize>,
     /// The line last found (1-based): a scan asks for offsets mostly in order.
@@ -1412,7 +1413,7 @@ mod tests {
     /// A Markdown document's title is its first heading, references left out, wherever tags
     /// stand: before the first tag, after it, on the heading's line, in an item, as a setext
     /// heading's text under a tag; without a heading, its first line.
-    /// <tyr-link type="verifies" target="caa36905-40d6-4f87-8f99-8dde42ceb3e5"></tyr-link>
+    /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_document_is_titled_by_its_first_heading() {
@@ -1557,7 +1558,8 @@ mod tests {
     /// <tyr-item id="cf94cba3-6d57-4169-b20f-c47f6cc3ffd2" type="unittest">
     /// Scanning a Markdown file of 1,000 items, each with a heading, a key and a link,
     /// allocates fewer than 60 times per item, and a Rust file of 1,000 items in `///`
-    /// comments fewer than 40: a guard on the work per item that does not depend on load.
+    /// comments fewer than 40: a guard on the work per item that does not depend on load
+    /// (measured 44 and 28; a new toolchain or dependency may call for measuring again).
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]

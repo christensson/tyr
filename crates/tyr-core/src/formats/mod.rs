@@ -115,7 +115,7 @@ pub trait Format: Send + Sync + Debug {
     /// How new tags are written.
     fn layout(&self) -> Layout;
     /// Markdown block rules apply ([`Layout::markdown`]); asked per item, so a format whose
-    /// layout is dear to build says so without building it.
+    /// layout is costly to build says so without building it.
     fn is_markdown(&self) -> bool {
         self.layout().markdown
     }
@@ -402,7 +402,9 @@ pub fn clean_block(s: &str) -> String {
     // A blank line is written only once a line with text follows it.
     let mut blank = false;
     for l in lines() {
-        let l = if l.len() >= indent { &l[indent..] } else { "" };
+        // Only a line of white space can be indented less, or end inside a character (a
+        // no-break space): it is blank.
+        let l = l.get(indent..).unwrap_or("");
         if l.is_empty() {
             blank = !out.is_empty();
             continue;
@@ -491,6 +493,8 @@ mod tests {
         );
         assert_eq!(clean_block("  a\n \n  b"), "a\n\nb");
         assert_eq!(clean_block(" \n\n"), "");
+        // A line of other white space, which the indentation would cut inside a character.
+        assert_eq!(clean_block(" a\n\u{a0}\n b"), "a\n\nb");
     }
 
     /// <tyr-item id="4069117b-b16f-4030-9b0f-50b149ea88e1" type="unittest">
