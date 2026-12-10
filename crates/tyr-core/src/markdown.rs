@@ -91,10 +91,19 @@ pub(crate) static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock
 /// The headings of a Markdown text, ATX and setext, outside code blocks: (0-based line,
 /// level, text).
 pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
-    let lines: Vec<&str> = text.lines().collect();
+    heading_lines(text)
+        .into_iter()
+        .map(|(k, level, t)| (k, level, t.to_string()))
+        .collect()
+}
+
+/// [`headings`], their text borrowed from `text`.
+pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, &str)> {
     let mut out = Vec::new();
     let mut in_fence: Option<(char, usize)> = None;
-    for (k, line) in lines.iter().enumerate() {
+    let mut prev = "";
+    for (k, line) in text.lines().enumerate() {
+        let last = std::mem::replace(&mut prev, line);
         if let Some((c, n)) = in_fence {
             if let Some((c2, n2, rest)) = fence(line)
                 && c2 == c
@@ -110,7 +119,7 @@ pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
             continue;
         }
         if let Some((level, t)) = heading(line) {
-            out.push((k, level, t.to_string()));
+            out.push((k, level, t));
             continue;
         }
         // Setext: a paragraph line underlined with = or -.
@@ -124,11 +133,11 @@ pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
         };
         if let Some(level) = under
             && k > 0
-            && !lines[k - 1].trim().is_empty()
-            && heading(lines[k - 1]).is_none()
-            && fence(lines[k - 1]).is_none()
+            && !last.trim().is_empty()
+            && heading(last).is_none()
+            && fence(last).is_none()
         {
-            out.push((k - 1, level, lines[k - 1].trim().to_string()));
+            out.push((k - 1, level, last.trim()));
         }
     }
     out

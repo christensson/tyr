@@ -257,37 +257,47 @@ fn starts_block(l: &str) -> bool {
 /// commands; inside them nothing is removed. `*` and `_` between two letters or digits stay
 /// (`snake_case`, `2*3`).
 pub fn clean_title(s: &str) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        match c {
-            '`' => {
-                // Copy a code span unchanged.
-                let close = chars[i + 1..].iter().position(|&x| x == '`');
-                match close {
-                    Some(n) => {
-                        out.extend(&chars[i..=i + 1 + n]);
-                        i += n + 2;
-                    }
-                    None => {
-                        out.push(c);
-                        i += 1;
-                    }
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    // Whitespace collapses as text is written: one space between words, none around them.
+    let mut space = false;
+    let mut put = |out: &mut String, t: &str| {
+        for c in t.chars() {
+            if c.is_whitespace() {
+                space = !out.is_empty();
+            } else {
+                if space {
+                    out.push(' ');
+                    space = false;
                 }
-                continue;
+                out.push(c);
             }
-            '!' if chars.get(i + 1) == Some(&'[') => {}
-            '[' => {}
-            ']' if chars.get(i + 1) == Some(&'(') => {
+        }
+    };
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            // Copy a code span unchanged.
+            b'`' => match s[i + 1..].find('`') {
+                Some(n) => {
+                    put(&mut out, &s[i..i + n + 2]);
+                    i += n + 2;
+                }
+                None => {
+                    put(&mut out, "`");
+                    i += 1;
+                }
+            },
+            b'!' if b.get(i + 1) == Some(&b'[') => i += 1,
+            b'[' => i += 1,
+            b']' if b.get(i + 1) == Some(&b'(') => {
                 // Skip the link destination.
                 let mut depth = 0;
                 i += 1;
-                while i < chars.len() {
-                    match chars[i] {
-                        '(' => depth += 1,
-                        ')' => {
+                while i < b.len() {
+                    match b[i] {
+                        b'(' => depth += 1,
+                        b')' => {
                             depth -= 1;
                             if depth == 0 {
                                 break;
@@ -297,28 +307,31 @@ pub fn clean_title(s: &str) -> String {
                     }
                     i += 1;
                 }
+                i += 1;
             }
-            ']' => {}
-            '*' | '_' => {
-                let mut j = i;
-                while j < chars.len() && chars[j] == c {
-                    j += 1;
-                }
-                let before = i.checked_sub(1).map(|k| chars[k]);
-                let after = chars.get(j).copied();
+            b']' => i += 1,
+            c @ (b'*' | b'_') => {
+                let j = i + b[i..].iter().take_while(|&&x| x == c).count();
+                let before = s[..i].chars().next_back();
+                let after = s[j..].chars().next();
                 if before.is_some_and(char::is_alphanumeric)
                     && after.is_some_and(char::is_alphanumeric)
                 {
-                    out.extend(&chars[i..j]);
+                    put(&mut out, &s[i..j]);
                 }
                 i = j;
-                continue;
             }
-            c => out.push(c),
+            // Plain text, up to the next character that may be markup.
+            _ => {
+                let end = (b[i + 1..].iter())
+                    .position(|c| matches!(c, b'`' | b'!' | b'[' | b']' | b'*' | b'_'))
+                    .map_or(b.len(), |p| i + 1 + p);
+                put(&mut out, &s[i..end]);
+                i = end;
+            }
         }
-        i += 1;
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    out
 }
 
 /// Views of Markdown-like text: `data` is the text that counts (the whole file, or only
@@ -525,6 +538,12 @@ mod tests {
         assert_eq!(md("# C# and snake_case"), "C# and snake_case");
         assert_eq!(md("\n\n"), "");
         assert_eq!(clean_title("![alt](i.png)  __x__  2*3"), "alt x 2*3");
+        // Code spans whole, links with parentheses, markers in words of any script, and
+        // every kind of white space (tab, no-break space) collapsed.
+        assert_eq!(
+            clean_title(" a\t`x  *y*` [l](u(v)w) é_é *é*\u{a0}! [x] `"),
+            "a `x *y*` l é_é é ! x `"
+        );
 
         let rust = Registry::builtin().get("rust").unwrap();
         assert_eq!(

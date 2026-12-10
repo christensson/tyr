@@ -190,11 +190,18 @@ pub(crate) fn set_anchors(items: &mut [Item], text: &str, style: AnchorStyle) {
         return;
     }
     // As github-slugger: a taken anchor gets the next free number.
-    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut anchors: Vec<(usize, String)> = Vec::new();
-    for (line, _, heading) in crate::markdown::headings(text) {
-        let plain = crate::parse::decode_entities(&without_tags(&heading));
-        let base = slug(&crate::formats::clean_title(&plain).replace('`', ""), style);
+    for (line, _, heading) in crate::markdown::heading_lines(text) {
+        let mut plain = without_tags(heading);
+        if plain.contains('&') {
+            plain = crate::parse::decode_entities(&plain).into();
+        }
+        let mut title = crate::formats::clean_title(&plain);
+        if title.contains('`') {
+            title.retain(|c| c != '`');
+        }
+        let base = slug(&title, style);
         let mut anchor = base.clone();
         while seen.contains_key(&anchor) {
             let n = seen.get_mut(&base).expect("base is taken");
@@ -205,12 +212,13 @@ pub(crate) fn set_anchors(items: &mut [Item], text: &str, style: AnchorStyle) {
         anchors.push((line + 1, anchor));
     }
     // Headings come in line order: an item's first is the first after its open tag's line.
+    // Items do not nest: a heading is one item's at most, so it is moved, not copied.
     for it in items.iter_mut() {
         let first = anchors.partition_point(|(l, _)| *l <= it.line);
         it.anchor = anchors
-            .get(first)
+            .get_mut(first)
             .filter(|(l, _)| *l <= it.end_line)
-            .map(|(_, a)| a.clone())
+            .map(|(_, a)| std::mem::take(a))
             .filter(|a| !a.is_empty());
     }
 }
