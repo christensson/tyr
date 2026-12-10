@@ -72,3 +72,17 @@ A write through the server shall wait at most 30 s for the project's write lock;
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4c7238a1-f62f-4e70-83de-aac6670f91f1" type="sw-req" status="implemented">
+```
+
+### Windows told when the pins change
+
+The server shall run `pins`, `pin` and `unpin` for the web UI on the project's workspace, outside its write gate and on a read-only server too, and shall send every window a `pins` event with the list, without a new revision, when one of its windows pins or unpins, and within its 2 s look when another front end changed the user's pins file of a served project (its time and length, and its contents while the time is recent); a look that finds the file as it was shall send nothing.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-6</tyr-field>
+<tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
+</tyr-item>
+```

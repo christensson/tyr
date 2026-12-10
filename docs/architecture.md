@@ -340,8 +340,10 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   "you" for a web write, "the agent (MCP)" for an MCP write, empty for
   the disk; items added, changed and removed, check counts), `vcs`, `point` (a request to point the
   user at places, sent again whenever its answer or marks change;
-  [ADR 0023](adr/0023-point-requests.md)). Every response and
-  event carries the revision.
+  [ADR 0023](adr/0023-point-requests.md)), `waiting`, and `pins` (the user's pinned
+  items of a project, when a window pinned or the 2 s look found the pins file changed;
+  no revision: [ADR 0032](adr/0032-pinned-items.md)). Every response and
+  other event carries the revision.
 - **Assets.** `build.rs` embeds the browser app from `assets/`, its text files and wasm
   gzipped only (`src/gz.rs`, `miniz_oxide` at level 9; fonts and images as they are):
   sent so with `Content-Encoding: gzip` and `Vary: Accept-Encoding` to a client that

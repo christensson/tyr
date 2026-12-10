@@ -802,6 +802,8 @@ pub fn tui_server(
                         Ok(Event::Vcs { .. }) => Incoming::History,
                         // Only a write of the web API waits in the hub; the TUI says its own.
                         Ok(Event::Waiting { .. }) => continue,
+                        // The terminal UI looks at the pins file itself.
+                        Ok(Event::Pins { .. }) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             Incoming::Changed(None)
                         }

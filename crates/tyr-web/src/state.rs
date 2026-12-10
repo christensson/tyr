@@ -1929,6 +1929,8 @@ impl Store {
                     self.toast_warn(crate::views::sentence(&message));
                 }
             }
+            // Shown from the next commit on.
+            Event::Pins { .. } => {}
             Event::Point(r) => {
                 if !r.answer.waiting()
                     && self

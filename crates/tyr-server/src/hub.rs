@@ -45,6 +45,9 @@ pub struct Project {
     pub dir: PathBuf,
     pub access: Access,
     state: Mutex<State>,
+    /// What the server knows of the user's pins file of the project (ADR 0032), looked
+    /// at with the files; `None` until the project is loaded.
+    pins: Mutex<Option<tyr_core::pins::Watch>>,
 }
 
 struct State {
@@ -401,7 +404,11 @@ impl Hub {
             // did not write keeps its time, so that another program's write landing
             // meanwhile is read on the next tick.
             let Some(gate) = gate else {
-                return (op.run(&mut ws, args).map(then), revision);
+                let out = op.run(&mut ws, args);
+                if op.personal() && matches!(out, Ok(Output::Pin(_) | Output::Unpin(_))) {
+                    hub.pins_written(&p, &ws);
+                }
+                return (out.map(then), revision);
             };
             let before = {
                 let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -564,9 +571,49 @@ impl Hub {
             let _gate = gate;
             for p in &hub.projects {
                 hub.rescan_one_by(p, source, &scan, &|| {});
+                hub.look_at_pins(p);
             }
         })
         .await;
+    }
+
+    /// Send `pins` when the user's pins file of the project changed since the last look:
+    /// another front end pinned (a stat, and a read only while its time is recent).
+    pub(crate) fn look_at_pins(&self, p: &Project) {
+        let Ok((ws, _)) = p.workspace() else { return };
+        let mut w = p.pins.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(watch) = w.as_mut() else {
+            // Loaded since (an external available later): from now on.
+            *w = Some(tyr_core::pins::Watch::new(&ws.project().model.root));
+            return;
+        };
+        if watch.changed() {
+            drop(w);
+            self.send_pins(p, &ws);
+        }
+    }
+
+    /// After a pin or unpin through the hub: the file as it is now is seen, and every
+    /// window is told at once. The list is read after the look, so a pin another front end
+    /// made meanwhile is in it, or found by the next look.
+    fn pins_written(&self, p: &Project, ws: &Workspace) {
+        let mut w = p.pins.lock().unwrap_or_else(|e| e.into_inner());
+        match w.as_mut() {
+            Some(watch) => watch.seen(),
+            None => *w = Some(tyr_core::pins::Watch::new(&ws.project().model.root)),
+        }
+        drop(w);
+        self.send_pins(p, ws);
+    }
+
+    fn send_pins(&self, p: &Project, ws: &Workspace) {
+        let args = tyr_core::api::pins::PinsArgs {};
+        if let Ok(list) = tyr_core::api::pins::pins(ws, &args) {
+            let _ = self.events.send(Event::Pins {
+                project: p.id.clone(),
+                list,
+            });
+        }
     }
 
     /// Walk and rescan one project; `read` runs after its files were read (a test writes
@@ -736,12 +783,14 @@ impl Project {
         ws: Option<Workspace>,
         unavailable: Option<String>,
     ) -> Project {
+        let pins = (ws.as_ref()).map(|w| tyr_core::pins::Watch::new(&w.project().model.root));
         Project {
             id,
             name,
             home,
             dir,
             access,
+            pins: Mutex::new(pins),
             state: Mutex::new(State {
                 ws,
                 unavailable,

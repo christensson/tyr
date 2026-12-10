@@ -1846,3 +1846,57 @@ async fn a_read_that_looks_first_sees_a_named_file() {
         .await;
     assert!(out.is_ok(), "{out:?}");
 }
+
+/// <tyr-item id="f7721091-0714-4704-8a7f-2e406727c9f8" type="unittest">
+/// A pin through the hub, on a read-only server too, sends `pins` with the list and no
+/// `changed` nor a new revision, and the next look sends nothing; a pin another front end
+/// writes to the file is sent by the next look, once.
+/// <tyr-link type="verifies" target="4c7238a1-f62f-4e70-83de-aac6670f91f1"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn pins_become_events() {
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, true, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let mut rx = hub.events.subscribe();
+    let home = hub.home().id.clone();
+    let look = || hub.rescan_by(Source::Disk, crate::hub::Scan::Look(Default::default()));
+    let pins = |e: Result<Event, _>| match e {
+        Ok(Event::Pins { list, .. }) => (list.pins.iter()).map(|p| p.name()).collect::<Vec<_>>(),
+        other => panic!("not a pins event: {other:?}"),
+    };
+    let args = serde_json::json!({"items": ["SW-BRK-1"]});
+    let (out, rev) = hub.run(&home, "pin", args, Source::Web, "you").await;
+    out.unwrap();
+    assert_eq!(rev, 1);
+    assert_eq!(pins(rx.try_recv()), ["SW-BRK-1"]);
+    assert!(rx.try_recv().is_err(), "more than one event");
+    look().await;
+    assert!(rx.try_recv().is_err(), "an echo of the pin");
+
+    // Another front end (the command line) pins.
+    let r3 = root.clone();
+    blocking(move || {
+        let ws = tyr_core::api::Workspace::open(&r3, tyr_core::api::Access::ReadOnly).unwrap();
+        let args = tyr_core::api::pins::PinArgs {
+            items: vec!["SYS-BRK-1".into()],
+            at: None,
+        };
+        tyr_core::api::pins::pin(&ws, &args).unwrap();
+    })
+    .await;
+    look().await;
+    assert_eq!(pins(rx.try_recv()), ["SW-BRK-1", "SYS-BRK-1"]);
+    look().await;
+    assert!(rx.try_recv().is_err(), "sent twice");
+    let args = serde_json::json!({"all": true});
+    let (out, _) = hub.run(&home, "unpin", args, Source::Web, "you").await;
+    out.unwrap();
+    assert_eq!(pins(rx.try_recv()), Vec::<String>::new());
+}

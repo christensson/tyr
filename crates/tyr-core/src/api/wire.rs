@@ -121,4 +121,12 @@ pub enum Event {
         project: String,
         message: String,
     },
+    /// The user's pinned items of a project changed (ADR 0032): pinned here, or in another
+    /// front end, which the server's look at the pins file found. No revision: the project
+    /// did not change.
+    Pins {
+        project: String,
+        #[serde(flatten)]
+        list: super::pins::PinsResult,
+    },
 }
