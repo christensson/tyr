@@ -590,7 +590,9 @@ pub fn focus_in_place(name: &str) {
     store().focus(name);
 }
 
-/// Scroll the focused rows into view after the next render.
+/// Scroll the focused rows into view after the next render. Not the navigator's: the tree
+/// scrolls itself to its row (`Navigator`), and a pinned row is scrolled to inside its
+/// list alone, at once, so that nothing around them moves.
 pub fn scroll_to_focus() {
     if CLICKED.with(|c| c.replace(false)) {
         return;
@@ -600,14 +602,33 @@ pub fn scroll_to_focus() {
             && let Ok(list) = d.query_selector_all(".focused")
         {
             for i in 0..list.length() {
-                if let Some(el) = list
+                let Some(el) = list
                     .item(i)
-                    .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
-                {
-                    let o = web_sys::ScrollIntoViewOptions::new();
-                    o.set_block(web_sys::ScrollLogicalPosition::Nearest);
-                    el.scroll_into_view_with_scroll_into_view_options(&o);
+                    .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+                else {
+                    continue;
+                };
+                if el.closest(".tree").ok().flatten().is_some() {
+                    continue;
                 }
+                if let Some(pins) = el.closest(".pins-list").ok().flatten() {
+                    let (row, box_) = (
+                        el.get_bounding_client_rect(),
+                        pins.get_bounding_client_rect(),
+                    );
+                    let top = f64::from(pins.scroll_top());
+                    let up = row.top() - box_.top();
+                    let down = row.bottom() - (box_.top() + f64::from(pins.client_height()));
+                    if up < 0.0 {
+                        pins.set_scroll_top((top + up) as i32);
+                    } else if down > 0.0 {
+                        pins.set_scroll_top((top + down) as i32);
+                    }
+                    continue;
+                }
+                let o = web_sys::ScrollIntoViewOptions::new();
+                o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                el.scroll_into_view_with_scroll_into_view_options(&o);
             }
         }
     });
@@ -1049,11 +1070,10 @@ fn Navigator() -> impl IntoView {
                     let all = rows.get();
                     let n = all.len();
                     let (first, last) = in_view(n, top, height);
-                    let above = first * ROW_H;
-                    let below = (n - last) * ROW_H;
                     let shown: Vec<(usize, NavRow)> = all.into_iter().enumerate().skip(first).take(last - first).collect();
-                    let body = shown.into_iter().map(|(_, row)| {
-                        let pad = format!("padding-left:{}px", 8 + row.depth * 14);
+                    let body = shown.into_iter().map(|(at, row)| {
+                        // Placed by its index: no spacer above it changes as the tree scrolls.
+                        let pad = format!("top:{}px;padding-left:{}px", at * ROW_H, 8 + row.depth * 14);
                         match row.kind {
                             NavKind::File { file, open, empty } => {
                                 let f1 = file.clone();
@@ -1107,11 +1127,7 @@ fn Navigator() -> impl IntoView {
                             }.into_any(),
                         }
                     }).collect_view();
-                    view! {
-                        <div aria-hidden="true" style=format!("height:{above}px")></div>
-                        {body}
-                        <div aria-hidden="true" style=format!("height:{below}px")></div>
-                    }
+                    view! { <div class="tree-rows" style=format!("height:{}px", n * ROW_H)>{body}</div> }
                 }}
                 {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || note_view(tree_note(!s.filter.with(String::is_empty), &s.reading.get()))}</p> })}
             </div>
@@ -2162,6 +2178,31 @@ mod tests {
         assert_eq!(requests_label(0), "Requests from agents: none waiting");
         assert_eq!(counted(1, "place", "places"), "1 place");
         assert_eq!(counted(2, "place", "places"), "2 places");
+    }
+
+    /// <tyr-item id="241e5091-92f2-49ef-aaa5-2d0f20a19d65" type="unittest">
+    /// The tree never moves by itself: its rows are placed in a box as tall as all of
+    /// them, the browser does not anchor its scroll position to a row, and only the tree
+    /// scrolls itself to the focus, at once.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_rows_do_not_anchor() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            let at = css
+                .find(&format!("\n{sel} {{"))
+                .unwrap_or_else(|| panic!("no {sel}"));
+            css[at..].split('}').next().unwrap_or("").to_string()
+        };
+        assert!(rule(".tree").contains("overflow-anchor: none"));
+        assert!(rule(".tree .row").contains("position: absolute"));
+        assert!(rule(".tree-rows").contains("position: relative"));
+        assert!(!css.contains("scroll-behavior: smooth"));
+        let shell = include_str!("shell.rs");
+        let f = &shell[shell.find("pub fn scroll_to_focus").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains(r#"closest(".tree")"#) && f.contains("continue"));
     }
 
     #[test]

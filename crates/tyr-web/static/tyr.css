@@ -225,7 +225,10 @@ button[aria-busy="true"] { cursor: progress; }
 .quick button { height: var(--h-sm); padding: 0 var(--s2); font-size: var(--t-sm); border-color: transparent; background: none; color: var(--muted); }
 .quick button:hover { background: var(--hover); color: var(--text); }
 .quick button.toggle.active { background: var(--accent-soft); color: var(--accent); }
-.tree { overflow: auto; overflow-x: hidden; flex: 1; padding: 4px 0 20px; }
+.tree { overflow: auto; overflow-x: hidden; flex: 1; padding: 4px 0 20px; overflow-anchor: none; }
+/* The rows are placed in a box as tall as all of them: nothing above a row changes size as
+   the tree scrolls, and the browser never moves the scroll position to follow one. */
+.tree-rows { position: relative; }
 .row { display: flex; gap: 6px; align-items: center; padding: 0 var(--s2); cursor: pointer; white-space: nowrap; border-left: 2px solid transparent; min-width: 0; }
 .row:hover { background: var(--hover); }
 .row.focused { background: var(--accent-soft); border-left-color: var(--accent); }
@@ -238,7 +241,7 @@ button[aria-busy="true"] { cursor: progress; }
 .row .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; font-size: var(--t-ui); }
 .row.focused .title { font-weight: 500; }
 /* Fixed: the tree builds only the rows in view and places them by this height (ROW_H). */
-.tree .row { height: 26px; }
+.tree .row { height: 26px; position: absolute; left: 0; right: 0; }
 .row.file { color: var(--muted); }
 .row.file .title { font: var(--t-sm) var(--mono); color: var(--text); }
 .row.file .title:hover { text-decoration: none; }

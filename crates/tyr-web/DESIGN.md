@@ -277,7 +277,10 @@ loader).
   a check row without an item opens its file.
 - **The tree is folded around the focus.** Groups start folded; the focused item's path is
   unfolded on every focus move, layout, filter or obsolete change, and scrolled to the
-  middle when out of view (`tree.rs`). Fold all keeps only that path, each group's other
+  middle when out of view, at once (`tree.rs`). Only the navigator scrolls the tree
+  (`scroll_to_focus` leaves it and the pins alone); its rows are placed absolutely in a
+  box as tall as all of them, and `overflow-anchor: none`, so the browser never moves it
+  to follow a row. Fold all keeps only that path, each group's other
   rows behind an "N more" row; Unfold all opens every group. Nothing is saved.
 - **The item pane follows the chosen row.** It shows the focused item, the one the
   address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
