@@ -86,6 +86,87 @@ pub fn render(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
     out
 }
 
+/// A block as the renderer reads it, its inlines already HTML.
+pub enum Block<'a> {
+    /// A paragraph; `tight`: a list item's text drawn without one.
+    Para {
+        html: &'a str,
+        tight: bool,
+    },
+    Heading(usize, &'a str),
+    /// A footnote: its name (a `<sup>`) and its text.
+    Footnote(&'a str),
+    /// A code block's text, as written, and its language.
+    Code {
+        lang: &'a str,
+        code: &'a str,
+    },
+    Rule,
+    /// The title of an alert or of a tyr block, its class naming which.
+    Label {
+        class: &'static str,
+        html: &'a str,
+    },
+    /// A table's row: its cells' HTML.
+    Row(&'a str),
+    /// A task list item's box, before its text.
+    Task(bool),
+}
+
+/// Where the renderer writes: the markup that holds blocks (lists, quotes, tables) and the
+/// blocks themselves.
+pub trait Sink {
+    fn markup(&mut self, html: &str);
+    fn block(&mut self, b: Block);
+}
+
+/// HTML, as [`render`] writes it.
+impl Sink for String {
+    fn markup(&mut self, html: &str) {
+        self.push_str(html);
+    }
+
+    fn block(&mut self, b: Block) {
+        match b {
+            Block::Para { html, tight: true } => self.push_str(html),
+            Block::Para { html, tight: false } => {
+                self.push_str("<p>");
+                self.push_str(html);
+                self.push_str("</p>");
+            }
+            Block::Heading(n, html) => {
+                self.push_str(&format!("<h{n} class=\"md-h\">{html}</h{n}>"));
+            }
+            Block::Footnote(html) => {
+                self.push_str(&format!("<p class=\"footnote\">{html}</p>"));
+            }
+            Block::Code { lang, code } => self.push_str(&format!(
+                "<pre class=\"code\"{}><code>{}</code></pre>",
+                if lang.is_empty() {
+                    String::new()
+                } else {
+                    format!(" data-lang=\"{}\"", escape(lang))
+                },
+                escape(code)
+            )),
+            Block::Rule => self.push_str("<hr>"),
+            Block::Label { class, html } => {
+                self.push_str(&format!("<div class=\"{class}\">{html}</div>"));
+            }
+            Block::Row(cells) => {
+                self.push_str("<tr>");
+                self.push_str(cells);
+                self.push_str("</tr>");
+            }
+            Block::Task(done) => self.push_str(if done {
+                "<span class=\"task done\">☑</span> "
+            } else {
+                "<span class=\"task\">☐</span> "
+            }),
+        }
+    }
+}
+
 /// Leading spaces and tabs: other whitespace is text (and slicing by it could split a
 /// character).
 fn ws(l: &str) -> &str {
@@ -274,14 +355,16 @@ fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
+fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
     let mut i = 0;
     let mut para: Vec<&str> = Vec::new();
-    let flush = |para: &mut Vec<&str>, out: &mut String| {
+    let flush = |para: &mut Vec<&str>, out: &mut dyn Sink| {
         if !para.is_empty() {
-            out.push_str("<p>");
-            out.push_str(&inline(&para.join("\n"), r));
-            out.push_str("</p>");
+            let html = inline(&para.join("\n"), r);
+            out.block(Block::Para {
+                html: &html,
+                tight: false,
+            });
             para.clear();
         }
     };
@@ -301,21 +384,16 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
                 j += 1;
             }
             let lang = lang.split_whitespace().next().unwrap_or("");
-            out.push_str(&format!(
-                "<pre class=\"code\"{}><code>{}</code></pre>",
-                if lang.is_empty() {
-                    String::new()
-                } else {
-                    format!(" data-lang=\"{}\"", escape(lang))
-                },
-                escape(&code.join("\n"))
-            ));
+            out.block(Block::Code {
+                lang,
+                code: &code.join("\n"),
+            });
             i = j + 1;
             continue;
         }
         if let Some((n, t)) = heading(l) {
             flush(&mut para, out);
-            out.push_str(&format!("<h{n} class=\"md-h\">{}</h{n}>", inline(t, r)));
+            out.block(Block::Heading(n, &inline(t, r)));
             i += 1;
             continue;
         }
@@ -348,9 +426,11 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
                     None => "query".to_string(),
                 },
             };
-            out.push_str(&format!(
-                "<div class=\"tyr-block\"><div class=\"tyr-block-label\">{label}</div>"
-            ));
+            out.markup("<div class=\"tyr-block\">");
+            out.block(Block::Label {
+                class: "tyr-block-label",
+                html: &label,
+            });
             // A list inside its query: draw the query's label instead of a second frame.
             // A table's rows are named by self-closing references on lines of their own:
             // its Markdown rows show them.
@@ -367,12 +447,12 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
                 })
                 .collect();
             blocks(&inner, r, out);
-            out.push_str("</div>");
+            out.markup("</div>");
             i = j;
             continue;
         }
         if is_rule(l) && para.is_empty() {
-            out.push_str("<hr>");
+            out.block(Block::Rule);
             i += 1;
             continue;
         }
@@ -396,17 +476,18 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
                 Some(k)
                     if ["note", "tip", "important", "warning", "caution"].contains(&k.as_str()) =>
                 {
-                    out.push_str(&format!(
-                        "<div class=\"alert alert-{k}\"><div class=\"alert-title\">{}</div>",
-                        escape(&(k[..1].to_uppercase() + &k[1..]))
-                    ));
+                    out.markup(&format!("<div class=\"alert alert-{k}\">"));
+                    out.block(Block::Label {
+                        class: "alert-title",
+                        html: &escape(&(k[..1].to_uppercase() + &k[1..])),
+                    });
                     blocks(&inner[1..], r, out);
-                    out.push_str("</div>");
+                    out.markup("</div>");
                 }
                 _ => {
-                    out.push_str("<blockquote>");
+                    out.markup("<blockquote>");
                     blocks(&inner, r, out);
-                    out.push_str("</blockquote>");
+                    out.markup("</blockquote>");
                 }
             }
             continue;
@@ -424,24 +505,23 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
             && table_row(l).is_some()
             && let Some(al) = alignments(lines[i + 1])
         {
+            let row = |tag: &str, cells: &[&str]| -> String {
+                (cells.iter().enumerate())
+                    .map(|(k, c)| cell(tag, c, al.get(k).copied().unwrap_or(""), r))
+                    .collect()
+            };
             let head = table_row(l).unwrap_or_default();
-            out.push_str("<div class=\"table-wrap\"><table><thead><tr>");
-            for (k, c) in head.iter().enumerate() {
-                out.push_str(&cell("th", c, al.get(k).copied().unwrap_or(""), r));
-            }
-            out.push_str("</tr></thead><tbody>");
+            out.markup("<div class=\"table-wrap\"><table><thead>");
+            out.block(Block::Row(&row("th", &head)));
+            out.markup("</thead><tbody>");
             let mut j = i + 2;
             while j < lines.len()
-                && let Some(row) = table_row(lines[j])
+                && let Some(cells) = table_row(lines[j])
             {
-                out.push_str("<tr>");
-                for (k, c) in row.iter().enumerate() {
-                    out.push_str(&cell("td", c, al.get(k).copied().unwrap_or(""), r));
-                }
-                out.push_str("</tr>");
+                out.block(Block::Row(&row("td", &cells)));
                 j += 1;
             }
-            out.push_str("</tbody></table></div>");
+            out.markup("</tbody></table></div>");
             i = j;
             continue;
         }
@@ -456,11 +536,11 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
                 text.push(lines[i].trim());
                 i += 1;
             }
-            out.push_str(&format!(
-                "<p class=\"footnote\"><sup>{}</sup> {}</p>",
+            out.block(Block::Footnote(&format!(
+                "<sup>{}</sup> {}",
                 escape(name),
                 inline(&text.join(" "), r)
-            ));
+            )));
             continue;
         }
         para.push(l.trim());
@@ -480,18 +560,18 @@ fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
 
 /// A list starting at `i`; answers the line after it. The list goes on while its items
 /// stand at its indent with a marker of its kind; a numbered list keeps its first number.
-fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usize {
+fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> usize {
     let Some((head, _)) = list_marker(lines[i]) else {
         return i + 1;
     };
     let (indent, kind) = (head.indent, head.kind);
     let same = |l: &str| list_marker(l).is_some_and(|(m, _)| m.indent == indent && m.kind == kind);
     if !head.ordered() {
-        out.push_str("<ul>");
+        out.markup("<ul>");
     } else if head.start == 1 {
-        out.push_str("<ol>");
+        out.markup("<ol>");
     } else {
-        out.push_str(&format!("<ol start=\"{}\">", head.start));
+        out.markup(&format!("<ol start=\"{}\">", head.start));
     }
     while i < lines.len() && same(lines[i]) {
         let Some((m, first)) = list_marker(lines[i]) else {
@@ -538,23 +618,20 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usiz
             }
             _ => (None, refs),
         };
-        out.push_str("<li>");
+        out.markup("<li>");
         if let Some(c) = task {
-            out.push_str(if c {
-                "<span class=\"task done\">☑</span> "
-            } else {
-                "<span class=\"task\">☐</span> "
-            });
+            out.block(Block::Task(c));
         }
         if refs.len() == 1 {
-            out.push_str(&inline(refs[0], r));
-        } else {
-            let mut inner = String::new();
-            blocks(&refs, r, &mut inner);
             // A tight item's single paragraph is drawn without its margin.
-            out.push_str(&inner);
+            out.block(Block::Para {
+                html: &inline(refs[0], r),
+                tight: true,
+            });
+        } else {
+            blocks(&refs, r, out);
         }
-        out.push_str("</li>");
+        out.markup("</li>");
         while i < lines.len() && lines[i].trim().is_empty() {
             if i + 1 < lines.len() && same(lines[i + 1]) {
                 i += 1;
@@ -563,7 +640,7 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usiz
             }
         }
     }
-    out.push_str(if head.ordered() { "</ol>" } else { "</ul>" });
+    out.markup(if head.ordered() { "</ol>" } else { "</ul>" });
     i
 }
 
@@ -806,6 +883,99 @@ mod tests {
         fn item(&self, t: &str) -> Option<(String, String)> {
             (t == "SW-1" || t.starts_with("8b8e")).then(|| ("SW-1".into(), "Latency".into()))
         }
+    }
+
+    /// FNV-1a: a hash that stays the same from one Rust to the next.
+    fn fnv(s: &str) -> u64 {
+        s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// The repository's Markdown: the README, the examples and its requirements, by path.
+    fn corpus() -> Vec<(String, String)> {
+        use std::path::{Path, PathBuf};
+        fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(d) else {
+                return;
+            };
+            let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for p in paths {
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|e| e == "md") {
+                    out.push(p);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = vec![root.join("README.md")];
+        walk(&root.join("examples"), &mut files);
+        walk(&root.join("reqs"), &mut files);
+        (files.into_iter())
+            .filter_map(|p| {
+                let text = std::fs::read_to_string(&p).ok()?;
+                let name = p
+                    .strip_prefix(&root)
+                    .ok()?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                Some((name, text))
+            })
+            .collect()
+    }
+
+    /// Names every key-like target, so that the corpus takes the in-app links' paths too.
+    struct AnyKey;
+    impl Resolve for AnyKey {
+        fn item(&self, t: &str) -> Option<(String, String)> {
+            (t.contains('-') && t.chars().any(|c| c.is_ascii_digit()))
+                .then(|| (t.to_string(), format!("Title of {t}")))
+        }
+    }
+
+    /// <tyr-item id="367ebb34-3b25-49c3-a6b9-385513d81d00" type="unittest">
+    /// The HTML rendered from the repository's Markdown (README, examples, requirements)
+    /// stays as it was when `md.golden` was written (`TYR_BLESS=1` writes it again); a
+    /// file changed since is not compared.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn render_stays_as_it_was() {
+        let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/md.golden");
+        let now: Vec<(String, u64, u64)> = corpus()
+            .into_iter()
+            .map(|(name, text)| {
+                let html = render(&text, &(), false) + "\0" + &render(&text, &AnyKey, true);
+                let (i, o) = (fnv(&text), fnv(&html));
+                (name, i, o)
+            })
+            .collect();
+        if std::env::var_os("TYR_BLESS").is_some() {
+            let lines: Vec<String> = (now.iter())
+                .map(|(n, i, o)| format!("{i:016x} {o:016x} {n}"))
+                .collect();
+            std::fs::write(&golden, lines.join("\n") + "\n").unwrap();
+            return;
+        }
+        let kept = std::fs::read_to_string(&golden).unwrap();
+        let mut compared = 0;
+        for l in kept.lines() {
+            let mut parts = l.splitn(3, ' ');
+            let (i, o, n) = (parts.next(), parts.next(), parts.next());
+            let Some((_, _, out)) = now.iter().find(|(name, input, _)| {
+                Some(name.as_str()) == n && Some(format!("{input:016x}").as_str()) == i
+            }) else {
+                continue;
+            };
+            assert_eq!(Some(format!("{out:016x}").as_str()), o, "{l}");
+            compared += 1;
+        }
+        assert!(
+            compared > 0,
+            "no file left as it was: TYR_BLESS=1 writes md.golden again"
+        );
     }
 
     /// <tyr-item id="9e4d2b67-3c18-4f5a-a7d0-8b2e6f1c3a03" type="unittest">
