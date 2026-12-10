@@ -2984,20 +2984,6 @@ fn tui_needs_a_terminal() {
     }
 }
 
-/// Kills what a test started when it ends, also when it fails: a process by its id.
-struct KillOnDrop(Vec<String>);
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        for pid in &self.0 {
-            let _ = std::process::Command::new("kill")
-                .args(["-9", pid])
-                .stderr(std::process::Stdio::null())
-                .status();
-        }
-    }
-}
-
 /// <tyr-item id="a3d56dd9-93b5-484f-b488-891c05630d0b" type="integrationtest">
 /// On Linux, with `script` installed: `tyr tui` on a pseudo-terminal, SIGHUP ignored,
 /// stops within a few seconds once the terminal goes away (`script` killed), instead of
@@ -3007,6 +2993,20 @@ impl Drop for KillOnDrop {
 #[cfg(target_os = "linux")]
 #[test]
 fn tui_stops_when_the_terminal_goes_away() {
+    /// Kills what the test started when it ends, also when it fails: a process by its id.
+    struct KillOnDrop(Vec<String>);
+
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            for pid in &self.0 {
+                let _ = std::process::Command::new("kill")
+                    .args(["-9", pid])
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            }
+        }
+    }
+
     if cfg!(not(feature = "tui")) {
         return;
     }
