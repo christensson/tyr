@@ -19,7 +19,7 @@ use crate::state::{Index, Persp, Pick, Row, Wait, store};
 
 thread_local! {
     /// The navigator's rows, for ↑ ↓.
-    pub static ORDER: RefCell<Rc<Vec<crate::tree::NavRow>>> = RefCell::new(Rc::default());
+    pub static ORDER: RefCell<std::sync::Arc<Vec<crate::tree::NavRow>>> = RefCell::new(Default::default());
     /// What steps the chosen row of the list Log, Impact or Review shows (j k ↑ ↓), with
     /// the perspective it belongs to: the one drawn last.
     static LIST_STEP: RefCell<Option<(Persp, ListStep)>> = const { RefCell::new(None) };

@@ -953,8 +953,8 @@ impl Tree {
             .and_then(|r| self.selected_path(r).or_else(|| self.path(ws, r)))
             .unwrap_or_default();
         self.revealed.clear();
-        // By files every project, directory and file stays listed, folded: only the
-        // focused item's file shows just its row.
+        // By files no project, directory or file goes behind "N more": only the focused
+        // item's file shows just its row.
         let listed = self.mode == TreeMode::Files;
         for (k, (group, row)) in path.iter().enumerate() {
             if !listed || k + 1 == path.len() {

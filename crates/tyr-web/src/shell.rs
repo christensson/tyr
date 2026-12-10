@@ -937,14 +937,15 @@ fn Navigator() -> impl IntoView {
             matches: &matches,
             visible: &visible,
         };
-        folds.with(|fs| {
+        std::sync::Arc::new(folds.with(|fs| {
             s.index
                 .with(|idx| nav_rows(idx, &shown, &fs[usize::from(files)]))
-        })
+        }))
     });
+    // Shared, not copied: tens of thousands of rows by trace.
     Effect::new(move |_| {
         let order = rows.get();
-        views::ORDER.with(|o| *o.borrow_mut() = std::rc::Rc::new(order));
+        views::ORDER.with(|o| *o.borrow_mut() = order);
     });
     let focused = move || {
         s.route
@@ -967,6 +968,21 @@ fn Navigator() -> impl IntoView {
         })
     };
     let problems = Memo::new(move |_| quick_ids(Quick::Problems).len());
+    // Problems follows the check, as the TUI's quick filter does at each rescan; Changed
+    // keeps the items it had when chosen, or looking at one would take it out of the tree.
+    Effect::new(move |_| {
+        s.diags.track();
+        if s.tree_set
+            .with_untracked(|t| t.as_ref().is_some_and(|(w, _)| *w == Quick::Problems))
+        {
+            let ids = untrack(|| quick_ids(Quick::Problems));
+            s.tree_set.set(if ids.is_empty() {
+                None
+            } else {
+                Some((Quick::Problems, ids))
+            });
+        }
+    });
     let changed = Memo::new(move |_| quick_ids(Quick::Changed).len());
     // The chip's width, for the text typed after it.
     let chip: NodeRef<leptos::html::Span> = NodeRef::new();
@@ -1060,23 +1076,28 @@ fn Navigator() -> impl IntoView {
         let p = project.get();
         // The row clicked or stepped to stays as it is: an item under several parents is
         // not moved to its first place, nor anything unfolded for it.
-        let shown = id.as_deref().is_some_and(|i| {
-            KEPT.with(|k| {
-                k.borrow().as_deref().is_some_and(|k| {
-                    k.last().is_some_and(|(_, x)| x == i)
-                        && rows.with_untracked(|r| crate::tree::keeps(r, k))
+        let switched = was.as_ref().is_some_and(|w| *w != p);
+        // A query sent and not answered: the rows are not known, the place kept stays.
+        let asked =
+            s.filter.with_untracked(|f| is_query(f)) && query_ids.with_untracked(Option::is_none);
+        let shown = !switched
+            && id.as_deref().is_some_and(|i| {
+                KEPT.with(|k| {
+                    k.borrow().as_deref().is_some_and(|k| {
+                        k.last().is_some_and(|(_, x)| x == i)
+                            && rows.with_untracked(|r| crate::tree::keeps(r, k))
+                    })
                 })
-            })
-        });
+            });
         let path = (id.as_deref())
             .filter(|_| !shown)
             .map(|i| s.index.with_untracked(|x| path_to(x, files, i)))
             .unwrap_or_default();
-        if !shown {
+        if !shown && !asked {
             KEPT.with(|k| *k.borrow_mut() = (!path.is_empty()).then(|| path.clone()));
         }
         folds.update(|fs| {
-            if was.as_ref().is_some_and(|w| *w != p) {
+            if switched {
                 *fs = Default::default();
             }
             let f = &mut fs[usize::from(files)];
@@ -1172,6 +1193,8 @@ fn Navigator() -> impl IntoView {
                                 && (k == "Escape" || (k == "Backspace" && event_target_value(&ev).is_empty()))
                             {
                                 ev.prevent_default();
+                                // Not on to the window's Esc, which closes a drawer.
+                                ev.stop_propagation();
                                 s.tree_set.set(None);
                             }
                         }
@@ -1180,8 +1203,10 @@ fn Navigator() -> impl IntoView {
                 <div class="quick">
                     <button on:click=move |_| { s.filter.set(String::new()); s.tree_set.set(None); } title="Remove the filter">"All"</button>
                     <button on:click=quick(Quick::Problems) aria-pressed=move || pressed(Quick::Problems).to_string() class:active=move || pressed(Quick::Problems)
+                        aria-label=move || format!("Problems: {} items", problems.get())
                         title="Items with a problem">"Problems"<span class="n">{move || problems.get()}</span></button>
                     <button on:click=quick(Quick::Changed) aria-pressed=move || pressed(Quick::Changed).to_string() class:active=move || pressed(Quick::Changed)
+                        aria-label=move || format!("Changed: {} items", changed.get())
                         title="Items changed by agents or on disk since you looked">"Changed"<span class="n">{move || changed.get()}</span></button>
                     </div>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
@@ -1201,7 +1226,7 @@ fn Navigator() -> impl IntoView {
                     let all = rows.get();
                     let n = all.len();
                     let (first, last) = in_view(n, top, height);
-                    let shown: Vec<(usize, NavRow)> = all.into_iter().enumerate().skip(first).take(last - first).collect();
+                    let shown: Vec<(usize, NavRow)> = all.iter().cloned().enumerate().skip(first).take(last - first).collect();
                     let body = shown.into_iter().map(|(i, row)| {
                         // Placed by its index: no spacer above it changes as the tree scrolls.
                         let pad = format!("top:{}px;padding-left:{}px", i * ROW_H, 8 + row.depth * 14);
@@ -1261,7 +1286,7 @@ fn Navigator() -> impl IntoView {
                     }).collect_view();
                     view! { <div class="tree-rows" style=format!("height:{}px", n * ROW_H)>{body}</div> }
                 }}
-                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || {
+                {move || rows.with(|r| r.is_empty()).then(|| view! { <p class="muted pad">{move || {
                     let filtered = !s.filter.with(String::is_empty) || s.tree_set.with(Option::is_some);
                     // A query sent and not yet answered: nothing is known to match or not.
                     let asked = s.filter.with(|f| is_query(f)) && query_ids.with(Option::is_none) && query_error.with(Option::is_none);

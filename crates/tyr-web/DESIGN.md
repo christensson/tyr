@@ -280,7 +280,7 @@ loader).
   that ends a text selection does not select (`selecting()`). A file row opens its document;
   a check row without an item opens its file.
 - **The tree is folded around the focus.** Groups start folded; the focused item's path is
-  unfolded for it alone (`Folds::shown`, folded again when the focus moves on unless the
+  unfolded for it alone (`Folds::shown`, folded again when the focus moves on from outside the tree unless the
   user unfolded it; a group the user folds or unfolds becomes the user's) on every focus
   move, layout, filter or obsolete change, and scrolled to the
   middle when out of view, at once (`tree.rs`). Only the navigator scrolls the tree
@@ -294,7 +294,8 @@ loader).
   Unfold all opens every group. Nothing is saved.
 - **Ready-made filters are sets.** Problems and Changed (the TUI's quick filters) keep the
   ids of their items when chosen (`Store::tree_set`, `tree::quick_set`), matched as the
-  tree is built: no query is written or run. Each button shows how many items it keeps
+  tree is built: no query is written or run. Problems follows the check as it changes;
+  Changed keeps its items until let go (looking at one would take it out of the tree). Each button shows how many items it keeps
   and is pressed while chosen (`aria-pressed`, again to let go); the filter box shows a
   chip "Problems · N" with ×, Esc or Backspace in the empty box removing it, typing
   replacing it. A query typed in the box says "Reading…" until it is answered, never

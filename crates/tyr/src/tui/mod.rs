@@ -5691,8 +5691,8 @@ mod tests {
     }
 
     /// <tyr-item id="94334b8a-821d-4446-94f4-263f1617f5aa" type="unittest">
-    /// "Fold all" by files keeps every project, directory and file listed, folded; only
-    /// the focused item's file shows just its row and "N more".
+    /// "Fold all" by files puts no project, directory or file behind "N more", the top
+    /// levels staying whole; only the focused item's file shows just its row and "N more".
     /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
     /// </tyr-item>
     #[test]
