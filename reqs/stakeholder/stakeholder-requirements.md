@@ -568,7 +568,7 @@ As a requirements engineer, I need a mention of an item another tool keeps, such
 
 ### Keep the items I work on at hand
 
-As a requirements engineer or reviewer, I need to pin the items and documents I work on to a short list of my own, in the order I choose, that every front end of tyr shows and that outlasts a restart, so that I go back to any of them in one step across documents and projects; the list shall be mine, not part of the project, and an assistant shall only suggest items to it, never change it.
+As a requirements engineer or reviewer, I need to pin the items and documents I work on to a short list of my own, in the order I choose, that every front end of tyr shows, the same list whichever of the projects I opened together I look at, and that outlasts a restart, so that I go back to any of them in one step across documents and projects; the list shall be mine, not part of the project, and an assistant shall only suggest items to it, never change it.
 
 ```xml tyr
 <tyr-field name="key">STK-44</tyr-field>

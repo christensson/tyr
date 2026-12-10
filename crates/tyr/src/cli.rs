@@ -529,12 +529,14 @@ pub enum Command {
     #[command(after_help = point_help())]
     Point(PointCli),
 
-    /// List the items you pinned in this project.
+    /// List your pins in this project and its external projects.
     ///
     /// Pinned items are your own short list, in your order: the web UI shows them above
     /// the tree, the terminal UI lists them with `'`, and `p` pins the focused item in
-    /// either. They are kept in your state directory, one list per project root, not in
-    /// the project: pinning changes no project file. A pin no longer in the project stays until you
+    /// either. They are kept in your state directory, one list per project opened, not in
+    /// the project: pinning changes no project file. With --project, an external
+    /// project's items are pinned in the list of the project opened, which it shows too,
+    /// saying whose it is; an external project opened on its own (-C) has its own list. A pin no longer in the project stays until you
     /// unpin it, shown by the key it had. An assistant reads them (MCP `tyr_pins`) and
     /// points at items with `tyr point`; it does not pin.
     #[command(after_help = PINS_HELP)]
@@ -545,7 +547,7 @@ pub enum Command {
     /// New pins go last, or at --at N (1 the first), which also moves an item already
     /// pinned; pinning one already pinned otherwise leaves it where it is. ITEM is an id,
     /// unique id prefix, key, PROJECT:KEY for an external project's item, or a document's
-    /// path. The list is yours, in your state directory, not in the project: it works on a
+    /// path (with --project, that project's). The list is yours, in your state directory, not in the project: it works on a
     /// read-only project too.
     #[command(after_help = PINS_HELP)]
     Pin(PinCli),

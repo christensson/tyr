@@ -3,7 +3,8 @@
 //! the project's: a file in the user's state directory ([`crate::lock::state_dir`]), one
 //! per project root and user, never in the project, never under its write lock.
 //!
-//! The file is JSON, versioned (`"version": 1`); it holds named lists, of which tyr uses
+//! The file is JSON, versioned (`"version": 1`, or 2 when it holds another project's
+//! document, [`version_for`]); it holds named lists, of which tyr uses
 //! one, `pinned`, so that more can come without a migration. A file of a newer version is
 //! read as far as this tyr understands it and never written; a file that cannot be read is
 //! reported, and kept beside the new one as `….json.bad` when a write replaces it.
@@ -23,8 +24,8 @@ use sha2::{Digest, Sha256};
 use crate::lock::root_key;
 use crate::{Result, bail, err};
 
-/// The version of the file this tyr writes.
-pub const VERSION: u64 = 1;
+/// The newest version of the file this tyr reads and writes ([`version_for`]).
+pub const VERSION: u64 = 2;
 /// The list tyr shows: the pinned items.
 pub const LIST: &str = "pinned";
 /// More pins than this are allowed, with a message saying they are many.
@@ -40,7 +41,7 @@ pub struct Entry {
     /// The item's id; for a document, the id its `<tyr-doc>` gives, else its path.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
-    /// The id of the external project the item belongs to.
+    /// The id of the external project the item or document belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// For a document: its path, project-relative.
@@ -307,7 +308,7 @@ fn update_in<T>(
                 )
             })?;
         }
-        stored.version = VERSION;
+        stored.version = version_for(&entries);
         stored.root = root
             .canonicalize()
             .unwrap_or_else(|_| root.to_path_buf())
@@ -341,6 +342,19 @@ fn update_in<T>(
         },
         written,
     })
+}
+
+/// The version a list is written as: 2 when it holds a document of an external project,
+/// which a tyr reading only version 1 would take for a document of the project opened;
+/// else 1, which every tyr reads.
+pub fn version_for(entries: &[Entry]) -> u64 {
+    match entries
+        .iter()
+        .any(|e| e.doc.is_some() && e.project.is_some())
+    {
+        true => 2,
+        false => 1,
+    }
 }
 
 /// Take the lock of the pins of the project with key `key`, released when the file
@@ -507,6 +521,47 @@ mod tests {
         assert!(!u.written);
     }
 
+    /// <tyr-item id="fa58bf39-5821-4b68-b607-f69c61e53156" type="unittest">
+    /// A list is written as version 1, which every tyr reads, unless it holds an external
+    /// project's document, then as version 2, and as 1 again once that is unpinned.
+    /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn version_2_only_with_an_external_document() {
+        let r = root();
+        let doc = |project: Option<&str>| Entry {
+            id: "a.md".into(),
+            project: project.map(str::to_string),
+            doc: Some("a.md".into()),
+            ..Entry::default()
+        };
+        let mut item = entry("x");
+        item.project = Some("ext".into());
+        let version = |u: &Updated<()>| {
+            let text = std::fs::read_to_string(u.pins.file.as_ref().unwrap()).unwrap();
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["version"].clone()
+        };
+        let u = update(r.path(), |e| {
+            e.extend([item.clone(), doc(None)]);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(version(&u), 1);
+        let u = update(r.path(), |e| {
+            e.push(doc(Some("ext")));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(version(&u), 2);
+        assert_eq!(read(r.path()).entries.len(), 3);
+        let u = update(r.path(), |e| {
+            e.pop();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(version(&u), 1);
+    }
+
     /// <tyr-item id="7c68389e-6a36-447e-8ac4-701710f704e9" type="unittest">
     /// Eight threads pinning at once into one project's pins lose none of them.
     /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
@@ -546,11 +601,11 @@ mod tests {
         let path = file(r.path(), "").unwrap();
         crate::lock::state_dir_created().unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let newer = r#"{"tyr": "pins", "version": 2, "lists": [{"name": "pinned", "items": [{"id": "x"}]}], "more": 1}"#;
+        let newer = r#"{"tyr": "pins", "version": 3, "lists": [{"name": "pinned", "items": [{"id": "x"}]}], "more": 1}"#;
         std::fs::write(&path, newer).unwrap();
         let pins = read(r.path());
         assert_eq!(pins.entries.len(), 1);
-        assert!(pins.note.unwrap().contains("newer tyr (version 2)"));
+        assert!(pins.note.unwrap().contains("newer tyr (version 3)"));
         let e = update(r.path(), |e| {
             e.clear();
             Ok(())

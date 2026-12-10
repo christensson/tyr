@@ -911,6 +911,7 @@ mod tests {
                 .map(|k| pin(&format!("{k:08}-0000-4000-8000-000000000000"), "K", None))
                 .collect(),
             file: String::new(),
+            opened: None,
             note: note.map(str::to_string),
         };
         let r = |pinned: &[&str], unchanged: &[&str], n, note| PinResult {

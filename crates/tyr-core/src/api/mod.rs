@@ -299,6 +299,13 @@ pub struct Workspace {
     /// a write here reports what it changed in that project's links
     /// ([`Workspace::home_findings`]).
     home_dir: Option<PathBuf>,
+    /// The id the project that opened this one gives it, with `home_dir`: its pins name
+    /// this project's items by it ([`Workspace::home_id`]).
+    home_id: Option<String>,
+    /// The workspace of the project that opened this one, when the front end keeps it
+    /// open (a server, the terminal UI): the pins are kept in its list
+    /// ([`Workspace::with_home_workspace`]).
+    home_ws: Option<Arc<Workspace>>,
     /// What each scan keeps of the files' parses, for a rescan and the edits to reuse
     /// ([`Workspace::watched`], [`Workspace::open_for_write`]).
     keep: Keep,
@@ -316,6 +323,8 @@ pub struct Workspace {
 pub struct Home {
     pub dir: PathBuf,
     pub vcs: Option<crate::vcs::VcsKind>,
+    /// The id it gives the project it opened.
+    pub id: String,
 }
 
 impl Workspace {
@@ -365,6 +374,8 @@ impl Workspace {
             locations,
             home_vcs: None,
             home_dir: None,
+            home_id: None,
+            home_ws: None,
             keep,
             leak: false,
             wrote,
@@ -422,11 +433,36 @@ impl Workspace {
 
     /// Opened as an external of the project `home` (`--project`): its history is read
     /// through that project's version control when its own model sets none, as that
-    /// project reads it, and its writes report what they changed in that project's links.
+    /// project reads it, its writes report what they changed in that project's links, and
+    /// its pins are that project's list (ADR 0032).
     pub fn with_home(mut self, home: Option<Home>) -> Workspace {
         self.home_vcs = home.as_ref().and_then(|h| h.vcs);
+        self.home_id = home.as_ref().map(|h| h.id.clone());
         self.home_dir = home.map(|h| h.dir);
         self
+    }
+
+    /// [`Workspace::with_home`]'s project as the front end keeps it open, so that the
+    /// pins need not open it again: its workspace, sharing the snapshot.
+    pub fn with_home_workspace(mut self, home: Option<Arc<Workspace>>) -> Workspace {
+        self.home_ws = home;
+        self
+    }
+
+    /// The directory of the project that opened this one as its external, if one did.
+    pub fn home_dir(&self) -> Option<&Path> {
+        self.home_dir.as_deref()
+    }
+
+    /// The id the project that opened this one gives it, if one did.
+    pub fn home_id(&self) -> Option<&str> {
+        self.home_id.as_deref()
+    }
+
+    /// The workspace of the project that opened this one, when the front end gave it
+    /// ([`Workspace::with_home_workspace`]).
+    pub fn home_workspace(&self) -> Option<&Arc<Workspace>> {
+        self.home_ws.as_ref()
     }
 
     /// The project's version control: its model's, else that of the project that opened it

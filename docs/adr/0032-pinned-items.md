@@ -1,6 +1,6 @@
 # ADR 0032: Pinned items, a personal list per user and project
 
-Status: accepted (2026-12).
+Status: accepted (2026-12), amended 2026-12 (Externals).
 
 ## Context
 
@@ -74,6 +74,29 @@ lock for nothing.
   principal: empty for the local user, `KEY-HASH.json` for another; a server serving
   several people would pass the principal its `Authenticator` gives and send `pins`
   events per principal.
+
+## Externals (amended 2026-12)
+
+- **One list for the project opened and its external projects.** The list is the opened
+  project's (`tyr`, a UI or `tyr mcp` started on it; `tyr-index.yaml` opens one project,
+  so nothing changes there). An external reached through it (`--project`, MCP's
+  `project`, a UI navigated to it) reads and writes that list; its pins name their
+  project (an item's and, since version 2 of the file, a document's). Answers name pins
+  relative to the project looked at: its own without a project, the opened project's as
+  `ID:KEY` (`_` without an id), and `opened` says whose list it is. An external opened on
+  its own (`-C`, a UI started in it) has its own list: a library has many users and no
+  way to know whose working set is meant. Rejected: a file per project shown as a union
+  (two orders, a library's list shared by every project using it), one list per user.
+- Items of a project the opened one does not use (an external's own external) are
+  refused with the command that pins them in their own project (`tyr -C DIR pin`).
+- **Version 2** of the file is written only while the list holds a document of an
+  external project, which a tyr reading version 1 would take for the opened project's;
+  otherwise version 1, so that an older tyr keeps writing the list.
+- The server watches the opened project's file only and sends `pins` for every served
+  project, each named as that project names them.
+- Consequences: a pin's place in the list no longer depends on where it was pinned; pins
+  made in an external's view before this change remain in the external's own list (not
+  imported: `tyr -C DIR pins` shows them).
 
 ## Consequences
 

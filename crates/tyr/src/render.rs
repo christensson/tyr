@@ -1379,7 +1379,7 @@ impl Text for ListResult {
 impl Text for tyr_core::api::pins::PinsResult {
     /// One row per pin, numbered as `tyr pin --at` counts: name, type, title, place; a
     /// pin no longer in the project says so with the command that unpins it. Then the
-    /// count, and the note when there is one.
+    /// count, whose list it is when another project's, and the note when there is one.
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
         if let Some(n) = &self.note {
@@ -1435,7 +1435,12 @@ impl Text for tyr_core::api::pins::PinsResult {
             out.push('\n');
         }
         let n = self.pins.len();
-        out.push_str(&s.dim(&format!("{n} pinned (yours, not in the project)\n")));
+        // Seen from an external project: whose list it is.
+        let whose = match &self.opened {
+            Some(o) => format!("{o}'s list, "),
+            None => String::new(),
+        };
+        out.push_str(&s.dim(&format!("{n} pinned (yours, {whose}not in the project)\n")));
         out
     }
 }

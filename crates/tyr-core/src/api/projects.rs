@@ -148,6 +148,7 @@ impl Served {
         Some(super::Home {
             dir: self.home_dir.clone()?,
             vcs: self.home_vcs,
+            id: self.id.clone(),
         })
     }
 }

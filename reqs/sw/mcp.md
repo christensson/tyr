@@ -148,7 +148,7 @@ An MCP server started where tyr opens a project through a `tyr-index.yaml` (or w
 
 ### Pinned items read, never written, over MCP
 
-The MCP server shall offer `tyr_pins`, the items and documents the user pinned in the project, as `tyr pins` gives them, and neither `pin` nor `unpin`: a call naming them shall be refused as not allowed, with a hint to point the user at the items with `tyr_point`. Its description and the guide (`tyr guide`) shall say that the list is the user's and that an assistant suggests items for it by pointing at them.
+The MCP server shall offer `tyr_pins`, the items and documents the user pinned in the project and its external projects, one list whichever `project` is named, as `tyr pins` gives them, and neither `pin` nor `unpin`: a call naming them shall be refused as not allowed, with a hint to point the user at the items with `tyr_point`. Its description and the guide (`tyr guide`) shall say that the list is the user's and that an assistant suggests items for it by pointing at them.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-11</tyr-field>

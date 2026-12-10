@@ -700,7 +700,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "pins",
             title: "Pinned items",
-            description: "The items and documents the user pinned in this project, in their order: their own list, kept outside the project and shown at the top of the terminal and web UIs. `gone`: no longer in the project; `unavailable`: its project is not available now. Pinning is the user's: to suggest items, point at them with `point`.",
+            description: "The items and documents the user pinned in this project and its external projects, in their order, one list whichever project is named: their own, kept outside the project, atop the terminal and web UIs. `gone`: no longer in the project; `unavailable`: its project is not available now. Pinning is the user's: to suggest items, point at them with `point`.",
             kind: Kind::Read,
             args_schema: schema::<pins::PinsArgs>,
             result_schema: schema::<pins::PinsResult>,

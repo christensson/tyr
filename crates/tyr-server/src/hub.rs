@@ -484,6 +484,7 @@ impl Hub {
         ws.with_home(Some(tyr_core::api::Home {
             dir: home.dir.clone(),
             vcs,
+            id: p.id.clone(),
         }))
     }
 

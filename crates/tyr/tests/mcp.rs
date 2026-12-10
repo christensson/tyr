@@ -1762,6 +1762,36 @@ fn review_without_items_lists() {
     assert_eq!(v["links"][0]["target"]["key"], "SYS-BRK-1", "{r}");
 }
 
+/// <tyr-item id="2706e9c6-0c75-4221-94f2-bba27ae3a5ac" type="integrationtest">
+/// `tyr_pins` with `project` naming an external project gives the same list, in the same
+/// order, as without, named from that project and saying whose list it is.
+/// <tyr-link type="verifies" target="99838051-83b5-4151-9499-b80be64c111c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn pins_the_same_whichever_project() {
+    let d = example();
+    let r = tyr(d.path(), &["pin", "SW-BRK-1", "CUS-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let mut c = Client::start(d.path(), true);
+    let home = c.call("tyr_pins", json!({}))["structuredContent"].clone();
+    let ext =
+        c.call("tyr_pins", json!({"project": "brake-customer-reqs"}))["structuredContent"].clone();
+    let ids = |v: &Value| -> Vec<Value> {
+        (v["pins"].as_array().unwrap().iter())
+            .map(|p| p["id"].clone())
+            .collect()
+    };
+    assert_eq!(ids(&home).len(), 2, "{home}");
+    assert_eq!(ids(&home), ids(&ext), "{home} {ext}");
+    assert_eq!(ext["opened"], "tyr/brake-example", "{ext}");
+    assert_eq!(ext["pins"][0]["project"], "tyr/brake-example", "{ext}");
+    assert!(ext["pins"][1].get("project").is_none(), "{ext}");
+    assert_eq!(
+        home["pins"][1]["project"], "tyr/brake-customer-reqs",
+        "{home}"
+    );
+}
+
 /// <tyr-item id="6df040eb-b782-43bb-a901-6e01c44e1f87" type="integrationtest">
 /// `tyr_pins` lists the items pinned with `tyr pin`, on a read-only server too, as
 /// `tyr pins --format json` does; `tyr_pin` and `tyr_unpin` are not offered and a call

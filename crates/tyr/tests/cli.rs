@@ -12547,6 +12547,55 @@ fn show_renders_autolinks() {
     assert_eq!(r.stdout.matches(&link(42)).count(), 1, "{}", r.stdout);
 }
 
+/// <tyr-item id="dd41bbc2-fd4b-4700-a7e5-a41d72c662de" type="integrationtest">
+/// The user's scenario: an item pinned in the project opened and one pinned with
+/// `--project` in its external project are one list, which `tyr pins` and `tyr --project
+/// … pins` both show in pin order, each naming the other project's pin `PROJECT:KEY`, the
+/// external saying whose list it is (`opened` in JSON); the external opened on its own
+/// (`-C`) keeps its own list, empty.
+/// <tyr-link type="verifies" target="275e4621-0bc4-4c94-96b6-2d4a2316acee"></tyr-link>
+/// </tyr-item>
+#[test]
+fn pins_of_externals_in_one_list() {
+    let e = example();
+    let d = e.path();
+    let ext = ["--project", "brake-customer-reqs"];
+    let r = tyr(d, &["pin", "SYS-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(d, &[&ext[..], &["pin", "CUS-BRK-2"]].concat());
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("pinned: CUS-BRK-2\n"), "{}", r.stdout);
+    let home = tyr(d, &["pins"]).stdout;
+    let rows: Vec<&str> = home.lines().collect();
+    assert!(rows[0].starts_with("1  SYS-BRK-1 "), "{home}");
+    assert!(
+        rows[1].starts_with("2  tyr/brake-customer-reqs:CUS-BRK-2 "),
+        "{home}"
+    );
+    assert_eq!(rows[2], "2 pinned (yours, not in the project)");
+    let there = tyr(d, &[&ext[..], &["pins"]].concat()).stdout;
+    let rows: Vec<&str> = there.lines().collect();
+    assert!(
+        rows[0].starts_with("1  tyr/brake-example:SYS-BRK-1 "),
+        "{there}"
+    );
+    assert!(rows[1].starts_with("2  CUS-BRK-2 "), "{there}");
+    assert_eq!(
+        rows[2],
+        "2 pinned (yours, tyr/brake-example's list, not in the project)"
+    );
+    let j = tyr(d, &[&ext[..], &["pins", "--format", "json"]].concat()).json();
+    assert_eq!(j["opened"], "tyr/brake-example", "{j}");
+    assert_eq!(j["pins"][1]["key"], "CUS-BRK-2", "{j}");
+    assert!(j["pins"][1].get("project").is_none(), "{j}");
+    let h = tyr(d, &["pins", "--format", "json"]).json();
+    assert!(h.get("opened").is_none(), "{h}");
+    assert_eq!(h["file"], j["file"]);
+    let alone = e.top().join("brake-customer-reqs");
+    let r = tyr(d, &["-C", alone.to_str().unwrap(), "pins"]);
+    assert_eq!(r.stdout, "no pinned items: `tyr pin ITEM` pins one\n");
+}
+
 /// <tyr-item id="26c13d17-daeb-4c04-8892-1aa529cf3378" type="integrationtest">
 /// `tyr pin` pins items and a document in the order given, `--at` moves one, `tyr pins`
 /// lists them numbered with their count, in text and JSON, from a file in the tests' state

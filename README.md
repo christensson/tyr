@@ -791,8 +791,8 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr pins` | List the items you pinned in this project: numbered in your order, with key, type, title and place as `tyr list` shows them, and a count; a pin no longer in the project says so, with the `tyr unpin` command that takes it off. The MCP tool is `tyr_pins`. See [Pinned items](#pinned-items). |
-| `tyr pin ITEM… [--at N]` | Pin items to your list in every UI: an id, key, `PROJECT:KEY` or a document's path. New pins go last, or at `--at N` (1 the first), which also moves one already pinned. Changes no project file; works on a read-only project too. |
+| `tyr pins` | List your pins in this project and its external projects: numbered in your order, with key, type, title and place as `tyr list` shows them, and a count; a pin no longer in the project says so, with the `tyr unpin` command that takes it off. The MCP tool is `tyr_pins`. See [Pinned items](#pinned-items). |
+| `tyr pin ITEM… [--at N]` | Pin items to your list in every UI: an id, key, `PROJECT:KEY` or a document's path (with `--project`, that project's). New pins go last, or at `--at N` (1 the first), which also moves one already pinned. Changes no project file; works on a read-only project too. |
 | `tyr unpin ITEM…\|--all` | Take items off your pinned list: by what names them, a pin no longer in the project by the key it had, or every one with `--all`. |
 
 **Check**
@@ -1216,6 +1216,14 @@ changes no project file, needs no write lock and works on a read-only project to
 keeps the item's id, and the key and title it last had: a pin whose item was deleted stays
 until you unpin it, named by that key. Items of external projects and documents can be
 pinned too.
+
+Pins are kept per project opened: the items and documents of its external projects pinned
+there, or while looking at one of them (a UI navigated to it, `--project`), are in the
+same list, which every project of that session shows, each pin named from the project
+looked at (`PROJECT:KEY` for another project's). An external project opened on its own
+(`tyr -C DIR`, a UI started in it) has its own list. Pins made while looking at an
+external project before this was so are in that project's own list: `tyr -C DIR pins`
+shows them, and `tyr pin PROJECT:KEY` in the project opened pins them there.
 
 Where they are kept: `$TYR_STATE_DIR` when set; else `$XDG_STATE_HOME/tyr` or
 `~/.local/state/tyr` on Linux, `~/Library/Application Support/tyr` on macOS, and
