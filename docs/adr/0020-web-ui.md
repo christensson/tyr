@@ -47,9 +47,10 @@ The plan is in `docs/plans/web-ui.md`.
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
   MCP or disk, and the items added, changed and removed, with the check's counts, taken
   from the check the published snapshot keeps: a write's own findings computed it
-  already), `vcs`, and `waiting` when a write waits for another writer's lock (ADR
-  0022). Every response carries the project's revision; the client drops
-  anything older than what it has.
+  already), `vcs`, `waiting` when a write waits for another writer's lock (ADR
+  0022), `point` (a request to point the user at places, ADR 0023) and `pins` (the
+  user's pinned items, without a revision: ADR 0032). Every other event and every response
+  carries the project's revision; the client drops anything older than what it has.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an
   HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An
@@ -59,6 +60,10 @@ The plan is in `docs/plans/web-ui.md`.
   --target wasm32-unknown-unknown` and `wasm-bindgen` (the version in `Cargo.lock`), and
   writes the files into `crates/tyr-server/assets/`. A build without them serves a page
   that says how to build them; `TYR_REQUIRE_WEB=1` fails such a build instead (release CI).
+  The release build also runs `wasm-opt -Oz` when binaryen is on `PATH` (8 % smaller; the
+  size budgets assume the version CI pins); `--quick` builds without LTO in seconds for
+  checks. `build.rs` embeds the text files and the wasm gzipped (`src/gz.rs`),
+  served as they are to a client that takes gzip.
 - **No git writes**: the web UI reads history through `tyr_core::vcs` only (ADR 0007).
 
 ## Alternatives considered

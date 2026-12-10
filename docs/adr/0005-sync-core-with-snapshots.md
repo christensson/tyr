@@ -1,8 +1,10 @@
 # ADR 0005: Synchronous core with immutable snapshots
 
 Status: accepted (2026-12); the lock and optimistic concurrency are built (ADR 0022);
-a long-running front end's rescan reads only the known and the changed files (ADR 0030);
-writes, the CLI and MCP over stdio still scan whole projects
+a long-running front end (the TUI, the web UI, MCP over HTTP in the server's hub, ADR 0020)
+reads only the known and the changed files, also after its own writes (ADR 0030); the CLI
+and MCP over stdio scan the whole project per call, a write reusing that scan's parses
+(`Workspace::open_for_write`)
 
 ## Context
 
