@@ -4,10 +4,13 @@
 //!
 //! The project is generated once per size into `target/bench/<size>/` (a model, many
 //! directories and Markdown files, some of them tagged, items linking to earlier ones) and
-//! kept: each run sets the `status` of other items to the other value. Writers each set
-//! `--count` items of their own, all at once:
+//! kept: each run first makes every item draft again and removes the items earlier runs
+//! created. Writers each make `--count` writes, all at once, of the kind `--target` says:
+//! `spread` (default) sets the `status` of items of their own, spread over the files;
+//! `same` sets one item each of the same file, back and forth; `create` creates items
+//! with `key: REQ-#`, each writer into a file of its own. The writers:
 //!
-//! - `cli`: `tyr set` per write;
+//! - `cli`: `tyr set` (or `tyr create`) per write;
 //! - `stdio`: one `tyr mcp` each, `tyr_set` per write;
 //! - `http`: one MCP session each with the server's endpoint (`tyr webui --mcp`);
 //! - `web`: the web API's `set` with the server's token;
@@ -28,7 +31,7 @@ use std::time::{Duration, Instant};
 
 pub fn usage() -> &'static str {
     "cargo xtask bench locks [--size mid|huge] [--writers cli:3,stdio:3,web:1,http:3,read:1]\n  \
-     [--count N] [--tyr PATH]\n  \
+     [--count N] [--target spread|same|create] [--tyr PATH]\n  \
      writers of each kind at once against a generated project (in target/bench), a release\n  \
      tyr (built unless --tyr names one); reports latencies and, from TYR_LOCK_TRACE, lock\n  \
      waits and holds\n"
@@ -108,6 +111,18 @@ pub struct Options {
     writers: Vec<(Kind, usize)>,
     count: usize,
     tyr: Option<PathBuf>,
+    target: Target,
+}
+
+/// What the writes do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    /// Sets of the writer's own items, spread over the files.
+    Spread,
+    /// Sets of the items of one file, each writer one of them.
+    Same,
+    /// Creates with `key: REQ-#`, each writer into a file of its own.
+    Create,
 }
 
 /// `locks` and its flags; `None` when they are not understood.
@@ -121,6 +136,7 @@ pub fn options(args: &[String]) -> Option<Options> {
         writers: writers("http:3,web:1")?,
         count: 20,
         tyr: None,
+        target: Target::Spread,
     };
     while let Some(a) = args.next() {
         let (flag, value) = match a.split_once('=') {
@@ -138,6 +154,14 @@ pub fn options(args: &[String]) -> Option<Options> {
             "--writers" => opts.writers = writers(&value)?,
             "--count" => opts.count = value.parse().ok().filter(|&n| n > 0)?,
             "--tyr" => opts.tyr = Some(PathBuf::from(value)),
+            "--target" => {
+                opts.target = match value.as_str() {
+                    "spread" => Target::Spread,
+                    "same" => Target::Same,
+                    "create" => Target::Create,
+                    _ => return None,
+                }
+            }
             _ => return None,
         }
     }
@@ -214,17 +238,9 @@ pub fn run(root: PathBuf, opts: Options) -> Result<(), String> {
     }
     let trace = bench.join(format!("{}.trace", opts.size.name));
     std::fs::write(&trace, "").map_err(|e| e.to_string())?;
-    // Each run sets the other value, so that every write writes.
-    let turn = bench.join(format!("{}.turn", opts.size.name));
-    let n: u64 = (std::fs::read_to_string(&turn).ok())
-        .and_then(|t| t.trim().parse().ok())
-        .unwrap_or(0);
-    let _ = std::fs::write(&turn, (n + 1).to_string());
-    let value = if n.is_multiple_of(2) {
-        "approved"
-    } else {
-        "draft"
-    };
+    // Every item draft again, and the items an earlier run created gone: each write of
+    // this run changes a file.
+    reset(&proj).map_err(|e| format!("cannot reset {}: {e}", proj.display()))?;
     let env = Env {
         tyr: tyr.clone(),
         proj: proj.clone(),
@@ -251,12 +267,14 @@ pub fn run(root: PathBuf, opts: Options) -> Result<(), String> {
                     .map(|s| (s.port, s.mcp.clone(), s.web.clone()));
                 let first = 1 + slot * opts.count;
                 let count = opts.count;
+                let (target, writer) = (opts.target, slot);
                 let t = std::thread::spawn(move || {
                     let w = Writer {
                         env: &env,
                         calls: &calls,
                         server,
-                        value,
+                        target,
+                        slot: writer,
                     };
                     if let Err(e) = w.run(kind, first, count, &done) {
                         // A writer that could not go on: counted as failed, not timed.
@@ -401,7 +419,9 @@ struct Writer<'a> {
     calls: &'a Calls,
     /// The server's port and its MCP and web tokens.
     server: Option<(u16, String, String)>,
-    value: &'static str,
+    target: Target,
+    /// Which writer it is, counting from 0 (readers not counted).
+    slot: usize,
 }
 
 impl Writer<'_> {
@@ -423,23 +443,39 @@ impl Writer<'_> {
         count: usize,
         done: &std::sync::atomic::AtomicBool,
     ) -> Result<(), String> {
-        let items = (first..first + count).map(|k| format!("REQ-{k}"));
-        let set = |item: &str| {
-            format!(
-                r#"{{"item":"{item}","fields":{{"status":"{}"}}}}"#,
-                self.value
-            )
+        // Each write's item and the status it sets: after `reset` every item is draft, so
+        // that each write changes its file; with `same` a writer's item goes back and forth.
+        let writes: Vec<(String, &str)> = (0..count)
+            .map(|i| match self.target {
+                Target::Same => (
+                    format!("REQ-{}", 1 + self.slot % 5),
+                    ["approved", "draft"][i % 2],
+                ),
+                _ => (format!("REQ-{}", first + i), "approved"),
+            })
+            .collect();
+        let create = self.target == Target::Create;
+        let file = format!("d0000/bench-{}-{}.md", kind.name(), self.slot);
+        let set = |(item, value): &(String, &str)| match create {
+            true => format!(
+                r#"{{"type":"req","file":"{file}","title":"Bench item","fields":{{"key":"REQ-#","status":"draft"}}}}"#
+            ),
+            false => format!(r#"{{"item":"{item}","fields":{{"status":"{value}"}}}}"#),
         };
+        let tool_name = if create { "tyr_create" } else { "tyr_set" };
+        let items = writes.iter();
         match kind {
             Kind::Cli => {
                 for item in items {
                     let t = Instant::now();
-                    let out = self
-                        .env
-                        .command()
-                        .args(["set", &item, &format!("status={}", self.value)])
-                        .output()
-                        .map_err(|e| e.to_string())?;
+                    let mut c = self.env.command();
+                    if create {
+                        c.args(["create", "req", &file, "--title", "Bench item"])
+                            .args(["-f", "key=REQ-#", "-f", "status=draft"]);
+                    } else {
+                        c.args(["set", &item.0, &format!("status={}", item.1)]);
+                    }
+                    let out = c.output().map_err(|e| e.to_string())?;
                     let err = String::from_utf8_lossy(&out.stderr);
                     self.record(kind, t, out.status.success(), &err);
                 }
@@ -480,7 +516,7 @@ impl Writer<'_> {
                 for (i, item) in items.enumerate() {
                     let id = i as u64 + 1;
                     let t = Instant::now();
-                    send(rpc(id, "tools/call", &tool("tyr_set", &set(&item))))?;
+                    send(rpc(id, "tools/call", &tool(tool_name, &set(item))))?;
                     let a = answer(id)?;
                     self.record(kind, t, tool_ok(&a), &a);
                 }
@@ -504,7 +540,7 @@ impl Writer<'_> {
                 } else {
                     for item in items {
                         let t = Instant::now();
-                        let a = mcp.call(&tool("tyr_set", &set(&item)))?;
+                        let a = mcp.call(&tool(tool_name, &set(item)))?;
                         self.record(kind, t, tool_ok(&a), &a);
                     }
                 }
@@ -516,9 +552,12 @@ impl Writer<'_> {
                     let t = Instant::now();
                     let (status, _, body) = http(
                         port,
-                        "/api/v1/projects/_/ops/set",
+                        &format!(
+                            "/api/v1/projects/_/ops/{}",
+                            if create { "create" } else { "set" }
+                        ),
                         &[("Authorization", &auth)],
-                        &set(&item),
+                        &set(item),
                     )?;
                     let ok = status == 200 && !body.contains(r#""error":{"#);
                     self.record(kind, t, ok, &body);
@@ -791,6 +830,32 @@ fn report(
     out
 }
 
+/// Make every item of the project in `dir` draft again, as generated, and remove the
+/// files of the items a `create` run made.
+fn reset(dir: &Path) -> std::io::Result<()> {
+    for d in std::fs::read_dir(dir)?.flatten() {
+        let name = d.file_name().to_string_lossy().into_owned();
+        if !name.starts_with('d') || !d.path().is_dir() {
+            continue;
+        }
+        for f in std::fs::read_dir(d.path())?.flatten() {
+            let path = f.path();
+            if f.file_name().to_string_lossy().starts_with("bench-") {
+                std::fs::remove_file(&path)?;
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)?;
+            if text.contains(r#"status="approved""#) {
+                std::fs::write(
+                    &path,
+                    text.replace(r#"status="approved""#, r#"status="draft""#),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Write a project of `size` into `dir`: `tyr-model.yaml`, `.tyrignore`, the files spread
 /// over the directories, the tagged ones holding `items / tagged` items each, most linking
 /// to an earlier one, and the ignored files.
@@ -888,6 +953,10 @@ mod tests {
         assert_eq!(o.size, MID);
         assert_eq!(o.writers, [(Kind::Cli, 3), (Kind::Web, 1)]);
         assert_eq!(o.count, 5);
+        assert_eq!(o.target, Target::Spread);
+        let o = options(&a("locks --target same")).unwrap();
+        assert_eq!(o.target, Target::Same);
+        assert!(options(&a("locks --target all")).is_none());
         assert!(options(&a("locks --size big")).is_none());
         assert!(options(&a("locks --writers ftp:1")).is_none());
         assert!(options(&a("other")).is_none());
