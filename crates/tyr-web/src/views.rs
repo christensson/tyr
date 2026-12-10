@@ -1957,7 +1957,7 @@ fn review() -> AnyView {
     });
     view! {
         <div class="split" style=crate::panes::Share::ReviewList.style()>
-            <div class="pad list-pane" id="review-list">
+            <div class="pad list-pane" id="review-list" tabindex="0" role="region" aria-label="Links to review">
                 {move || match list.get() {
                     None => crate::shell::loading_block("Reading links to review…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
@@ -2010,7 +2010,7 @@ fn review() -> AnyView {
                                 <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
                                 {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
                             </div>
-                            <div class="rcard-body">
+                            <div class="rcard-body" tabindex="0" role="region" aria-label="Item">
                                 {match row {
                                     Some(r) => item_body(&r, None),
                                     None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
@@ -2049,7 +2049,7 @@ fn review() -> AnyView {
                             </div>
                         }
                     })}
-                    <div class="rcard-body">{move || match why.get() {
+                    <div class="rcard-body" tabindex="0" role="region" aria-label="Diff">{move || match why.get() {
                         Some((w, t)) => view! {
                             <p class="warn why">{sentence(w)}</p>
                             <p class="muted">"The target as it is now:"</p>
@@ -2273,7 +2273,7 @@ fn impact() -> AnyView {
     });
     view! {
         <div class="split" style=crate::panes::Share::Impact.style()>
-            <div class="pad list-pane" id="impact-list">
+            <div class="pad list-pane" id="impact-list" tabindex="0" role="region" aria-label="Changes">
                 <form class="base" on:submit=move |ev| { ev.prevent_default(); base.set(typed.get_untracked().trim().to_string()); }>
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
@@ -2315,7 +2315,7 @@ fn impact() -> AnyView {
                 }}
             </div>
             <crate::panes::ShareSplitter which=crate::panes::Share::Impact/>
-            <div class="pad diff-pane">{diff_panel_with(args, by_revision(), waiting, |_, _| None)}</div>
+            <div class="pad diff-pane" tabindex="0" role="region" aria-label="Diff">{diff_panel_with(args, by_revision(), waiting, |_, _| None)}</div>
         </div>
     }
     .into_any()
@@ -2523,7 +2523,7 @@ fn log() -> AnyView {
     });
     view! {
         <div class="split" style=crate::panes::Share::Log.style()>
-            <div class="pad list-pane" id="log-list">
+            <div class="pad list-pane" id="log-list" tabindex="0" role="region" aria-label="Commits">
                 {move || match res.get() {
                     None => crate::shell::loading_block("Reading history…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
@@ -2571,7 +2571,7 @@ fn log() -> AnyView {
                 }}
             </div>
             <crate::panes::ShareSplitter which=crate::panes::Share::Log/>
-            <div class="pad diff-pane">{diff_panel(args)}</div>
+            <div class="pad diff-pane" tabindex="0" role="region" aria-label="Diff">{diff_panel(args)}</div>
         </div>
     }
     .into_any()

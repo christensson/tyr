@@ -1039,7 +1039,9 @@ mod tests {
     /// <tyr-item id="f849afd3-6830-4df1-a9bb-35808c51bf7a" type="unittest">
     /// In the Log, Impact and Review the list and the diff (or the cards) beside it each
     /// scroll on its own and the perspective not at all, the diff's placed labels kept
-    /// inside their part; stacked below 760 px the page scrolls instead.
+    /// inside their part; stacked below 760 px the page scrolls instead. Each part is a
+    /// labelled region that Page Down, Home and End scroll once it is clicked or tabbed
+    /// into, its focus ring shown for the keyboard only.
     /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1073,9 +1075,29 @@ mod tests {
             .expect("the parts reset");
         assert!(reset.contains(".split > .list-pane, .split > .diff-pane"));
         assert!(reset.contains("height: auto") && reset.contains("overflow: visible"));
-        // Log and Impact put their diff in such a part.
+        // Log and Impact put their diff in such a part. Each part is a region the
+        // keyboard scrolls once it is clicked or tabbed into, its ring for the keyboard.
         let views = include_str!("views.rs");
-        assert_eq!(views.matches("<div class=\"pad diff-pane\">").count(), 2);
+        let region = "tabindex=\"0\" role=\"region\"";
+        let diff = format!("<div class=\"pad diff-pane\" {region} aria-label=\"Diff\">");
+        assert_eq!(views.matches(&diff).count(), 2);
+        for (list, label) in [
+            ("log-list", "Commits"),
+            ("impact-list", "Changes"),
+            ("review-list", "Links to review"),
+        ] {
+            let pane = format!("id=\"{list}\" {region} aria-label=\"{label}\"");
+            assert!(views.contains(&pane), "{pane}");
+        }
+        for label in ["Item", "Diff"] {
+            let card = format!("<div class=\"rcard-body\" {region} aria-label=\"{label}\">");
+            assert!(views.contains(&card), "{card}");
+        }
+        let ring = rule(
+            ".split > .list-pane:focus-visible, .split > .diff-pane:focus-visible, \
+             .rcard-body:focus-visible",
+        );
+        assert!(ring.contains("outline-offset: -2px"));
     }
 
     #[test]

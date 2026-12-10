@@ -576,6 +576,9 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
    all; placed, so that the diff's hidden labels (.vh) stay inside the part they are in. */
 .split { display: grid; grid-template-columns: minmax(300px, var(--list-share, 40%)) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; position: relative; }
 .split > .list-pane, .split > .diff-pane { overflow: auto; min-height: 0; position: relative; }
+/* Each part is a region the keyboard can scroll (Page Down, Space, Home, End) once clicked
+   or tabbed into; its ring inside it, for the keyboard only. */
+.split > .list-pane:focus-visible, .split > .diff-pane:focus-visible, .rcard-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .list-split { left: max(300px, var(--list-share, 40%)); }
 .list-pane { border-right: 1px solid var(--border); background: var(--panel); }
 .review-cards { display: flex; flex-direction: column; padding: var(--s3); min-height: 0; overflow: hidden; }
