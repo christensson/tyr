@@ -32,6 +32,8 @@ pub enum At {
     Doc,
     /// An item of another project, by its id.
     Other(String),
+    /// A document of another project, by its path.
+    OtherDoc(String),
     /// No longer in the project: named as it was when last pinned.
     Gone,
     /// In another project that is not available now.
@@ -60,8 +62,11 @@ pub struct PinRow {
 
 impl PinRow {
     /// What names it to `unpin`: the whole id (one no longer there too), a document's
-    /// path.
+    /// path (`PROJECT:path` another project's).
     pub fn unpin_ref(&self) -> String {
+        if self.ty == tyr_core::model::DOC_TYPE {
+            return self.reference.clone();
+        }
         match self.at {
             At::Doc => self.file.clone(),
             // A document no longer there: by its path, as kept.
@@ -113,10 +118,16 @@ pub fn rows(pins: &[Pin], index: &Index, loaded: bool) -> Vec<PinRow> {
                 at: At::Here,
             };
             if p.doc {
-                row.reference = s.file.clone();
-                row.name = s.file.clone();
+                row.reference = p.name();
+                row.name = p.name();
                 row.item = s.file.clone();
-                row.at = if p.gone { At::Gone } else { At::Doc };
+                row.ty = tyr_core::model::DOC_TYPE.into();
+                row.at = match (&s.project, p.gone, p.unavailable) {
+                    (_, _, true) => At::Unavailable,
+                    (_, true, _) => At::Gone,
+                    (Some(project), ..) => At::OtherDoc(project.clone()),
+                    (None, ..) => At::Doc,
+                };
                 return row;
             }
             if let Some(project) = &s.project {
@@ -222,6 +233,14 @@ pub fn route(r: &PinRow) -> Option<Route> {
             Some(to)
         }
         At::Other(p) => (s.served_ids().contains(p)).then(|| crate::shell::other_route(p, &r.item)),
+        // Another project's document: in Document there.
+        At::OtherDoc(p) => (s.served_ids().contains(p)).then(|| {
+            let mut to = crate::shell::other_route(p, &r.item);
+            to.persp = Persp::Document;
+            to.item = None;
+            to.file = Some(r.file.clone());
+            to
+        }),
         At::Gone | At::Unavailable => None,
     }
 }
@@ -239,7 +258,7 @@ pub fn go(r: &PinRow) {
             s.go(to);
             crate::shell::scroll_to_focus();
         }
-        (At::Other(_), None) => {
+        (At::Other(_) | At::OtherDoc(_), None) => {
             s.toast(format!("{}: its project is not served here", r.name), false)
         }
         (At::Unavailable, _) => s.toast(
@@ -372,7 +391,7 @@ fn target() -> Option<(String, String, bool)> {
             x.find(&i)
                 .map_or((i.clone(), i.clone()), |r| (r.id.clone(), r.name()))
         });
-        let pinned = (pins.iter()).any(|p| matches!(p.at, At::Here | At::Gone) && p.id == id);
+        let pinned = (pins.iter()).any(|p| by_id(p, &id));
         return Some((id, name, pinned));
     }
     let f = file.filter(|_| persp == Persp::Document)?;
@@ -380,11 +399,17 @@ fn target() -> Option<(String, String, bool)> {
     Some((f.clone(), f, pinned))
 }
 
+/// Whether the pin `p` is of the item `id`: of this project or of another shown here (an
+/// external project's item in the Log), by its id, which is unique across projects.
+fn by_id(p: &PinRow, id: &str) -> bool {
+    p.ty != tyr_core::model::DOC_TYPE && !id.is_empty() && p.id == id
+}
+
 /// Whether item `id` (or, for a document, the file `doc`) is pinned (tracked).
 pub fn is_pinned(id: &str, doc: Option<&str>) -> bool {
     shown().iter().any(|p| match doc {
         Some(f) => p.at == At::Doc && p.file == f,
-        None => matches!(p.at, At::Here | At::Gone) && p.id == id,
+        None => by_id(p, id),
     })
 }
 
@@ -704,8 +729,8 @@ pub fn PinnedSection() -> impl IntoView {
                         ev.prevent_default();
                         ev.stop_propagation();
                     }>
-                    {(r.at == At::Doc).then(|| icon(Icon::File))}
-                    {if r.at == At::Doc {
+                    {matches!(r.at, At::Doc | At::OtherDoc(_)).then(|| icon(Icon::File))}
+                    {if matches!(r.at, At::Doc | At::OtherDoc(_)) {
                         view! { <span class="title path"><bdi>{r.name.clone()}</bdi></span> }.into_any()
                     } else {
                         view! {
@@ -859,6 +884,38 @@ mod tests {
         let mut off = pins[2].clone();
         off.unavailable = true;
         assert_eq!(rows(&[off], &index, true)[0].at, At::Unavailable);
+    }
+
+    /// <tyr-item id="1dc07113-bf03-4d96-9899-11b88e1b84a9" type="unittest">
+    /// Another project's document is named and unpinned as PROJECT:path and goes to that
+    /// project; another project's item shown here (the Log's item pane) counts as pinned
+    /// by its id, a document by id never.
+    /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
+    /// <tyr-link type="verifies" target="4024fe83-ca04-46b5-977c-e57a6d4ba31e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn other_projects_pins_are_found() {
+        let c = "cccccccc-0000-4000-8000-000000000003";
+        let index = Index::new(vec![], Default::default(), 1);
+        let mut doc = pin("requirements/customer.md", "x", Some("tyr/cus"));
+        doc.doc = true;
+        doc.item.key = None;
+        doc.item.item_type = tyr_core::model::DOC_TYPE.into();
+        doc.item.file = "requirements/customer.md".into();
+        let r = rows(&[pin(c, "CUS-1", Some("tyr/cus")), doc], &index, true);
+        assert_eq!(r[0].at, At::Other("tyr/cus".into()));
+        assert!(by_id(&r[0], c));
+        assert!(!by_id(&r[0], ""));
+        let name = "tyr/cus:requirements/customer.md";
+        assert_eq!(
+            (r[1].name.as_str(), r[1].unpin_ref()),
+            (name, name.to_string())
+        );
+        assert_eq!(r[1].at, At::OtherDoc("tyr/cus".into()));
+        assert!(!by_id(&r[1], "requirements/customer.md"));
+        let mut gone = r[1].clone();
+        gone.at = At::Gone;
+        assert_eq!(gone.unpin_ref(), name);
     }
 
     /// <tyr-item id="0f4d8e2a-7c19-4b63-a5e1-2d9c6b8f3a70" type="unittest">

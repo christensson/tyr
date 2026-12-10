@@ -1694,7 +1694,7 @@ fn Palette() -> impl IntoView {
                                     view! { <span class="cmd">{icon(Icon::File)}</span><span class="title" title=f><span class="dir">{dir}</span>{base}</span><span class="type">"doc"</span> }.into_any()
                                 }
                                 Choice::Pin(p) => {
-                                    let (i, ty) = if p.at == crate::pins::At::Doc { (Icon::File, "pinned doc") } else { (Icon::Pin, "pinned") };
+                                    let (i, ty) = if matches!(p.at, crate::pins::At::Doc | crate::pins::At::OtherDoc(_)) { (Icon::File, "pinned doc") } else { (Icon::Pin, "pinned") };
                                     let title = match p.at {
                                         crate::pins::At::Gone => "— no longer in the project".to_string(),
                                         crate::pins::At::Unavailable => "— its project is not available".to_string(),

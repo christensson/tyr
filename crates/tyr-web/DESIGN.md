@@ -144,7 +144,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   outside closes it). Focus moves to the rail when a pane closes, and to its close button
   when it opens.
 - The pinned items (`pins.rs`, ADR 0032) sit at the top of the navigator, above By trace |
-  By files, the filter and the tree, absent until the first pin. A 28 px header (a
+  By files, the filter and the tree, absent until the first pin: the same list in every
+  served project (the opened project's), another project's pin named PROJECT:KEY or
+  PROJECT:path. A 28 px header (a
   chevron, "Pinned", the count) folds them to itself (kept in `tyr-open-pins`), and its ⋯
   opens a menu (Read together in Search; Unpin all…, asking in place). The rows are 28 px, one line: a grip on
   hover (Lucide `grip-vertical`), the key (mono), the title, the tree's marks and × (as a
@@ -360,7 +362,9 @@ loader).
   the matches keeping their share.
 - **Pins go where the tree goes.** A pinned row's click is its tree row's (Browse shows the
   item, Document opens its file and scrolls to it, Review and Impact choose its row by
-  `row_for`); a document opens in Document, another project's item in its project; the
+  `row_for`); a document opens in Document, another project's item in its project, another project's
+  document in Document there; the item pane's toggle is pressed for another project's
+  pinned item too (matched by id); the
   rows are links (`href`), so a new tab works. They keep the user's order: dragging the
   grip (a 2 px accent line where it lands) or `J` `K` on a row moves it at once, then
   through `pin` with `at`. The rows are one tab stop (the focused item's, else the first):

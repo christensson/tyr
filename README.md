@@ -1234,7 +1234,9 @@ moved to another directory starts with no pins. Every UI open on the project sho
 made in another within 2 s.
 
 In the web UI the pins are a section at the top of the tree, there from the first pin:
-a click goes where the item's row in the tree goes, the grip or `J` `K` reorders them, ×
+the same list in every project of the session, another project's pins named `PROJECT:KEY`
+or `PROJECT:path`; a click goes where the item's row in the tree goes (another project's
+item or document in that project), the grip or `J` `K` reorders them, ×
 or Delete unpins one, the header folds them and its ⋯ unpins them all. A separator under
 them sets how much of the tree's height they may take. Where the tree is closed, its rail
 shows how many are pinned and opens the tree. The palette (`/`) offers your pins first
