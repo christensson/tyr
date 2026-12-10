@@ -1174,6 +1174,7 @@ impl Found {
                 if made.is_some() {
                     counted(&TAKEN, &model.root.join(&rel));
                 }
+                let made_before = made.is_some();
                 let fs = match made {
                     Some(fs) => fs,
                     None => match scan_text(model, path, &rel, &text) {
@@ -1185,8 +1186,8 @@ impl Found {
                 let whole = match self.keep {
                     Keep::Nothing => None,
                     Keep::Whole => Some(true),
-                    // Needs a stamp.
-                    Keep::Stamped => stamp.is_some().then_some(false),
+                    // Needs a stamp; whole when made before: a file a write just wrote.
+                    Keep::Stamped => stamp.is_some().then_some(made_before),
                 };
                 let unshared = |fs: std::sync::Arc<FileScan>| {
                     std::sync::Arc::try_unwrap(fs).unwrap_or_else(|s| s.kept())

@@ -3090,7 +3090,10 @@ impl App {
     /// of another landing after it is then read as theirs, not yours.
     fn locked<T>(&mut self, op: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         let _lock = self.write_lock()?;
+        // The edit takes the parse of a file it wrote before, while the file holds it.
+        let offered = self.ws.offer_parses();
         let done = op(self);
+        drop(offered);
         let read = self.reload_unread();
         done.and_then(|d| read.map(|()| d))
     }

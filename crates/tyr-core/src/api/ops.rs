@@ -222,6 +222,7 @@ impl Operation {
         ws.writes_from_here();
         let from = crate::edit::mark();
         let op = crate::lock::span("op");
+        let offered = ws.offer_parses();
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -229,7 +230,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
-        drop(op);
+        drop((op, offered));
         // A failed write puts its files back: read again either way. A model left
         // invalid keeps the last snapshot, and `now`: what was written is unread.
         let whole = matches!(self.run, Runner::Dir(_));
@@ -1547,6 +1548,63 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="a5bfe7c1-7318-46e8-885c-e118947a5c23" type="unittest">
+    /// A front end keeping its parses (ADR 0030) parses the file a write writes once, to
+    /// check it, when it wrote that file before: the read of the file, racy then,
+    /// compares its bytes with the text the last write checked, and the edit takes that
+    /// parse; the first write to a file parses it twice (a move, two fields, a title and
+    /// a field, and a title and a text edit once more each, as a one-shot write). The
+    /// workspace then lists and checks the project as a fresh one does; with a line width
+    /// too. A write changing only prose keeps the snapshot's graph: the whole parse kept
+    /// of the file reads as the parse without raw tags kept before.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_watched_write_parses_its_file_once() {
+        for (names, file, writes) in writes_to_one_file() {
+            let (_d, root) = crate::disk::tests::examples(names);
+            // Every file old, so that the first write reads none again.
+            crate::disk::tests::fresh(Workspace::open(&root, Access::ReadOnly).unwrap().snapshot());
+            let mut ws = Workspace::open(&root, Access::ReadWrite)
+                .unwrap()
+                .at_root()
+                .watched();
+            ws.refresh().unwrap();
+            let root = ws.project().model.root.clone();
+            let parses = || crate::scan::counted_of(&crate::scan::PARSES, &root, file);
+            let mut disk = DiskState::walk(ws.snapshot());
+            for (n, (name, args, most)) in writes.iter().enumerate() {
+                let was = parses();
+                let (r, after) = find(name).unwrap().run_from(&mut ws, args.clone(), &disk);
+                r.unwrap();
+                disk = after;
+                // The one-shot write's open stands for the first write's load.
+                let most = if n == 0 { *most } else { most - 1 };
+                let parsed = parses() - was;
+                assert!(parsed <= most, "{name} {args}: {parsed} parses");
+                let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
+                assert_eq!(shown(&mut ws), shown(fresh), "{name} {args}");
+            }
+        }
+        // Prose only: the items read as before.
+        let (_d, root) = crate::disk::tests::examples(&["tractor", "tractor-regulations"]);
+        let mut ws = Workspace::open(&root, Access::ReadWrite)
+            .unwrap()
+            .at_root()
+            .watched();
+        let disk = crate::disk::tests::fresh(ws.snapshot());
+        ws.refresh().unwrap();
+        let graph = ws.graph().clone();
+        let args = json!({"file": "requirements/stakeholder/customer.md",
+            "replace": "The farmer owns the tractor", "with": "The farmer buys the tractor"});
+        let (r, _) = find("edit_doc").unwrap().run_from(&mut ws, args, &disk);
+        r.unwrap();
+        assert!(
+            std::sync::Arc::ptr_eq(&graph, ws.graph()),
+            "read as changed"
+        );
+    }
+
     /// The text `t` with the ids of the items created in the other run (`ids`: this run's
     /// and the other's) given as the other run gave them.
     fn as_other(t: &str, ids: &[(String, String)]) -> String {
@@ -1640,11 +1698,12 @@ mod tests {
     /// <tyr-item id="0748d17b-e8b7-4085-8e67-cc6b3aebff40" type="unittest">
     /// A one-shot write sees a file another program rewrote after the scan that opened
     /// it, keeping the file's length and time: the edit compares the bytes, not the
-    /// stamp, parses the new text and applies to it.
+    /// stamp, parses the new text and applies to it. So does a write of a front end
+    /// keeping its parses when the file was rewritten so after its last write.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn a_one_shot_write_reads_a_file_rewritten_after_its_open() {
+    fn a_write_reads_a_file_rewritten_after_its_parse() {
         let (_d, root) = crate::disk::tests::brake();
         let mut ws =
             Workspace::open_for_write(&root, Access::ReadWrite, Locations::default()).unwrap();
@@ -1665,6 +1724,32 @@ mod tests {
         let now = std::fs::read_to_string(&file).unwrap();
         assert!(
             now.contains("5-sample median") && now.contains("status=\"review\""),
+            "{now}"
+        );
+        let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
+        assert_eq!(shown(&mut ws), shown(fresh));
+
+        // Kept watching: between two writes, after the file's parse was kept whole.
+        let mut ws = Workspace::open(&root, Access::ReadWrite)
+            .unwrap()
+            .at_root()
+            .watched();
+        let disk = crate::disk::tests::fresh(ws.snapshot());
+        ws.refresh().unwrap();
+        let set =
+            |status: &str| json!({"item": "SW-BRK-1", "fields": [format!("status={status}")]});
+        let (r, disk) = find("set").unwrap().run_from(&mut ws, set("draft"), &disk);
+        r.unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let time = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let other = text.replace("5-sample median", "7-sample median");
+        std::fs::write(&file, &other).unwrap();
+        crate::disk::tests::open(&file).set_modified(time).unwrap();
+        let (r, _) = find("set").unwrap().run_from(&mut ws, set("review"), &disk);
+        r.unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            now.contains("7-sample median") && now.contains("status=\"review\""),
             "{now}"
         );
         let fresh = &mut Workspace::open(&root, Access::ReadWrite).unwrap();
