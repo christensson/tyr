@@ -996,10 +996,12 @@ fn Navigator() -> impl IntoView {
                 *fs = Default::default();
             }
             let f = &mut fs[usize::from(files)];
-            f.reveal(&path);
+            if !shown {
+                f.reveal(&path);
+            }
             // An open document's file is unfolded in the tree by files.
             if files && let Some(d) = &doc {
-                f.unfold(d);
+                f.show(d);
             }
         });
         let Some(id) = id else { return p };

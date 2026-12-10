@@ -119,7 +119,11 @@ impl Row {
 pub struct Tree {
     pub visible: bool,
     pub mode: TreeMode,
+    /// Rows the user unfolded.
     pub expanded: HashSet<String>,
+    /// Rows unfolded only to show the focused item: replaced at every focus revealed, so
+    /// that what only an earlier focus unfolded folds again.
+    revealed: HashSet<String>,
     pub rows: Vec<Row>,
     pub sel: usize,
     /// Roots of the trace tree of every project, computed on rebuild.
@@ -196,6 +200,7 @@ impl Tree {
             visible: true,
             mode: TreeMode::Trace,
             expanded: HashSet::new(),
+            revealed: HashSet::new(),
             rows: Vec::new(),
             sel: 0,
             roots: Vec::new(),
@@ -284,9 +289,13 @@ impl Tree {
         !self.is_match(r)
     }
 
-    /// Whether the row `key` is unfolded: by the user, or by a filter unless the user folded
-    /// it since, or by "Unfold all". This project's row starts unfolded.
+    /// Whether the row `key` is unfolded: by the user, for the focused item, or by a filter
+    /// unless the user folded it since, or by "Unfold all". This project's row starts
+    /// unfolded.
     fn is_expanded(&self, key: &str) -> bool {
+        if self.revealed.contains(key) {
+            return true;
+        }
         let open = match self.fold {
             Fold::Open => true,
             Fold::Closed => false,
@@ -731,6 +740,7 @@ impl Tree {
         } else {
             self.folded.insert(key.to_string());
             self.expanded.remove(key);
+            self.revealed.remove(key);
         }
     }
 
@@ -881,7 +891,8 @@ impl Tree {
     }
 
     /// Unfold the rows leading to item `r` and select it, unfolding its project first and
-    /// showing whole a group "Fold all" left it out of. Does nothing when the selected row
+    /// showing whole a group "Fold all" left it out of; what only an earlier focus unfolded
+    /// folds again, what the user unfolded stays. Does nothing when the selected row
     /// already shows `r` (an item can appear under several parents).
     pub fn reveal(&mut self, ws: &Workspace, r: ItemRef) {
         if self.selected().and_then(Row::item) == Some(r) || !self.shows(r) {
@@ -897,12 +908,13 @@ impl Tree {
             }
             return;
         };
+        self.revealed.clear();
         for (k, (group, row)) in path.iter().enumerate() {
             if self.trimmed.get(group).is_some_and(|t| t != row) {
                 self.trimmed.remove(group);
             }
             if k + 1 < path.len() {
-                self.unfold(row, true);
+                self.revealed.insert(row.clone());
             }
         }
         self.select_key(ws, &path);
@@ -939,10 +951,11 @@ impl Tree {
             .filter(|&r| self.shows(r))
             .and_then(|r| self.selected_path(r).or_else(|| self.path(ws, r)))
             .unwrap_or_default();
+        self.revealed.clear();
         for (k, (group, row)) in path.iter().enumerate() {
             self.trimmed.insert(group.clone(), row.clone());
             if k + 1 < path.len() {
-                self.unfold(row, true);
+                self.revealed.insert(row.clone());
             }
         }
         self.sel = 0;

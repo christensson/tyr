@@ -276,7 +276,9 @@ loader).
   that ends a text selection does not select (`selecting()`). A file row opens its document;
   a check row without an item opens its file.
 - **The tree is folded around the focus.** Groups start folded; the focused item's path is
-  unfolded on every focus move, layout, filter or obsolete change, and scrolled to the
+  unfolded for it alone (`Folds::shown`, folded again when the focus moves on unless the
+  user unfolded it; a group the user folds or unfolds becomes the user's) on every focus
+  move, layout, filter or obsolete change, and scrolled to the
   middle when out of view, at once (`tree.rs`). Only the navigator scrolls the tree
   (`scroll_to_focus` leaves it and the pins alone); its rows are placed absolutely in a
   box as tall as all of them, and `overflow-anchor: none`, so the browser never moves it

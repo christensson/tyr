@@ -1004,7 +1004,8 @@ same in every project; a perspective the project cannot use leaves its number un
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`z m`). The rest of the screen follows the
-  tree's selection. The tree starts folded, unfolded to the focused item; `z R` unfolds
+  tree's selection. The tree starts folded, unfolded to the focused item (what only the
+  focus unfolded folds again when it moves on; what you unfold stays); `z R` unfolds
   all of it, `z M` folds it but the rows leading to the focused item, the others of each
   group behind a row "N more" that `Enter`, `→` or a click shows. By files, every
   document shows, also one without items; on a file row the item pane shows the
@@ -1593,7 +1594,8 @@ opens it in that project (served beside this one), from Browse and from the item
 whose project is not available says so.
 
 The tree starts folded: a group opens when you unfold it, when the focused item is in it
-(by the tree, a link, a search or a document) or when the filter matches in it, and
+(by the tree, a link, a search or a document; it folds again when the focus moves on,
+unless you unfolded it) or when the filter matches in it, and
 switching between by trace and by files keeps the focused item in view. The buttons beside
 **Show obsolete** unfold the whole tree, or fold it around the focused item: only the rows
 leading to it stay, each group's others behind a row **N more** that shows them again.

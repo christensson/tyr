@@ -1,6 +1,7 @@
 //! The navigator's tree, by trace or by files: which rows it shows. Groups (an item with
 //! items below it, a file) start folded, as in the TUI; the focused item's path is
-//! unfolded wherever it is; a filter unfolds what matches unless the user folded it since.
+//! unfolded wherever it is, until the focus moves on (what the user unfolded stays); a
+//! filter unfolds what matches unless the user folded it since.
 //! "Fold all" folds everything but the path to the focused item, and on that path shows
 //! only the row that leads to it, with a row "N more" for the others.
 //!
@@ -47,8 +48,12 @@ pub enum NavKind {
 /// What the user and the focus unfolded in one layout of the tree.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Folds {
-    /// Unfolded (without a filter, a group is folded unless here).
+    /// Unfolded by the user or "Unfold all" (without a filter, a group is folded unless
+    /// here or in `shown`).
     pub open: HashSet<String>,
+    /// Unfolded for the focused item alone: its path, replaced at every focus move, so
+    /// that what only the focus unfolded folds again.
+    pub shown: HashSet<String>,
     /// Folded by the user (with a filter, a group is unfolded unless here).
     pub folded: HashSet<String>,
     /// Groups showing only one of their rows (by id or file) after "Fold all".
@@ -57,17 +62,20 @@ pub struct Folds {
 
 impl Folds {
     pub fn is_open(&self, group: &str, filtering: bool) -> bool {
-        if filtering {
-            !self.folded.contains(group)
-        } else {
-            self.open.contains(group)
-        }
+        self.shown.contains(group)
+            || if filtering {
+                !self.folded.contains(group)
+            } else {
+                self.open.contains(group)
+            }
     }
 
-    /// The user folds or unfolds `group`; unfolded, it shows all its rows.
+    /// The user folds or unfolds `group`; unfolded, it shows all its rows. A group unfolded
+    /// only for the focus becomes the user's: folded, it stays so when the focus moves.
     pub fn toggle(&mut self, group: &str, filtering: bool) {
         if self.is_open(group, filtering) {
             self.open.remove(group);
+            self.shown.remove(group);
             self.folded.insert(group.to_string());
         } else {
             self.unfold(group);
@@ -83,11 +91,20 @@ impl Folds {
         }
     }
 
-    /// Unfold the groups on `path` (from [`path_to`]), and show the whole of a trimmed one
-    /// whose row kept is not the one on the path: the focused item is never hidden.
+    /// Unfold `group` for the focus alone, until the focus moves (an open document's file).
+    pub fn show(&mut self, group: &str) {
+        if group != TOP {
+            self.shown.insert(group.to_string());
+        }
+    }
+
+    /// Unfold the groups on `path` (from [`path_to`]) for the focus, folding again those
+    /// only an earlier focus unfolded, and show the whole of a trimmed one whose row kept
+    /// is not the one on the path: the focused item is never hidden.
     pub fn reveal(&mut self, path: &[(String, String)]) {
+        self.shown.clear();
         for (group, row) in path {
-            self.unfold(group);
+            self.show(group);
             if self.trimmed.get(group).is_some_and(|k| k != row) {
                 self.trimmed.remove(group);
             }
@@ -112,8 +129,9 @@ impl Folds {
             HashSet::new()
         };
         self.trimmed.clear();
+        self.shown.clear();
         for (group, row) in path {
-            self.unfold(group);
+            self.show(group);
             self.trimmed.insert(group.clone(), row.clone());
         }
     }
@@ -628,6 +646,59 @@ mod tests {
             [
                 "STK-1", "  SYS-1", "    SW-1", "    SW-2", "  SYS-2", "STK-2"
             ]
+        );
+    }
+
+    /// <tyr-item id="fe4aa41d-c19c-44b9-9299-a5e7fa60e89b" type="unittest">
+    /// What only the focus unfolded folds again when the focus moves on, with or without a
+    /// filter; a group the user unfolded stays unfolded, and one the user folded while the
+    /// focus had it unfolded stays folded.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn focus_path_folds_again() {
+        let idx = index();
+        let mut f = Folds::default();
+        f.reveal(&path_to(&idx, false, "SW-2"));
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            [
+                "STK-1", "  SYS-1", "    SW-1", "    SW-2", "  SYS-2", "STK-2"
+            ]
+        );
+        // The focus moves to STK-2: SYS-1 and STK-1 fold again.
+        f.reveal(&path_to(&idx, false, "STK-2"));
+        assert_eq!(rows(&idx, false, None, &f), ["STK-1", "STK-2"]);
+        // STK-1 unfolded by the user stays when the focus moves through SYS-1 and on.
+        f.toggle("STK-1", false);
+        f.reveal(&path_to(&idx, false, "SW-1"));
+        f.reveal(&path_to(&idx, false, "STK-2"));
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
+        );
+        // Folded by the user while only the focus had it unfolded: stays folded.
+        f.reveal(&path_to(&idx, false, "SW-1"));
+        f.toggle("SYS-1", false);
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
+        );
+        f.reveal(&path_to(&idx, false, "STK-2"));
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
+        );
+        // The focus revealed inside a group the user folded unfolds it, for that focus.
+        f.reveal(&path_to(&idx, false, "SW-2"));
+        assert!(rows(&idx, false, None, &f).contains(&"    SW-2".to_string()));
+        // By files: a file unfolded for the focus folds again.
+        let mut g = Folds::default();
+        g.reveal(&path_to(&idx, true, "SW-2"));
+        g.reveal(&path_to(&idx, true, "STK-1"));
+        assert_eq!(
+            rows(&idx, true, None, &g),
+            ["a.md", "  STK-1", "  STK-2", "  SYS-1", "  SYS-2", "b.md"]
         );
     }
 

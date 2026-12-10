@@ -5646,6 +5646,50 @@ mod tests {
         assert!(!labels.iter().any(|l| l.ends_with(" more")), "{labels:?}");
     }
 
+    /// <tyr-item id="04ee0b44-af5b-4916-8373-41cb7c5a634a" type="unittest">
+    /// What only the focus unfolded in the tree folds again when the focus moves elsewhere;
+    /// a row the user unfolded (→) stays unfolded.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_folds_again_what_the_focus_unfolded() {
+        let (_d, mut app) = example();
+        let find = |app: &mut App, k: &str| {
+            app.handle_key(key(KeyCode::Char('/')));
+            typed(app, k);
+            app.handle_key(key(KeyCode::Enter));
+        };
+        let open = |app: &App, k: &str| {
+            let at = tree_labels(app).iter().position(|l| l.trim() == k);
+            at.map(|i| app.tree.rows[i].expanded)
+        };
+        find(&mut app, "SW-BRK-2");
+        assert_eq!(open(&app, "SYS-BRK-2"), Some(true));
+        // Elsewhere: SYS-BRK-2 folds again.
+        find(&mut app, "SYS-BRK-1");
+        assert_eq!(
+            open(&app, "SYS-BRK-2"),
+            Some(false),
+            "{:?}",
+            tree_labels(&app)
+        );
+        // Unfolded by the user, it stays.
+        app.pane = super::app::Pane::Tree;
+        app.tree.sel = tree_labels(&app)
+            .iter()
+            .position(|l| l.trim() == "SYS-BRK-2")
+            .unwrap();
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(open(&app, "SYS-BRK-2"), Some(true));
+        find(&mut app, "SYS-BRK-1");
+        assert_eq!(
+            open(&app, "SYS-BRK-2"),
+            Some(true),
+            "{:?}",
+            tree_labels(&app)
+        );
+    }
+
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
     /// The tree by files lists directories, files and their items, and draws next to the
     /// other panes with guides and fold markers.
