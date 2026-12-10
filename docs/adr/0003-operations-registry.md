@@ -1,6 +1,7 @@
 # ADR 0003: Operations registry
 
-Status: accepted (2026-12). Amended by ADR 0013: init is an operation.
+Status: accepted (2026-12). Amended by ADR 0013: init is an operation; by ADR 0032:
+personal operations.
 
 ## Context
 
@@ -30,3 +31,6 @@ the core.
   that read the bare array) and gains `full`. `API_VERSION` is raised on breaking changes.
 - `init` is an operation too (first in `operations()`), so that an assistant can create an
   external project (ADR 0013); it runs before there is a project.
+- Some operations are *personal* (ADR 0032: `pins`, `pin`, `unpin`): they change only the
+  user's own state, so they take no project write lock and run on a read-only workspace;
+  the MCP server offers only the reading one.

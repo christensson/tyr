@@ -91,3 +91,5 @@ file, so a request reached one of them and the other never heard of it.
   fallback (another perspective and a note) where a project cannot show it, such as a
   change without version control or a link in a project that reviews none.
 - Requests are lost when the UI server stops; the status says so instead of guessing.
+- Pinned items (ADR 0032) follow the same rule: an agent reads them (`tyr_pins`) and
+  points at items; only the person pins, from a request card's "Pin these" among others.
