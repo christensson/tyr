@@ -522,10 +522,10 @@ pub enum Command {
 
     /// List the items you pinned in this project.
     ///
-    /// Pinned items are your own short list, in your order, that the terminal UI and the
-    /// web UI show at the top (`p` pins the focused item there, `'` goes to one). They
-    /// are kept in your state directory, one list per project root, not in the project:
-    /// pinning changes no project file. A pin no longer in the project stays until you
+    /// Pinned items are your own short list, in your order: the web UI shows them above
+    /// the tree, the terminal UI lists them with `'`, and `p` pins the focused item in
+    /// either. They are kept in your state directory, one list per project root, not in
+    /// the project: pinning changes no project file. A pin no longer in the project stays until you
     /// unpin it, shown by the key it had. An assistant reads them (MCP `tyr_pins`) and
     /// points at items with `tyr point`; it does not pin.
     #[command(after_help = PINS_HELP)]

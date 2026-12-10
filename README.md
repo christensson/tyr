@@ -1208,8 +1208,9 @@ In a list of choices (search, pickers, the base of Impact) type to filter; `↑`
 ## Pinned items
 
 Pin the items and documents you work on, and every front end keeps them at hand: the
-terminal UI and the web UI show them at the top (`p` pins or unpins the focused item, `'`
-goes to one), `tyr pins` lists them. The list is yours, in the order you choose: it is kept
+web UI shows them above the tree, the terminal UI lists them with `'`, and both offer
+them first in Go to (`/`); `p` pins or unpins the focused item in either, `tyr pins` lists
+them. The list is yours, in the order you choose: it is kept
 in your state directory, one file per project root, not in the project, so pinning
 changes no project file, needs no write lock and works on a read-only project too. A pin
 keeps the item's id, and the key and title it last had: a pin whose item was deleted stays

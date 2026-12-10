@@ -8,4 +8,4 @@ xtask = "run -q --manifest-path xtask/Cargo.toml --"
 TYR_RUNTIME_DIR = { value = "target/tyr-runtime", relative = true }
 # Pinned items of tests (and `cargo run`) go under target/ too, never into the user's state
 # directory.
-TYR_STATE_DIR = { value = "target/tyr-state", relative = true }
+TYR_STATE_DIR = { value = "target/tyr-state", relative = true, force = true }

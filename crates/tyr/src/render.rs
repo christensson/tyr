@@ -1403,8 +1403,15 @@ impl Text for tyr_core::api::pins::PinsResult {
             let n = format!("{:>iw$}", k + 1);
             let lead = format!("{}  {}{}  ", s.dim(&n), s.key(name), pad(name, nw));
             let line = if p.gone || p.unavailable {
+                // Another pin of the same name (the item pinned again under a new id):
+                // the hint names this one by its id.
+                let twin = names.iter().filter(|n| *n == name).count() > 1;
+                let by = match twin && !p.doc {
+                    true => &p.item.short_id,
+                    false => name,
+                };
                 let why = match p.gone {
-                    true => format!("no longer in the project: `tyr unpin {name}`"),
+                    true => format!("no longer in the project: `tyr unpin {by}`"),
                     false => "its project is not available (see `tyr projects`)".to_string(),
                 };
                 format!("{lead}{}  {}  {}", pad("", tw), p.item.title, s.warn(&why))

@@ -62,6 +62,9 @@ impl Pin {
     /// external project's item.
     pub fn name(&self) -> String {
         let s = &self.item;
+        if self.doc {
+            return s.file.clone();
+        }
         let own = (s.key.clone())
             .or_else(|| (!s.short_id.is_empty()).then(|| s.short_id.clone()))
             .unwrap_or_else(|| crate::scan::short_id(&s.id).to_string());
@@ -139,6 +142,7 @@ fn describe_one(ws: &Workspace, e: &Entry) -> Pin {
         }
         let mut p = gone(e);
         p.doc = true;
+        p.item.short_id = String::new();
         p.item.item_type = crate::model::DOC_TYPE.to_string();
         p.item.file = path.clone();
         return p;
@@ -349,7 +353,7 @@ pub fn unpin(ws: &Workspace, args: &UnpinArgs) -> Result<PinResult> {
 }
 
 /// The pin `reference` names: by what the file keeps (id, id prefix of 8 or more, key,
-/// `PROJECT:KEY`, a document's path), so that a pin no longer in the project can be
+/// `PROJECT:KEY`, `PROJECT:ID`, a document's path), so that a pin no longer in the project can be
 /// unpinned, else by what it names in the workspace.
 fn find(ws: &Workspace, entries: &[Entry], reference: &str) -> Result<Option<usize>> {
     let r = reference.trim();
@@ -360,6 +364,8 @@ fn find(ws: &Workspace, entries: &[Entry], reference: &str) -> Result<Option<usi
             || (lower.len() >= 8 && e.doc.is_none() && e.id.starts_with(&lower))
             || e.doc.as_deref() == Some(r.trim_start_matches("./"))
             || (e.project.is_none() && key == Some(r))
+            // `PROJECT:ID`, as the UIs name another project's item.
+            || e.project.as_deref().is_some_and(|p| r.split_once(':') == Some((p, &e.id)))
             || e.project.as_deref().zip(key).is_some_and(|(p, k)| {
                 r.split_once(':') == Some((p, k))
                     || (r == k
@@ -433,7 +439,7 @@ mod tests {
     /// <tyr-item id="a9625118-1179-49b7-8038-6f5f7fd6a8b6" type="unittest">
     /// Pinning items, a document and an external project's item, on a read-only
     /// workspace, keeps the order given; pinning one already pinned leaves it unless `at`
-    /// moves it; unpin takes items off by key or path, `all` takes every one; none named
+    /// moves it; unpin takes items off by key, path or `PROJECT:ID`, `all` takes every one; none named
     /// is refused with the command to use.
     /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
     /// </tyr-item>
@@ -477,6 +483,18 @@ mod tests {
         .unwrap();
         assert_eq!(u.unpinned, ["requirements/overview.md"]);
         assert_eq!(u.unchanged, ["SYS-BRK-2"]);
+        // Another project's item by `PROJECT:ID`, as the UIs name it.
+        let x = &ext.list.pins[1].item;
+        let by_id = format!("{}:{}", x.project.as_deref().unwrap(), x.id);
+        let u = unpin(
+            &ws,
+            &UnpinArgs {
+                items: vec![by_id],
+                all: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(u.unpinned, std::slice::from_ref(&ext_name));
         let e = pin_(&ws, &[], None).unwrap_err();
         assert!(e.message.contains("`tyr pins`"), "{}", e.message);
         let e = unpin(&ws, &UnpinArgs::default()).unwrap_err();
@@ -489,19 +507,20 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(all.unpinned.len(), 3);
+        assert_eq!(all.unpinned.len(), 2);
         assert_eq!(all.list.pins, []);
     }
 
     /// <tyr-item id="f352dc31-4648-4591-ad7d-b7f3d896cd8d" type="unittest">
     /// A pinned item deleted from the project stays pinned, shown as gone by the key and
-    /// title it had, and is unpinned by that key; an obsolete one is still found.
+    /// title it had, and is unpinned by its id beside a live pin of the same key; a
+    /// document gone is named and unpinned by its path.
     /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
     /// </tyr-item>
     #[test]
     fn gone_items_stay_pinned() {
         let (d, mut ws) = brake();
-        pin_(&ws, &["SYS-BRK-1"], None).unwrap();
+        pin_(&ws, &["SYS-BRK-1", "requirements/overview.md"], None).unwrap();
         let i = ws.resolve("SYS-BRK-1").unwrap();
         let id = ws.item(i).id.clone();
         let path = ws.item(i).path.clone();
@@ -516,6 +535,35 @@ mod tests {
         assert!(r.pins[0].gone);
         assert_eq!(r.pins[0].name(), "SYS-BRK-1");
         assert!(!r.pins[0].item.title.is_empty());
+        // The item pinned again under its new id: two pins of one key, told apart by id.
+        pin_(&ws, &["SYS-BRK-1"], None).unwrap();
+        let u = unpin(
+            &ws,
+            &UnpinArgs {
+                items: vec![r.pins[0].item.short_id.clone()],
+                all: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(u.unpinned, ["SYS-BRK-1"]);
+        assert!(!u.list.pins.iter().any(|p| p.gone));
+        // A document gone is named by its whole path, and unpinned by it.
+        let overview = d.path().join("brake/requirements/overview.md");
+        std::fs::rename(&overview, overview.with_extension("txt")).unwrap();
+        ws = Workspace::open(&d.path().join("brake"), Access::ReadOnly).unwrap();
+        let r = pins(&ws, &PinsArgs {}).unwrap();
+        let doc = r.pins.iter().find(|p| p.doc).unwrap();
+        assert!(doc.gone);
+        assert_eq!(doc.name(), "requirements/overview.md");
+        let u = unpin(
+            &ws,
+            &UnpinArgs {
+                items: vec!["requirements/overview.md".into()],
+                all: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(u.unpinned, ["requirements/overview.md"]);
         let u = unpin(
             &ws,
             &UnpinArgs {

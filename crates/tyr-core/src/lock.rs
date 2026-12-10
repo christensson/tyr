@@ -183,7 +183,10 @@ fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         if !dir.exists() {
             if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent).map_err(cannot)?;
+                // Private too, as the XDG base directory specification asks.
+                (std::fs::DirBuilder::new().recursive(true).mode(0o700))
+                    .create(parent)
+                    .map_err(cannot)?;
             }
             match std::fs::DirBuilder::new().mode(0o700).create(dir) {
                 Ok(()) => {}

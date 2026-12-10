@@ -272,7 +272,7 @@ fn update_in<T>(
     }
     let path = dir.join(file_name(root, ""));
     let key = root_key(root);
-    let _lock = lock(&key, &dir)?;
+    let _lock = lock(&key)?;
     let (mut stored, mut note, aside) = match read_file(&path) {
         Ok(Read::Missing) => (Stored::new(root), None, false),
         Ok(Read::Ok(s)) => (s, None, false),
@@ -344,13 +344,11 @@ fn update_in<T>(
 }
 
 /// Take the lock of the pins of the project with key `key`, released when the file
-/// returned is dropped: `pins-KEY.lock` in the runtime directory, or beside the pins
-/// without one. At most [`WAIT`]; then [`ErrorKind::Busy`](crate::ErrorKind::Busy).
-fn lock(key: &str, pins_dir: &Path) -> Result<std::fs::File> {
-    let path = match crate::lock::runtime_dir() {
-        Ok(d) => d.join(format!("pins-{key}.lock")),
-        Err(_) => pins_dir.join(format!("{key}.lock")),
-    };
+/// returned is dropped: `pins-KEY.lock` in the runtime directory. At most [`WAIT`]; then [`ErrorKind::Busy`](crate::ErrorKind::Busy).
+fn lock(key: &str) -> Result<std::fs::File> {
+    // Where every tyr takes it, or not at all: a lock taken elsewhere would exclude no
+    // other writer.
+    let path = crate::lock::runtime_dir()?.join(format!("pins-{key}.lock"));
     let file = crate::lock::open_lock_file(&path)?;
     let start = Instant::now();
     let mut pause = Duration::from_millis(2);

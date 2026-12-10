@@ -40,6 +40,8 @@ pub struct View {
 enum Target {
     Item(ItemRef),
     Doc(String),
+    /// A document of another project, which pins do not hold.
+    Other,
 }
 
 impl App {
@@ -71,7 +73,10 @@ impl App {
     /// else the document open in Document.
     fn pin_target(&self) -> Option<Target> {
         if let Some((k, path)) = self.tree_doc() {
-            return (k == 0).then_some(Target::Doc(path));
+            return Some(match k {
+                0 => Target::Doc(path),
+                _ => Target::Other,
+            });
         }
         if let Some(f) = self.focus {
             return Some(Target::Item(f));
@@ -113,6 +118,10 @@ impl App {
                 let pinned = self.doc_pinned(&path);
                 (path, pinned)
             }
+            Target::Other => {
+                self.status = "the document belongs to another project: pin its items".into();
+                return;
+            }
         };
         self.pin_write(&reference, !pinned, None);
     }
@@ -127,8 +136,10 @@ impl App {
         };
         match r {
             Ok(r) => {
-                self.pins.read = tyr_core::pins::read(&self.ws.project().model.root);
+                // Seen before it is read: a write landing between the two is read now, or
+                // found by the next look.
                 self.pins.watch.seen();
+                self.pins.read = tyr_core::pins::read(&self.ws.project().model.root);
                 let n = self.pins.read.entries.len();
                 let what = match (r.pinned.first(), r.unpinned.first()) {
                     (Some(p), _) if at.is_some() => format!("moved {p}"),
@@ -187,7 +198,7 @@ impl App {
             }
             KeyCode::Char('p') | KeyCode::Delete => {
                 if let Some(p) = pins.get(v.sel) {
-                    self.pin_write(&unpin_reference(p), false, None);
+                    self.pin_write(&pin_reference(p), false, None);
                     if self.pins.read.entries.is_empty() {
                         return Action::None;
                     }
@@ -274,21 +285,13 @@ impl App {
     }
 }
 
-/// What names a pin to `tyr pin`: an item by its id (`PROJECT:ID` in another project), a
+/// What names a pin to `tyr pin` and `tyr unpin`: an item by its id (`PROJECT:ID` in another project), a
 /// document by its path.
 fn pin_reference(p: &Pin) -> String {
     match (&p.item.project, p.doc) {
         (_, true) => p.item.file.clone(),
         (Some(project), false) => format!("{project}:{}", p.item.id),
         (None, false) => p.item.id.clone(),
-    }
-}
-
-/// What names a pin to `tyr unpin`: as for `pin`, and one no longer here by its whole id.
-fn unpin_reference(p: &Pin) -> String {
-    match p.gone || p.unavailable {
-        true if !p.doc => p.item.id.clone(),
-        _ => pin_reference(p),
     }
 }
 
