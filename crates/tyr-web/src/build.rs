@@ -193,7 +193,8 @@ pub fn refer_form(
     headings: Vec<String>,
     close: impl Fn() + Send + Sync + 'static,
 ) -> AnyView {
-    // One form for every caller: a closure type of its own would copy it.
+    // One form for every caller: a closure type of its own would copy it. Run with
+    // `try_run`: a write's answer may come after the form is gone.
     let close = Callback::new(move |()| close());
     refer_form_built(from, place, expected, start, headings, close)
 }
@@ -314,7 +315,7 @@ fn refer_form_built(
             if let Ok(a) = args.get_untracked() {
                 let done = match kind.get_untracked() { Kind::Reference => "Reference written", Kind::List => "List written", Kind::Table => "Table written" };
                 busy.set(true);
-                write("ref", a, done, move |r| { busy.try_set(false); if r.is_ok() { close.run(()) } });
+                write("ref", a, done, move |r| { busy.try_set(false); if r.is_ok() { close.try_run(()); } });
             }
         }>
             <h4>{place}</h4>
@@ -376,7 +377,7 @@ fn refer_form_built(
             <p class="cmd small"><code>{move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() }}</code></p>
             <div class="form-actions">
                 <button type="submit" class="primary" prop:disabled=move || busy.get() || args.with(Result::is_err) aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Write"</button>
-                <button type="button" on:click=move |_| close.run(())>"Cancel"</button>
+                <button type="button" on:click=move |_| { close.try_run(()); }>"Cancel"</button>
             </div>
         </form>
     }

@@ -157,7 +157,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Web: a component called from several places with different closures (`close`, `on_save`)
   takes a `Callback`, or wraps the closure in one and calls a non-generic body
   (`edit::text_editor_read`, `build::refer_form`): each closure type copies the whole
-  view into the wasm (`text_editor` was 4 copies, 138 KB).
+  view into the wasm (those two: 174 KB). Run it with `try_run` where it may come after
+  its owner is gone (a write's answer): `run` panics then.
 - Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
   first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
   grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item

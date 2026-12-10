@@ -227,8 +227,9 @@ pub fn words_rank(
         .then_some(1)
 }
 
-/// Whether `source` is a query by CEL's grammar, as [`Query::compile`] decides it (but
-/// for `[,]` and `{,}`, which only this refuses), without the interpreter: the web UI checks what is typed in the search box with it,
+/// Whether `source` is a query by CEL's grammar, as [`Query::compile`] decides it,
+/// without the interpreter (but for `[,]` and `{,}`, which only this refuses, and nesting
+/// deeper than about 96 levels, which only `Query::compile` refuses): the web UI checks what is typed in the search box with it,
 /// which keeps `Env::stdlib` (its functions) and the ANTLR parser out of the browser's
 /// wasm, 436 KB of 3.7 MB. The server runs the query with [`Query::compile`].
 ///
@@ -1738,16 +1739,31 @@ mod tests {
             let examples = help.into_iter().find(|s| s.title == "Examples").unwrap();
             queries.extend(examples.lines.into_iter().map(|(q, _)| q));
         }
-        // The one known difference: an empty list or map written with a comma, which
-        // ANTLR's grammar allows and the Pratt parser refuses. Listed, so that a cel
-        // release that changes it shows here too.
-        let known = ["[,]", "{,}"];
-        for q in known {
-            assert!(
-                Query::compile(q).is_ok() && check_syntax(q).is_err(),
-                "{q:?}"
-            );
-        }
+        // The known differences: an empty list or map written with a comma, which
+        // ANTLR's grammar allows and the Pratt parser refuses, and nesting deeper than
+        // ANTLR's limit (about 96), which only the Pratt parser accepts. Listed, so that
+        // a cel release that changes them shows here too.
+        // ANTLR's recursion on deep nesting needs more stack than a test thread has in
+        // a debug build.
+        let deep = |d: usize| format!("{}a{}", "(".repeat(d), ")".repeat(d));
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                let known = [
+                    ("[,]".to_string(), true),
+                    ("{,}".to_string(), true),
+                    (deep(100), false),
+                ];
+                for (q, compiles) in &known {
+                    assert_eq!(Query::compile(q).is_ok(), *compiles, "{q:?}");
+                    assert_eq!(check_syntax(q).is_ok(), !compiles, "{q:?}");
+                }
+                let q = deep(90);
+                assert!(Query::compile(&q).is_ok() && check_syntax(&q).is_ok());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
         let differ: Vec<String> = queries
             .iter()
             .filter(|q| check_syntax(q).is_ok() != Query::compile(q).is_ok())

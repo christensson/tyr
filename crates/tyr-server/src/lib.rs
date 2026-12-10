@@ -700,10 +700,10 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
             let mut it = part.split(';');
             let coding = it.next().unwrap_or("").trim().to_ascii_lowercase();
             let refused = it.any(|p| {
-                p.trim()
-                    .strip_prefix("q=")
-                    .and_then(|q| q.trim().parse::<f32>().ok())
-                    .is_some_and(|q| q <= 0.0)
+                p.split_once('=').is_some_and(|(k, q)| {
+                    k.trim().eq_ignore_ascii_case("q")
+                        && q.trim().parse::<f32>().is_ok_and(|q| q <= 0.0)
+                })
             });
             match coding.as_str() {
                 "gzip" | "x-gzip" => gzip = Some(!refused),

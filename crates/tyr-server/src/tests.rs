@@ -988,6 +988,7 @@ async fn assets_are_compressed() {
     assert!(accepts("br;q=1.0, GZIP;q=0.5"));
     assert!(accepts("*"));
     assert!(!accepts("gzip;q=0, *"));
+    assert!(!accepts("gzip; Q = 0.0"));
     assert!(!accepts("br, identity"));
     assert!(!accepts_gzip(&HeaderMap::new()));
     if !has_web() {
@@ -995,7 +996,13 @@ async fn assets_are_compressed() {
     }
     let (_d, root) = example();
     let (port, ..) = serve(&root).await;
-    for path in ["/tyr.css", "/tyr-web_bg.wasm", "/index.html"] {
+    // An address of the app's own (the page, as index.html) too.
+    for path in [
+        "/tyr.css",
+        "/tyr-web_bg.wasm",
+        "/index.html",
+        "/p/x/search?q=a",
+    ] {
         let zipped = blocking(move || {
             http(
                 port,
@@ -1041,6 +1048,18 @@ async fn assets_are_compressed() {
         let again =
             blocking(move || http(port, "GET", path, &[("If-None-Match", &ptag)], "")).await;
         assert_eq!(again.status, 304, "{path}: {}", again.head);
+    }
+    // HEAD says the length of what GET would send, in either form.
+    for (enc, gz) in [("gzip", true), ("identity", false)] {
+        let head =
+            blocking(move || http(port, "HEAD", "/tyr.css", &[("Accept-Encoding", enc)], "")).await;
+        let get =
+            blocking(move || http(port, "GET", "/tyr.css", &[("Accept-Encoding", enc)], "")).await;
+        let h = head.head.to_lowercase();
+        assert!(head.bytes.is_empty(), "{h}");
+        assert_eq!(h.contains("content-encoding: gzip"), gz, "{h}");
+        let length = format!("content-length: {}", get.bytes.len());
+        assert!(h.contains(&length), "{h} / {length}");
     }
     let font = blocking(move || {
         http(

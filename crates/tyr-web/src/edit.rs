@@ -1074,7 +1074,8 @@ pub fn text_editor_read(
         },
     );
     let ready = Memo::new(move |_| start.with(Option::is_some));
-    // One editor for every caller: a closure type of its own would copy it (65 KB each).
+    // One editor for every caller: a closure type of its own would copy it. Run with
+    // `try_run`: a save's answer may come after the editor is gone.
     let close = Callback::new(move |()| close());
     (move || match ready.get() {
         true => start
@@ -1270,7 +1271,8 @@ pub fn text_editor(
                             |_| {},
                         );
                     }
-                    close.run(());
+                    // The editor may be gone by now (the user moved on): try.
+                    close.try_run(());
                 }
                 Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
                 Err(e) => saved_err.set(Some(e.message)),
@@ -1391,7 +1393,7 @@ pub fn text_editor(
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
                     title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                <button on:click=move |_| { drop_draft(&project, &id); close.run(()); }>"Cancel"</button>
+                <button on:click=move |_| { drop_draft(&project, &id); close.try_run(()); }>"Cancel"</button>
                 <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
             </div>
         </div>
