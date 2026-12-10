@@ -17,12 +17,13 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   where a browser allows. Skill `tyr-ux`.
 - Agents point, people decide (0023): `tyr point` / `tyr_point` sends a message and places
   to the open UIs and returns at once; nothing moves without the user, the agent asks
-  `--status` later. The kinds of places are one list in `api/point.rs`.
+  `--status` later. The kinds of places are one list in `api/point.rs`. The user's pins
+  likewise: MCP reads them (`tyr_pins`) and never changes them (ADR 0032).
 - Typed errors with a kind; hints give the exact `tyr …` command in backticks (0002).
 - Sync core with snapshots (0005). MCP on stdio keeps no state: a fresh `Workspace` per
   call; over HTTP its tools run in the server's hub (`Hub::run_then`, ADR 0020). The
-  TUI looks at the known files after 2 s idle and walks every 15 s (`disk::DiskState`,
-  ADR 0030), no watcher;
+  TUI looks at the known files after 2 s idle and walks every `watch.walk_every` (15 s;
+  `disk::DiskState`, ADR 0030), no watcher;
   `tyr tui --mcp` takes the server's events instead.
 - Version control is optional (`vcs: git|none`); only through `tyr_core::vcs` (0007).
 - Features are opt-in per project and absent when off, e.g. `review: true` (0006).
@@ -40,8 +41,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `starter.rs` `init`'s model; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
-  `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock, runtime dir; ADR
-  0022), `markdown.rs` (the Markdown rules the core shares),
+  `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
+  names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
+  `api/pins.rs` (the user's pins, in the state dir, one list for a project and its
+  externals; ADR 0032), `alloc_count.rs` (tests count a scan's allocations), `markdown.rs` (the Markdown rules the core shares),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
   ADR 0024; `scan::Parsed`: a file's parse kept for a rescan, ADR 0030), `disk.rs` (what a long-running front end watches: the known files
   looked at often, the tree walked rarely, on several threads; racy stamps read again
@@ -59,7 +62,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
-  `auth.rs`, `watch.rs` (notify, a 2 s look, a 15 s walk), `point.rs` (point requests: kept in memory,
+  `auth.rs`, `watch.rs` (notify, a 2 s look, a walk every `watch.walk_every`), `gz.rs` (the
+  assets gzipped), `point.rs` (point requests: kept in memory,
   checked, aged; ADR 0023), `tests.rs` (all its tests); `build.rs` embeds the assets.
   Wire types in `tyr-core/src/api/wire.rs`, the place kinds in `api/point.rs`.
 - `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs` (store,
@@ -71,15 +75,16 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs` (the
   bar giving way by measure), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text
   editor; a list is nested `rich::Item`s, an edited paragraph keeps its line breaks),
-  `md.rs` (escaping Markdown renderer), `static/` (page, CSS); `DESIGN.md` holds the tokens,
+  `md.rs` (escaping Markdown renderer, through a `Sink`), `rdiff.rs` (a diff's text as rich
+  text, `v`), `pins.rs` (the Pinned section, `p`), `static/` (page, CSS); `DESIGN.md` holds the tokens,
   layout and behaviour. The item pane shows the focused item (the address's);
   choosing a list row about an item focuses it (`views::row_for`, DESIGN.md). Its native
-  tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
+  tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`).
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
-  most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`: changes told apart at each rescan, the list), one file per view: tree,
+  most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`: changes told apart at each rescan, the list), `pins.rs` (`p` pin, `'` go to), one file per view: tree,
   document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
   diff; `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal,
   `mddiff.rs` `worddiff.rs` the Log's diffs).
@@ -125,8 +130,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   why, not how.
 
 ## Pitfalls
-- Every subcommand has its own `#[derive(Args)]` struct: inline flags overflow Windows'
-  1 MB stack (a test guards it).
+- Every subcommand has its own `#[derive(Args)]` struct, and global flags live in
+  `GlobalArgs`: inline flags overflow Windows' 1 MB stack (`command_line_fits_a_small_stack`).
 - Test paths come from `example()`, `top()` or `common::real_path`, never a raw tempdir
   (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
 - Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
@@ -195,11 +200,15 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   placeholder anyway (`verify --full`'s pinned clippy sets it); with `TYR_REQUIRE_WEB=1`
   too the build is refused. Code under `#[cfg(windows)]`/`unix`/`target_os` is linted
   for Windows and macOS only by `verify --full` (`target/cross`).
-- Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
-  `write_lock`); `TYR_RUNTIME_DIR` moves lock, registry and token files; `.cargo/config.toml` sets it to
-  `target/tyr-runtime` for tests and `cargo run`. A long-running front end calls
-  `Operation::run_from` with its disk state; after a write,
-  `Workspace::refresh_after_write` reads what `edit::write_atomic` and `edit::remove_file` wrote (no other writer).
+- Every project write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the
+  TUI's `write_lock`); `pin`/`unpin` are personal (`Operation::personal`) and take none.
+  `TYR_RUNTIME_DIR` moves lock, registry and token files, `TYR_STATE_DIR` the pins;
+  `.cargo/config.toml` sets them to `target/tyr-runtime` and `target/tyr-state` for tests
+  and `cargo run`. A long-running front end calls `Operation::run_from` with its disk
+  state; after a write, `Workspace::refresh_after_write` reads what `edit::write_atomic`
+  and `edit::remove_file` wrote (no other writer). A write runs under
+  `ws.offer_parses()`, so its edit takes the scan's parse (`scan::Keep`); a one-shot CLI
+  exits through `Workspace::leaking`.
 - CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
 
 ## Skills
