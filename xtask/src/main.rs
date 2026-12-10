@@ -14,8 +14,10 @@
 //! larger file: what `verify --web` uses), and `--dev` a debug build.
 //!
 //! Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` of the version in
-//! `crates/tyr-web/Cargo.lock` (`cargo install wasm-bindgen-cli --version V`). `wasm-opt`
-//! (binaryen) is used when found.
+//! `crates/tyr-web/Cargo.lock` (`cargo install wasm-bindgen-cli --version V`). The release
+//! build also runs `wasm-opt` (binaryen) of the version CI pins: without it the build
+//! still succeeds, says so, and its wasm is 8 % larger than the one CI checks against the
+//! size budget, which `verify --web --full` therefore refuses to check.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -233,22 +235,74 @@ fn web(profile: WebProfile) -> Result<(), String> {
     let bg = out.join("tyr-web_bg.wasm");
     // Not for the quick build: it is for trying the app, and wasm-opt's seconds would
     // be most of its time.
-    if profile == WebProfile::Release && Command::new("wasm-opt").arg("--version").output().is_ok()
-    {
-        run(Command::new("wasm-opt")
-            .args([
-                "-Oz",
-                "--enable-bulk-memory",
-                "--enable-nontrapping-float-to-int",
-                "-o",
-            ])
-            .arg(&bg)
-            .arg(&bg))?;
+    if profile == WebProfile::Release {
+        if wasm_opt_version().is_some() {
+            run(Command::new("wasm-opt")
+                .args([
+                    "-Oz",
+                    "--enable-bulk-memory",
+                    "--enable-nontrapping-float-to-int",
+                    "-o",
+                ])
+                .arg(&bg)
+                .arg(&bg))?;
+        } else {
+            println!(
+                "note: wasm-opt not found, the wasm is not optimised (8 % larger than CI's): {}",
+                wasm_opt_hint(&root)
+            );
+        }
     }
     copy_dir(&web.join("static"), &out)?;
-    let size = std::fs::metadata(&bg).map(|m| m.len()).unwrap_or(0);
-    println!("built {} ({} kB wasm)", out.display(), size / 1024);
+    let wasm = std::fs::read(&bg).unwrap_or_default();
+    println!(
+        "built {} ({} kB wasm, {} kB gzip)",
+        out.display(),
+        wasm.len() / 1024,
+        gzip_size(&wasm) / 1024
+    );
     Ok(())
+}
+
+/// The version of the `wasm-opt` on PATH (`123` of `wasm-opt version 123 (version_123)`),
+/// `None` when there is none.
+pub(crate) fn wasm_opt_version() -> Option<String> {
+    let o = Command::new("wasm-opt").arg("--version").output().ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    let out = String::from_utf8_lossy(&o.stdout);
+    let mut words = out.split_whitespace();
+    words.find(|w| *w == "version");
+    Some(words.next().unwrap_or("unknown").to_string())
+}
+
+/// The binaryen version CI installs: the `v=` of its workflow's binaryen step.
+pub(crate) fn binaryen_pin(root: &Path) -> Option<String> {
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).ok()?;
+    let step = &ci[ci.find("binaryen")?..];
+    step.lines()
+        .find_map(|l| l.trim().strip_prefix("v="))
+        .map(str::to_string)
+}
+
+/// How to install the wasm-opt CI uses.
+pub(crate) fn wasm_opt_hint(root: &Path) -> String {
+    match binaryen_pin(root) {
+        Some(v) => format!(
+            "install binaryen {v} as CI does: `binaryen-version_{v}-<arch>-<os>.tar.gz` of \
+             https://github.com/WebAssembly/binaryen/releases/tag/version_{v}, its `bin/` on PATH"
+        ),
+        None => "install binaryen (wasm-opt) of the version .github/workflows/ci.yml pins, \
+                 its `bin/` on PATH"
+            .into(),
+    }
+}
+
+/// The size of `bytes` gzipped at level 9, as a browser downloads them: the deflate
+/// stream and gzip's 18 bytes of header and trailer.
+pub(crate) fn gzip_size(bytes: &[u8]) -> usize {
+    miniz_oxide::deflate::compress_to_vec(bytes, 9).len() + 18
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {

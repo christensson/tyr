@@ -76,7 +76,8 @@ jobs:
         run: |
           v=$(grep -A1 'name = "wasm-bindgen"' crates/tyr-web/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
           cargo install wasm-bindgen-cli --version "$v" --locked
-      # wasm-opt -Oz, which `cargo xtask web` runs when it finds it: 8 % smaller.
+      # wasm-opt -Oz, which `cargo xtask web` runs for the release build: 8 % smaller.
+      # `cargo xtask verify --web --full` reads the version from `v=` below.
       - name: binaryen (wasm-opt), pinned
         run: |
           v=123
@@ -87,11 +88,12 @@ jobs:
           echo "$RUNNER_TEMP/binaryen-version_$v/bin" >> "$GITHUB_PATH"
       - name: Build the browser app
         run: cargo xtask web
-      - name: Size budget (wasm, 4.25 MB)
+      - name: Size budget (wasm, 4 MB)
         run: |
           size=$(stat -c %s crates/tyr-server/assets/tyr-web_bg.wasm)
-          echo "tyr-web_bg.wasm: $size bytes"
-          test "$size" -lt 4250000
+          gz=$(gzip -9 -c crates/tyr-server/assets/tyr-web_bg.wasm | wc -c)
+          echo "tyr-web_bg.wasm: $size bytes, gzip $gz"
+          test "$size" -lt 4000000
       - name: The app's native tests
         run: cargo test --manifest-path crates/tyr-web/Cargo.toml --locked
       - name: tyr with the app built in

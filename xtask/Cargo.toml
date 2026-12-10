@@ -11,3 +11,9 @@ publish = false
 [workspace]
 
 [dependencies]
+# The wasm's size compressed (gzip, level 9), as a browser downloads it.
+miniz_oxide = "0.9.1"
+
+# Compressing the 4 MB wasm unoptimised takes seconds.
+[profile.dev.package.miniz_oxide]
+opt-level = 3

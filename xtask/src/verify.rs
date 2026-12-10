@@ -11,8 +11,9 @@
 //!   change), with `--full` the release build.
 //!
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
-//! the wasm's size (the 4.25 MB budget checked on the release build, with `--full`; the
-//! quick build's size only shown) and tyr rebuilt with the app; `tyr check --strict` and
+//! the wasm's size, raw and gzipped (the budget checked on the release build, with
+//! `--full`, which needs CI's wasm-opt; the quick build's sizes only shown) and tyr
+//! rebuilt with the app; `tyr check --strict` and
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server`. `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
@@ -32,7 +33,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::WebProfile;
+use crate::{WebProfile, binaryen_pin, gzip_size, wasm_opt_hint, wasm_opt_version};
 
 /// How the browser app is built: the release build with `--full` (what ships, and what
 /// the size budget is for), else the quick one.
@@ -46,8 +47,8 @@ fn web_profile(full: bool) -> WebProfile {
 
 /// The lines of a failing step's output shown.
 const TAIL: usize = 60;
-/// CI's budget for the browser app's wasm, in bytes.
-const WASM_BUDGET: u64 = 4_250_000;
+/// CI's budget for the browser app's wasm, in bytes, after wasm-opt.
+const WASM_BUDGET: u64 = 4_000_000;
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -126,7 +127,8 @@ pub fn usage() -> &'static str {
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
      clippy with CI's pinned Rust when installed; with --web the app's release\n            \
-     build and its 4.25 MB size budget instead of the quick build\n  \
+     build and its 4 MB size budget (it needs CI's wasm-opt) instead of the\n            \
+     quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -473,18 +475,29 @@ impl Env {
         let bg = self.root.join("crates/tyr-server/assets/tyr-web_bg.wasm");
         let mut build = self.cargo(&self.root, &["build", "--locked"]);
         build.env("TYR_REQUIRE_WEB", "1");
+        let root = self.root.clone();
         vec![
             Env::step("xtask web", web),
             Env::check("wasm size", move || {
-                let size = std::fs::metadata(&bg)
-                    .map_err(|e| format!("{}: {e}", bg.display()))?
-                    .len();
+                let wasm = std::fs::read(&bg).map_err(|e| format!("{}: {e}", bg.display()))?;
+                let size = wasm.len() as u64;
+                let sizes = format!("tyr-web_bg.wasm: {size} bytes, gzip {}", gzip_size(&wasm));
                 if !full {
                     return Ok(format!(
-                        "tyr-web_bg.wasm: {size} bytes (quick build; the 4.25 MB budget is checked with --web --full)"
+                        "{sizes} (quick build; the budget is checked with --web --full)"
                     ));
                 }
-                let line = format!("tyr-web_bg.wasm: {size} bytes, budget {WASM_BUDGET}");
+                // The budget is for CI's build: without wasm-opt the file is 8 % larger.
+                let Some(have) = wasm_opt_version() else {
+                    return Err(format!(
+                        "{sizes}, not checked: without wasm-opt the wasm is not CI's; {}",
+                        wasm_opt_hint(&root)
+                    ));
+                };
+                let mut line = format!("{sizes}, budget {WASM_BUDGET}");
+                if let Some(pin) = binaryen_pin(&root).filter(|pin| *pin != have) {
+                    line.push_str(&format!(" (wasm-opt {have}, CI's is {pin})"));
+                }
                 if size < WASM_BUDGET {
                     Ok(line)
                 } else {

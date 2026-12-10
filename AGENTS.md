@@ -103,10 +103,11 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
 - Done: `cargo xtask verify` passes (fmt; clippy `-D warnings` and test, with default
   features and, in parallel in `target/slim`, without; `check --strict`; coverage 100 %);
-  `--web` adds the web app (its quick build, size shown), `--full` CI's feature matrix,
-  wasm32 core, dependency rule and clippy on CI's pinned Rust (when installed:
-  `rustup toolchain install 1.93.1 -c clippy`), and with `--web` the app's release build
-  and its 4.25 MB budget: `--web --full` before merging a web change.
+  `--web` adds the web app (its quick build, sizes raw and gzip shown), `--full` CI's
+  feature matrix, wasm32 core, dependency rule and clippy on CI's pinned Rust (when
+  installed: `rustup toolchain install 1.93.1 -c clippy`), and with `--web` the app's
+  release build and its 4 MB budget, which needs CI's wasm-opt (Pitfalls):
+  `--web --full` before merging a web change.
   It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
   when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
   cores ÷ agents. A front-end change also gets a
@@ -160,6 +161,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Splitting one file's changes over two commits: stage an intermediate version with
   `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
+- The wasm budget is for CI's build, after `wasm-opt -Oz` of binaryen 123 (ci.yml's
+  `v=`): without it the file is 8 % larger, `cargo xtask web` says so and
+  `verify --web --full`'s size step fails. Install it as CI does: download
+  `binaryen-version_123-x86_64-linux.tar.gz` (or your platform's) from
+  github.com/WebAssembly/binaryen/releases/tag/version_123, check it against the
+  release's `.sha256`, unpack it and put its `bin/` on PATH.
 - Web: `cargo xtask web` builds `crates/tyr-web` (wasm32 target + `wasm-bindgen-cli` of the
   version in its `Cargo.lock`) into `crates/tyr-server/assets/` (git-ignored), embedded by
   `tyr-server`'s build.rs; rebuild tyr after it. That is the release build (about 90 s
