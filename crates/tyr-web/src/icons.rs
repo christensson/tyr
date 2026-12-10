@@ -80,6 +80,7 @@ pub enum Icon {
     Ellipsis,
     Pin,
     Unpin,
+    Crosshair,
     Loading,
 }
 
@@ -156,6 +157,7 @@ impl Icon {
         Icon::Ellipsis,
         Icon::Pin,
         Icon::Unpin,
+        Icon::Crosshair,
         Icon::Loading,
     ];
 
@@ -314,6 +316,10 @@ impl Icon {
             // pin-off
             Icon::Unpin => {
                 r#"<path d="M12 17v5"/> <path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/> <path d="m2 2 20 20"/> <path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>"#
+            }
+            // crosshair: trace from here (the navigator's Current)
+            Icon::Crosshair => {
+                r#"<circle cx="12" cy="12" r="10"/> <line x1="22" x2="18" y1="12" y2="12"/> <line x1="6" x2="2" y1="12" y2="12"/> <line x1="12" x2="12" y1="6" y2="2"/> <line x1="12" x2="12" y1="22" y2="18"/>"#
             }
             // loader-circle: turned by the CSS (`.spin`)
             Icon::Loading => r#"<path d="M21 12a9 9 0 1 1-6.219-8.56"/>"#,

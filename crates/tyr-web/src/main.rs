@@ -5,6 +5,7 @@
 mod api;
 mod build;
 mod builder;
+mod current;
 mod edit;
 mod find;
 mod icons;

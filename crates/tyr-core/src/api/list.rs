@@ -1327,7 +1327,7 @@ pub struct TraceArgs {
     pub obsolete: bool,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TraceNode {
     pub link: String,
     /// True if the link is written on the parent node (parent → child).
@@ -1336,7 +1336,7 @@ pub struct TraceNode {
     pub item: Option<ItemSummary>,
     /// The link leads nowhere: its target is missing, or in a project that is not
     /// available. The node has no children.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing: bool,
     /// Target id as written, for a broken link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1345,21 +1345,21 @@ pub struct TraceNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// The item already appears on the path to this node; its links are not followed again.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cycle: bool,
     /// `suspect` or `unreviewed`, for a link of a reviewed type that needs review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<TraceNode>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TraceResult {
     pub item: ItemSummary,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream: Option<Vec<TraceNode>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub downstream: Option<Vec<TraceNode>>,
 }
 

@@ -233,6 +233,9 @@ pub struct Panes {
     pub review_list_share: RwSignal<i32>,
     /// The most of the navigator's height (percent) the pinned items take over the tree.
     pub pins_share: RwSignal<i32>,
+    /// The share of the navigator's height (percent) the focused item's trace takes over
+    /// the tree.
+    pub current_share: RwSignal<i32>,
 }
 
 /// Review's item card: where its share is saved, the default, the least and the most.
@@ -253,6 +256,10 @@ pub const REVIEW_LIST_SHARE: (&str, i32, i32, i32) = ("tyr-w-review", 40, 20, 70
 /// The pinned items over the tree: the most of the navigator's height they take (they
 /// fit their rows up to it).
 pub const PINS_SHARE: (&str, i32, i32, i32) = ("tyr-h-pins", 30, 10, 70);
+
+/// The focused item's trace (Current) over the tree: the share of the navigator's height
+/// it takes while unfolded, whatever its rows, so that the tree under it stays put.
+pub const CURRENT_SHARE: (&str, i32, i32, i32) = ("tyr-h-current", 30, 10, 60);
 
 /// The least width (px) of a list beside its diff, as the CSS's `minmax(300px, …)`.
 pub const LIST_LEAST: i32 = 300;
@@ -285,6 +292,8 @@ pub enum Share {
     ReviewList,
     /// The pinned items over the tree, in the navigator.
     Pins,
+    /// The focused item's trace over the tree, in the navigator.
+    Current,
 }
 
 impl Share {
@@ -296,6 +305,7 @@ impl Share {
             Share::Impact => IMPACT_SHARE,
             Share::ReviewList => REVIEW_LIST_SHARE,
             Share::Pins => PINS_SHARE,
+            Share::Current => CURRENT_SHARE,
         }
     }
 
@@ -307,6 +317,7 @@ impl Share {
             Share::Impact => store().panes.impact_share,
             Share::ReviewList => store().panes.review_list_share,
             Share::Pins => store().panes.pins_share,
+            Share::Current => store().panes.current_share,
         }
     }
 
@@ -355,6 +366,7 @@ impl Share {
             Share::Impact => ("Resize the changes and the diff", "impact-list"),
             Share::ReviewList => ("Resize the links and the cards", "review-list"),
             Share::Pins => ("Resize the pinned items and the tree", "pins"),
+            Share::Current => ("Resize the current trace and the tree", "current"),
         }
     }
 }
@@ -418,6 +430,7 @@ impl Panes {
             impact_share: RwSignal::new(share_of(Share::Impact)),
             review_list_share: RwSignal::new(share_of(Share::ReviewList)),
             pins_share: RwSignal::new(share_of(Share::Pins)),
+            current_share: RwSignal::new(share_of(Share::Current)),
         }
     }
 }

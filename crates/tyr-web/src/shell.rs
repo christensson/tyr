@@ -480,6 +480,8 @@ fn keys() {
             }
             "?" => s.help.update(|h| *h = !*h),
             "p" => crate::pins::toggle_focused(),
+            // Current: trace from the focused item.
+            "." => crate::current::trace_here(),
             // Go to a pinned item: the palette offers only them.
             "'" => {
                 e.prevent_default();
@@ -615,8 +617,9 @@ pub fn focus_in_place(name: &str) {
 }
 
 /// Scroll the focused rows into view after the next render. Not the navigator's: the tree
-/// scrolls itself to its row (`Navigator`), and a pinned row is scrolled to inside its
-/// list alone, at once, so that nothing around them moves.
+/// scrolls itself to its row (`Navigator`), Current to its item (`current.rs`), and a
+/// pinned row is scrolled to inside its list alone, at once, so that nothing around them
+/// moves.
 pub fn scroll_to_focus() {
     if CLICKED.with(|c| c.replace(false)) {
         return;
@@ -632,7 +635,8 @@ pub fn scroll_to_focus() {
                 else {
                     continue;
                 };
-                if el.closest(".tree").ok().flatten().is_some() {
+                // The tree and Current keep their own rows in view.
+                if el.closest(".tree, .cur-list").ok().flatten().is_some() {
                     continue;
                 }
                 if let Some(pins) = el.closest(".pins-list").ok().flatten() {
@@ -1141,12 +1145,23 @@ fn Navigator() -> impl IntoView {
     view! {
         <aside class="nav" id="nav" aria-label="Items" class:closed=move || !crate::panes::is_open(Pane::Nav)
             class:drawer=move || crate::panes::is_drawer(Pane::Nav)
-            style=move || format!("--pins-share: {}%", s.panes.pins_share.get())>
+            style=move || format!("--pins-share: {}%; --current-share: {}%", s.panes.pins_share.get(), s.panes.current_share.get())>
             {crate::panes::rail(Pane::Nav)}
             {crate::pins::rail_count()}
             // The pane's head: its name and close, at its top as the inspector's.
             <div class="nav-head-row">
                 <span class="nav-name">"Tree"</span>
+                {crate::panes::close_button(Pane::Nav)}
+            </div>
+            <crate::pins::PinnedSection/>
+            <crate::current::CurrentSection/>
+            // The tree's own head: its layout and the buttons that act on it alone.
+            <div class="nav-head">
+                <div class="nav-top">
+                <div class="seg" role="group" aria-label="Tree layout">
+                    <button class:active=move || !s.nav_files.get() aria-pressed=move || (!s.nav_files.get()).to_string() title="The tree by trace" on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>{icon(Icon::Trace)}<span class="seg-label">"By trace"</span></button>
+                    <button class:active=move || s.nav_files.get() aria-pressed=move || s.nav_files.get().to_string() title="The tree by files" on:click=move |_| { s.nav_files.set(true); crate::state::save("tyr-nav", "files"); }>{icon(Icon::Files)}<span class="seg-label">"By files"</span></button>
+                </div>
                 <span class="nav-tools">
                     <button class="icon sm" title="Unfold the whole tree" aria-label="Unfold the whole tree"
                         on:click=move |_| fold_tree(folds, false)>{icon(Icon::UnfoldAll)}</button>
@@ -1158,15 +1173,6 @@ fn Navigator() -> impl IntoView {
                         aria-label="Show obsolete items"
                         on:click=move |_| s.show_obsolete.update(|o| *o = !*o)>{icon(Icon::Archive)}</button>
                 </span>
-                {crate::panes::close_button(Pane::Nav)}
-            </div>
-            <crate::pins::PinnedSection/>
-            <div class="nav-head">
-                <div class="nav-top">
-                <div class="seg" role="group" aria-label="Tree layout">
-                    <button class:active=move || !s.nav_files.get() aria-pressed=move || (!s.nav_files.get()).to_string() on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>{icon(Icon::Trace)}"By trace"</button>
-                    <button class:active=move || s.nav_files.get() aria-pressed=move || s.nav_files.get().to_string() on:click=move |_| { s.nav_files.set(true); crate::state::save("tyr-nav", "files"); }>{icon(Icon::Files)}"By files"</button>
-                </div>
                 </div>
                 <label class="field-icon">
                     {icon(Icon::Filter)}
@@ -1749,7 +1755,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 24] = [
+    const COMMANDS: [(&str, &str); 26] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -1768,6 +1774,11 @@ fn Palette() -> impl IntoView {
         ("files", "Tree by files (else by trace)"),
         ("unfold", "Unfold the whole tree"),
         ("fold", "Fold the tree around the focused item"),
+        ("current", "Fold or unfold the current trace"),
+        (
+            "trace-here",
+            "Trace from here: the focused item's trace in Current (.)",
+        ),
         (
             "activity",
             "Activity: changes by you, agents and on disk (A)",
@@ -1836,6 +1847,8 @@ fn Palette() -> impl IntoView {
                 "files" => s.nav_files.update(|f| *f = !*f),
                 "unfold" => fold_whole_tree(false),
                 "fold" => fold_whole_tree(true),
+                "current" => crate::current::toggle_open(),
+                "trace-here" => crate::current::trace_here(),
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
                 "pin" => crate::pins::toggle_focused(),
@@ -1960,6 +1973,14 @@ pub const KEYS: &[(&str, &str)] = &[
         "pin the focused item (in Document without one, the document), or unpin it: your pinned items, above the tree",
     ),
     ("'", "go to a pinned item"),
+    (
+        ".",
+        "trace from the focused item: Current, above the tree, shows its trace (it follows the focus, but not a row chosen in it)",
+    ),
+    (
+        "Current: ↑ ↓ or j k, Home, End, ← →, Enter, .",
+        "on the trace: the next or previous row, the first or last, fold or unfold (or the row above), focus its item, trace from it",
+    ),
     (
         "Pinned: ↑ ↓ or j k, Home, End, Enter, Delete or p, J K",
         "on a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up",
@@ -2364,13 +2385,14 @@ mod tests {
         let shell = include_str!("shell.rs");
         let f = &shell[shell.find("pub fn scroll_to_focus").unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
-        assert!(f.contains(r#"closest(".tree")"#) && f.contains("continue"));
+        assert!(f.contains(r#"closest(".tree, .cur-list")"#) && f.contains("continue"));
     }
 
     /// <tyr-item id="0c014a2e-0d7c-482e-994e-831906bb899b" type="unittest">
     /// The tree's close button is in the pane's head at its very top, with the pane's
-    /// name and the buttons that fold, unfold and show obsolete items, above the pinned
-    /// items, as the inspector's is at its top.
+    /// name, above the pinned items and Current, as the inspector's is at its top; the
+    /// buttons that fold, unfold and show obsolete items act on the tree alone and sit in
+    /// the tree's own head, beside By trace | By files.
     /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2382,10 +2404,15 @@ mod tests {
         let close = at("{crate::panes::close_button(Pane::Nav)}");
         assert!(at(r#"<div class="nav-head-row">"#) < close);
         assert!(close < at("<crate::pins::PinnedSection/>"));
-        assert!(at("<crate::pins::PinnedSection/>") < at(r#"<div class="nav-top">"#));
+        assert!(at("<crate::pins::PinnedSection/>") < at("<crate::current::CurrentSection/>"));
+        assert!(at("<crate::current::CurrentSection/>") < at(r#"<div class="nav-top">"#));
         assert_eq!(nav.matches("close_button(Pane::Nav)").count(), 1);
-        let head = &nav[at(r#"<div class="nav-head-row">"#)..close];
-        assert!(head.contains("Fold the tree around the focused item"));
+        let head = &nav[at(r#"<div class="nav-head-row">"#)..at("<crate::pins::PinnedSection/>")];
+        assert!(!head.contains("Fold the tree around the focused item"));
+        let tree_head = &nav[at(r#"<div class="nav-top">"#)..at(r#"<label class="field-icon">"#)];
+        assert!(tree_head.contains(r#"aria-label="Tree layout""#));
+        assert!(tree_head.contains("Fold the tree around the focused item"));
+        assert!(tree_head.contains("Show obsolete items"));
         let css = include_str!("../static/tyr.css");
         assert!(css.contains(".nav-head-row { height: 28px; flex: none;"));
     }

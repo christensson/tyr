@@ -1475,6 +1475,8 @@ opening in a new tab; the editors show the text as written.
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |
+| `.` | Trace from the focused item: **Current**, above the tree, shows its trace |
+| ↑ ↓ or `j` `k`, Home, End, ← →, Enter, `.` | On **Current**: the next or previous row, the first or last, fold or unfold (or go to the row above), focus its item, trace from it |
 | ↑ ↓ or `j` `k`, Home, End, Enter, Delete or `p`, `J` `K` | On a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
@@ -1604,6 +1606,19 @@ files every document stays listed, folded. **Problems** and **Changed** above th
 filter it to the items with a problem or changed since you looked, each with how many it
 keeps; the filter box shows the one chosen as a chip (× or **Esc** removes it, typing
 replaces it).
+
+**Current**, between your pinned items and the tree, is the trace of the focused item, as
+`tyr trace` gives it: its upstream items with the roots at the top and each chain down to
+the item, as the tree shows them, then the item, then what is below it, two levels
+unfolded (deeper groups are read when you unfold them; a group of more than 20 shows its
+first 20 and **N more**). Each row names the link to the row it hangs under, and its
+tooltip says the link in words ("SW-1 refines SYS-1"); another project's item is
+PROJECT:KEY and opens in that project. Current follows the focus wherever it moves, except
+to a row chosen in Current itself: the rows stay where they are, so you can walk the trace,
+and the crosshair in its header, `.` or **Trace from here** in the palette traces from the
+item you are on. Its header folds it; unfolded it takes a share of the tree's height, set by
+dragging its lower edge (as the pinned items'), so the tree below does not move as the
+focus does.
 
 Drag the edge of the tree, the item pane or the Document outline to resize it (or focus the edge and press ← →; a double-click resets it), and close or open it with its
 button, `t`, `i` or `o`; a closed pane is a narrow rail that opens it again. The browser

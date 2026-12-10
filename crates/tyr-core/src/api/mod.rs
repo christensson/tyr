@@ -11,6 +11,7 @@ pub mod activity;
 pub mod check;
 pub mod coverage;
 pub mod create;
+pub mod current;
 pub mod delete;
 pub mod delta;
 pub mod diff;

@@ -143,10 +143,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
   outside closes it). Focus moves to the rail when a pane closes, and to its close button
   when it opens.
-- The navigator opens with its head (`.nav-head-row`, 28 px): "Tree", the buttons Unfold
-  all, Fold all and Show obsolete, and its close chevron at the very top, as the
-  inspector's close is at its top right. Under the pins: By trace | By files, the
-  filter, the ready-made filters with their counts, and the tree.
+- The navigator opens with its head (`.nav-head-row`, 28 px): "Tree" and its close chevron
+  at the very top, as the inspector's close is at its top right. Then the pinned items,
+  Current, and the tree's own head (`.nav-head`): By trace | By files with the buttons that
+  act on the tree alone beside it (Unfold all, Fold all, Show obsolete: each section's
+  controls sit with it; under 236 px of width the segment keeps its icons, named in their
+  tooltips), the filter, the ready-made filters with their counts; and the tree.
 - The pinned items (`pins.rs`, ADR 0032) sit under the navigator's head, above By trace |
   By files, the filter and the tree, absent until the first pin: the same list in every
   served project (the opened project's), another project's pin named PROJECT:KEY or
@@ -165,6 +167,23 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   navigator's rail shows a pin and the count at its foot, a button that opens the
   navigator as a drawer. Under 760 px the rows scroll after about five and there is no
   separator.
+- Current (`current.rs`), under the pinned items and above the tree's head: the focused
+  item's trace. A 28 px header as the pins' (a chevron, "Current", the traced item's name in
+  mono; a Lucide `crosshair` button "Trace from SW-7 (.)" while the focus is elsewhere)
+  folds it (kept in `tyr-open-current`). Unfolded, it takes a share of the navigator's
+  height whatever its rows (`height: var(--current-share)`, `Share::Current`: 10–60 %, 30 %
+  at first, `tyr-h-current`), so that the tree under it never moves with the focus; it
+  gives way first in a short navigator (at least 84 px). Rows as the tree's (26 px, placed
+  absolutely, only those in view built): upstream with the roots at depth 0 and each chain
+  down to the item, chains from one root merged (a trie); the item (a `crosshair` before its
+  key, its title in weight 600); downstream from depth 1. Each row but a root and the item
+  shows the link type to the row it hangs under (`ltype`, mono, muted), then the key, the
+  title, "cycle" and the review state where there is one, and the tree's marks (the shown
+  project's items); its tooltip has the title and the links that place it, in words ("SW-1
+  refines SYS-1"). Another project's item is PROJECT:KEY; a broken link's target muted and
+  italic, "missing". Downstream two levels are unfolded, deeper ones folded; a group past
+  the levels read is read when unfolded ("Reading…" under it), a group of more than 20 shows
+  20 and "N more". Under 760 px no separator, the rows scroll after about five.
 - Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
   column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to
   its item, an obsolete row dimmed, a broken reference's row in the error colour; "No
@@ -416,6 +435,21 @@ loader).
   (the Pinned ⋯ menu, the palette) searches `id in [...]` for this project's pins with
   every one chosen, so that they read one under the other. The notice names up to three
   pinned, else how many, and those already pinned.
+- **Current follows the focus from outside, keeps its root for a choice inside.** A focus
+  move from the tree, a link, the palette, Document or a request traces from the new item;
+  a row chosen in Current (click, Enter) focuses its item where the tree's row would (this
+  project's in the perspective, another project's in Browse there) and the section stays
+  as it is (`inside`: the route it goes to is its own). `.`, the header's crosshair and
+  the palette's Trace from here trace from the focused item; `.` on a row, from that row.
+  The list is one tab stop (`aria-activedescendant`, a dashed outline on the keyboard's
+  row): ↑ ↓ (j k), Home, End, ← → fold, unfold or go to the row above, Enter. The trace is
+  read with `trace` (all of upstream, two levels down, both at once), one read at a time,
+  the latest root winning when it ends, so that stepping through the tree sends no pile of
+  reads; kept per root and revision (24 kept), so a step back shows at once. A new root
+  keeps the rows before for 200 ms, then "Reading the trace…"; a revision re-reads and keeps
+  the rows meanwhile, as do groups read below. Folds are the section's own, reset for a new
+  root; nothing scrolls the tree for it, and Current scrolls itself, its item a third down.
+  Folded or with the navigator closed, nothing is read.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
   item gives the focus to the item before it in its file (`Index::beside`), never to an
   address that names nothing; a new item is focused by the key the answer gives.

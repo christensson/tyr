@@ -1,0 +1,710 @@
+//! The navigator's section "Current": the trace of the focused item, as `tyr trace` gives
+//! it, between the pinned items and the tree; its rows are the core's
+//! (`tyr_core::api::current`), as the terminal UI's layout "current" shows them.
+//!
+//! The section follows the focus when it moves from elsewhere (the tree, a link, the
+//! palette, Document, a request); a row chosen inside it focuses its item and leaves the
+//! section as it is, and `.` (or the crosshair in its head) traces from the focused item.
+//! The trace is read with `trace` (all of upstream, two levels of downstream), one read at
+//! a time, the latest asked for winning, and kept per item and revision.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use serde_json::json;
+use tyr_core::api::ItemSummary;
+use tyr_core::api::current::{
+    Build, Built, DOWN_DEPTH, Folds, Kind, Node, Part, Read, nodes, parent, root_row, step,
+};
+use tyr_core::api::list::TraceResult;
+use wasm_bindgen::JsCast;
+
+use crate::icons::{Icon, icon};
+use crate::panes::{Pane, Share};
+use crate::state::{saved, store};
+
+/// The height of a row in pixels (`.cur-list .row` in tyr.css), and the rows built beyond
+/// those in view on either side.
+const ROW_H: usize = 26;
+const OVERSCAN: usize = 20;
+
+/// Who the section is traced from: an item of a project, as the address names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Root {
+    pub project: String,
+    pub item: String,
+}
+
+/// What the section shows: the trace read for `root` at revision `rev`, or why not.
+#[derive(Debug, Clone, PartialEq)]
+struct Shown {
+    root: Root,
+    rev: u64,
+    read: Result<Arc<Read>, String>,
+}
+
+/// Traces kept, newest last.
+const KEPT: usize = 24;
+
+/// The section's state, for the keys and the palette.
+#[derive(Clone, Copy)]
+struct State {
+    root: RwSignal<Option<Root>>,
+    open: RwSignal<bool>,
+}
+
+thread_local! {
+    static STATE: std::cell::Cell<Option<State>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the section is unfolded: kept in `tyr-open-current`.
+const OPEN_KEY: &str = "tyr-open-current";
+
+/// `.`, "Trace from here": trace from the focused item (unfolding the section).
+pub fn trace_here() {
+    let s = store();
+    let Some(st) = STATE.with(std::cell::Cell::get) else {
+        return;
+    };
+    let Some(item) = s.route.with_untracked(|r| r.item.clone()) else {
+        s.toast("Nothing to trace: focus an item", false);
+        return;
+    };
+    st.root.set(Some(Root {
+        project: s.project(),
+        item,
+    }));
+    if !st.open.get_untracked() {
+        st.open.set(true);
+        crate::state::save(OPEN_KEY, "1");
+    }
+}
+
+/// Fold or unfold the section (the palette).
+pub fn toggle_open() {
+    if let Some(st) = STATE.with(std::cell::Cell::get) {
+        st.open.update(|o| *o = !*o);
+        crate::state::save(OPEN_KEY, if st.open.get_untracked() { "1" } else { "0" });
+    }
+}
+
+/// Read the trace of `root`: all of upstream and the first levels of downstream, both at
+/// once.
+async fn read_trace(root: &Root) -> Result<Read, String> {
+    let (up, down) = crate::api::join(
+        crate::api::op_as::<TraceResult>(
+            &root.project,
+            "trace",
+            json!({"item": root.item, "up": true}),
+        ),
+        crate::api::op_as::<TraceResult>(
+            &root.project,
+            "trace",
+            json!({"item": root.item, "down": true, "depth": DOWN_DEPTH}),
+        ),
+    )
+    .await;
+    match (up, down) {
+        (Ok((u, _)), Ok((d, _))) => Ok(Read::new(root.project.clone(), u, d)),
+        (Err(e), _) | (_, Err(e)) => Err(e.message),
+    }
+}
+
+/// The section: absent never (it says what to do with nothing focused); its header folds
+/// it (kept) and traces from the focused item; its rows go where the tree's go.
+#[component]
+pub fn CurrentSection() -> impl IntoView {
+    let s = store();
+    let root = RwSignal::new(None::<Root>);
+    let open = RwSignal::new(saved(OPEN_KEY).as_deref() != Some("0"));
+    let inside = StoredValue::new(None::<(String, Option<String>)>);
+    STATE.with(|c| c.set(Some(State { root, open })));
+    let shown = RwSignal::new(None::<Shown>);
+    // The 200 ms after the root changed: the rows before stay, then the loading icon.
+    let slow = RwSignal::new(false);
+    let folds = RwSignal::new(Folds::default());
+    let grafts: RwSignal<HashMap<String, (u64, Vec<Node>)>> = RwSignal::new(HashMap::new());
+    let asked = StoredValue::new(HashSet::<String>::new());
+    let cache = StoredValue::new(Vec::<(Root, u64, Arc<Read>)>::new());
+    let busy = StoredValue::new(false);
+    let cursor = RwSignal::new(None::<usize>);
+    let list: NodeRef<leptos::html::Div> = NodeRef::new();
+    let scroll = RwSignal::new((0usize, 0usize));
+    let visible = Memo::new(move |_| {
+        open.get() && (crate::panes::is_open(Pane::Nav) || crate::panes::is_drawer(Pane::Nav))
+    });
+    // The focus, as the address names it.
+    let focus = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.item.clone())));
+    // Follow the focus when it moves from elsewhere.
+    Effect::new(move |_| {
+        let (project, item) = focus.get();
+        if inside.with_value(|i| i.as_ref() == Some(&(project.clone(), item.clone()))) {
+            inside.set_value(None);
+            return;
+        }
+        inside.set_value(None);
+        let to = item.map(|item| Root { project, item });
+        if root.with_untracked(|r| *r != to) {
+            root.set(to);
+        }
+    });
+    // A new root: its own folds, and the rows before kept 200 ms at most.
+    Effect::new(move |was: Option<Option<Root>>| {
+        let now = root.get();
+        if was.as_ref().is_some_and(|w| *w != now) {
+            folds.set(Folds::default());
+            grafts.set(HashMap::new());
+            asked.set_value(HashSet::new());
+            cursor.set(None);
+        }
+        slow.set(false);
+        let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+            if root.try_with_untracked(|r| *r == now) == Some(true) {
+                slow.try_set(true);
+            }
+        });
+        if let Some(w) = web_sys::window() {
+            let _ =
+                w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 200);
+        }
+        root.get_untracked()
+    });
+    // Read what is wanted: one read at a time, the latest root and revision winning, each
+    // trace kept per revision.
+    fn pump(
+        root: RwSignal<Option<Root>>,
+        shown: RwSignal<Option<Shown>>,
+        cache: StoredValue<Vec<(Root, u64, Arc<Read>)>>,
+        busy: StoredValue<bool>,
+        visible: Memo<bool>,
+    ) {
+        let s = store();
+        if visible.try_get_untracked() != Some(true) {
+            return;
+        }
+        let Some(want) = root.get_untracked() else {
+            shown.set(None);
+            return;
+        };
+        let rev = s.rev.get_untracked();
+        if shown.with_untracked(|x| x.as_ref().is_some_and(|x| x.root == want && x.rev == rev)) {
+            return;
+        }
+        let hit = cache.with_value(|c| {
+            (c.iter().rev())
+                .find(|(r, v, _)| *r == want && *v == rev)
+                .map(|(.., t)| t.clone())
+        });
+        if let Some(read) = hit {
+            shown.set(Some(Shown {
+                root: want,
+                rev,
+                read: Ok(read),
+            }));
+            return;
+        }
+        if busy.get_value() {
+            return;
+        }
+        busy.set_value(true);
+        spawn_local(async move {
+            let t0 = crate::api::perf::now();
+            let got = read_trace(&want).await;
+            crate::api::perf::since("current: trace read", t0);
+            if busy.try_set_value(false).is_some() {
+                return;
+            }
+            let read = got.map(Arc::new);
+            if let Ok(r) = &read {
+                cache.update_value(|c| {
+                    c.retain(|(x, v, _)| !(*x == want && *v == rev));
+                    c.push((want.clone(), rev, r.clone()));
+                    if c.len() > KEPT {
+                        c.remove(0);
+                    }
+                });
+            }
+            if root.try_with_untracked(|r| r.as_ref() == Some(&want)) == Some(true) {
+                shown.set(Some(Shown {
+                    root: want,
+                    rev,
+                    read,
+                }));
+            }
+            pump(root, shown, cache, busy, visible);
+        });
+    }
+    Effect::new(move |_| {
+        let _ = (root.track(), s.rev.track(), visible.get());
+        pump(root, shown, cache, busy, visible);
+    });
+    // The rows, of the trace shown (another root's for 200 ms after a move).
+    let built = Memo::new(move |_| {
+        let project = s.route.with(|r| r.project.clone());
+        shown.with(|x| {
+            let Some(Shown { read: Ok(read), .. }) = x else {
+                return Built::default();
+            };
+            let g: HashMap<String, Vec<Node>> =
+                grafts.with(|g| g.iter().map(|(k, (_, v))| (k.clone(), v.clone())).collect());
+            s.index.with(|idx| {
+                let here = idx.revision > 0;
+                // This project's item read below the depth read: whether the index knows
+                // items below it; another project's may have.
+                let may_have = |it: &ItemSummary, p: &str| {
+                    if p != project || !here {
+                        return true;
+                    }
+                    (idx.by_id.get(&it.id)).is_none_or(|&i| !idx.children()[i].is_empty())
+                };
+                folds.with(|f| {
+                    Build {
+                        read,
+                        folds: f,
+                        grafts: &g,
+                        shown: &project,
+                        may_have: &may_have,
+                    }
+                    .rows()
+                })
+            })
+        })
+    });
+    // Groups unfolded below what was read: read them, a revision's each once.
+    Effect::new(move |_| {
+        let wanted = built.with(|b| b.wanted.clone());
+        let rev = s.rev.get();
+        let Some(project) = shown.with_untracked(|x| x.as_ref().map(|x| x.root.project.clone()))
+        else {
+            return;
+        };
+        let at_root = root.get_untracked();
+        for (place, item) in wanted {
+            let fresh = grafts.with_untracked(|g| g.get(&place).is_some_and(|(v, _)| *v == rev));
+            if fresh || asked.with_value(|a| a.contains(&place)) {
+                continue;
+            }
+            asked.update_value(|a| {
+                a.insert(place.clone());
+            });
+            let project = project.clone();
+            let at_root = at_root.clone();
+            spawn_local(async move {
+                let got = crate::api::op_as::<TraceResult>(
+                    &project,
+                    "trace",
+                    json!({"item": item, "down": true, "depth": DOWN_DEPTH}),
+                )
+                .await;
+                if root.try_with_untracked(|r| *r != at_root) != Some(false) {
+                    return;
+                }
+                asked.update_value(|a| {
+                    a.remove(&place);
+                });
+                let kids = match got {
+                    Ok((t, _)) => nodes(t.downstream.unwrap_or_default(), DOWN_DEPTH),
+                    Err(e) => {
+                        store().toast(e.message, true);
+                        Vec::new()
+                    }
+                };
+                grafts.update(|g| {
+                    g.insert(place, (rev, kids));
+                });
+            });
+        }
+    });
+    // The focused item, by project and id: its rows are marked.
+    let focused = Memo::new(move |_| {
+        let (project, item) = focus.get();
+        let id = item.and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())));
+        id.map(|id| (project, id))
+    });
+    let measure = move || {
+        if let Some(t) = list.get_untracked() {
+            scroll.set((
+                t.scroll_top().max(0) as usize,
+                t.client_height().max(0) as usize,
+            ));
+        }
+    };
+    Effect::new(move |_| {
+        let Some(t) = list.get() else { return };
+        measure();
+        if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(measure)
+            .into_js_value()
+            .dyn_into::<js_sys::Function>()
+            && let Ok(o) = web_sys::ResizeObserver::new(&cb)
+        {
+            o.observe(&t);
+            std::mem::forget(o);
+        }
+    });
+    // A new trace shown: its item's row in view, a third down, with what is above it.
+    Effect::new(move |was: Option<Option<Root>>| {
+        let now = shown.with(|x| x.as_ref().map(|x| x.root.clone()));
+        let _ = open.get();
+        if was.as_ref() != Some(&now) {
+            let at = built.with_untracked(|b| root_row(&b.rows)).unwrap_or(0);
+            let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+                if let Some(t) = list.get_untracked() {
+                    let h = t.client_height().max(0) as usize;
+                    t.set_scroll_top((at * ROW_H).saturating_sub(h / 3) as i32);
+                }
+                measure();
+            });
+            if let Some(w) = web_sys::window() {
+                let _ = w.request_animation_frame(cb.unchecked_ref());
+            }
+        }
+        now
+    });
+    // Keep row `at` in view.
+    let reveal = move |at: usize| {
+        if let Some(t) = list.get_untracked() {
+            let (top, h) = (
+                t.scroll_top().max(0) as usize,
+                t.client_height().max(0) as usize,
+            );
+            let y = at * ROW_H;
+            if y < top {
+                t.set_scroll_top(y as i32);
+            } else if y + ROW_H > top + h {
+                t.set_scroll_top((y + ROW_H).saturating_sub(h) as i32);
+            }
+        }
+    };
+    // Choose row `at`: its item focused where it is, the section left as it is.
+    let choose = move |at: usize| {
+        let Some(row) = built.with_untracked(|b| b.rows.get(at).cloned()) else {
+            return;
+        };
+        cursor.set(Some(at));
+        match row.kind {
+            Kind::More { group, .. } => folds.update(|f| {
+                f.whole.insert(group);
+            }),
+            Kind::Item(e) => {
+                let Some((project, _)) = &e.at else {
+                    s.toast(format!("{}: {}", e.name, e.title), false);
+                    return;
+                };
+                let to = if *project == s.project() {
+                    s.focus_route(&e.item)
+                } else if s.served_ids().contains(project) {
+                    crate::shell::other_route(project, &e.item)
+                } else {
+                    s.toast(format!("{}: its project is not served here", e.name), false);
+                    return;
+                };
+                if s.route.with_untracked(|r| *r == to) {
+                    return;
+                }
+                inside.set_value(Some((to.project.clone(), to.item.clone())));
+                if *project == s.project() {
+                    s.focus(&e.item);
+                } else {
+                    s.go(to);
+                }
+                crate::shell::scroll_to_focus();
+            }
+            _ => {}
+        }
+    };
+    // Trace from row `at`'s item.
+    let trace_from = move |at: usize| {
+        let Some(Kind::Item(e)) = built.with_untracked(|b| b.rows.get(at).map(|r| r.kind.clone()))
+        else {
+            return;
+        };
+        let Some((project, _)) = e.at.clone() else {
+            return;
+        };
+        choose(at);
+        root.set(Some(Root {
+            project,
+            item: e.item.clone(),
+        }));
+    };
+    let toggle = move |at: usize| {
+        if let Some((place, Some(o))) = built.with_untracked(|b| {
+            b.rows
+                .get(at)
+                .and_then(|r| r.entry().map(|e| (r.place.clone(), e.open)))
+        }) {
+            folds.update(|f| f.toggle(&place, o));
+        }
+    };
+    let fold = move |_| {
+        open.update(|o| *o = !*o);
+        crate::state::save(OPEN_KEY, if open.get_untracked() { "1" } else { "0" });
+    };
+    let on_key = move |ev: web_sys::KeyboardEvent| {
+        if ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+            return;
+        }
+        let rows = built.with_untracked(|b| b.rows.clone());
+        let at = cursor
+            .get_untracked()
+            .filter(|&c| c < rows.len())
+            .or_else(|| {
+                focused.with_untracked(|f| {
+                    rows.iter()
+                        .position(|r| r.entry().and_then(|e| e.at.as_ref()) == f.as_ref())
+                })
+            })
+            .or_else(|| root_row(&rows));
+        let go = move |to: Option<usize>| {
+            if let Some(t) = to {
+                cursor.set(Some(t));
+                reveal(t);
+            }
+        };
+        match ev.key().as_str() {
+            "ArrowDown" | "j" => go(step(&rows, at, true)),
+            "ArrowUp" | "k" => go(step(&rows, at, false)),
+            "Home" => go(step(&rows, None, true)),
+            "End" => go(
+                (rows.iter()).rposition(|r| matches!(r.kind, Kind::Item(_) | Kind::More { .. }))
+            ),
+            "ArrowRight" => {
+                match at.and_then(|a| rows.get(a).and_then(|r| r.entry()).map(|e| (a, e.open))) {
+                    Some((a, Some(false))) => toggle(a),
+                    Some((a, Some(true))) => go(step(&rows, Some(a), true)),
+                    _ => {}
+                }
+            }
+            "ArrowLeft" => {
+                match at.and_then(|a| rows.get(a).and_then(|r| r.entry()).map(|e| (a, e.open))) {
+                    Some((a, Some(true))) => toggle(a),
+                    Some((a, _)) => go(parent(&rows, a)),
+                    None => {}
+                }
+            }
+            "Enter" | " " => {
+                if let Some(a) = at {
+                    choose(a);
+                }
+            }
+            "." => {
+                if let Some(a) = at {
+                    trace_from(a);
+                }
+            }
+            _ => return,
+        }
+        ev.prevent_default();
+        ev.stop_propagation();
+    };
+    let head_name = move || {
+        let project = s.route.with(|r| r.project.clone());
+        root.with(|r| {
+            r.as_ref().map(|r| {
+                let n = s
+                    .index
+                    .with(|i| i.find(&r.item).map(crate::state::Row::name));
+                match (r.project == project, n) {
+                    (true, Some(n)) => n,
+                    (true, None) => r.item.clone(),
+                    (false, _) => format!("{}:{}", r.project, r.item),
+                }
+            })
+        })
+    };
+    // The focused item when the section is traced from another one: it can trace from it.
+    let elsewhere = move || {
+        let (project, item) = focus.get();
+        let item = item?;
+        let named = root.with(|r| {
+            r.as_ref()
+                .is_some_and(|r| r.project == project && r.item == item)
+        });
+        // Named otherwise (by id, say): the item read.
+        let read = shown.with(|x| {
+            (x.as_ref())
+                .filter(|x| root.with(|r| r.as_ref() == Some(&x.root)))
+                .and_then(|x| x.read.as_ref().ok())
+                .map(|r| (r.project.clone(), r.item.id.clone()))
+        });
+        let same = named || (read.is_some() && read == focused.get());
+        (!same).then(|| {
+            s.index
+                .with(|i| i.find(&item).map(crate::state::Row::name))
+                .unwrap_or(item)
+        })
+    };
+    let body = move || {
+        let wanted = root.get();
+        let x = shown.get();
+        let waiting = x.as_ref().map(|x| &x.root) != wanted.as_ref();
+        if wanted.is_none() {
+            return view! { <p class="muted pad cur-note">"Choose an item: its trace shows here"</p> }.into_any();
+        }
+        if waiting && (slow.get() || x.is_none()) {
+            return view! { <p class="muted pad cur-note">{crate::shell::loading("Reading the trace…")}</p> }.into_any();
+        }
+        if let Some(Shown { read: Err(e), .. }) = &x {
+            return view! { <p class="muted pad cur-note">{e.clone()}</p> }.into_any();
+        }
+        let (top, height) = scroll.get();
+        let (all, n) = built.with(|b| (b.rows.clone(), b.rows.len()));
+        let first = (top / ROW_H)
+            .min(n.saturating_sub(1))
+            .saturating_sub(OVERSCAN);
+        let last = (first + height.max(400) / ROW_H + 2 * OVERSCAN).min(n);
+        let f = focused.get();
+        let cur = cursor.get();
+        let here = s.route.with(|r| r.project.clone());
+        let rows = (all.into_iter().enumerate().skip(first).take(last - first)).map(|(i, row)| {
+            let style = format!("top:{}px;padding-left:{}px", i * ROW_H, 8 + row.depth * 14);
+            let level = (row.depth + 1).to_string();
+            let id = format!("cur-{i}");
+            let is_cursor = cur == Some(i);
+            match row.kind {
+                Kind::Item(e) => {
+                    let is_focus = e.at.is_some() && e.at == f;
+                    let root_row = row.part == Part::Root;
+                    let tip = std::iter::once(format!("{}: {}", e.name, e.title))
+                        .chain(e.about.iter().cloned())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    // The tree's marks, for the project shown's items.
+                    let marks = (e.at.as_ref()).filter(|(p, _)| *p == here).map(|(_, id)| crate::shell::marks(id));
+                    view! {
+                        <div class="row" id=id role="treeitem" style=style
+                            class:focused=is_focus class:cursor=is_cursor class:root=root_row
+                            class:obsolete=e.obsolete class:gone=e.at.is_none()
+                            aria-selected=is_focus.to_string()
+                            aria-expanded=e.open.map(|o| o.to_string())
+                            {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", level)}
+                            title=tip
+                            on:click=move |_| { if crate::shell::selecting() { choose(i) } }>
+                            {match e.open {
+                                Some(o) => view! {
+                                    <button class="twisty" tabindex="-1" aria-label=if o { "Fold" } else { "Unfold" } title=if o { "Fold" } else { "Unfold" }
+                                        on:click=move |ev| { ev.stop_propagation(); toggle(i); }>
+                                        {icon(if o { Icon::ChevronDown } else { Icon::ChevronRight })}
+                                    </button>
+                                }.into_any(),
+                                None => view! { <span class="twisty"></span> }.into_any(),
+                            }}
+                            {root_row.then(|| view! { <span class="cur-at" title="Traced from this item">{icon(Icon::Crosshair)}</span> })}
+                            {e.link.clone().map(|l| view! { <span class="ltype">{l}</span> })}
+                            <span class="key">{e.name.clone()}</span>
+                            <span class="title">{e.title.clone()}</span>
+                            {e.cycle.then(|| view! { <span class="cur-tag">"cycle"</span> })}
+                            {e.review.clone().map(|r| view! { <span class=format!("state {r}")>{r.clone()}</span> })}
+                            {marks}
+                        </div>
+                    }
+                    .into_any()
+                }
+                Kind::More { n, .. } => view! {
+                    <div class="row more" id=id role="treeitem" style={style}
+                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", level)}
+                        class:cursor=is_cursor
+                        title="Show the other rows" on:click=move |_| choose(i)>
+                        <span class="twisty"></span>
+                        <span class="title">{format!("{n} more")}</span>
+                    </div>
+                }
+                .into_any(),
+                Kind::Reading => view! {
+                    <div class="row more" style=style>
+                        <span class="twisty"></span>
+                        {crate::shell::loading("Reading…")}
+                    </div>
+                }
+                .into_any(),
+                Kind::NoLinks => view! {
+                    <div class="row more" style=style>
+                        <span class="twisty"></span>
+                        <span class="title">"No links to or from it"</span>
+                    </div>
+                }
+                .into_any(),
+            }
+        });
+        view! { <div class="cur-rows" style=format!("height:{}px", n * ROW_H)>{rows.collect_view()}</div> }.into_any()
+    };
+    view! {
+        <section class="current" id="current" aria-label="Current: the focused item's trace" class:folded=move || !open.get()>
+            <div class="cur-head">
+                <button class="cur-toggle" aria-expanded=move || open.get().to_string() aria-controls="current-list"
+                    title=move || if open.get() { "Fold the current trace" } else { "Unfold the current trace" }
+                    on:click=fold>
+                    {move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight })}
+                    <span>"Current"</span>
+                    <span class="cur-root">{head_name}</span>
+                </button>
+                {move || elsewhere().map(|n| {
+                    let label = format!("Trace from {n} (.)");
+                    view! {
+                        <button class="icon sm ghost" title=label.clone() aria-label=label on:click=move |_| trace_here()>
+                            {icon(Icon::Crosshair)}
+                        </button>
+                    }
+                })}
+            </div>
+            <Show when=move || open.get()>
+                <div class="cur-list" id="current-list" role="tree" tabindex="0" node_ref=list
+                    aria-label="The focused item's trace: upstream, the item, downstream"
+                    aria-activedescendant=move || cursor.get().map(|c| format!("cur-{c}"))
+                    on:keydown=on_key
+                    on:scroll=move |ev| {
+                        if let Some(t) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                            scroll.set((t.scroll_top().max(0) as usize, t.client_height().max(0) as usize));
+                        }
+                    }>
+                    {body}
+                </div>
+            </Show>
+        </section>
+        {move || open.get().then(|| view! { <crate::panes::ShareSplitter which=Share::Current/> })}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="3f4ed9c4-ffa8-4df6-a04c-e65d15157a8f" type="unittest">
+    /// Current keeps its root for a row chosen inside it: the focus moved there is
+    /// remembered as the section's own (`inside`), and the section follows only a move
+    /// from elsewhere; `.` and the head's crosshair trace from the focused item, and the
+    /// navigator shows the section between the pinned items and the tree, with a
+    /// separator of its own (10–60 %, 30 % at first, `tyr-h-current`).
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn current_keeps_its_root_for_a_click() {
+        let code = include_str!("current.rs");
+        // A row chosen: the route it goes to is the section's own move.
+        let choose = &code[code.find("let choose = move |at: usize|").unwrap()..];
+        let set = choose
+            .find("inside.set_value(Some((to.project.clone(), to.item.clone())))")
+            .unwrap();
+        let go = choose.find("s.focus(&e.item)").unwrap();
+        assert!(set < go);
+        // The focus followed unless it is that move.
+        let follow = &code[code
+            .find("// Follow the focus when it moves from elsewhere.")
+            .unwrap()..];
+        assert!(follow.find("inside.with_value(").unwrap() < follow.find("root.set(to)").unwrap());
+        // `.` (shell's keys) and the palette.
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains("\".\" => crate::current::trace_here(),"));
+        assert!(shell.contains("\"trace-here\" => crate::current::trace_here(),"));
+        // Between the pins and the tree.
+        let pins = shell.find("<crate::pins::PinnedSection/>").unwrap();
+        let cur = shell.find("<crate::current::CurrentSection/>").unwrap();
+        let tree = shell.find("<div class=\"tree\" role=\"tree\"").unwrap();
+        assert!(pins < cur && cur < tree);
+        assert_eq!(Share::Current.spec(), ("tyr-h-current", 30, 10, 60));
+        assert!(!Share::Current.across());
+        assert!(code.contains("<crate::panes::ShareSplitter which=Share::Current/>"));
+    }
+}

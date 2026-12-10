@@ -526,3 +526,18 @@ The item pane's header shall have a toggle that pins or unpins its item (a docum
 <tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5" type="sw-req" status="implemented">
+```
+
+### The focused item's trace above the tree
+
+The web UI's navigator shall show, between the pinned items and the tree, a section Current with the trace of the focused item as `tyr trace` gives it: its upstream items up to the roots, the roots at the top and each chain down to the item as the tree shows it (chains from one root merged), then the item, then its downstream items; each row with the link type to the row it hangs under, its key, title and the tree's marks, another project's item as PROJECT:KEY going to that project. It shall follow the focus when the focus moves elsewhere (the tree, a link, the palette, a document, a request); a row chosen in it shall focus that item without changing the section, which then offers to trace from it (a crosshair in its header, `.`, and the palette's Trace from here). Downstream shall show two levels unfolded and deeper groups folded, a group unfolded past the levels read being read then, and a group of more than 20 rows its first 20 and a row "N more" that shows the rest. On its rows ↑ ↓ (j k), Home and End shall move, ← → fold and unfold, Enter focus the item and `.` trace from it. The section shall fold to its header and, unfolded, take a share of the navigator's height set by a separator (10–60 %, 30 % at first), both kept, so that the tree under it does not move as the focus does; under 760 px its rows shall scroll after about five. The trace shall be read with `trace` one read at a time, the latest item asked for winning, and kept per item and revision; while a new item's trace is read the rows before shall stay for 200 ms, then the loading icon with Reading the trace…; with no item focused it shall say Choose an item: its trace shows here.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-38</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
