@@ -68,6 +68,8 @@ pub fn with_findings(done: String, findings: &[String]) -> String {
 }
 /// Marks a search option that is a document (its path follows), not an item's id.
 pub(super) const DOC_OPT: &str = "\u{1}doc:";
+/// The value of a picker line going to the pin at this place in the list.
+pub(super) const PIN_OPT: &str = "\u{1}pin:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -1254,6 +1256,16 @@ impl App {
                             // A document: its first item focused, shown in Document.
                             if let Some(file) = o.value.strip_prefix(DOC_OPT) {
                                 return self.open_document(file);
+                            }
+                            if let Some(n) = o.value.strip_prefix(PIN_OPT) {
+                                let pin = n
+                                    .parse()
+                                    .ok()
+                                    .and_then(|n: usize| self.pinned().get(n).cloned());
+                                return match pin {
+                                    Some(p) => self.go_to_pin(&p),
+                                    None => Action::None,
+                                };
                             }
                             let id = o.value.clone();
                             self.focus_id(&id, true);

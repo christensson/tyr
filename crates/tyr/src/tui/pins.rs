@@ -252,7 +252,7 @@ impl App {
     }
 
     /// Enter on a pin: its item focused, or its document opened, as `/` goes there.
-    fn go_to_pin(&mut self, p: &Pin) -> Action {
+    pub(super) fn go_to_pin(&mut self, p: &Pin) -> Action {
         if p.gone || p.unavailable {
             let why = match p.gone {
                 true => "is no longer in the project",
@@ -313,20 +313,16 @@ impl App {
     /// The choices `/` offers first while nothing is typed: the pins here now, in the
     /// user's order (a pin no longer in the project is left out).
     pub(super) fn pin_opts(&self) -> Vec<Opt> {
-        (self.pinned().iter())
-            .filter(|p| !p.gone && !p.unavailable)
-            .filter_map(|p| {
+        (self.pinned().iter().enumerate())
+            .filter(|(_, p)| !p.gone && !p.unavailable)
+            .map(|(n, p)| {
                 let s = &p.item;
                 let (label, value) = match p.doc {
-                    // Another project's document: by its first item.
-                    true if s.project.is_some() => {
-                        let w = self.ws.snapshot().world();
-                        let k = w.index_of(s.project.as_deref()?)?;
-                        let first = (w.member(k)?.project.items.iter())
-                            .filter(|i| i.file == s.file)
-                            .min_by_key(|i| i.line)?;
-                        (format!("doc  {}", p.name()), first.id.clone())
-                    }
+                    // Another project's document: gone to as Enter in `'` goes.
+                    true if s.project.is_some() => (
+                        format!("doc  {}", p.name()),
+                        format!("{}{n}", super::app::PIN_OPT),
+                    ),
                     true => (
                         format!("doc  {}", s.file),
                         format!("{}{}", super::app::DOC_OPT, s.file),
@@ -338,11 +334,11 @@ impl App {
                 };
                 // Found by no words: shown only while nothing is typed, the items
                 // themselves are below.
-                Some(Opt {
+                Opt {
                     label,
                     search: String::new(),
                     value,
-                })
+                }
             })
             .collect()
     }

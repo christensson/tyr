@@ -792,7 +792,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr pins` | List your pins in this project and its external projects: numbered in your order, with key, type, title and place as `tyr list` shows them, and a count; a pin no longer in the project says so, with the `tyr unpin` command that takes it off. The MCP tool is `tyr_pins`. See [Pinned items](#pinned-items). |
-| `tyr pin ITEM… [--at N]` | Pin items to your list in every UI: an id, key, `PROJECT:KEY` or a document's path (with `--project`, that project's). New pins go last, or at `--at N` (1 the first), which also moves one already pinned. Changes no project file; works on a read-only project too. |
+| `tyr pin ITEM… [--at N]` | Pin items to your list in every UI: an id, key, `PROJECT:KEY`, a document's path (with `--project`, that project's) or `PROJECT:path`. New pins go last, or at `--at N` (1 the first), which also moves one already pinned. Changes no project file; works on a read-only project too. |
 | `tyr unpin ITEM…\|--all` | Take items off your pinned list: by what names them, a pin no longer in the project by the key it had, or every one with `--all`. |
 
 **Check**

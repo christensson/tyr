@@ -26,7 +26,7 @@ pub struct PinsArgs {}
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PinArgs {
     /// Items to pin: id, unique id prefix, key, PROJECT:KEY for an external project's
-    /// item, or a document's path.
+    /// item, a document's path, or PROJECT:path for an external project's.
     #[serde(default)]
     pub items: Vec<String>,
     /// Put them at this place in the list, 1 the first (moving one already pinned); by
@@ -561,6 +561,11 @@ pub fn unpin(ws: &Workspace, args: &UnpinArgs) -> Result<PinResult> {
 /// what it names in the workspace.
 fn find(o: &Owner, entries: &[Entry], reference: &str) -> Result<Option<usize>> {
     let r = reference.trim();
+    // `OWN:KEY`, as an external project looking at this list names this project's pins.
+    let r = match r.split_once(':') {
+        Some((p, rest)) if matches!(o.here.project_index(p), Ok(Some(0))) => rest,
+        _ => r,
+    };
     let lower = r.to_ascii_lowercase();
     let seen: Vec<Entry> = entries.iter().map(|e| o.seen(e)).collect();
     let path = r.trim_start_matches("./");
@@ -810,7 +815,8 @@ mod tests {
     /// A pin made in the project opened and one made in its external project, opened
     /// through it, go to one list, which both show in one order, each naming the pins
     /// relative to itself and the external saying whose list it is; `at` moves a pin
-    /// across projects, either unpins the other's pin by `PROJECT:KEY`, and the external's
+    /// across projects, either unpins the other's pin by `PROJECT:KEY` (the opened project
+    /// its own by the name the external gives it too), and the external's
     /// document is pinned with its project, the file then written as version 2.
     /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
     /// </tyr-item>
@@ -850,6 +856,10 @@ mod tests {
         );
         let u = unpin_(&ext, &[&format!("{HOME}:SYS-BRK-1")]);
         assert_eq!(u.unpinned, [format!("{HOME}:SYS-BRK-1")]);
+        // As the external names it, in the opened project too.
+        pin_(&home, &["SYS-BRK-2"], None).unwrap();
+        let u = unpin_(&home, &[&format!("{HOME}:SYS-BRK-2")]);
+        assert_eq!(u.unpinned, ["SYS-BRK-2"]);
         assert_eq!(pins(&home, &PinsArgs {}).unwrap().pins, []);
     }
 

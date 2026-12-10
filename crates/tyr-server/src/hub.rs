@@ -649,6 +649,7 @@ impl Hub {
     pub(crate) fn look_at_pins(&self) {
         let home = self.home();
         let mut w = home.pins.lock().unwrap_or_else(|e| e.into_inner());
+        // Always there: `Hub::open` loads the opened project.
         let Some(watch) = w.as_mut() else { return };
         if watch.changed() {
             drop(w);

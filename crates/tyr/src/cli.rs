@@ -546,9 +546,10 @@ pub enum Command {
     ///
     /// New pins go last, or at --at N (1 the first), which also moves an item already
     /// pinned; pinning one already pinned otherwise leaves it where it is. ITEM is an id,
-    /// unique id prefix, key, PROJECT:KEY for an external project's item, or a document's
-    /// path (with --project, that project's). The list is yours, in your state directory, not in the project: it works on a
-    /// read-only project too.
+    /// unique id prefix, key, PROJECT:KEY for an external project's item, a document's
+    /// path (with --project, that project's), or PROJECT:path for an external project's
+    /// document. The list is yours, in your state directory, not in the project: it works
+    /// on a read-only project too.
     #[command(after_help = PINS_HELP)]
     Pin(PinCli),
 
@@ -1211,7 +1212,8 @@ pub struct PinsCli {}
 
 #[derive(Args, Debug)]
 pub struct PinCli {
-    /// Items to pin: id, unique id prefix, key, PROJECT:KEY, or a document's path.
+    /// Items to pin: id, unique id prefix, key, PROJECT:KEY, a document's path or
+    /// PROJECT:path.
     #[arg(value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub items: Vec<String>,
     /// Put them at this place in the list, 1 the first (moving one already pinned).

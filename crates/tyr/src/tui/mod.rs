@@ -995,8 +995,8 @@ mod tests {
 
     /// <tyr-item id="b0a3da4e-b950-4c74-af8e-63814d948456" type="unittest">
     /// `p` pins an external project's item and, on its file row, its document, which `'`
-    /// lists as PROJECT:KEY and PROJECT:path, Enter on the document focusing its first item
-    /// in Document; a pin the core writes while looking at the external project shows after
+    /// lists as PROJECT:KEY and PROJECT:path, Enter on the document (in `'` or `/`)
+    /// focusing its first item in Document; a pin the core writes while looking at the external project shows after
     /// a look; with `--project` the TUI shows the opened project's list, named from the
     /// external project.
     /// <tyr-link type="verifies" target="49fe7fea-1cc6-4c29-9292-10e7db96a7fa"></tyr-link>
@@ -1054,6 +1054,16 @@ mod tests {
             (d0.project, d0.doc.file.as_str()),
             (1, "requirements/customer.md")
         );
+        // `/` offers it among the pins, going there alike.
+        press(&mut app, KeyCode::Char('1'));
+        press(&mut app, KeyCode::Char('/'));
+        let Mode::Search(p) = &app.mode else {
+            panic!("no picker")
+        };
+        assert_eq!(p.options[1].label, format!("doc  {doc}"));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, super::app::Perspective::Document);
         // `--project`: the opened project's list, named from the external project.
         let mut app = App::new(open().with_home(Some(home)), None).unwrap();
         press(&mut app, KeyCode::Char('\''));
