@@ -1710,7 +1710,8 @@ The lock and the registrations of running UIs live in the user's runtime directo
 (`$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS, `%LOCALAPPDATA%\tyr`
 on Windows, or `TYR_RUNTIME_DIR`). Every program writing to a project must use the same
 one: a tyr started with another `TYR_RUNTIME_DIR` (or under another user) takes another
-lock and does not wait for the others.
+lock and does not wait for the others. Keep it on a local disk: on a network drive (NFS)
+two writers might write at once ([ADR 0022](docs/adr/0022-concurrent-writes.md)).
 
 Known issue: `tyr edit`, `tyr create --edit` and `e` in the TUI open the whole file in your
 editor, and the editor's save replaces the file. A change written to that file meanwhile (by

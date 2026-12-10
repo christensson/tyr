@@ -126,6 +126,19 @@ must look at the others' tickets again and again); a lock file per writer in a c
 (the same, with more files). The system's queue is simpler and releases a dead holder's
 lock by itself.
 
+Known limitation, not fixed: a runtime directory on a network drive. The thread a writer
+leaves behind at its limit keeps its lock request pending. On a local file system that
+is harmless: a `flock` belongs to the open file, so when the thread gets the lock and
+closes its file, only its own lock goes. On NFS, Linux emulates `flock` with byte-range
+locks on the server. Should such a lock belong to the process rather than to the open
+file (as `fcntl` locks do), the left thread's request would be granted while another
+writer of the same process holds the lock, and closing its file would release that
+writer's lock too: a writer of another process could then write at the same time. As
+far as we read the kernel, the emulated lock keeps the open file as its owner, so this
+may not happen; it is not tested on a real mount. Keep `TYR_RUNTIME_DIR` on a local
+disk (`/run/user/…`, Linux's default, is in memory); macOS's `~/Library/Caches` is on a
+network home if the home is.
+
 ## Alternatives considered
 
 - **A lock per file.** Rejected: a key allocation reads every file, and `move` writes

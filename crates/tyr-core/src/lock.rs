@@ -648,6 +648,7 @@ impl WriteLock {
 /// it finds no one to hand it to, and lets it go at once.
 fn wait_for_file(file: File, path: &Path, still: &dyn Fn() -> Result<Duration>) -> Result<File> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    // Left behind with its request pending: on NFS see ADR 0022, "Known limitation".
     std::thread::Builder::new()
         .name("tyr-lock".into())
         .spawn(move || {
