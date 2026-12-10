@@ -879,6 +879,12 @@ pub struct Store {
     pub toasts: RwSignal<Vec<Toast>>,
     pub theme: RwSignal<String>,
     pub palette: RwSignal<bool>,
+    /// The palette offers only the pinned items (`'`, "Go to pinned").
+    pub palette_pins: RwSignal<bool>,
+    /// The user's pinned items in the project they are of (ADR 0032): read with `pins`
+    /// after hello and on a switch of projects, replaced when the server says they
+    /// changed.
+    pub pins: RwSignal<crate::pins::Pinned>,
     pub help: RwSignal<bool>,
     pub feed: RwSignal<bool>,
     pub nav_files: RwSignal<bool>,
@@ -1074,6 +1080,8 @@ impl Store {
             toasts: RwSignal::new(Vec::new()),
             theme: RwSignal::new(theme),
             palette: RwSignal::new(false),
+            palette_pins: RwSignal::new(false),
+            pins: RwSignal::new(crate::pins::Pinned::default()),
             help: RwSignal::new(false),
             feed: RwSignal::new(false),
             nav_files: RwSignal::new(saved("tyr-nav").as_deref() == Some("files")),
@@ -1373,6 +1381,7 @@ impl Store {
     pub fn reload(&self) {
         self.queue.update_value(|q| q.full = true);
         self.pump();
+        crate::pins::read(self.project());
     }
 
     /// A change of the current project at `revision`: the items and files it touched
@@ -1929,8 +1938,12 @@ impl Store {
                     self.toast_warn(crate::views::sentence(&message));
                 }
             }
-            // Shown from the next commit on.
-            Event::Pins { .. } => {}
+            // The pins changed: in another window, the terminal UI or by `tyr pin`.
+            Event::Pins { project, list } => {
+                if project == self.project() {
+                    crate::pins::set(project, list);
+                }
+            }
             Event::Point(r) => {
                 if !r.answer.waiting()
                     && self

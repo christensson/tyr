@@ -410,6 +410,7 @@ fn keys() {
         }
         if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("k") {
             e.prevent_default();
+            s.palette_pins.set(false);
             s.palette.update(|p| *p = !*p);
             return;
         }
@@ -450,9 +451,17 @@ fn keys() {
         match k.as_str() {
             "/" => {
                 e.prevent_default();
+                s.palette_pins.set(false);
                 s.palette.set(true);
             }
             "?" => s.help.update(|h| *h = !*h),
+            "p" => crate::pins::toggle_focused(),
+            // Go to a pinned item: the palette offers only them.
+            "'" => {
+                e.prevent_default();
+                s.palette_pins.set(true);
+                s.palette.set(true);
+            }
             "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" => {
                 let p = Persp::ALL[k.parse::<usize>().unwrap_or(1) - 1];
                 if views::available(p, served.as_ref()) {
@@ -958,8 +967,11 @@ fn Navigator() -> impl IntoView {
     };
     view! {
         <aside class="nav" id="nav" aria-label="Items" class:closed=move || !crate::panes::is_open(Pane::Nav)
-            class:drawer=move || crate::panes::is_drawer(Pane::Nav)>
+            class:drawer=move || crate::panes::is_drawer(Pane::Nav)
+            style=move || format!("--pins-share: {}%", s.panes.pins_share.get())>
             {crate::panes::rail(Pane::Nav)}
+            {crate::pins::rail_count()}
+            <crate::pins::PinnedSection/>
             <div class="nav-head">
                 <div class="nav-top">
                 <div class="seg" role="group" aria-label="Tree">
@@ -1399,17 +1411,34 @@ pub enum Choice {
     /// A document: a file that holds items, or with a `<tyr-doc>`.
     File(String),
     Command(&'static str, &'static str),
+    /// A pinned item or document.
+    Pin(Box<crate::pins::PinRow>),
 }
 
 /// What the search offers for `needle`, best first: items by key and title, documents
 /// by path (a match in the file name counts most), and commands. With nothing typed:
-/// the commands, the documents (fewer than the items), then the items.
+/// the pinned items in their order, the commands, the documents (fewer than the items),
+/// then the items. With `only_pins` (`'`): the pinned items alone, those matching.
 pub fn choices(
     index: &Index,
+    pins: &[crate::pins::PinRow],
     commands: &[(&'static str, &'static str)],
     needle: &str,
+    only_pins: bool,
 ) -> Vec<Choice> {
     let needle = needle.trim().to_lowercase();
+    if only_pins {
+        let mut out: Vec<(i32, Choice)> = (pins.iter())
+            .filter_map(|p| {
+                let hay = format!("{} {}", p.name, p.title).to_lowercase();
+                fuzzy(&needle, &hay).map(|sc| (sc, Choice::Pin(Box::new(p.clone()))))
+            })
+            .collect();
+        if !needle.is_empty() {
+            out.sort_by_key(|a| std::cmp::Reverse(a.0));
+        }
+        return out.into_iter().map(|(_, c)| c).collect();
+    }
     let mut out: Vec<(i32, Choice)> = Vec::new();
     for r in &index.rows {
         let hay = format!("{} {}", r.name(), r.title()).to_lowercase();
@@ -1461,10 +1490,16 @@ pub fn choices(
         }
     }
     if needle.is_empty() {
+        // The pins first, in the user's order (a stable sort keeps it).
+        out.splice(
+            0..0,
+            (pins.iter()).map(|p| (0, Choice::Pin(Box::new(p.clone())))),
+        );
         let rank = |c: &Choice| match c {
-            Choice::Command(..) => 0,
-            Choice::File(..) => 1,
-            Choice::Item(..) => 2,
+            Choice::Pin(..) => 0,
+            Choice::Command(..) => 1,
+            Choice::File(..) => 2,
+            Choice::Item(..) => 3,
         };
         out.sort_by(|a, b| {
             rank(&a.1)
@@ -1497,7 +1532,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 20] = [
+    const COMMANDS: [(&str, &str); 22] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -1525,16 +1560,33 @@ fn Palette() -> impl IntoView {
         ("item-pane", "Open or close the item pane (i)"),
         ("outline", "Open or close the outline of the document (o)"),
         ("reload", "Read the project again (r)"),
+        ("pin", "Pin or unpin the focused item (p)"),
+        ("pinned", "Pinned items (')"),
         ("diff-side", "Diffs inline or side by side (s)"),
         ("help", "Keys and help (?)"),
     ];
+    // Back to every choice once closed: `'` opens it on the pins alone.
+    Effect::new(move |_| {
+        if !s.palette.get() {
+            s.palette_pins.set(false);
+        }
+    });
+    let pins = Memo::new(move |_| crate::pins::current());
     let results = Memo::new(move |_| {
         let needle = q.get();
-        s.index.with(|i| choices(i, &COMMANDS, &needle))
+        let only = s.palette_pins.get();
+        pins.with(|p| s.index.with(|i| choices(i, p, &COMMANDS, &needle, only)))
     });
     let run = move |c: Choice| {
+        if c == Choice::Command("pinned", "Pinned items (')") {
+            q.set(String::new());
+            sel.set(0);
+            s.palette_pins.set(true);
+            return;
+        }
         s.palette.set(false);
         match c {
+            Choice::Pin(p) => crate::pins::go(&p),
             Choice::Item(n, ..) => {
                 s.focus(&n);
                 scroll_to_focus();
@@ -1567,6 +1619,7 @@ fn Palette() -> impl IntoView {
                 "fold" => fold_whole_tree(true),
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
+                "pin" => crate::pins::toggle_focused(),
                 "diff-side" => views::set_diff_side(!views::diff_side_now()),
                 "find" => {
                     if !crate::find::open() {
@@ -1596,7 +1649,9 @@ fn Palette() -> impl IntoView {
         <Show when=move || s.palette.get()>
             <div class="overlay" on:click=move |_| s.palette.set(false)>
                 <div class="palette" role="dialog" aria-modal="true" aria-label="Go to" on:click=|ev| ev.stop_propagation()>
-                    <input node_ref=input type="text" placeholder="Go to an item, a document or a command…" aria-label="Go to"
+                    <input node_ref=input type="text"
+                        placeholder=move || if s.palette_pins.get() { "Go to a pinned item…" } else { "Go to an item, a document or a command…" }
+                        aria-label=move || if s.palette_pins.get() { "Go to pinned" } else { "Go to" }
                         role="combobox" aria-expanded="true" aria-controls="palette-results" aria-autocomplete="list"
                         aria-activedescendant=move || (!results.with(Vec::is_empty)).then(|| format!("palette-{}", sel.get()))
                         prop:value=move || q.get()
@@ -1620,6 +1675,15 @@ fn Palette() -> impl IntoView {
                                     let (dir, base) = f.rsplit_once('/').map_or((String::new(), f.clone()), |(d, b)| (format!("{d}/"), b.to_string()));
                                     view! { <span class="cmd">{icon(Icon::File)}</span><span class="title" title=f><span class="dir">{dir}</span>{base}</span><span class="type">"doc"</span> }.into_any()
                                 }
+                                Choice::Pin(p) => {
+                                    let (i, ty) = if p.at == crate::pins::At::Doc { (Icon::File, "pinned doc") } else { (Icon::Pin, "pinned") };
+                                    let title = match p.at {
+                                        crate::pins::At::Gone => "— no longer in the project".to_string(),
+                                        crate::pins::At::Unavailable => "— its project is not available".to_string(),
+                                        _ => p.title.clone(),
+                                    };
+                                    view! { <span class="cmd">{icon(i)}</span><span class="key">{p.name.clone()}</span><span class="title">{title}</span><span class="type">{ty}</span> }.into_any()
+                                }
                                 Choice::Command(slug, l) => {
                                     let i = Persp::ALL.into_iter().find(|p| p.slug() == slug).map_or(Icon::Command, persp_icon);
                                     view! { <span class="cmd">{icon(i)}</span><span class="title">{l}</span><span class="type">"command"</span> }.into_any()
@@ -1627,6 +1691,9 @@ fn Palette() -> impl IntoView {
                             };
                             view! { <li role="option" id=format!("palette-{i}") class:active=active aria-selected=active.to_string() on:mousemove=move |_| sel.set(i) on:click=move |_| run(c2.clone())>{body}</li> }
                         }).collect_view()}
+                        {move || (s.palette_pins.get() && results.with(Vec::is_empty)).then(|| view! {
+                            <li class="muted" role="presentation">{if pins.with(Vec::is_empty) { "No pinned items: p pins the focused item" } else { "No pinned item matches" }}</li>
+                        })}
                     </ul>
                 </div>
             </div>
@@ -1663,6 +1730,15 @@ pub const KEYS: &[(&str, &str)] = &[
         "open or close the tree, the item pane, the outline (Document)",
     ),
     ("y, Y", "copy the item's key, its id"),
+    (
+        "p",
+        "pin the focused item (in Document without one, the document), or unpin it: your pinned items, above the tree",
+    ),
+    ("'", "go to a pinned item"),
+    (
+        "Pinned: ↑ ↓, Enter, Delete, J K",
+        "on a pinned row: the next or previous row, go to it, unpin it, move it down or up",
+    ),
     (
         "A, a",
         "activity: the last 100 changes by you, agents and on disk since the page opened, with how long ago (as in the terminal UI); those by an agent or on disk in bold until opened or marked seen; Clear empties it",
@@ -2151,7 +2227,7 @@ mod tests {
             1,
         );
         let cmds = [("help", "Keys and help (?)")];
-        let found = choices(&idx, &cmds, "example area");
+        let found = choices(&idx, &[], &cmds, "example area", false);
         assert_eq!(
             found.first(),
             Some(&Choice::File(
@@ -2160,14 +2236,14 @@ mod tests {
         );
         // One choice per document, not per item in it.
         let docs = |v: &[Choice]| v.iter().filter(|c| matches!(c, Choice::File(_))).count();
-        assert_eq!(docs(&choices(&idx, &cmds, "")), 2);
+        assert_eq!(docs(&choices(&idx, &[], &cmds, "", false)), 2);
         // Words of the folder and the file name, as typed.
         assert!(matches!(
-            choices(&idx, &cmds, "example other").first(),
+            choices(&idx, &[], &cmds, "example other", false).first(),
             Some(Choice::File(f)) if f == "reqs/example/other.md"
         ));
         // A match in the file name beats one in the folder.
-        let found = choices(&idx, &cmds, "example");
+        let found = choices(&idx, &[], &cmds, "example", false);
         let files: Vec<_> = found
             .iter()
             .filter_map(|c| match c {
@@ -2179,17 +2255,85 @@ mod tests {
         // Typed as a path is written.
         for typed in ["other.md", "example/other", "Example_Area"] {
             assert!(
-                choices(&idx, &cmds, typed)
+                choices(&idx, &[], &cmds, typed, false)
                     .iter()
                     .any(|c| matches!(c, Choice::File(_))),
                 "{typed}"
             );
         }
         // Nothing typed: commands, documents, items.
-        let all = choices(&idx, &cmds, "");
+        let all = choices(&idx, &[], &cmds, "", false);
         assert!(matches!(all[0], Choice::Command(..)));
         assert!(matches!(all[1], Choice::File(_)));
         assert!(matches!(all.last(), Some(Choice::Item(..))));
+    }
+
+    /// <tyr-item id="3e7a91c5-48d2-4f06-9b3a-c51e7d2f8a64" type="unittest">
+    /// With nothing typed the palette offers the pinned items first, in the user's order;
+    /// `'` offers them alone, those matching what is typed; the help lists `p` and `'`, and
+    /// the palette has their commands.
+    /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_palette_offers_pins_first() {
+        let idx = Index::new(
+            vec![
+                Row::test("a1", "REQ-1", "a.md", 1, &[]),
+                Row::test("a2", "REQ-2", "a.md", 9, &[]),
+            ],
+            Default::default(),
+            1,
+        );
+        let pin = |name: &str, title: &str| crate::pins::PinRow {
+            reference: name.into(),
+            name: name.into(),
+            item: name.into(),
+            id: name.into(),
+            title: title.into(),
+            ty: "req".into(),
+            status: None,
+            file: "a.md".into(),
+            line: 1,
+            obsolete: false,
+            at: crate::pins::At::Here,
+        };
+        let pins = [pin("REQ-2", "Brakes"), pin("REQ-1", "Lights")];
+        let cmds = [("help", "Keys and help (?)")];
+        let names = |v: &[Choice]| -> Vec<String> {
+            v.iter()
+                .map(|c| match c {
+                    Choice::Pin(p) => format!("pin {}", p.name),
+                    Choice::Item(n, ..) => n.clone(),
+                    Choice::File(f) => f.clone(),
+                    Choice::Command(c, _) => c.to_string(),
+                })
+                .collect()
+        };
+        assert_eq!(
+            names(&choices(&idx, &pins, &cmds, "", false)),
+            ["pin REQ-2", "pin REQ-1", "help", "a.md", "REQ-1", "REQ-2"]
+        );
+        // Typed: no group of pins, the items match as ever.
+        assert!(
+            !names(&choices(&idx, &pins, &cmds, "req", false))
+                .iter()
+                .any(|n| n.starts_with("pin"))
+        );
+        assert_eq!(
+            names(&choices(&idx, &pins, &cmds, "", true)),
+            ["pin REQ-2", "pin REQ-1"]
+        );
+        assert_eq!(
+            names(&choices(&idx, &pins, &cmds, "light", true)),
+            ["pin REQ-1"]
+        );
+        assert!(choices(&idx, &[], &cmds, "", true).is_empty());
+        assert!(KEYS.iter().any(|(k, _)| *k == "p"));
+        assert!(KEYS.iter().any(|(k, _)| *k == "'"));
+        let code = include_str!("shell.rs");
+        assert!(code.contains("(\"pin\", \"Pin or unpin the focused item (p)\")"));
+        assert!(code.contains("(\"pinned\", \"Pinned items (')\")"));
+        assert!(code.contains("\"p\" => crate::pins::toggle_focused(),"));
     }
 
     /// <tyr-item id="7b62db94-b510-4cff-8dcf-d79dd33ded50" type="unittest">

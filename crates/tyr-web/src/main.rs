@@ -11,6 +11,7 @@ mod icons;
 mod md;
 mod model;
 mod panes;
+mod pins;
 mod rich;
 mod search;
 mod shell;

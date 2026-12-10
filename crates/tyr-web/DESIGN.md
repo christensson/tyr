@@ -143,6 +143,22 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
   outside closes it). Focus moves to the rail when a pane closes, and to its close button
   when it opens.
+- The pinned items (`pins.rs`, ADR 0032) sit at the top of the navigator, above By trace |
+  By files, the filter and the tree, absent until the first pin. A 28 px header (a
+  chevron, "Pinned", the count) folds them to itself (kept in `tyr-open-pins`), and its ⋯
+  opens a menu (Unpin all…, asking in place). The rows are 28 px, one line: a grip on
+  hover (Lucide `grip-vertical`), the key (mono), the title, the tree's marks and × (as a
+  link's ×, shown on hover or focus); the focused item's row `.focused`, an obsolete one
+  muted, another project's `PROJECT:KEY`, a document a file icon and its path cut at its
+  start; no status pills; the tooltip holds the title, type, status and place. A pin no
+  longer in the project keeps its last key, muted and italic, "— no longer in the
+  project"; one of a project not available says so. The section is as tall as its rows up
+  to a share of the navigator's height (`max-height: var(--pins-share)`), set by a
+  horizontal `ShareSplitter` under it (`Share::Pins`: drag, ↑ ↓, Shift for more,
+  double-click or Home resets; 10–70 %, 30 % at first, `tyr-h-pins`). A closed
+  navigator's rail shows a pin and the count at its foot, a button that opens the
+  navigator as a drawer. Under 760 px the rows scroll after about five and there is no
+  separator.
 - Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
   column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to
   its item, an obsolete row dimmed, a broken reference's row in the error colour; "No
@@ -342,6 +358,20 @@ loader).
   not lose them; for words only after the server's answer for the text, and never when
   that request fails (the status then says the matches are of titles and keys only); under 760 px the parts stack in 85vh,
   the matches keeping their share.
+- **Pins go where the tree goes.** A pinned row's click is its tree row's (Browse shows the
+  item, Document opens its file and scrolls to it, Review and Impact choose its row by
+  `row_for`); a document opens in Document, another project's item in its project; the
+  rows are links (`href`), so a new tab works. They keep the user's order: dragging the
+  grip (a 2 px accent line where it lands) or `J` `K` on a row moves it at once, then
+  through `pin` with `at`. The rows are one tab stop (the focused item's, else the first):
+  ↑ ↓ (j k) move between them, Enter goes, Delete unpins. `p` pins or unpins the focused
+  item (in Document without one, the document), the notice saying "Pinned SW-BRK-3 (4
+  pinned)" and the core's note (more than 100, say); `'` opens the palette on the pins
+  alone ("Go to pinned"), and the palette lists them first while nothing is typed. The
+  list is the core's: read after hello and on a switch of projects, replaced by the
+  server's `pins` event (another window, the terminal UI, `tyr pin`); this project's
+  rows take their key and title from the index, and one the index no longer holds is
+  shown gone.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
   item gives the focus to the item before it in its file (`Index::beside`), never to an
   address that names nothing; a new item is focused by the key the answer gives.

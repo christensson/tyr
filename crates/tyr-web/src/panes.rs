@@ -231,6 +231,8 @@ pub struct Panes {
     pub impact_share: RwSignal<i32>,
     /// The share of Review's width its list of links takes beside the two cards.
     pub review_list_share: RwSignal<i32>,
+    /// The most of the navigator's height (percent) the pinned items take over the tree.
+    pub pins_share: RwSignal<i32>,
 }
 
 /// Review's item card: where its share is saved, the default, the least and the most.
@@ -247,6 +249,10 @@ pub const IMPACT_SHARE: (&str, i32, i32, i32) = ("tyr-w-impact", 40, 20, 70);
 
 /// Review's list of links beside its cards (`tyr-h-review` is the cards' own share).
 pub const REVIEW_LIST_SHARE: (&str, i32, i32, i32) = ("tyr-w-review", 40, 20, 70);
+
+/// The pinned items over the tree: the most of the navigator's height they take (they
+/// fit their rows up to it).
+pub const PINS_SHARE: (&str, i32, i32, i32) = ("tyr-h-pins", 30, 10, 70);
 
 /// The least width (px) of a list beside its diff, as the CSS's `minmax(300px, …)`.
 pub const LIST_LEAST: i32 = 300;
@@ -277,6 +283,8 @@ pub enum Share {
     Impact,
     /// Review's list of links beside the cards.
     ReviewList,
+    /// The pinned items over the tree, in the navigator.
+    Pins,
 }
 
 impl Share {
@@ -287,6 +295,7 @@ impl Share {
             Share::Log => LOG_SHARE,
             Share::Impact => IMPACT_SHARE,
             Share::ReviewList => REVIEW_LIST_SHARE,
+            Share::Pins => PINS_SHARE,
         }
     }
 
@@ -297,6 +306,7 @@ impl Share {
             Share::Log => store().panes.log_share,
             Share::Impact => store().panes.impact_share,
             Share::ReviewList => store().panes.review_list_share,
+            Share::Pins => store().panes.pins_share,
         }
     }
 
@@ -344,6 +354,7 @@ impl Share {
             Share::Log => ("Resize the commits and the diff", "log-list"),
             Share::Impact => ("Resize the changes and the diff", "impact-list"),
             Share::ReviewList => ("Resize the links and the cards", "review-list"),
+            Share::Pins => ("Resize the pinned items and the tree", "pins"),
         }
     }
 }
@@ -406,6 +417,7 @@ impl Panes {
             log_share: RwSignal::new(share_of(Share::Log)),
             impact_share: RwSignal::new(share_of(Share::Impact)),
             review_list_share: RwSignal::new(share_of(Share::ReviewList)),
+            pins_share: RwSignal::new(share_of(Share::Pins)),
         }
     }
 }

@@ -1,0 +1,723 @@
+//! The user's pinned items (ADR 0032): the list the store keeps, the section above the
+//! tree that shows it, and `p`, which pins or unpins the focused item. The list is the
+//! core's (`pins`, `pin`, `unpin`), kept in the user's state directory, not here: every
+//! window and the terminal UI show the same one.
+
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use serde_json::json;
+use tyr_core::api::pins::{Pin, PinResult, PinsResult};
+use wasm_bindgen::JsCast;
+
+use crate::icons::{Icon, icon};
+use crate::panes::{Pane, Share};
+use crate::state::{Index, Persp, Route, Wait, saved, store};
+
+/// The pins of a project as the core last gave them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Pinned {
+    /// The project they are of: another project's are not shown.
+    pub project: String,
+    pub pins: Vec<Pin>,
+    /// Why the list may be incomplete or will not change, or that it is long.
+    pub note: Option<String>,
+}
+
+/// Where a pin is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum At {
+    /// An item of this project.
+    Here,
+    /// A document of this project, by its path.
+    Doc,
+    /// An item of another project, by its id.
+    Other(String),
+    /// No longer in the project: named as it was when last pinned.
+    Gone,
+    /// In another project that is not available now.
+    Unavailable,
+}
+
+/// A pin as a row shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PinRow {
+    /// What names it to `pin` and `unpin`: the id (`PROJECT:ID` for another project's
+    /// item), a document's path.
+    pub reference: String,
+    /// Its name shown: the key (else the short id), `PROJECT:KEY`, a document's path.
+    pub name: String,
+    /// What an address names it by: the key, else the id.
+    pub item: String,
+    pub id: String,
+    pub title: String,
+    pub ty: String,
+    pub status: Option<String>,
+    pub file: String,
+    pub line: usize,
+    pub obsolete: bool,
+    pub at: At,
+}
+
+impl PinRow {
+    /// Its tooltip: the title, then the type, status and place.
+    pub fn tooltip(&self) -> String {
+        let place = match self.line {
+            0 => self.file.clone(),
+            n => format!("{}:{n}", self.file),
+        };
+        let about: Vec<&str> = [self.ty.as_str(), self.status.as_deref().unwrap_or("")]
+            .into_iter()
+            .chain([place.as_str()])
+            .filter(|s| !s.is_empty())
+            .collect();
+        match self.at {
+            At::Gone => format!("{}: no longer in the project; × unpins it", self.name),
+            At::Unavailable => format!("{}: its project is not available now", self.name),
+            _ => format!("{}\n{}", self.title, about.join(" · ")),
+        }
+    }
+}
+
+/// The pins as rows: this project's items named and titled as the index has them (the
+/// core's words are of when the pins were read); an item the index lacks, once it holds
+/// the project (`loaded`), is gone.
+pub fn rows(pins: &[Pin], index: &Index, loaded: bool) -> Vec<PinRow> {
+    pins.iter()
+        .map(|p| {
+            let s = &p.item;
+            let own = (s.key.clone())
+                .or_else(|| (!s.short_id.is_empty()).then(|| s.short_id.clone()))
+                .unwrap_or_else(|| s.id.chars().take(8).collect());
+            let mut row = PinRow {
+                reference: s.id.clone(),
+                name: own.clone(),
+                item: s.key.clone().unwrap_or_else(|| s.id.clone()),
+                id: s.id.clone(),
+                title: s.title.clone(),
+                ty: s.item_type.clone(),
+                status: None,
+                file: s.file.clone(),
+                line: s.line,
+                obsolete: s.obsolete,
+                at: At::Here,
+            };
+            if p.doc {
+                row.reference = s.file.clone();
+                row.name = s.file.clone();
+                row.item = s.file.clone();
+                row.at = if p.gone { At::Gone } else { At::Doc };
+                return row;
+            }
+            if let Some(project) = &s.project {
+                row.reference = format!("{project}:{}", s.id);
+                row.name = format!("{project}:{own}");
+                row.at = match (p.gone, p.unavailable) {
+                    (_, true) => At::Unavailable,
+                    (true, _) => At::Gone,
+                    _ => At::Other(project.clone()),
+                };
+                return row;
+            }
+            match index.find(&s.id).filter(|r| r.id == s.id) {
+                Some(r) => {
+                    row.name = r.name();
+                    row.item = r.key.clone().unwrap_or_else(|| r.id.clone());
+                    row.title = r.title();
+                    row.ty = r.ty.clone();
+                    row.status = r.status.clone();
+                    row.file = r.file.clone();
+                    row.line = r.line;
+                    row.obsolete = r.obsolete;
+                }
+                None if loaded || p.gone => row.at = At::Gone,
+                None => {}
+            }
+            row
+        })
+        .collect()
+}
+
+/// Where a pin dragged from `from` lands, as the place in the list `pin`'s `at` counts
+/// from 0, dropped before (or `after`) the row at `over`; `None` when it stays.
+pub fn drop_at(from: usize, over: usize, after: bool) -> Option<usize> {
+    let to = over + usize::from(after);
+    // Its own place is taken out first: those after it move up one.
+    let to = if from < to { to - 1 } else { to };
+    (to != from).then_some(to)
+}
+
+/// The rows of the project shown (tracked).
+fn shown() -> Vec<PinRow> {
+    let s = store();
+    let project = s.route.with(|r| r.project.clone());
+    let loaded = s.reading.with(|w| *w == Wait::Done) && s.index_here();
+    s.pins.with(|p| {
+        if p.project != project {
+            return Vec::new();
+        }
+        s.index.with(|i| rows(&p.pins, i, loaded))
+    })
+}
+
+/// The pin rows now (tracked), for the palette and the rail.
+pub fn current() -> Vec<PinRow> {
+    shown()
+}
+
+/// Read the pins of `project`.
+pub fn read(project: String) {
+    spawn_local(async move {
+        if let Ok((list, _)) = crate::api::op_as::<PinsResult>(&project, "pins", json!({})).await {
+            set(project, list);
+        }
+    });
+}
+
+/// Keep `list` as the pins of `project`, when it is the one shown.
+pub fn set(project: String, list: PinsResult) {
+    let s = store();
+    if s.project() != project {
+        return;
+    }
+    let new = Pinned {
+        project,
+        pins: list.pins,
+        note: list.note,
+    };
+    if s.pins.with_untracked(|p| *p != new) {
+        s.pins.set(new);
+    }
+}
+
+/// A pin's place, for its link and a click: this project's item (as a tree row goes
+/// there), a document in Document, another project's item in its project; none for a
+/// pin not there.
+pub fn route(r: &PinRow) -> Option<Route> {
+    let s = store();
+    match &r.at {
+        At::Here => Some(s.focus_route(&r.item)),
+        At::Doc => {
+            let mut to = s.route.get_untracked();
+            to.persp = Persp::Document;
+            to.file = Some(r.file.clone());
+            // Its first item, as the palette's documents.
+            let first = s.index.with_untracked(|i| {
+                (i.rows.iter())
+                    .filter(|x| x.file == r.file)
+                    .min_by_key(|x| x.line)
+                    .map(crate::state::Row::name)
+            });
+            to.item = first.or(to.item);
+            Some(to)
+        }
+        At::Other(p) => (s.served_ids().contains(p)).then(|| crate::shell::other_route(p, &r.item)),
+        At::Gone | At::Unavailable => None,
+    }
+}
+
+/// Go to a pin, as a click on its tree row goes to its item: the view shows it, and the
+/// tree and lists scroll to it.
+pub fn go(r: &PinRow) {
+    let s = store();
+    match (&r.at, route(r)) {
+        (At::Here, _) => {
+            s.focus(&r.item);
+            crate::shell::scroll_to_focus();
+        }
+        (_, Some(to)) => {
+            s.go(to);
+            crate::shell::scroll_to_focus();
+        }
+        (At::Other(_), None) => {
+            s.toast(format!("{}: its project is not served here", r.name), false)
+        }
+        (At::Unavailable, _) => s.toast(
+            format!("{}: its project is not available now", r.name),
+            false,
+        ),
+        _ => s.toast(
+            format!("{} is no longer in the project: × unpins it", r.name),
+            false,
+        ),
+    }
+}
+
+/// What a write's notice says: what changed, how many are pinned, and the core's note.
+pub fn said(r: &PinResult, moved: bool) -> String {
+    let n = r.list.pins.len();
+    let what = match (r.pinned.first(), r.unpinned.first()) {
+        (Some(_), _) if moved => format!("Moved {}", r.pinned.join(", ")),
+        (Some(_), _) => format!("Pinned {}", r.pinned.join(", ")),
+        (None, Some(_)) => format!("Unpinned {}", r.unpinned.join(", ")),
+        (None, None) if !r.unchanged.is_empty() => {
+            format!("Left as it was: {}", r.unchanged.join(", "))
+        }
+        (None, None) => "Nothing changed".to_string(),
+    };
+    match &r.list.note {
+        Some(note) => format!("{what} ({n} pinned): {note}"),
+        None => format!("{what} ({n} pinned)"),
+    }
+}
+
+/// Run `pin` or `unpin` with `args`; the list is kept as the answer gives it, and a
+/// notice says what changed (none for a move, which the list shows).
+pub fn write(op: &'static str, args: serde_json::Value, moved: bool) {
+    let s = store();
+    let project = s.project();
+    spawn_local(async move {
+        match crate::api::op_as::<PinResult>(&project, op, args).await {
+            Ok((r, _)) => {
+                let text = said(&r, moved);
+                let note = r.list.note.is_some();
+                set(project, r.list);
+                if !moved || note {
+                    s.toast(text, false);
+                }
+            }
+            Err(e) => {
+                s.toast(e.message, true);
+                // What is shown may be ahead of the file: read it again.
+                read(s.project());
+            }
+        }
+    });
+}
+
+/// Move pin `from` to place `to` (from 0): at once here, then by `pin` with `at`.
+pub fn move_to(from: usize, to: usize) {
+    let s = store();
+    let Some(reference) = shown_untracked().get(from).map(|r| r.reference.clone()) else {
+        return;
+    };
+    s.pins.update(|p| {
+        if from < p.pins.len() {
+            let x = p.pins.remove(from);
+            let to = to.min(p.pins.len());
+            p.pins.insert(to, x);
+        }
+    });
+    write("pin", json!({"items": [reference], "at": to + 1}), true);
+    focus_row(reference);
+}
+
+fn shown_untracked() -> Vec<PinRow> {
+    untrack(shown)
+}
+
+/// What `p` pins or unpins: the focused item, else in Document the document shown; its
+/// reference, its name and whether it is pinned.
+fn target() -> Option<(String, String, bool)> {
+    let s = store();
+    let (item, persp, file) = s
+        .route
+        .with_untracked(|r| (r.item.clone(), r.persp, r.file.clone()));
+    let pins = shown_untracked();
+    if let Some(i) = item {
+        let (id, name) = s.index.with_untracked(|x| {
+            x.find(&i)
+                .map_or((i.clone(), i.clone()), |r| (r.id.clone(), r.name()))
+        });
+        let pinned = pins.iter().any(|p| p.at == At::Here && p.id == id)
+            || pins.iter().any(|p| p.at == At::Gone && p.id == id);
+        return Some((id, name, pinned));
+    }
+    let f = file.filter(|_| persp == Persp::Document)?;
+    let pinned = pins.iter().any(|p| p.at == At::Doc && p.file == f);
+    Some((f.clone(), f, pinned))
+}
+
+/// `p`: pin the focused item (in Document without one, the document), or unpin it.
+pub fn toggle_focused() {
+    match target() {
+        Some((reference, _, true)) => write("unpin", json!({"items": [reference]}), false),
+        Some((reference, _, false)) => write("pin", json!({"items": [reference]}), false),
+        None => store().toast("No item is focused: choose one, then p pins it", false),
+    }
+}
+
+/// Focus the link of the pin `reference` once the rows are drawn again.
+fn focus_row(reference: String) {
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+        let sel = format!(".pins-list a[data-pin=\"{}\"]", reference.replace('"', ""));
+        if let Some(e) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.query_selector(&sel).ok().flatten())
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = e.focus();
+        }
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 0);
+    }
+}
+
+/// The closed navigator's rail: a pin with the count, which opens the navigator as a
+/// drawer, where the pins are.
+pub fn rail_count() -> impl IntoView {
+    let s = store();
+    let n = Memo::new(move |_| shown().len());
+    move || {
+        let n = n.get();
+        (n > 0).then(|| {
+            let label = crate::shell::counted(n, "pinned item", "pinned items");
+            view! {
+                <button class="rail-pins" title=format!("{label}: open the tree") aria-label=format!("{label}: open the tree")
+                    on:click=move |_| {
+                        s.panes.drawer.set(Some(Pane::Nav));
+                        focus_row_or_head();
+                    }>
+                    {icon(Icon::Pin)}<span class="rail-count">{n}</span>
+                </button>
+            }
+        })
+    }
+}
+
+fn focus_row_or_head() {
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+        if let Some(e) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| {
+                (d.query_selector(".pins-list a[tabindex=\"0\"]")
+                    .ok()
+                    .flatten())
+                .or_else(|| d.query_selector(".pins-toggle").ok().flatten())
+            })
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = e.focus();
+        }
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 0);
+    }
+}
+
+/// Whether the section is unfolded: kept in `tyr-open-pins`.
+const OPEN_KEY: &str = "tyr-open-pins";
+
+/// The pinned items at the top of the navigator, above the tree; absent while none is
+/// pinned. Its header folds it (kept) and has a menu; its rows go where a tree row goes,
+/// move by their grip or `J` `K`, and unpin with × or Delete. A separator under it sets
+/// the most of the navigator's height it takes.
+#[component]
+pub fn PinnedSection() -> impl IntoView {
+    let s = store();
+    let rows = Memo::new(move |_| shown());
+    let any = Memo::new(move |_| rows.with(|r| !r.is_empty()));
+    let open = RwSignal::new(saved(OPEN_KEY).as_deref() != Some("0"));
+    let menu = RwSignal::new(false);
+    let asking = RwSignal::new(false);
+    // The keyboard's row (the tab stop), else the focused item's, else the first.
+    let cursor = RwSignal::new(None::<String>);
+    let drag = StoredValue::new(None::<usize>);
+    let drop = RwSignal::new(None::<(usize, bool)>);
+    let focus_id = Memo::new(move |_| {
+        s.route
+            .with(|r| r.item.clone())
+            .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
+    });
+    let fold = move |_| {
+        open.update(|o| *o = !*o);
+        crate::state::save(OPEN_KEY, if open.get_untracked() { "1" } else { "0" });
+    };
+    let close_menu = move || {
+        menu.set(false);
+        asking.set(false);
+    };
+    let menu_view = move || {
+        menu.get().then(|| {
+            let n = rows.with(Vec::len);
+            view! {
+                <div class="pins-menu" role="menu" aria-label="Pinned items">
+                    {move || if asking.get() {
+                        view! {
+                            <p class="pins-ask">{format!("Unpin all {n}?")}</p>
+                            <div class="pins-ask-row">
+                                <button class="sm danger" role="menuitem" on:click=move |_| { close_menu(); write("unpin", json!({"all": true}), false); }>"Unpin all"</button>
+                                <button class="sm" role="menuitem" on:click=move |_| asking.set(false)>"Cancel"</button>
+                            </div>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <button class="ghost sm" role="menuitem" on:click=move |_| asking.set(true)>{icon(Icon::Unpin)}"Unpin all…"</button>
+                        }.into_any()
+                    }}
+                </div>
+            }
+        })
+    };
+    let row_view = move |k: usize, r: PinRow, n: usize, tab: bool, focused: bool| {
+        let r2 = r.clone();
+        let r3 = r.clone();
+        let reference = r.reference.clone();
+        let reference2 = r.reference.clone();
+        let href = route(&r).map(|t| t.url());
+        let gone = matches!(r.at, At::Gone | At::Unavailable);
+        let why = match r.at {
+            At::Gone => Some("— no longer in the project"),
+            At::Unavailable => Some("— its project is not available"),
+            _ => None,
+        };
+        let line = move |after: bool| move || drop.with(|d| *d == Some((k, after)));
+        let marks = (r.at == At::Here).then(|| crate::shell::marks(&r.id));
+        let name = r.name.clone();
+        let unpin_label = format!("Unpin {name}");
+        view! {
+            <li class="row pin" class:focused=focused class:obsolete=r.obsolete class:gone=gone
+                class:drop-before=line(false) class:drop-after=line(true)
+                on:dragover=move |ev: web_sys::DragEvent| {
+                    let Some(from) = drag.get_value() else { return };
+                    let after = ev.current_target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .map(|e| { let b = e.get_bounding_client_rect(); f64::from(ev.client_y()) > b.top() + b.height() / 2.0 })
+                        .unwrap_or(false);
+                    if drop_at(from, k, after).is_some() {
+                        ev.prevent_default();
+                        if drop.with_untracked(|d| *d != Some((k, after))) { drop.set(Some((k, after))); }
+                    } else if drop.with_untracked(Option::is_some) {
+                        drop.set(None);
+                    }
+                }
+                on:drop=move |ev: web_sys::DragEvent| {
+                    ev.prevent_default();
+                    let (Some(from), Some((over, after))) = (drag.get_value(), drop.get_untracked()) else { return };
+                    drag.set_value(None);
+                    drop.set(None);
+                    if let Some(to) = drop_at(from, over, after) { move_to(from, to); }
+                }>
+                <span class="pin-grip" draggable="true" title="Drag to move (or J K)" aria-hidden="true"
+                    on:dragstart=move |ev: web_sys::DragEvent| {
+                        if let Some(dt) = ev.data_transfer() {
+                            let _ = dt.set_data("text/plain", "tyr-pin");
+                            dt.set_effect_allowed("move");
+                        }
+                        drag.set_value(Some(k));
+                    }
+                    on:dragend=move |_| { drag.set_value(None); drop.set(None); }>
+                    {icon(Icon::Grip)}
+                </span>
+                <a class="pin-link" href=href data-pin=reference.clone() tabindex=if tab { "0" } else { "-1" }
+                    title=r.tooltip()
+                    on:focus=move |_| cursor.set(Some(reference2.clone()))
+                    on:click=move |ev: web_sys::MouseEvent| {
+                        if crate::shell::opens_elsewhere(&ev) && !gone { return; }
+                        ev.prevent_default();
+                        go(&r2);
+                    }
+                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                        let key = ev.key();
+                        let step = |to: usize| {
+                            if let Some(x) = untrack(move || rows.with(|rs| rs.get(to).map(|x| x.reference.clone()))) { focus_row(x); }
+                        };
+                        match key.as_str() {
+                            "ArrowDown" | "j" => step((k + 1).min(n - 1)),
+                            "ArrowUp" | "k" => step(k.saturating_sub(1)),
+                            "Home" => step(0),
+                            "End" => step(n - 1),
+                            "J" if k + 1 < n => move_to(k, k + 1),
+                            "K" if k > 0 => move_to(k, k - 1),
+                            "J" | "K" => {}
+                            "Delete" | "Backspace" => {
+                                // The next row (else the one before) keeps the keys.
+                                let next = untrack(move || rows.with(|rs| rs.get(k + 1).or_else(|| k.checked_sub(1).and_then(|p| rs.get(p))).map(|x| x.reference.clone())));
+                                write("unpin", json!({"items": [r3.reference.clone()]}), false);
+                                if let Some(x) = next { focus_row(x); }
+                            }
+                            _ => return,
+                        }
+                        ev.prevent_default();
+                        ev.stop_propagation();
+                    }>
+                    {(r.at == At::Doc).then(|| icon(Icon::File))}
+                    {if r.at == At::Doc {
+                        view! { <span class="title path"><bdi>{r.name.clone()}</bdi></span> }.into_any()
+                    } else {
+                        view! {
+                            <span class="key">{r.name.clone()}</span>
+                            <span class="title">{why.map_or_else(|| r.title.clone(), str::to_string)}</span>
+                        }.into_any()
+                    }}
+                    {marks}
+                </a>
+                <button class="x icon xs" title=unpin_label.clone() aria-label=unpin_label
+                    on:click=move |ev| { ev.stop_propagation(); write("unpin", json!({"items": [reference.clone()]}), false); }>
+                    {icon(Icon::X)}
+                </button>
+            </li>
+        }
+    };
+    move || {
+        any.get().then(|| view! {
+            <section class="pins" id="pins" aria-label="Pinned items" class:folded=move || !open.get()>
+                <div class="pins-head">
+                    <button class="pins-toggle" aria-expanded=move || open.get().to_string() aria-controls="pins-list"
+                        title=move || if open.get() { "Fold the pinned items" } else { "Unfold the pinned items" }
+                        on:click=fold>
+                        {move || icon(if open.get() { Icon::ChevronDown } else { Icon::ChevronRight })}
+                        <span>"Pinned"</span>
+                        <span class="pins-count">{move || rows.with(Vec::len)}</span>
+                    </button>
+                    <div class="pins-menu-at"
+                        on:focusout=move |ev: web_sys::FocusEvent| {
+                            let inside = ev.related_target()
+                                .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
+                                .zip(ev.current_target().and_then(|t| t.dyn_into::<web_sys::Node>().ok()))
+                                .is_some_and(|(t, me)| me.contains(Some(&t)));
+                            if !inside { close_menu(); }
+                        }
+                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                            if ev.key() == "Escape" && menu.get_untracked() {
+                                ev.stop_propagation();
+                                close_menu();
+                            }
+                        }>
+                        <button class="icon sm ghost" aria-haspopup="menu" aria-expanded=move || menu.get().to_string()
+                            title="More for the pinned items" aria-label="More for the pinned items"
+                            on:click=move |_| { let m = !menu.get_untracked(); close_menu(); menu.set(m); }>
+                            {icon(Icon::Ellipsis)}
+                        </button>
+                        {menu_view}
+                    </div>
+                </div>
+                <Show when=move || open.get()>
+                    <ul class="pins-list" id="pins-list" aria-label="Pinned items">
+                        {move || {
+                            let all = rows.get();
+                            let n = all.len();
+                            let f = focus_id.get();
+                            let cur = cursor.get();
+                            // The tab stop: the keyboard's row, else the focused item's, else the first.
+                            let tab = cur.as_ref().and_then(|c| all.iter().position(|r| r.reference == *c))
+                                .or_else(|| all.iter().position(|r| r.at == At::Here && Some(&r.id) == f.as_ref()))
+                                .unwrap_or(0);
+                            all.into_iter().enumerate().map(|(k, r)| {
+                                let focused = r.at == At::Here && Some(&r.id) == f.as_ref();
+                                row_view(k, r, n, k == tab, focused)
+                            }).collect_view()
+                        }}
+                    </ul>
+                </Show>
+            </section>
+            {move || open.get().then(|| view! { <crate::panes::ShareSplitter which=Share::Pins/> })}
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Row;
+    use tyr_core::api::ItemSummary;
+
+    fn pin(id: &str, key: &str, project: Option<&str>) -> Pin {
+        Pin {
+            item: ItemSummary {
+                id: id.into(),
+                short_id: id[..8].into(),
+                key: Some(key.into()),
+                item_type: "req".into(),
+                title: format!("{key} as pinned"),
+                file: "old.md".into(),
+                line: 3,
+                end_line: 0,
+                obsolete: false,
+                project: project.map(str::to_string),
+            },
+            doc: false,
+            gone: false,
+            unavailable: false,
+        }
+    }
+
+    /// <tyr-item id="6b8f2c4e-3d71-4a9e-b5f0-8e2d1c7a9b34" type="unittest">
+    /// A pinned item of the project takes its key, title and place from the index; one the
+    /// index lacks once it holds the project is gone; another project's item is named
+    /// PROJECT:KEY and pinned by PROJECT:ID; a document by its path.
+    /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn pins_are_named_as_the_index_has_them() {
+        let a = "aaaaaaaa-0000-4000-8000-000000000001";
+        let b = "bbbbbbbb-0000-4000-8000-000000000002";
+        let c = "cccccccc-0000-4000-8000-000000000003";
+        let mut renamed = Row::test(a, "SW-9", "new.md", 7, &[]);
+        renamed.title = Some("Now so".into());
+        renamed.status = Some("draft".into());
+        let index = Index::new(vec![renamed], Default::default(), 1);
+        let mut doc = pin(c, "x", None);
+        doc.doc = true;
+        doc.item.key = None;
+        doc.item.file = "docs/guide.md".into();
+        let pins = [
+            pin(a, "SW-1", None),
+            pin(b, "SW-2", None),
+            pin(c, "REG-1", Some("regs")),
+            doc,
+        ];
+        let r = rows(&pins, &index, true);
+        assert_eq!(
+            (r[0].name.as_str(), r[0].title.as_str()),
+            ("SW-9", "Now so")
+        );
+        assert_eq!(
+            (r[0].file.as_str(), r[0].line, r[0].at.clone()),
+            ("new.md", 7, At::Here)
+        );
+        assert_eq!(r[0].tooltip(), "Now so\nreq · draft · new.md:7");
+        assert_eq!((r[0].reference.as_str(), r[0].item.as_str()), (a, "SW-9"));
+        assert_eq!((r[1].name.as_str(), r[1].at.clone()), ("SW-2", At::Gone));
+        assert!(r[1].tooltip().contains("no longer in the project"));
+        // Until the index holds the project, the core's words stand.
+        assert_eq!(rows(&pins, &index, false)[1].at, At::Here);
+        assert_eq!(r[2].name, "regs:REG-1");
+        assert_eq!(r[2].reference, format!("regs:{c}"));
+        assert_eq!(r[2].at, At::Other("regs".into()));
+        assert_eq!(
+            (r[3].name.as_str(), r[3].reference.as_str()),
+            ("docs/guide.md", "docs/guide.md")
+        );
+        assert_eq!(r[3].at, At::Doc);
+        let mut off = pins[2].clone();
+        off.unavailable = true;
+        assert_eq!(rows(&[off], &index, true)[0].at, At::Unavailable);
+    }
+
+    /// <tyr-item id="0f4d8e2a-7c19-4b63-a5e1-2d9c6b8f3a70" type="unittest">
+    /// A pin dropped before or after another row lands at the place `pin`'s `at` names
+    /// (its own place taken out first), and nowhere when dropped beside itself; the most
+    /// of the navigator's height the pins take is kept in tyr-h-pins, 30 % at first,
+    /// 10–70 %, given to the CSS's max-height, and the section has its separator.
+    /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn pins_move_and_take_a_share() {
+        // Down: before the row two below is one place down.
+        assert_eq!(drop_at(0, 2, false), Some(1));
+        assert_eq!(drop_at(0, 2, true), Some(2));
+        assert_eq!(drop_at(3, 0, false), Some(0));
+        assert_eq!(drop_at(3, 1, true), Some(2));
+        assert_eq!(drop_at(2, 2, false), None);
+        assert_eq!(drop_at(2, 2, true), None);
+        assert_eq!(drop_at(2, 1, true), None);
+        assert_eq!(drop_at(2, 3, false), None);
+        assert_eq!(Share::Pins.spec(), ("tyr-h-pins", 30, 10, 70));
+        assert!(!Share::Pins.across());
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".pins").contains("max-height: var(--pins-share, 30%)"));
+        assert!(rule(".pins .row").contains("height: 28px"));
+        assert!(rule(".pins-head").contains("height: 28px"));
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains("--pins-share: {}%"));
+        let code = include_str!("pins.rs");
+        assert!(code.contains("<crate::panes::ShareSplitter which=Share::Pins/>"));
+        assert!(code.contains("const OPEN_KEY: &str = \"tyr-open-pins\";"));
+    }
+}

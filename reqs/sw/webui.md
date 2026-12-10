@@ -483,3 +483,17 @@ The web UI shall show autolinks, from the model it reads, as links that open in 
 <tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="44c909e4-ecc2-4993-b474-429a81e5337d" type="sw-req" status="implemented">
+```
+
+### Pinned items above the tree
+
+The web UI shall show the user's pinned items in a section "Pinned" at the top of the navigator, above the tree, absent while nothing is pinned: a row for each in the user's order with its key, title and the tree's marks, a document by its path, another project's item as PROJECT:KEY, a pin no longer in the project muted with "— no longer in the project" and one of a project not available saying so, each with × to unpin; a click on a row goes where a click on its tree row goes. Rows shall move by dragging their grip or with `J` `K`, and ↑ ↓, Enter and Delete shall work on a row. The section shall fold to its header and fit its rows up to a share of the navigator's height set by a separator (10–70 %, 30 % at first), both kept; its ⋯ menu shall unpin all after asking. A closed navigator's rail shall show a pin with the count, opening the navigator as a drawer. `p` shall pin or unpin the focused item (in Document without one, the document) through the core's `pin` and `unpin`, a notice saying what changed, how many are pinned and the core's note; `'` shall open the palette on the pins alone, and the palette shall list the pins first while nothing is typed. The pins shall be read with the core's `pins` after the server's hello and on a switch of projects, and replaced when the server says they changed.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-35</tyr-field>
+<tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
+</tyr-item>
+```

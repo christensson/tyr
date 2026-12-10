@@ -252,6 +252,44 @@ span.twisty { visibility: hidden; }
 .mark.err { color: var(--err); }
 .mark.warn { color: var(--warn); }
 .mark.fresh { color: var(--accent); }
+/* The pinned items over the tree: as tall as their rows, at most a share of the navigator. */
+.pins { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: var(--pins-share, 30%); border-bottom: 1px solid var(--border); }
+.pins.folded { max-height: none; }
+.pins-head { height: 28px; flex: none; display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s1); }
+.pins-toggle { flex: 1; min-width: 0; height: 26px; justify-content: flex-start; gap: var(--s1); padding: 0 var(--s1); border-color: transparent; background: transparent; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
+.pins-toggle:hover { color: var(--text); background: var(--hover); }
+.pins-toggle svg.i { width: 14px; height: 14px; }
+.pins-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+.pins-menu-at { position: relative; display: flex; }
+.pins-menu { position: absolute; right: 0; top: calc(100% + 2px); z-index: 5; display: grid; gap: var(--s1); min-width: 200px; padding: var(--s1); border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); box-shadow: var(--shadow); }
+.pins-menu button { justify-content: flex-start; color: var(--text); }
+.pins-ask { margin: var(--s1) var(--s2) 0; font-size: var(--t-ui); }
+.pins-ask-row { display: flex; gap: var(--s2); padding: 0 var(--s1) var(--s1); }
+.pins-list { list-style: none; margin: 0; padding: 0 0 var(--s1); overflow: auto; overflow-x: hidden; min-height: 0; }
+.pins .row { height: 28px; position: relative; padding-left: 0; gap: 2px; }
+.pin-grip { width: 16px; flex: none; display: flex; justify-content: center; color: var(--control); cursor: grab; opacity: 0; }
+.pin-grip svg.i { width: 14px; height: 14px; }
+.pins .row:hover .pin-grip { opacity: 1; }
+.pin-link { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; height: 100%; color: inherit; text-decoration: none; }
+.pin-link:hover { text-decoration: none; }
+.pin-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+.pin-link > svg.i { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.pins .row .title.path { display: flex; font: var(--t-sm) var(--mono); }
+.pins .row .title.path bdi { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.pins .row.gone .key, .pins .row.gone .title { color: var(--muted); font-style: italic; }
+.pins .row.obsolete .key, .pins .row.obsolete .title { color: var(--muted); }
+.pins .row button.x { flex: none; margin-right: var(--s1); color: var(--muted); opacity: 0; }
+.pins .row:hover button.x, .pins .row:focus-within button.x { opacity: 1; }
+.pins .row button.x:hover { color: var(--err); background: var(--err-soft); }
+.pins .row.drop-before::before, .pins .row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); }
+.pins .row.drop-before::before { top: -1px; }
+.pins .row.drop-after::after { bottom: -1px; }
+@media (hover: none) { .pins .row button.x, .pin-grip { opacity: 1; } }
+/* A closed navigator's rail: the pins' count, under the rail's name. */
+.rail-pins { display: none; }
+.nav.closed:not(.drawer) > .rail-pins { display: flex; flex-direction: column; align-items: center; gap: 2px; position: absolute; left: 0; right: 0; bottom: var(--s3); width: auto; height: auto; padding: var(--s1) 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: var(--t-xs); }
+.nav.closed:not(.drawer) > .rail-pins:hover { background: var(--hover); color: var(--text); }
+.nav.closed:not(.drawer) { position: relative; }
 
 /* Inspector */
 .insp { padding: var(--s4) var(--s4) 32px; }
@@ -672,6 +710,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .review-split, .review-cards, .rcard, .review-split > .list-pane { height: auto; max-height: none; overflow: visible; }
   .rcard.item-card, .rcard.changed-card { flex: none; }
   .hsplit { display: none; }
+  .pins { max-height: none; }
+  .pins-list { max-height: 140px; }
+  .nav.closed:not(.drawer) > .rail-pins { flex-direction: row; top: 0; bottom: 0; left: auto; right: var(--s3); }
   .review-cards { gap: var(--s3); }
   .doc { grid-template-columns: minmax(0, 1fr); }
   .prose, .doc-item, .doc-table { grid-column: 1; }

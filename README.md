@@ -1224,6 +1224,13 @@ root (`tyr pins --format json` names the file). The same project reached by anot
 moved to another directory starts with no pins. Every UI open on the project shows a pin
 made in another within 2 s.
 
+In the web UI the pins are a section at the top of the tree, there from the first pin:
+a click goes where the item's row in the tree goes, the grip or `J` `K` reorders them, ×
+or Delete unpins one, the header folds them and its ⋯ unpins them all. A separator under
+them sets how much of the tree's height they may take. Where the tree is closed, its rail
+shows how many are pinned and opens the tree. The palette (`/`) offers your pins first
+while nothing is typed.
+
 An assistant reads your pins (`tyr_pins`) but does not pin: it shows you places with
 `tyr point`, and you pin what you want to keep.
 
@@ -1445,6 +1452,9 @@ opening in a new tab; the editors show the text as written.
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
+| `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
+| `'` | Go to a pinned item (the palette with your pins alone) |
+| ↑ ↓, Enter, Delete, `J` `K` | On a pinned row: the next or previous row, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |
