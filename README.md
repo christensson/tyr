@@ -1507,8 +1507,7 @@ Unless started with `--readonly`, it edits as the command line does: fields and 
 (**Edit** beside Fields), the text as written (**Edit text**, at the right end of the item's
 first line in Browse, above its title and fields, and in the item pane beside **Key** and
 **Id** in every perspective, opening the editor where the item is shown, else in Browse),
-links (**Add link**, and ×,
-which asks first), new items after or downstream of an item (asking for the title, the text and the fields
+links (**Add link**, and ×, which asks first), new items after or downstream of an item (asking for the title, the text and the fields
 its type requires, the key offered as the next free number), obsolete, delete (the confirm
 lists the references, lists and tables that name the item, which then dangle), review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
@@ -1528,10 +1527,11 @@ table or a list a query fills removes it (after a second click, which names the 
 references that go with it), and **Unlist** on an item a list names, or on a table's row a
 reference names, takes it out alone (`tyr ref FILE --remove`). In the Document perspective, **Edit** in an item's
 margin edits its text in place, as **Edit text** does in Browse (its fields and links in the
-item pane beside it); so does Search's, for the items read below the matches, whose fields
-of several lines are edited there too, and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
+item pane beside it), and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
-offers **Keep mine** or **Use theirs**.
+offers **Keep mine** or **Use theirs**. Search's **Edit** in the margin of an item read
+below the matches edits its text in place too, and its fields of several lines are edited
+there as well.
 
 The Document perspective shows each item as the terminal UI does, by its document's
 [layout](#the-model-tyr-modelyaml): its heading at its level among the document's other

@@ -240,6 +240,26 @@ fn other_card(l: &Value, served: &[String]) -> AnyView {
 
 fn browse() -> AnyView {
     let s = store();
+    // An editor on another item than the focused one closes (its draft is kept): it does
+    // not open again on its own when that item is focused again. Not while leaving Browse.
+    let focused = Memo::new(move |_| {
+        let item = s.route.with(|r| r.item.clone());
+        item.and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())))
+    });
+    Effect::new(move |_| {
+        let f = focused.get();
+        if s.route.with_untracked(|r| r.persp != Persp::Browse) {
+            return;
+        }
+        if s.text_edit.with_untracked(|e| e.is_some() && *e != f) {
+            s.text_edit.set(None);
+        }
+        if s.field_edit
+            .with_untracked(|e| e.as_ref().is_some_and(|(i, _)| Some(i) != f.as_ref()))
+        {
+            s.field_edit.set(None);
+        }
+    });
     view! {
         {move || {
             let item = s.route.with(|r| r.item.clone());
@@ -920,7 +940,7 @@ fn doc_body(
                         let n2 = name.clone();
                         // Its text, or a field, edited in place (ADR 0027): only its own body
                         // is built again when an editor opens or closes.
-                        let ed_here = crate::edit::InPlace::new(&id);
+                        let ed_here = crate::edit::InPlace::new(&id, !listed);
                         let id7 = id.clone();
                         // The text is edited in place, as in Browse (`text_editor`); the
                         // fields and links beside it, in the inspector. An item listed here
@@ -3482,5 +3502,12 @@ mod tests {
                 .count(),
             1
         );
+        // In `item_body` the action ends the first line, before the title, the text and
+        // the field blocks.
+        let body = &src[src.find("fn item_body(").unwrap()..src.find("fn field_blocks(").unwrap()];
+        let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
+        assert!(at("<div class=\"item-meta\">") < at("{action}"));
+        assert!(at("{action}") < at("<h1 class=\"item-title\">"));
+        assert!(at("{action}") < at("field_blocks(&values"));
     }
 }

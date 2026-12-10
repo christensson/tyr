@@ -374,7 +374,9 @@ loader).
   leaves it out and names the derived fields under the inputs. Without a value it shows
   "—" and the item's fields it needs (`edit::needs`).
 - **An open editor outlives changes.** Document builds its body untracked: only a document
-  read again builds it again (Search's reading view: only the item let go), so a change elsewhere (the project's revision in `hello`)
+  read again builds it again (Search's reading view: only the item let go; an editor on
+  an item no longer read there, or in Browse no longer focused, closes, its draft kept,
+  so it never opens again on its own), so a change elsewhere (the project's revision in `hello`)
   leaves an open editor and its unsaved text alone. A restored draft is never replaced by
   the item's text: it differs from what is on disk, and the banner asks.
 - **Find marks, it does not change the page.** Ctrl+F in Browse and Document opens a bar

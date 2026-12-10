@@ -1532,6 +1532,23 @@ fn reading() -> AnyView {
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     });
     let shown = Memo::new(move |_| read.with(|r| shown_ids(r, st.show_all.get())));
+    // An editor on an item no longer read here closes (its draft is kept): it does not
+    // open again on its own when the item is chosen again. Not while leaving Search.
+    Effect::new(move |_| {
+        let ids = shown.get();
+        if s.route.with_untracked(|r| r.persp != Persp::Search) {
+            return;
+        }
+        let gone = |id: &String| !ids.contains(id);
+        if s.text_edit.with_untracked(|e| e.as_ref().is_some_and(gone)) {
+            s.text_edit.set(None);
+        }
+        if s.field_edit
+            .with_untracked(|e| e.as_ref().is_some_and(|(i, _)| gone(i)))
+        {
+            s.field_edit.set(None);
+        }
+    });
     let none = move || read.with(Vec::is_empty);
     view! {
         <section class="search-read" aria-label="The chosen items">
@@ -1576,13 +1593,19 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let obsolete = row.obsolete;
     let n2 = name.clone();
     let (id5, id6, id7) = (id.clone(), id.clone(), id.clone());
-    let ed = crate::edit::InPlace::new(&id);
-    let edit_button = crate::edit::writable().then(|| {
-        ed.button(
-            name.clone(),
-            Signal::derive(move || focus.get().as_deref() == Some(id7.as_str())),
-        )
-    });
+    let ed = crate::edit::InPlace::new(&id, true);
+    // Known once the server's hello has come, which may be after the item is drawn.
+    let can_write = Memo::new(move |_| crate::edit::writable());
+    let n3 = name.clone();
+    let edit_button = move || {
+        can_write.get().then(|| {
+            let id7 = id7.clone();
+            ed.button(
+                n3.clone(),
+                Signal::derive(move || focus.get().as_deref() == Some(id7.as_str())),
+            )
+        })
+    };
     view! {
         <div class="doc-item" id=format!("read-{id}") class:focused=move || focus.get().as_deref() == Some(id4.as_str())
             class:obsolete=obsolete

@@ -312,8 +312,9 @@ pub fn open_field_editor(id: &str, field: &str) {
     if s.text_edit.with_untracked(|e| e.as_deref() == Some(id)) {
         s.text_edit.set(None);
     }
-    s.field_edit.set(Some((id.to_string(), field.to_string())));
+    // After the navigation: a perspective left behind does not start an editor.
     go_to_edit(id, false);
+    s.field_edit.set(Some((id.to_string(), field.to_string())));
 }
 
 /// Open the editor of item `id`'s text in the main pane: where the item is in Browse,
@@ -329,8 +330,8 @@ pub fn open_text_editor(id: &str) {
     {
         s.field_edit.set(None);
     }
-    s.text_edit.set(Some(id.to_string()));
     go_to_edit(id, true);
+    s.text_edit.set(Some(id.to_string()));
 }
 
 /// What of an item read in Document or Search is edited in place: its text or a field.
@@ -349,12 +350,16 @@ pub struct InPlace {
 }
 
 impl InPlace {
-    pub fn new(id: &str) -> Self {
+    /// `text_here`: its text is edited here (not in a copy a list shows, edited where it
+    /// is written).
+    pub fn new(id: &str, text_here: bool) -> Self {
         let s = store();
         let (a, b, c) = (id.to_string(), id.to_string(), id.to_string());
         InPlace {
             id: StoredValue::new(id.to_string()),
-            text: Memo::new(move |_| s.text_edit.with(|e| e.as_deref() == Some(a.as_str()))),
+            text: Memo::new(move |_| {
+                text_here && s.text_edit.with(|e| e.as_deref() == Some(a.as_str()))
+            }),
             field: Memo::new(move |_| {
                 s.field_edit
                     .with(|e| e.as_ref().filter(|(i, _)| *i == b).map(|(_, f)| f.clone()))
@@ -1580,8 +1585,8 @@ mod tests {
 
     /// <tyr-item id="5dff4b9b-6b7f-4c02-9648-1eb13aabb5e5" type="unittest">
     /// Browse, Document and Search edit an item's text and fields where they show it, the
-    /// search and its address kept; the other perspectives, or an item they do not show,
-    /// open the editor in Browse on the item, named as addresses name it.
+    /// search and its address kept; the other perspectives, or an item they do not show
+    /// (in Search, focused but not chosen), open the editor in Browse on the item.
     /// <tyr-link type="verifies" target="cfcae4ef-91bc-4c34-a123-8003d1dfecdf"></tyr-link>
     /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
     /// </tyr-item>

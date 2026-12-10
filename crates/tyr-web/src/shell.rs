@@ -566,7 +566,7 @@ fn keys() {
                     .route
                     .with_untracked(|r| r.item.clone())
                     .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
-                if let Some(id) = focused {
+                if let Some(id) = focused.filter(|_| crate::edit::writable()) {
                     e.prevent_default();
                     crate::edit::open_text_editor(&id);
                 }
