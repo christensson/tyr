@@ -14,7 +14,7 @@ use crate::icons::{Icon, icon};
 use crate::md;
 use crate::panes::{Pane, Splitter};
 use crate::state::{ACTIVITY_KEPT, By, Index, Persp, Row, Wait, natural, store};
-use crate::tree::{Folds, NavKind, NavRow, Shown, nav_rows, path_to};
+use crate::tree::{Folds, NavKind, NavRow, Quick, Shown, nav_rows, path_to, quick_set};
 use crate::views;
 
 /// Names items for the Markdown renderer.
@@ -217,10 +217,18 @@ pub fn note_view(n: Note) -> AnyView {
     }
 }
 
+/// Whether the tree's filter `f` is a query, run as `tyr list --query`, rather than text
+/// matched against keys and titles.
+pub fn is_query(f: &str) -> bool {
+    !f.trim().is_empty() && f.contains(|c| "=<>(\"!&|.".contains(c))
+}
+
 /// What the empty tree says: that it is reading, that it failed, or that there is
-/// nothing (to match), never "No items yet." before the items are read.
-pub fn tree_note(filtered: bool, w: &Wait) -> Note {
+/// nothing (to match), never "No items yet." before the items are read, nor "Nothing
+/// matches" while a query is `asked` and not answered.
+pub fn tree_note(filtered: bool, asked: bool, w: &Wait) -> Note {
     match (filtered, w) {
+        (true, _) if asked => Note::Loading("Reading…"),
         (true, _) => Note::Said("Nothing matches the filter."),
         (false, Wait::Reading) => Note::Loading("Reading items…"),
         (false, Wait::Failed(e)) => Note::Failed(e.clone()),
@@ -811,7 +819,8 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
     let s = store();
     let files = s.nav_files.get_untracked();
     let focus = s.route.with_untracked(|r| r.item.clone());
-    let filtering = s.filter.with_untracked(|f| !f.trim().is_empty());
+    let filtering = s.filter.with_untracked(|f| !f.trim().is_empty())
+        || s.tree_set.with_untracked(Option::is_some);
     s.index.with_untracked(|idx| {
         let groups = crate::tree::groups(idx, files);
         // Around the focus's row kept (an item may be under several parents), else its
@@ -860,8 +869,7 @@ fn Navigator() -> impl IntoView {
     Effect::new(move |_| {
         let f = s.filter.get();
         let _ = s.rev.get();
-        let cel = f.contains(|c| "=<>(\"!&|.".contains(c));
-        if !cel || f.trim().is_empty() {
+        if !is_query(&f) {
             query_ids.set(None);
             query_error.set(None);
             return;
@@ -890,13 +898,31 @@ fn Navigator() -> impl IntoView {
             }
         });
     });
+    // Text typed in the filter box replaces a ready-made filter (also a type's tile in
+    // Browse, which writes a query there); another project starts without one.
+    Effect::new(move |_| {
+        if !s.filter.with(|f| f.trim().is_empty()) {
+            s.tree_set.set(None);
+        }
+    });
+    Effect::new(move |was: Option<String>| {
+        let p = s.project();
+        if was.is_some_and(|w| w != p) {
+            s.tree_set.set(None);
+        }
+        p
+    });
     let rows = Memo::new(move |_| {
         let files = s.nav_files.get();
         let f = s.filter.get().to_lowercase();
         let obsolete = s.show_obsolete.get();
         let q = query_ids.get();
-        let filtering = q.is_some() || !f.trim().is_empty();
+        let set = s.tree_set.get();
+        let filtering = set.is_some() || q.is_some() || !f.trim().is_empty();
         let matches = |r: &Row| -> bool {
+            if let Some((_, ids)) = &set {
+                return ids.contains(&r.id);
+            }
             if let Some(q) = &q {
                 return q.contains(&r.id);
             }
@@ -925,7 +951,57 @@ fn Navigator() -> impl IntoView {
             .with(|r| r.item.clone())
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     };
-    let quick = move |q: &'static str| move |_| s.filter.set(q.to_string());
+    // The ready-made filters' counts, as the TUI shows them: items, each once.
+    let quick_ids = move |which: Quick| -> HashSet<String> {
+        s.index.with(|i| match which {
+            Quick::Problems => {
+                let named: Vec<String> = s
+                    .diags
+                    .with(|d| d.iter().filter_map(|x| x.item_id()).collect());
+                quick_set(i, named)
+            }
+            Quick::Changed => {
+                let named: Vec<String> = s.activity.with(|f| f.fresh.iter().cloned().collect());
+                quick_set(i, named)
+            }
+        })
+    };
+    let problems = Memo::new(move |_| quick_ids(Quick::Problems).len());
+    let changed = Memo::new(move |_| quick_ids(Quick::Changed).len());
+    // The chip's width, for the text typed after it.
+    let chip: NodeRef<leptos::html::Span> = NodeRef::new();
+    let chip_w = RwSignal::new(None::<i32>);
+    Effect::new(move |_| {
+        let on = s.tree_set.with(Option::is_some);
+        let w = chip.get().filter(|_| on).map(|c| c.offset_width());
+        chip_w.set(w);
+    });
+    let pressed = move |which: Quick| {
+        s.tree_set
+            .with(|t| t.as_ref().is_some_and(|(w, _)| *w == which))
+    };
+    // A ready-made filter chosen, or let go when chosen again.
+    let quick = move |which: Quick| {
+        move |_| {
+            if pressed(which) {
+                s.tree_set.set(None);
+                return;
+            }
+            let ids = untrack(|| quick_ids(which));
+            if ids.is_empty() {
+                s.toast(
+                    match which {
+                        Quick::Problems => "No item has a problem",
+                        Quick::Changed => "Nothing changed by an agent or on disk since you looked",
+                    },
+                    false,
+                );
+                return;
+            }
+            s.filter.set(String::new());
+            s.tree_set.set(Some((which, ids)));
+        }
+    };
     // The tree's scroll position and height, for the rows in view.
     let tree: NodeRef<leptos::html::Div> = NodeRef::new();
     let scroll = RwSignal::new((0usize, 0usize));
@@ -965,7 +1041,9 @@ fn Navigator() -> impl IntoView {
                 .flatten()
         })
     });
-    let filtering = Memo::new(move |_| s.filter.with(|f| !f.trim().is_empty()));
+    let filtering = Memo::new(move |_| {
+        s.filter.with(|f| !f.trim().is_empty()) || s.tree_set.with(Option::is_some)
+    });
     let project = Memo::new(move |_| s.project());
     Effect::new(move |was: Option<bool>| {
         let now = filtering.get();
@@ -1035,6 +1113,7 @@ fn Navigator() -> impl IntoView {
     // Fold or unfold a group as the user does: with a filter, it is unfolded unless folded.
     let toggle = move |group: &str| {
         let filtering = query_ids.with_untracked(Option::is_some)
+            || s.tree_set.with_untracked(Option::is_some)
             || s.filter.with_untracked(|f| !f.trim().is_empty());
         folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].toggle(group, filtering));
     };
@@ -1055,22 +1134,40 @@ fn Navigator() -> impl IntoView {
                 </div>
                 <label class="field-icon">
                     {icon(Icon::Filter)}
-                    <input id="filter" class="filter" type="search" placeholder="Filter: text or a query (f)"
-                        aria-label="Filter the tree: text, or a query as in tyr list"
+                    // A ready-made filter shows as a chip in the box: its name and how many
+                    // items it keeps; × or Esc removes it, typing replaces it.
+                    {move || s.tree_set.with(|t| t.as_ref().map(|(w, ids)| (w.name(), ids.len()))).map(|(name, n)| view! {
+                        <span class="filter-chip" node_ref=chip title=format!("The tree shows the {n} items of the filter {name}")>
+                            {format!("{name} · {n}")}
+                            <button class="x" title="Remove the filter (Esc)" aria-label=format!("Remove the filter {name}")
+                                on:click=move |ev| { ev.prevent_default(); ev.stop_propagation(); s.tree_set.set(None); }>{icon(Icon::X)}</button>
+                        </span>
+                    })}
+                    <input id="filter" class="filter" type="search"
+                        placeholder=move || if s.tree_set.with(Option::is_some) { "" } else { "Filter: text or a query (f)" }
+                        aria-label=move || match s.tree_set.with(|t| t.as_ref().map(|(w, ids)| (w.name(), ids.len()))) {
+                            Some((name, n)) => format!("Filter the tree: {name}, {n} items; type to filter by text or a query instead"),
+                            None => "Filter the tree: text, or a query as in tyr list".to_string(),
+                        }
+                        style=move || chip_w.get().map(|w| format!("padding-left: {}px", w + 36)).unwrap_or_default()
                         prop:value=move || s.filter.get()
+                        on:keydown=move |ev| {
+                            let k = ev.key();
+                            if s.tree_set.with_untracked(Option::is_some)
+                                && (k == "Escape" || (k == "Backspace" && event_target_value(&ev).is_empty()))
+                            {
+                                ev.prevent_default();
+                                s.tree_set.set(None);
+                            }
+                        }
                         on:input=move |ev| s.filter.set(event_target_value(&ev))/>
                 </label>
                 <div class="quick">
-                    <button on:click=quick("") title="Remove the filter">"All"</button>
-                    <button on:click=move |_| {
-                        let ids: Vec<String> = s.diags.with_untracked(|d| d.iter().filter_map(|x| x.item_id()).collect());
-                        let names: Vec<String> = s.index.with_untracked(|i| ids.iter().filter_map(|id| i.find(id)).map(|r| format!("\"{}\"", r.id)).collect());
-                        if names.is_empty() { s.toast("No item has a problem", false); } else { s.filter.set(format!("id in [{}]", names.join(", "))); }
-                    } title="Items with a problem">"Problems"</button>
-                    <button on:click=move |_| {
-                        let names: Vec<String> = s.activity.with_untracked(|f| f.fresh.iter().map(|id| format!("\"{id}\"")).collect());
-                        if names.is_empty() { s.toast("Nothing changed by an agent or on disk since you looked", false); } else { s.filter.set(format!("id in [{}]", names.join(", "))); }
-                    } title="Items changed by agents or on disk since you looked">"Changed"</button>
+                    <button on:click=move |_| { s.filter.set(String::new()); s.tree_set.set(None); } title="Remove the filter">"All"</button>
+                    <button on:click=quick(Quick::Problems) aria-pressed=move || pressed(Quick::Problems).to_string() class:active=move || pressed(Quick::Problems)
+                        title="Items with a problem">"Problems"<span class="n">{move || problems.get()}</span></button>
+                    <button on:click=quick(Quick::Changed) aria-pressed=move || pressed(Quick::Changed).to_string() class:active=move || pressed(Quick::Changed)
+                        title="Items changed by agents or on disk since you looked">"Changed"<span class="n">{move || changed.get()}</span></button>
                     <span class="spacer"></span>
                     <button class="icon sm" title="Unfold the whole tree" aria-label="Unfold the whole tree"
                         on:click=move |_| fold_tree(folds, false)>{icon(Icon::UnfoldAll)}</button>
@@ -1159,7 +1256,12 @@ fn Navigator() -> impl IntoView {
                     }).collect_view();
                     view! { <div class="tree-rows" style=format!("height:{}px", n * ROW_H)>{body}</div> }
                 }}
-                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || note_view(tree_note(!s.filter.with(String::is_empty), &s.reading.get()))}</p> })}
+                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || {
+                    let filtered = !s.filter.with(String::is_empty) || s.tree_set.with(Option::is_some);
+                    // A query sent and not yet answered: nothing is known to match or not.
+                    let asked = s.filter.with(|f| is_query(f)) && query_ids.with(Option::is_none) && query_error.with(Option::is_none);
+                    note_view(tree_note(filtered, asked, &s.reading.get()))
+                }}</p> })}
             </div>
         </aside>
     }
@@ -2577,18 +2679,27 @@ mod tests {
     fn nothing_found_waits_for_the_read() {
         let failed = Wait::Failed("The items could not be read: gone".into());
         assert_eq!(
-            tree_note(false, &Wait::Reading),
+            tree_note(false, false, &Wait::Reading),
             Note::Loading("Reading items…")
         );
         assert_eq!(
-            tree_note(false, &failed),
+            tree_note(false, false, &failed),
             Note::Failed("The items could not be read: gone".into())
         );
-        assert_eq!(tree_note(false, &Wait::Done), Note::Said("No items yet."));
         assert_eq!(
-            tree_note(true, &Wait::Done),
+            tree_note(false, false, &Wait::Done),
+            Note::Said("No items yet.")
+        );
+        assert_eq!(
+            tree_note(true, false, &Wait::Done),
             Note::Said("Nothing matches the filter.")
         );
+        // A query sent and not answered yet: reading, not "nothing".
+        assert_eq!(
+            tree_note(true, true, &Wait::Done),
+            Note::Loading("Reading…")
+        );
+        assert!(is_query(r#"type == "sw""#) && !is_query("brake") && !is_query(" "));
         assert_eq!(check_note(&Wait::Reading), Some(Note::Loading("Checking…")));
         assert!(matches!(check_note(&failed), Some(Note::Failed(_))));
         assert_eq!(check_note(&Wait::Done), None);

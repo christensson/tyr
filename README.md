@@ -1599,7 +1599,10 @@ unless you unfolded it) or when the filter matches in it, and
 switching between by trace and by files keeps the focused item in view. The buttons beside
 **Show obsolete** unfold the whole tree, or fold it around the focused item: only the rows
 leading to it stay, each group's others behind a row **N more** that shows them again; by
-files every document stays listed, folded.
+files every document stays listed, folded. **Problems** and **Changed** above the tree
+filter it to the items with a problem or changed since you looked, each with how many it
+keeps; the filter box shows the one chosen as a chip (× or **Esc** removes it, typing
+replaces it).
 
 Drag the edge of the tree, the item pane or the Document outline to resize it (or focus the edge and press ← →; a double-click resets it), and close or open it with its
 button, `t`, `i` or `o`; a closed pane is a narrow rail that opens it again. The browser

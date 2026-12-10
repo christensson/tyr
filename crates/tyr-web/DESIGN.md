@@ -288,6 +288,13 @@ loader).
   only the path to the row kept, each group's other rows behind an "N more" row (by
   files every file stays listed, folded: only the focus's file is cut to its row);
   Unfold all opens every group. Nothing is saved.
+- **Ready-made filters are sets.** Problems and Changed (the TUI's quick filters) keep the
+  ids of their items when chosen (`Store::tree_set`, `tree::quick_set`), matched as the
+  tree is built: no query is written or run. Each button shows how many items it keeps
+  and is pressed while chosen (`aria-pressed`, again to let go); the filter box shows a
+  chip "Problems · N" with ×, Esc or Backspace in the empty box removing it, typing
+  replacing it. A query typed in the box says "Reading…" until it is answered, never
+  "Nothing matches the filter" before.
 - **The item pane follows the chosen row.** It shows the focused item, the one the
   address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
   Check: the row's item); a row about no item (a commit, a file's problem) does not.

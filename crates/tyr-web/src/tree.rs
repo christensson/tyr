@@ -158,6 +158,31 @@ impl Folds {
     }
 }
 
+/// A ready-made filter of the tree, as the TUI's quick filters: the items with a problem,
+/// or those changed by an agent or on disk since the user looked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quick {
+    Problems,
+    Changed,
+}
+
+impl Quick {
+    pub fn name(self) -> &'static str {
+        match self {
+            Quick::Problems => "Problems",
+            Quick::Changed => "Changed",
+        }
+    }
+}
+
+/// The items of `idx` that `names` (ids, keys or id prefixes) name, by id, each once: what
+/// a ready-made filter keeps. A set, matched as the tree is built: no query to run.
+pub fn quick_set(idx: &Index, names: impl IntoIterator<Item = String>) -> HashSet<String> {
+    (names.into_iter())
+        .filter_map(|n| idx.find(&n).map(|r| r.id.clone()))
+        .collect()
+}
+
 /// The groups of a layout: the files, or the items with items below them.
 pub fn groups(idx: &Index, files: bool) -> Vec<String> {
     if files {
@@ -715,6 +740,36 @@ mod tests {
             rows(&idx, true, None, &g),
             ["a.md", "  STK-1", "  STK-2", "  SYS-1", "  SYS-2", "b.md"]
         );
+    }
+
+    /// <tyr-item id="478bd6d6-74ce-41f0-b9b2-6e32ad7be8bd" type="unittest">
+    /// A ready-made filter (Problems, Changed) is the set of items it keeps, by id, each
+    /// once, what is not in the project left out, and counted so: the tree is filtered by
+    /// it as it is built, with no query written or run.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn quick_filter_is_a_set() {
+        let idx = index();
+        let named = ["SW-2", "SW-2", "SYS-1", "gone"].map(String::from);
+        let set = quick_set(&idx, named);
+        assert_eq!(set.len(), 2);
+        let all = |_: &Row| true;
+        let matches = |r: &Row| set.contains(&r.id);
+        let shown = Shown {
+            files: false,
+            filtering: true,
+            matches: &matches,
+            visible: &all,
+        };
+        assert_eq!(
+            names(&nav_rows(&idx, &shown, &Folds::default())),
+            ["STK-1", "  SYS-1", "    SW-2"]
+        );
+        assert_eq!(Quick::Problems.name(), "Problems");
+        let shell = include_str!("shell.rs");
+        assert!(!shell.contains("id in ["));
+        assert!(shell.contains("Quick::Problems => {"));
     }
 
     /// <tyr-item id="db26d952-6091-462b-b972-d004e3efb698" type="unittest">

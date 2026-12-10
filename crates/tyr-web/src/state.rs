@@ -889,6 +889,9 @@ pub struct Store {
     pub feed: RwSignal<bool>,
     pub nav_files: RwSignal<bool>,
     pub filter: RwSignal<String>,
+    /// A ready-made filter of the tree in place of `filter`: which, and the items it kept
+    /// when chosen (a set: no query to run).
+    pub tree_set: RwSignal<Option<(crate::tree::Quick, std::collections::HashSet<String>)>>,
     pub show_obsolete: RwSignal<bool>,
     /// Requests from agents to point the user at places, newest first, as the server
     /// last sent them (answered ones too).
@@ -1091,6 +1094,7 @@ impl Store {
             feed: RwSignal::new(false),
             nav_files: RwSignal::new(saved("tyr-nav").as_deref() == Some("files")),
             filter: RwSignal::new(String::new()),
+            tree_set: RwSignal::new(None),
             show_obsolete: RwSignal::new(false),
             requests: RwSignal::new(Vec::new()),
             requests_open: RwSignal::new(false),
