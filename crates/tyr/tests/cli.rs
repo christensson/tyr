@@ -7717,6 +7717,56 @@ fn set_puts_the_file_back_when_a_later_field_fails() {
     assert_eq!(read(p, brake), was, "the document as it was");
 }
 
+/// <tyr-item id="7341f729-0aa2-4124-a80c-3e4f40d437e3" type="integrationtest">
+/// `tyr set` whose first write fails says why as it did when that write was tried before
+/// writing, and leaves the file untouched, its bytes and its time: a `--replace` not in
+/// the text, a `--text` with a tag (with the hint on giving parts with `edits`), and a
+/// `--title` with a tag given with a field.
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn set_fails_before_its_first_write() {
+    let d = example();
+    let p = d.path();
+    let brake = path(p, "requirements/system/brake.md");
+    let was = std::fs::read(&brake).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &["--replace", "not there", "--with", "x"],
+            "error: the text to replace is not in the text of SYS-BRK-2\n",
+        ),
+        // A text under the item's heading: the heading is kept, and the whole is put
+        // back, which is the file as it was.
+        (
+            &["--text", "Some <tyr-link/> text."],
+            "so give its parts with `edits`; nothing was changed\n",
+        ),
+        (
+            &["--title", "Lamp <tyr-item>", "status=draft"],
+            "error: the text may not contain tyr tags other than",
+        ),
+    ];
+    for (args, says) in cases {
+        let f = std::fs::File::options().write(true).open(&brake).unwrap();
+        f.set_modified(old).unwrap();
+        drop(f);
+        let r = tyr(p, &[&["set", "SYS-BRK-2"], args].concat());
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+        assert_eq!(
+            r.stderr.matches("nothing was changed").count(),
+            usize::from(args[0] == "--text"),
+            "{}",
+            r.stderr
+        );
+        assert_eq!(std::fs::read(&brake).unwrap(), was, "{args:?}");
+        let time = std::fs::metadata(&brake).unwrap().modified().unwrap();
+        assert_eq!(time, old, "{args:?}: written again");
+    }
+}
+
 /// <tyr-item id="6c4e9b2a-7d1f-4a85-b3e0-9f2d5c8a1e76" type="integrationtest">
 /// A query names an item of the customer project by key or `PROJECT:REF`: `reaches`,
 /// `reached_by` and `related` follow the links into it; an unknown reference is still an

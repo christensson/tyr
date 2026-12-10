@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace, split_field_op};
 use crate::graph::value_text;
-use crate::{Result, bail};
+use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct SetArgs {
@@ -651,31 +651,35 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         edits.push((old.to_string(), t.trim().to_string()));
         names.push("`text`".into());
     }
-    // The title and the first edit are tried before anything is written, as the field
-    // values are; later edits are tried as they come, and a failure puts the file back.
-    // A title alone is tried by writing it: it fails before writing as the trial would.
-    let alone = edits.is_empty() && plan.is_empty();
-    if let Some(title) = args.title.as_ref().filter(|_| !alone) {
+    // How the first edit's failure is told before anything is written.
+    let first_failed = |old: &str, e: crate::Error| {
+        let e = not_in_text(ws, &it, old, e);
+        if args.text.is_some() {
+            crate::Error::new(
+                e.kind,
+                format!(
+                    "{}; the item's text is split by tags (visible fields), so give its parts with `edits`",
+                    e.message
+                ),
+            )
+        } else {
+            e
+        }
+    };
+    // With a title and text edits, the title and the first edit are tried before anything
+    // is written, so that the title's failure is told before the edit's and the edit is
+    // tried on the text as it is. Otherwise the first write is tried by making it: it
+    // fails before writing as a trial would. Later edits are tried as they come, and a
+    // failure puts the file back.
+    let tried = args.title.is_some() && !edits.is_empty();
+    if let Some(title) = args.title.as_ref().filter(|_| tried) {
         crate::edit::replace_text(model, &path, &it.id, &it.title, title.trim(), true, true)?;
-    }
-    if let Some((old, new)) = edits.first() {
-        crate::edit::replace_text(model, &path, &it.id, old, new, false, true).map_err(|e| {
-            let e = not_in_text(ws, &it, old, e);
-            if args.text.is_some() {
-                crate::Error::new(
-                    e.kind,
-                    format!(
-                        "{}; the item's text is split by tags (visible fields), so give its parts with `edits`",
-                        e.message
-                    ),
-                )
-            } else {
-                e
-            }
-        })?;
+        let (old, new) = &edits[0];
+        crate::edit::replace_text(model, &path, &it.id, old, new, false, true)
+            .map_err(|e| first_failed(old, e))?;
     }
     // The file as it was, put back when a later part cannot be written: all or nothing.
-    let before = std::fs::read(&path)?;
+    let before = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
     let old_text = it.data.clone();
     let mut changed = Vec::new();
     let mut text_changed = false;
@@ -694,6 +698,8 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     for (n, (old, new)) in edits.iter().enumerate() {
         match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {
             Ok(done) => text_changed |= done,
+            // The first write: nothing to put back.
+            Err(e) if n == 0 && args.title.is_none() => return Err(first_failed(old, e)),
             Err(e) => {
                 let e = not_in_text(ws, &it, old, e);
                 return Err(put_back(&path, &before, &names[n], e));
