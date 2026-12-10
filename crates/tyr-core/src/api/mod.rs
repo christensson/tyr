@@ -630,7 +630,7 @@ impl Workspace {
     pub fn refresh(&mut self) -> Result<()> {
         let wrote = crate::edit::mark();
         // A full scan parses every file: the parses edits handed over are not needed.
-        drop(crate::edit::take_handed(wrote, false));
+        crate::edit::drop_handed();
         self.snapshot = Arc::new(Snapshot::load_keeping(
             &self.start,
             &self.locations,
@@ -712,6 +712,8 @@ impl Workspace {
                     .collect();
             }
             drop(w);
+            // Keyed by the path built here from the root; an edit's path differing in
+            // form (a verbatim `\\?\` root on Windows) only misses the parse.
             let handed = crate::edit::take_handed(self.wrote, peek);
             self.rescan(&read, &total, &touched, handed, t0);
         }

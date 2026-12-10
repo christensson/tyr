@@ -136,6 +136,7 @@ impl Operation {
                 Runner::Project(_) => ws.refresh_written(),
                 Runner::Dir(_) => ws.refresh(),
             };
+            crate::edit::drop_handed();
         }
         out
     }
@@ -227,6 +228,7 @@ impl Operation {
         // invalid keeps the last snapshot, and `now`: what was written is unread.
         let whole = matches!(self.run, Runner::Dir(_));
         let (_, mut state) = ws.refresh_after_write(&now, from, whole);
+        crate::edit::drop_handed();
         state.know(ws.snapshot());
         (out, state)
     }
@@ -1312,10 +1314,11 @@ mod tests {
     }
 
     /// <tyr-item id="3c2300b8-f07e-4ea6-a904-520cc2de8057" type="unittest">
-    /// A write parses the file it writes at most twice, to edit it and to check what it
-    /// writes, the read after it taking the check's parse (a move three times: it checks
-    /// the file without the item too); set, create, link, move, unlink and delete then
-    /// leave the workspace listing and checking the project as a fresh one does.
+    /// Besides the scan that opens it, a write parses the file it writes at most twice, to
+    /// edit it and to check what it writes (a move three times: it checks the file without
+    /// the item too), and the read after it takes the check's parse, also in a workspace
+    /// keeping its parses; set, create, link, move, unlink and delete then leave the
+    /// workspace listing and checking the project as a fresh one does.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1358,6 +1361,7 @@ mod tests {
             let mut disk = DiskState::walk(ws.snapshot());
             for (name, args) in &writes {
                 crate::scan::PARSES.with(|n| n.borrow_mut().clear());
+                crate::scan::TAKEN.with(|n| n.set(0));
                 if watched {
                     let (r, after) = find(name).unwrap().run_from(&mut ws, args.clone(), &disk);
                     r.unwrap();
@@ -1370,6 +1374,9 @@ mod tests {
                     let most = if *name == "move" { 3 } else { 2 };
                     assert!(parses <= Some(most), "{name} {args}: {parses:?} parses");
                 }
+                // The read after the write took the edit's parse.
+                let taken = crate::scan::TAKEN.with(|n| n.get());
+                assert!(taken > 0, "{name} {args} watched {watched}: no parse taken");
                 let fresh = &mut Workspace::open(d.path(), Access::ReadWrite).unwrap();
                 assert_eq!(
                     shown(&mut ws),

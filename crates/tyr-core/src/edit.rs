@@ -503,6 +503,11 @@ fn hand_over(model: &Model, check: Doc) {
     });
 }
 
+/// Drop the parses handed over on this thread: a write's own read after it is done.
+pub(crate) fn drop_handed() {
+    HANDED.with(|h| h.borrow_mut().clear());
+}
+
 /// The parses handed over on this thread for files written after `since`, by path, the
 /// last of each; empty when `since` is another thread's. With `peek`, copies for a read
 /// that another read of the same writes follows (a workspace's copy read first), and
@@ -2153,8 +2158,8 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         } else {
             format!("{block}{}", src.nl)
         };
-        let (dest, base) = if from == to {
-            (left, None)
+        let (dest, base, left) = if from == to {
+            (left, None, None)
         } else {
             let text = if to.exists() {
                 read_text(to)
@@ -2165,7 +2170,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             };
             let d = Doc::from_text(model, to, text)?;
             let others = others(&d);
-            (d, Some(others))
+            (d, Some(others), Some(left))
         };
         let out = insert_block(&dest, &block, place)?;
         let check = Doc::from_text(model, to, out.clone())?;
@@ -2181,7 +2186,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             );
         }
         if from != to {
-            write_source(&src, &rest)?;
+            write_source(&src, &rest, model, left)?;
             if let Some(parent) = to.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("cannot create {}", parent.display()))?;
@@ -2209,7 +2214,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             "into a source file, an item goes after another (`after`) or at the end (`to` alone)"
         ),
     };
-    write_source(&src, &rest)?;
+    write_source(&src, &rest, model, Some(left))?;
     insert_item(model, &placement, &item)?;
     Ok(())
 }
@@ -2469,7 +2474,7 @@ pub fn move_section(
         );
     }
     if from != to {
-        write_source(&src, &rest)?;
+        write_source(&src, &rest, model, Some(left))?;
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("cannot create {}", parent.display()))?;
@@ -2482,12 +2487,15 @@ pub fn move_section(
 }
 
 /// Write what is left of a source file after an item left it; an emptied file is removed.
-fn write_source(src: &Doc, rest: &str) -> Result<()> {
+fn write_source(src: &Doc, rest: &str, model: &Model, left: Option<Doc>) -> Result<()> {
     if rest.trim().is_empty() {
         remove_file(&src.path)?;
         return Ok(());
     }
-    src.save(rest)
+    match left {
+        Some(left) => src.save_checked(rest, model, left),
+        None => src.save(rest),
+    }
 }
 
 /// The 1-based line of an item's open tag.
@@ -2804,8 +2812,19 @@ pub fn remove_link(
             out.replace_range(span.clone(), "");
         }
     }
-    // Parsed here for the read after the write, which takes the parse.
+    // The item keeps all but the links removed, and the file its other items.
     let check = Doc::from_text(model, path, out.clone())?;
+    let kept = |d: &Doc| d.item(from_id).map(|it| it.links.len()).ok();
+    if kept(&check) != kept(&doc).map(|n| n - removed.len())
+        || check.parsed.items.len() != doc.parsed.items.len()
+    {
+        bail!(
+            Internal,
+            "removing a link from {} would change {} unexpectedly",
+            crate::scan::short_id(from_id),
+            path.display()
+        );
+    }
     doc.save_checked(&out, model, check)?;
     Ok(removed)
 }

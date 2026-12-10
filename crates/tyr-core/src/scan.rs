@@ -927,6 +927,8 @@ thread_local! {
     /// path, for the tests that count the parses a write makes.
     pub(crate) static PARSES: std::cell::RefCell<std::collections::HashMap<String, usize>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    /// How many parses handed over by edits a read took on this thread instead of parsing.
+    pub(crate) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The extensions of the file types the model scans, as `.md`.
@@ -1041,6 +1043,10 @@ impl Found {
                 let handed = handed
                     .filter(|h| h.text == text && h.model_path == model.model_path)
                     .map(|h| h.scan);
+                #[cfg(test)]
+                if handed.is_some() {
+                    TAKEN.with(|n| n.set(n.get() + 1));
+                }
                 if let Some(fs) = handed.or_else(|| scan_text(model, path, &rel, &text)) {
                     if let (Some(started), Some(stamp)) = (self.keep, stamp) {
                         // Hashed once, for every rescan that reuses the parse.
