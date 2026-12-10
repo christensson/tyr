@@ -1230,6 +1230,10 @@ or Delete unpins one, the header folds them and its ⋯ unpins them all. A separ
 them sets how much of the tree's height they may take. Where the tree is closed, its rail
 shows how many are pinned and opens the tree. The palette (`/`) offers your pins first
 while nothing is typed.
+The item pane's pin button pins or unpins its item, **Pin chosen** in Search pins the
+chosen items, and **Pin these** on an assistant's request pins the places it points at
+(each place has its own pin too). **Read together in Search** (the ⋯ of the pinned items)
+shows all your pins one under the other in Search.
 
 An assistant reads your pins (`tyr_pins`) but does not pin: it shows you places with
 `tyr point`, and you pin what you want to keep.
@@ -1454,7 +1458,7 @@ opening in a new tab; the editors show the text as written.
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |
-| ↑ ↓, Enter, Delete, `J` `K` | On a pinned row: the next or previous row, go to it, unpin it, move it down or up |
+| ↑ ↓ or `j` `k`, Home, End, Enter, Delete or `p`, `J` `K` | On a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |

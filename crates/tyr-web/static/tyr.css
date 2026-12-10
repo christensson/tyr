@@ -295,6 +295,8 @@ span.twisty { visibility: hidden; }
 .insp { padding: var(--s4) var(--s4) 32px; }
 .insp-key { display: flex; gap: var(--s2); align-items: center; }
 .insp-key .key { font-weight: 600; font-size: var(--t-ui); color: var(--accent); }
+.insp-key .pin-toggle { margin-left: auto; margin-right: var(--s6); color: var(--muted); }
+.insp-key .pin-toggle.active { color: var(--accent); background: var(--accent-soft); }
 .obsolete-tag { font-size: var(--t-sm); color: var(--muted); border: 1px solid var(--border); border-radius: var(--r); padding: 0 6px; }
 .type { font: var(--t-xs)/18px var(--mono); color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 5px; white-space: nowrap; }
 .insp-title { font: 600 var(--t-lg)/1.3 var(--sans); margin: 6px 0 2px; display: block; }
@@ -668,6 +670,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .req-places { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 2px; }
 .req-places li { display: flex; gap: var(--s2); align-items: flex-start; padding: 4px 6px; border-radius: var(--r); cursor: pointer; }
 .req-places li:hover { background: var(--hover); }
+.req-places .req-pin { margin-left: auto; flex: none; color: var(--muted); }
+.req-places .req-pin:hover { color: var(--accent); }
 .req-places li.next { box-shadow: inset 2px 0 0 var(--accent); }
 .req-places li.settled { opacity: .65; }
 .req-tick { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); display: inline-grid; place-items: center; font-size: var(--t-sm); color: var(--muted); }

@@ -146,7 +146,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 - The pinned items (`pins.rs`, ADR 0032) sit at the top of the navigator, above By trace |
   By files, the filter and the tree, absent until the first pin. A 28 px header (a
   chevron, "Pinned", the count) folds them to itself (kept in `tyr-open-pins`), and its ⋯
-  opens a menu (Unpin all…, asking in place). The rows are 28 px, one line: a grip on
+  opens a menu (Read together in Search; Unpin all…, asking in place). The rows are 28 px, one line: a grip on
   hover (Lucide `grip-vertical`), the key (mono), the title, the tree's marks and × (as a
   link's ×, shown on hover or focus); the focused item's row `.focused`, an obsolete one
   muted, another project's `PROJECT:KEY`, a document a file icon and its path cut at its
@@ -364,7 +364,9 @@ loader).
   rows are links (`href`), so a new tab works. They keep the user's order: dragging the
   grip (a 2 px accent line where it lands) or `J` `K` on a row moves it at once, then
   through `pin` with `at`. The rows are one tab stop (the focused item's, else the first):
-  ↑ ↓ (j k) move between them, Enter goes, Delete unpins. `p` pins or unpins the focused
+  ↑ ↓ (j k), Home and End move between them, Enter goes, Delete or `p` unpins (as in the
+  terminal UI's list); drawn again, they keep the keys on the tab stop. A pin no longer
+  there cannot move. `p` pins or unpins the focused
   item (in Document without one, the document), the notice saying "Pinned SW-BRK-3 (4
   pinned)" and the core's note (more than 100, say); `'` opens the palette on the pins
   alone ("Go to pinned"), and the palette lists them first while nothing is typed. The
@@ -372,6 +374,14 @@ loader).
   server's `pins` event (another window, the terminal UI, `tyr pin`); this project's
   rows take their key and title from the index, and one the index no longer holds is
   shown gone.
+  Pinning from elsewhere: the item pane's header has a toggle (Lucide `pin`, `pin-off`
+  while pinned, `aria-pressed`, "Pin (p)" / "Unpin (p)"; a document's pins its path);
+  Search has **Pin chosen** beside Clear selection (the chosen items in the order of the
+  matches); an agent's request card has **Pin these** (every place naming an item or a
+  document, `Place::pin_ref`) and a pin on each such place. **Read together in Search**
+  (the Pinned ⋯ menu, the palette) searches `id in [...]` for this project's pins with
+  every one chosen, so that they read one under the other. The notice names up to three
+  pinned, else how many, and those already pinned.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
   item gives the focus to the item before it in its file (`Index::beside`), never to an
   address that names nothing; a new item is focused by the key the answer gives.

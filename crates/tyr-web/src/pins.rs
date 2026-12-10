@@ -59,6 +59,17 @@ pub struct PinRow {
 }
 
 impl PinRow {
+    /// What names it to `unpin`: the whole id (one no longer there too), a document's
+    /// path.
+    pub fn unpin_ref(&self) -> String {
+        match self.at {
+            At::Doc => self.file.clone(),
+            // A document no longer there: by its path, as kept.
+            At::Gone if self.reference == self.file && !self.file.is_empty() => self.file.clone(),
+            _ => self.id.clone(),
+        }
+    }
+
     /// Its tooltip: the title, then the type, status and place.
     pub fn tooltip(&self) -> String {
         let place = match self.line {
@@ -242,35 +253,71 @@ pub fn go(r: &PinRow) {
     }
 }
 
+/// Names in a notice: up to three, else how many.
+fn names(v: &[String]) -> String {
+    match v.len() {
+        0..=3 => v.join(", "),
+        n => format!("{n} items"),
+    }
+}
+
 /// What a write's notice says: what changed, how many are pinned, and the core's note.
-pub fn said(r: &PinResult, moved: bool) -> String {
+/// `op` is `pin` or `unpin`; `moved` a pin moved in the list.
+pub fn said(r: &PinResult, op: &str, moved: bool) -> String {
     let n = r.list.pins.len();
-    let what = match (r.pinned.first(), r.unpinned.first()) {
-        (Some(_), _) if moved => format!("Moved {}", r.pinned.join(", ")),
-        (Some(_), _) => format!("Pinned {}", r.pinned.join(", ")),
-        (None, Some(_)) => format!("Unpinned {}", r.unpinned.join(", ")),
-        (None, None) if !r.unchanged.is_empty() => {
-            format!("Left as it was: {}", r.unchanged.join(", "))
-        }
-        (None, None) => "Nothing changed".to_string(),
-    };
+    let mut what = Vec::new();
+    if !r.pinned.is_empty() {
+        let verb = if moved { "Moved" } else { "Pinned" };
+        what.push(format!("{verb} {}", names(&r.pinned)));
+    }
+    if !r.unpinned.is_empty() {
+        what.push(format!("Unpinned {}", names(&r.unpinned)));
+    }
+    if !r.unchanged.is_empty() {
+        let left = if op == "pin" {
+            "already pinned"
+        } else {
+            "not pinned"
+        };
+        what.push(format!("{left} {}", names(&r.unchanged)));
+    }
+    let mut what = what.join("; ");
+    if let Some(c) = what.get(..1) {
+        what = c.to_uppercase() + &what[1..];
+    }
     match &r.list.note {
         Some(note) => format!("{what} ({n} pinned): {note}"),
         None => format!("{what} ({n} pinned)"),
     }
 }
 
-/// Run `pin` or `unpin` with `args`; the list is kept as the answer gives it, and a
-/// notice says what changed (none for a move, which the list shows).
+thread_local! {
+    /// The writes made: only the last one's answer replaces the list.
+    static WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Run `pin` or `unpin` with `args` in the project shown; see [`write_in`].
 pub fn write(op: &'static str, args: serde_json::Value, moved: bool) {
+    write_in(store().project(), op, args, moved);
+}
+
+/// Run `pin` or `unpin` with `args` in `project`; the list is kept as the answer gives it
+/// (when it is the project shown), and a notice says what changed (none for a move,
+/// which the list shows).
+pub fn write_in(project: String, op: &'static str, args: serde_json::Value, moved: bool) {
     let s = store();
-    let project = s.project();
+    let n = WRITES.with(|w| w.get() + 1);
+    WRITES.with(|w| w.set(n));
     spawn_local(async move {
         match crate::api::op_as::<PinResult>(&project, op, args).await {
             Ok((r, _)) => {
-                let text = said(&r, moved);
+                let text = said(&r, op, moved);
                 let note = r.list.note.is_some();
-                set(project, r.list);
+                // An answer overtaken by a later write (J J quickly) would put back an
+                // order already left: the later answer, or the server's event, tells.
+                if WRITES.with(std::cell::Cell::get) == n {
+                    set(project, r.list);
+                }
                 if !moved || note {
                     s.toast(text, false);
                 }
@@ -287,9 +334,17 @@ pub fn write(op: &'static str, args: serde_json::Value, moved: bool) {
 /// Move pin `from` to place `to` (from 0): at once here, then by `pin` with `at`.
 pub fn move_to(from: usize, to: usize) {
     let s = store();
-    let Some(reference) = shown_untracked().get(from).map(|r| r.reference.clone()) else {
+    let Some(row) = shown_untracked().get(from).cloned() else {
         return;
     };
+    if matches!(row.at, At::Gone | At::Unavailable) {
+        s.toast(
+            format!("{} cannot be moved: it is not here now", row.name),
+            false,
+        );
+        return;
+    }
+    let reference = row.reference;
     s.pins.update(|p| {
         if from < p.pins.len() {
             let x = p.pins.remove(from);
@@ -298,7 +353,6 @@ pub fn move_to(from: usize, to: usize) {
         }
     });
     write("pin", json!({"items": [reference], "at": to + 1}), true);
-    focus_row(reference);
 }
 
 fn shown_untracked() -> Vec<PinRow> {
@@ -318,8 +372,7 @@ fn target() -> Option<(String, String, bool)> {
             x.find(&i)
                 .map_or((i.clone(), i.clone()), |r| (r.id.clone(), r.name()))
         });
-        let pinned = pins.iter().any(|p| p.at == At::Here && p.id == id)
-            || pins.iter().any(|p| p.at == At::Gone && p.id == id);
+        let pinned = (pins.iter()).any(|p| matches!(p.at, At::Here | At::Gone) && p.id == id);
         return Some((id, name, pinned));
     }
     let f = file.filter(|_| persp == Persp::Document)?;
@@ -327,25 +380,111 @@ fn target() -> Option<(String, String, bool)> {
     Some((f.clone(), f, pinned))
 }
 
+/// Whether item `id` (or, for a document, the file `doc`) is pinned (tracked).
+pub fn is_pinned(id: &str, doc: Option<&str>) -> bool {
+    shown().iter().any(|p| match doc {
+        Some(f) => p.at == At::Doc && p.file == f,
+        None => matches!(p.at, At::Here | At::Gone) && p.id == id,
+    })
+}
+
+/// The item pane's toggle: pin item `id` (a document by its path, `doc`), or unpin it.
+pub fn toggle(id: &str, doc: Option<&str>) {
+    let pinned = untrack(|| is_pinned(id, doc));
+    let reference = doc.unwrap_or(id);
+    let op = if pinned { "unpin" } else { "pin" };
+    write(op, json!({ "items": [reference] }), false);
+}
+
+/// Pin `items` (ids, keys, documents' paths) of `project` in their order: Search's chosen
+/// items, a request's places.
+pub fn pin_all(project: String, items: Vec<String>) {
+    if items.is_empty() {
+        store().toast("Nothing here names an item or a document to pin", false);
+        return;
+    }
+    write_in(project, "pin", json!({ "items": items }), false);
+}
+
+/// "Read together in Search": the pinned items of this project as a query, every one
+/// chosen, read one under the other.
+pub fn read_together() {
+    let s = store();
+    let all = shown_untracked();
+    let ids: Vec<String> = (all.iter())
+        .filter(|p| p.at == At::Here)
+        .map(|p| p.id.clone())
+        .collect();
+    if ids.is_empty() {
+        s.toast("No pinned item of this project to read", false);
+        return;
+    }
+    // Documents and other projects' items are not in this project's Search.
+    let left = all.len() - ids.len();
+    if left > 0 {
+        s.toast(
+            format!(
+                "{} left out: documents, other projects' items and those no longer here",
+                crate::shell::counted(left, "pin", "pins")
+            ),
+            false,
+        );
+    }
+    let q = crate::search::id_query(&ids);
+    let st = s.search;
+    st.text.set(q.clone());
+    st.forced.set(None);
+    let mut r = s.route.get_untracked();
+    r.persp = Persp::Search;
+    r.q = Some(q);
+    s.go(r);
+    crate::search::run();
+    st.selected.set(ids.into_iter().collect());
+}
+
 /// `p`: pin the focused item (in Document without one, the document), or unpin it.
 pub fn toggle_focused() {
     match target() {
         Some((reference, _, true)) => write("unpin", json!({"items": [reference]}), false),
         Some((reference, _, false)) => write("pin", json!({"items": [reference]}), false),
-        None => store().toast("No item is focused: choose one, then p pins it", false),
+        None => store().toast(
+            "Nothing to pin here: focus an item, or open a document",
+            false,
+        ),
     }
+}
+
+/// Whether the keys are on a pinned row.
+fn keys_in_list() -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_some_and(|e| e.closest(".pins-list").ok().flatten().is_some())
 }
 
 /// Focus the link of the pin `reference` once the rows are drawn again.
 fn focus_row(reference: String) {
     let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-        let sel = format!(".pins-list a[data-pin=\"{}\"]", reference.replace('"', ""));
-        if let Some(e) = web_sys::window()
+        let Ok(Some(list)) = web_sys::window()
             .and_then(|w| w.document())
-            .and_then(|d| d.query_selector(&sel).ok().flatten())
-            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = e.focus();
+            .map_or(Ok(None), |d| d.query_selector(".pins-list"))
+        else {
+            return;
+        };
+        let Ok(links) = list.query_selector_all("a[data-pin]") else {
+            return;
+        };
+        for i in 0..links.length() {
+            if let Some(e) = links
+                .item(i)
+                .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+                && e.get_attribute("data-pin").as_deref() == Some(reference.as_str())
+            {
+                if !e.matches(":focus").unwrap_or(false) {
+                    let _ = e.focus();
+                }
+                return;
+            }
         }
     });
     if let Some(w) = web_sys::window() {
@@ -372,6 +511,22 @@ pub fn rail_count() -> impl IntoView {
                 </button>
             }
         })
+    }
+}
+
+/// Focus what matches `sel` once it is drawn.
+fn focus_later(sel: &'static str) {
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+        if let Some(e) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.query_selector(sel).ok().flatten())
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = e.focus();
+        }
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), 0);
     }
 }
 
@@ -427,6 +582,18 @@ pub fn PinnedSection() -> impl IntoView {
         menu.set(false);
         asking.set(false);
     };
+    // A press outside closes the menu (a click does not focus a button everywhere).
+    let h = window_event_listener(leptos::ev::pointerdown, move |ev| {
+        if menu.get_untracked()
+            && !ev
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|e| e.closest(".pins-menu-at").ok().flatten().is_some())
+        {
+            close_menu();
+        }
+    });
+    std::mem::forget(h);
     let menu_view = move || {
         menu.get().then(|| {
             let n = rows.with(Vec::len);
@@ -437,12 +604,13 @@ pub fn PinnedSection() -> impl IntoView {
                             <p class="pins-ask">{format!("Unpin all {n}?")}</p>
                             <div class="pins-ask-row">
                                 <button class="sm danger" role="menuitem" on:click=move |_| { close_menu(); write("unpin", json!({"all": true}), false); }>"Unpin all"</button>
-                                <button class="sm" role="menuitem" on:click=move |_| asking.set(false)>"Cancel"</button>
+                                <button class="sm pins-cancel" role="menuitem" on:click=move |_| asking.set(false)>"Cancel"</button>
                             </div>
                         }.into_any()
                     } else {
                         view! {
-                            <button class="ghost sm" role="menuitem" on:click=move |_| asking.set(true)>{icon(Icon::Unpin)}"Unpin all…"</button>
+                            <button class="ghost sm" role="menuitem" on:click=move |_| { close_menu(); read_together(); }>{icon(Icon::Search)}"Read together in Search"</button>
+                            <button class="ghost sm" role="menuitem" on:click=move |_| { asking.set(true); focus_later(".pins-cancel"); }>{icon(Icon::Unpin)}"Unpin all…"</button>
                         }.into_any()
                     }}
                 </div>
@@ -452,8 +620,10 @@ pub fn PinnedSection() -> impl IntoView {
     let row_view = move |k: usize, r: PinRow, n: usize, tab: bool, focused: bool| {
         let r2 = r.clone();
         let r3 = r.clone();
+        let unpin_ref = r.unpin_ref();
         let reference = r.reference.clone();
         let reference2 = r.reference.clone();
+        let has_href = route(&r).is_some();
         let href = route(&r).map(|t| t.url());
         let gone = matches!(r.at, At::Gone | At::Unavailable);
         let why = match r.at {
@@ -488,7 +658,7 @@ pub fn PinnedSection() -> impl IntoView {
                     drop.set(None);
                     if let Some(to) = drop_at(from, over, after) { move_to(from, to); }
                 }>
-                <span class="pin-grip" draggable="true" title="Drag to move (or J K)" aria-hidden="true"
+                <span class="pin-grip" draggable=(!gone).then_some("true") title="Drag to move (or J K)" aria-hidden="true"
                     on:dragstart=move |ev: web_sys::DragEvent| {
                         if let Some(dt) = ev.data_transfer() {
                             let _ = dt.set_data("text/plain", "tyr-pin");
@@ -520,12 +690,15 @@ pub fn PinnedSection() -> impl IntoView {
                             "J" if k + 1 < n => move_to(k, k + 1),
                             "K" if k > 0 => move_to(k, k - 1),
                             "J" | "K" => {}
-                            "Delete" | "Backspace" => {
+                            // As in the terminal UI's list: p or Delete unpins the row.
+                            "Delete" | "Backspace" | "p" => {
                                 // The next row (else the one before) keeps the keys.
                                 let next = untrack(move || rows.with(|rs| rs.get(k + 1).or_else(|| k.checked_sub(1).and_then(|p| rs.get(p))).map(|x| x.reference.clone())));
-                                write("unpin", json!({"items": [r3.reference.clone()]}), false);
-                                if let Some(x) = next { focus_row(x); }
+                                cursor.set(next);
+                                write("unpin", json!({"items": [r3.unpin_ref()]}), false);
                             }
+                            // A row with no address: Enter says why it goes nowhere.
+                            "Enter" if !has_href => go(&r3),
                             _ => return,
                         }
                         ev.prevent_default();
@@ -543,7 +716,7 @@ pub fn PinnedSection() -> impl IntoView {
                     {marks}
                 </a>
                 <button class="x icon xs" title=unpin_label.clone() aria-label=unpin_label
-                    on:click=move |ev| { ev.stop_propagation(); write("unpin", json!({"items": [reference.clone()]}), false); }>
+                    on:click=move |ev| { ev.stop_propagation(); write("unpin", json!({"items": [unpin_ref.clone()]}), false); }>
                     {icon(Icon::X)}
                 </button>
             </li>
@@ -576,7 +749,7 @@ pub fn PinnedSection() -> impl IntoView {
                         }>
                         <button class="icon sm ghost" aria-haspopup="menu" aria-expanded=move || menu.get().to_string()
                             title="More for the pinned items" aria-label="More for the pinned items"
-                            on:click=move |_| { let m = !menu.get_untracked(); close_menu(); menu.set(m); }>
+                            on:click=move |_| { let m = !menu.get_untracked(); close_menu(); menu.set(m); if m { focus_later(".pins-menu button"); } }>
                             {icon(Icon::Ellipsis)}
                         </button>
                         {menu_view}
@@ -589,10 +762,13 @@ pub fn PinnedSection() -> impl IntoView {
                             let n = all.len();
                             let f = focus_id.get();
                             let cur = cursor.get();
+                            // Drawn again with the keys on a row: they stay on the tab stop.
+                            let refocus = keys_in_list();
                             // The tab stop: the keyboard's row, else the focused item's, else the first.
                             let tab = cur.as_ref().and_then(|c| all.iter().position(|r| r.reference == *c))
                                 .or_else(|| all.iter().position(|r| r.at == At::Here && Some(&r.id) == f.as_ref()))
                                 .unwrap_or(0);
+                            if refocus && let Some(t) = all.get(tab) { focus_row(t.reference.clone()); }
                             all.into_iter().enumerate().map(|(k, r)| {
                                 let focused = r.at == At::Here && Some(&r.id) == f.as_ref();
                                 row_view(k, r, n, k == tab, focused)
@@ -719,5 +895,75 @@ mod tests {
         let code = include_str!("pins.rs");
         assert!(code.contains("<crate::panes::ShareSplitter which=Share::Pins/>"));
         assert!(code.contains("const OPEN_KEY: &str = \"tyr-open-pins\";"));
+    }
+
+    /// <tyr-item id="f82fcb3e-065e-414a-9f77-ca6c2208065d" type="unittest">
+    /// A pin's notice names what was pinned (up to three, else how many), what was pinned
+    /// already, the count and the core's note; the item pane has a pressed toggle, Search
+    /// pins its chosen items, a request card pins its places, and Read together searches
+    /// for the pins with every one chosen.
+    /// <tyr-link type="verifies" target="4024fe83-ca04-46b5-977c-e57a6d4ba31e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn pinning_from_elsewhere_says_what_it_did() {
+        let list = |n: usize, note: Option<&str>| PinsResult {
+            pins: (0..n)
+                .map(|k| pin(&format!("{k:08}-0000-4000-8000-000000000000"), "K", None))
+                .collect(),
+            file: String::new(),
+            note: note.map(str::to_string),
+        };
+        let r = |pinned: &[&str], unchanged: &[&str], n, note| PinResult {
+            pinned: pinned.iter().map(|s| s.to_string()).collect(),
+            unpinned: Vec::new(),
+            unchanged: unchanged.iter().map(|s| s.to_string()).collect(),
+            list: list(n, note),
+        };
+        assert_eq!(
+            said(&r(&["SW-3"], &[], 4, None), "pin", false),
+            "Pinned SW-3 (4 pinned)"
+        );
+        assert_eq!(
+            said(&r(&["A", "B"], &["C"], 6, None), "pin", false),
+            "Pinned A, B; already pinned C (6 pinned)"
+        );
+        assert_eq!(
+            said(&r(&["A", "B", "C", "D"], &[], 9, None), "pin", false),
+            "Pinned 4 items (9 pinned)"
+        );
+        assert_eq!(
+            said(&r(&[], &["C"], 3, None), "pin", false),
+            "Already pinned C (3 pinned)"
+        );
+        let many = said(
+            &r(
+                &["X"],
+                &[],
+                101,
+                Some("101 pinned; a list this long is hard to use"),
+            ),
+            "pin",
+            false,
+        );
+        assert!(
+            many.starts_with("Pinned X (101 pinned): 101 pinned"),
+            "{many}"
+        );
+        let unpinned = PinResult {
+            unpinned: vec!["SW-3".into()],
+            ..r(&[], &[], 3, None)
+        };
+        assert_eq!(said(&unpinned, "unpin", false), "Unpinned SW-3 (3 pinned)");
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains("aria-pressed=move || pinned.get().to_string()"));
+        assert!(shell.contains("if pinned.get() { \"Unpin (p)\" } else { \"Pin (p)\" }"));
+        assert!(shell.contains("filter_map(|t| t.place.pin_ref())"));
+        assert!(shell.contains("\"Pin these\""));
+        let search = include_str!("search.rs");
+        assert!(search.contains("crate::pins::pin_all(store().project(), chosen_in_order())"));
+        assert!(search.contains("\"Pin chosen\""));
+        let code = include_str!("pins.rs");
+        assert!(code.contains("let q = crate::search::id_query(&ids);"));
+        assert!(code.contains("st.selected.set(ids.into_iter().collect());"));
     }
 }

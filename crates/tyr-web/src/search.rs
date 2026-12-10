@@ -245,6 +245,27 @@ fn restore(matching: &HashSet<String>, query: bool) {
     st.selected.update(|sel| sel.extend(back));
 }
 
+/// The chosen items' ids in the order of the matches (those not drawn yet last).
+pub fn chosen_in_order() -> Vec<String> {
+    let st = state();
+    st.selected.with_untracked(|sel| {
+        st.results.with_untracked(|r| {
+            let mut out: Vec<String> = (r.ids.iter())
+                .filter(|i| sel.contains(*i))
+                .cloned()
+                .collect();
+            let drawn: HashSet<&String> = r.ids.iter().collect();
+            let mut rest: Vec<String> = (sel.iter())
+                .filter(|i| !drawn.contains(i))
+                .cloned()
+                .collect();
+            rest.sort();
+            out.extend(rest);
+            out
+        })
+    })
+}
+
 /// No item chosen, and none let go to come back.
 pub fn clear_choice() {
     let st = state();
@@ -1066,6 +1087,8 @@ fn search_bar() -> AnyView {
                             let clear = (chosen > 0).then(|| view! {
                                 <button class="sm ghost clear-choice" on:click=|_| clear_choice()
                                     title="Clear the selection (Esc in the matches)">{icon(Icon::ListX)}"Clear selection"</button>
+                                <button class="sm ghost pin-chosen" on:click=|_| crate::pins::pin_all(store().project(), chosen_in_order())
+                                    title="Pin the chosen items, in the order of the matches">{icon(Icon::Pin)}"Pin chosen"</button>
                             });
                             let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
                             view! { <span class="muted">{what}{chosen}{r.loading.then(|| view! { <span class="loading">"\u{a0}·"{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()

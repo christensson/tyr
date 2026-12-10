@@ -1252,6 +1252,7 @@ fn inspector_body(v: Value) -> AnyView {
     let id = v["id"].as_str().unwrap_or("").to_string();
     let title = v["title"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
+    let ty_pin = ty.clone();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let line = v["line"].as_u64().unwrap_or(0);
     let all: Vec<Value> = v["links_out"]
@@ -1300,6 +1301,21 @@ fn inspector_body(v: Value) -> AnyView {
                         })
                     }
                     {marks(&id)}
+                    {
+                        // Pin or unpin it (p): a document by its path.
+                        let doc = (ty_pin == tyr_core::model::DOC_TYPE).then(|| file.clone());
+                        let (id_p, doc_p) = (id.clone(), doc.clone());
+                        let pinned = Memo::new(move |_| crate::pins::is_pinned(&id_p, doc_p.as_deref()));
+                        let id_t = id.clone();
+                        view! {
+                            <button class="icon sm ghost pin-toggle" class:active=move || pinned.get()
+                                aria-pressed=move || pinned.get().to_string() aria-label="Pinned"
+                                title=move || if pinned.get() { "Unpin (p)" } else { "Pin (p)" }
+                                on:click=move |_| crate::pins::toggle(&id_t, doc.as_deref())>
+                                {move || icon(if pinned.get() { Icon::Unpin } else { Icon::Pin })}
+                            </button>
+                        }
+                    }
                 </div>
                 <h2 class="insp-title">{title}</h2>
                 {
@@ -1532,7 +1548,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 22] = [
+    const COMMANDS: [(&str, &str); 23] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -1562,6 +1578,7 @@ fn Palette() -> impl IntoView {
         ("reload", "Read the project again (r)"),
         ("pin", "Pin or unpin the focused item (p)"),
         ("pinned", "Pinned items (')"),
+        ("pins-search", "Read the pinned items together in Search"),
         ("diff-side", "Diffs inline or side by side (s)"),
         ("help", "Keys and help (?)"),
     ];
@@ -1620,6 +1637,7 @@ fn Palette() -> impl IntoView {
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
                 "pin" => crate::pins::toggle_focused(),
+                "pins-search" => crate::pins::read_together(),
                 "diff-side" => views::set_diff_side(!views::diff_side_now()),
                 "find" => {
                     if !crate::find::open() {
@@ -1736,8 +1754,8 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     ("'", "go to a pinned item"),
     (
-        "Pinned: ↑ ↓, Enter, Delete, J K",
-        "on a pinned row: the next or previous row, go to it, unpin it, move it down or up",
+        "Pinned: ↑ ↓ or j k, Home, End, Enter, Delete or p, J K",
+        "on a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up",
     ),
     (
         "A, a",
@@ -1949,6 +1967,14 @@ fn progress(r: &PointRequest) -> (usize, usize, Option<usize>) {
     (seen, r.targets.len(), r.next())
 }
 
+/// "Pin these": a request's items and documents pinned in its order.
+fn pin_these(project: String, refs: Vec<String>) -> Option<impl IntoView> {
+    (!refs.is_empty()).then(|| view! {
+        <button class="sm ghost" title="Pin every item and document these places name"
+            on:click=move |_| crate::pins::pin_all(project.clone(), refs.clone())>{icon(Icon::Pin)}"Pin these"</button>
+    })
+}
+
 fn request_card(r: PointRequest, now: u64) -> impl IntoView {
     let s = store();
     let (seen, n, next) = progress(&r);
@@ -1957,6 +1983,17 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
     let places = r.targets.iter().enumerate().map(|(k, t)| {
         let m = r.marks.get(k).cloned().unwrap_or_default();
         let r2 = r.clone();
+        // A pin for a place that names an item or a document.
+        let pin = t.place.pin_ref().map(|reference| {
+            let project = r.project.clone();
+            let label = format!("Pin {reference}");
+            view! {
+                <button class="icon xs ghost req-pin" title=label.clone() aria-label=label
+                    on:click=move |ev| { ev.stop_propagation(); crate::pins::pin_all(project.clone(), vec![reference.clone()]); }>
+                    {icon(Icon::Pin)}
+                </button>
+            }
+        });
         let tick = if m.seen { icon(Icon::Tick).into_any() } else { view! { <span>{k + 1}</span> }.into_any() };
         view! {
             <li class:seen=m.seen class:settled=m.settled class:next=next == Some(k)
@@ -1969,10 +2006,16 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
                     {m.since.clone().map(|x| view! { <span class="req-since">{x}</span> })}
                     {t.note.clone().map(|x| view! { <span class="req-note">{x}</span> })}
                 </span>
+                {pin}
             </li>
         }
     }).collect_view();
     let (r1, id1, id2, id3) = (r.clone(), id.clone(), id.clone(), id);
+    // Every place that names an item or a document, in the request's order.
+    let refs: Vec<String> = (r.targets.iter())
+        .filter_map(|t| t.place.pin_ref())
+        .collect();
+    let (refs2, pin_project, pin_project2) = (refs.clone(), r.project.clone(), r.project.clone());
     let go_label = match (n, seen) {
         (1, _) => "Go there",
         (_, 0) => "Start",
@@ -1985,6 +2028,7 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
             </div>
             {html.map(|h| view! { <div class="md req-msg" on:click=follow_refs inner_html=h></div> })}
             <ol class="req-places" aria-label=format!("{}, {seen} seen", counted(n, "place", "places"))>{places}</ol>
+            {(!r.answer.waiting()).then(|| view! { <div class="form-actions">{pin_these(pin_project, refs)}</div> })}
             {r.answer.waiting().then(|| view! { <div class="form-actions">
                 {match next {
                     Some(k) => view! {
@@ -1999,6 +2043,7 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
                     <button class="sm" on:click=move |_| s.answer(&id2, "later") title="Keep it behind the ⚑ in the header">"Later"</button>
                 })}
                 <button class="sm ghost" on:click=move |_| s.answer(&id3, "dismissed")>"Dismiss"</button>
+                {pin_these(pin_project2, refs2)}
             </div> })}
         </div>
     }
