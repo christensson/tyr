@@ -1900,3 +1900,90 @@ async fn pins_become_events() {
     out.unwrap();
     assert_eq!(pins(rx.try_recv()), Vec::<String>::new());
 }
+
+/// <tyr-item id="9eb613a8-da98-4ca7-9e22-e7d52a5cc41d" type="unittest">
+/// A read that looks first does not wait for the writes: the temporary file of a
+/// published write, still named by the watcher, is passed over while the next write holds
+/// the gate, and a file a write wrote and has not yet published holds the read up only
+/// until that write lets the gate go; the read then sees it as published, not waiting for
+/// the gate behind a write queued before it.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_that_looks_first_does_not_wait_for_writes() {
+    use std::time::Duration;
+    let (_d, root) = example();
+    let hub = Arc::new(
+        blocking({
+            let root = root.clone();
+            move || Hub::open(&root, false, false, Locations::default()).unwrap()
+        })
+        .await,
+    );
+    let h = hub.clone();
+    blocking(move || h.settle()).await;
+    let home = hub.home();
+    let read = |hub: Arc<Hub>| async move {
+        let id = hub.home().id.clone();
+        let by = crate::By {
+            source: Source::Mcp,
+            actor: "the agent (MCP)",
+            look: true,
+        };
+        let args = serde_json::json!({ "item": "SW-BRK-1" });
+        let (out, _) = hub.run_then(&id, "show", args, &by, |o| o.to_json()).await;
+        out.unwrap().to_string()
+    };
+    let limit = Duration::from_secs(5);
+    let sw = root.join("requirements/software/brake-sw.md");
+    let tmp = sw.with_file_name(format!(".brake-sw.md.tyr-{}.tmp", std::process::id()));
+    // A write as `edit::write_atomic` makes it, the watcher naming its files.
+    let write = |from: &str, to: &str| {
+        let text = std::fs::read_to_string(&sw).unwrap();
+        std::fs::write(&tmp, text.replace(from, to)).unwrap();
+        std::fs::rename(&tmp, &sw).unwrap();
+        hub.pending
+            .lock()
+            .unwrap()
+            .extend([tmp.clone(), sw.clone()]);
+    };
+    let publish = || {
+        let (h, p) = (hub.clone(), home.clone());
+        let look = crate::hub::Scan::Look(Default::default());
+        blocking(move || h.rescan_one_by(&p, Source::Mcp, &look, &|| {}))
+    };
+    // A write published; the next one holds the gate. Its temporary file, gone, is still
+    // named by the watcher: passed over.
+    write("a safety review", "a safety review now");
+    publish().await;
+    let gate = hub.enter().await;
+    let shown = tokio::time::timeout(limit, read(hub.clone()))
+        .await
+        .expect("waited for the gate");
+    assert!(shown.contains("safety review now"), "{shown}");
+    // Another write waits for the gate; that one writes: a read now waits for it to be
+    // published, not for the other.
+    let next = tokio::spawn({
+        let h = hub.clone();
+        async move { h.enter().await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    write("a safety review now", "a safety review now, twice");
+    let reading = tokio::spawn(read(hub.clone()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !reading.is_finished(),
+        "read before the write was published"
+    );
+    // Published, as a write publishes what it wrote, and the gate let go: the other write
+    // holds it now, and the read answers.
+    publish().await;
+    drop(gate);
+    let next = next.await.unwrap();
+    let shown = tokio::time::timeout(limit, reading)
+        .await
+        .expect("waited for the next write")
+        .unwrap();
+    assert!(shown.contains("safety review now, twice"), "{shown}");
+    drop(next);
+}

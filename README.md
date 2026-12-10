@@ -1743,7 +1743,8 @@ in microseconds since 1970; the front end is `cli`, `stdio` (MCP on standard inp
 `released MS KEY` (how long it held the lock) and `busy MS KEY` (it gave up), `KEY` naming
 the project as its lock file does; the phases of a write with their milliseconds: `open`
 (a scan of the whole project), `walk`, `read` (the files changed since), `op`,
-`refresh_written`, `findings` and `publish`; and `queue N`, the writes a server has
+`refresh_written`, `findings` and `publish`, and `look`, a read of MCP over HTTP that
+waited for the server to read a change first; and `queue N`, the writes a server has
 waiting for one another. `cargo xtask bench locks` reads it.
 
 ## Development

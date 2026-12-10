@@ -490,7 +490,8 @@ fn ms(d: Duration) -> String {
 }
 
 /// A phase of a write, traced with its duration when dropped (`walk`, `open`, `op`,
-/// `refresh_written`, `findings`, `publish`); costs nothing when the trace is off.
+/// `refresh_written`, `findings`, `publish`; `look`, a server's read waiting for its gate
+/// to read a change first); costs nothing when the trace is off.
 pub fn span(name: &'static str) -> Span {
     Span {
         name,

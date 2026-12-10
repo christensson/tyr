@@ -317,7 +317,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   It returns
   the disk state to publish: no walk after the write, and only the files whose mark
   changed marked known again (`DiskState::know_since`). A changed snapshot raises the
-  project's revision.
+  project's revision. A read of MCP over HTTP that looks first passes over the server's
+  temporary files; a change found while a write holds the gate makes it wait only for
+  that write to let it go (`Hub::look_before_read`).
 - **Watching** ([ADR 0030](adr/0030-watching-known-files.md)). `notify` watches the
   directories the scan walks, non-recursively. The published disk state
   (`tyr_core::disk::DiskState`) keeps the files with tags apart: every 2 s, and at once

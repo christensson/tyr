@@ -818,6 +818,7 @@ fn report(
             "refresh_written",
             "findings",
             "publish",
+            "look",
         ],
     );
     let queue = (lines.iter())

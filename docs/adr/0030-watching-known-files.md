@@ -65,6 +65,12 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   when marking every path of a 55,000-path tree (~30 ms, twice per write) took about a
   third of a server write's hold of the lock. It gives what marking every path gives,
   which a test checks after each kind of write.
+- A read of MCP over HTTP that looks first passes over the server's own temporary files
+  (`.NAME.tyr-PID.tmp`, hidden, as a rescan does); a change it finds while a write holds
+  the server's gate, which is that write's own files until it publishes them, makes it
+  wait only for that write to let the gate go and look again, not for the writes queued
+  behind it (added 2026-12: such reads took ~0.9 s on the project above, against 12 ms
+  alone).
 
 ## Consequences
 

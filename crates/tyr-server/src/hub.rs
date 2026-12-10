@@ -134,6 +134,35 @@ impl Drop for Queued<'_> {
     }
 }
 
+/// The hub's gate held ([`Hub::enter`]); letting it go tells the reads waiting for it
+/// ([`Hub::look_before_read`]).
+pub(crate) struct Gate {
+    held: Option<tokio::sync::OwnedMutexGuard<()>>,
+    released: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        // Let go first: a read woken here may take it at once.
+        drop(self.held.take());
+        self.released.notify_waiters();
+    }
+}
+
+/// Whether the paths a watcher's events `named` hold a file `disk` lacks that a walk would
+/// find: one not hidden (as tyr's own temporary files, `.NAME.tyr-PID.tmp`, are) of an
+/// extension the project's files have. Such a file is new, maybe by another spelling of
+/// its path (FSEvents gives canonical ones).
+fn unknown(named: &BTreeSet<PathBuf>, disk: &DiskState) -> bool {
+    named.iter().any(|f| {
+        disk.get(f).is_none()
+            && !(f.file_name()).is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            && f.extension().is_some_and(|x| {
+                (disk.entries().iter()).any(|e| e.is_file() && e.path.extension() == Some(x))
+            })
+    })
+}
+
 /// Every served project and the event bus.
 pub struct Hub {
     pub instance: String,
@@ -149,6 +178,8 @@ pub struct Hub {
     /// One write or rescan at a time, so snapshots are published in the order they were
     /// made.
     pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
+    /// Told whenever the gate is let go ([`Gate`]).
+    released: Arc<tokio::sync::Notify>,
     /// The writes waiting for the gate (`TYR_LOCK_TRACE`'s `queue`).
     queued: std::sync::atomic::AtomicUsize,
     /// The paths the watcher's events named that no rescan has looked at yet: a read that
@@ -271,6 +302,7 @@ impl Hub {
             relay: None,
             windows: Default::default(),
             gate: Default::default(),
+            released: Default::default(),
             queued: Default::default(),
             pending: Default::default(),
             listed: Default::default(),
@@ -378,7 +410,7 @@ impl Hub {
                 let _as = tyr_core::lock::trace_as(tag);
                 tyr_core::lock::trace("queue", &queued.0.to_string());
             }
-            let gate = self.gate.clone().lock_owned().await;
+            let gate = self.enter().await;
             drop(queued);
             Some(gate)
         } else {
@@ -455,32 +487,57 @@ impl Hub {
         }))
     }
 
+    /// Wait for the gate: the turn of a write or a rescan, in the order they came.
+    pub(crate) async fn enter(&self) -> Gate {
+        Gate {
+            held: Some(self.gate.clone().lock_owned().await),
+            released: self.released.clone(),
+        }
+    }
+
     /// Before a read that must see the files as they are: look at the project's model,
     /// directories and known files, and at the files the watcher named since its last
     /// rescan ([`Hub::named`]), and when one changed, rescan and publish it under the gate
     /// (from the disk). Nothing is read when nothing changed. The stats run off the async
     /// workers; the gate is waited for on them, as a write waits for it.
+    ///
+    /// A read does not wait for the writes: the server's own temporary files are not
+    /// looked at, and a change found while a write or rescan holds the gate (the files a
+    /// write wrote and has not yet published) makes it wait only for that one to let the
+    /// gate go, then look again; only a change still there then waits for the gate.
     async fn look_before_read(self: &Arc<Self>, p: &Arc<Project>) {
-        let (hub, project) = (self.clone(), p.clone());
-        let named = self.named();
-        let changed = tokio::task::spawn_blocking(move || {
-            let disk = {
-                let s = project.state.lock().unwrap_or_else(|e| e.into_inner());
-                s.ws.as_ref()?;
-                s.disk.clone()
-            };
-            let unknown = named.iter().any(|f| disk.get(f).is_none());
-            (unknown || disk.look(&|f| named.contains(f)).is_some()).then_some(named)
-        })
-        .await;
-        let Ok(Some(named)) = changed else { return };
-        let gate = self.gate.clone().lock_owned().await;
-        let p = p.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _gate = gate;
-            hub.rescan_one_by(&p, Source::Disk, &Scan::Look(named), &|| {});
-        })
-        .await;
+        for first in [true, false] {
+            // Before the look: a release while it looks is not missed.
+            let released = self.released.notified();
+            tokio::pin!(released);
+            released.as_mut().enable();
+            let (hub, project) = (self.clone(), p.clone());
+            let named = self.named();
+            let changed = tokio::task::spawn_blocking(move || {
+                let disk = {
+                    let s = project.state.lock().unwrap_or_else(|e| e.into_inner());
+                    s.ws.as_ref()?;
+                    s.disk.clone()
+                };
+                (unknown(&named, &disk) || disk.look(&|f| named.contains(f)).is_some())
+                    .then_some(named)
+            })
+            .await;
+            let Ok(Some(named)) = changed else { return };
+            if first && hub.gate.try_lock().is_err() {
+                released.await;
+                continue;
+            }
+            let _span = tyr_core::lock::span("look");
+            let gate = self.enter().await;
+            let p = p.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _gate = gate;
+                hub.rescan_one_by(&p, Source::Disk, &Scan::Look(named), &|| {});
+            })
+            .await;
+            return;
+        }
     }
 
     /// The paths the watcher's events named that its rescans have not looked at yet.
@@ -570,7 +627,7 @@ impl Hub {
         #[cfg(test)]
         self.rescans
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let gate = self.gate.clone().lock_owned().await;
+        let gate = self.enter().await;
         let hub = self.clone();
         let _ = tokio::task::spawn_blocking(move || {
             let _gate = gate;
@@ -682,17 +739,8 @@ impl Hub {
         let now = match scan {
             Scan::Walk => disk_state(&ws),
             Scan::Look(named) => {
-                // A file named that the state lacks, maybe by another spelling of its path
-                // (FSEvents gives canonical ones): the walk finds it.
-                let unknown = named.iter().any(|f| {
-                    disk.get(f).is_none()
-                        && !(f.file_name()).is_some_and(|n| n.to_string_lossy().starts_with('.'))
-                        && f.extension().is_some_and(|x| {
-                            (disk.entries().iter())
-                                .any(|e| e.is_file() && e.path.extension() == Some(x))
-                        })
-                });
-                if unknown {
+                // A file named that the state lacks: the walk finds it.
+                if unknown(named, &disk) {
                     disk_state(&ws)
                 } else {
                     let Some(now) = disk.look(&|f| named.contains(f)) else {

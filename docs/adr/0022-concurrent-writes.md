@@ -79,7 +79,8 @@ UI's writes queued behind it.
 - **Tracing.** `TYR_LOCK_TRACE=FILE` makes every process append a line to `FILE` per
   lock requested, acquired (with its wait), released (with its hold) and given up, per
   phase of a write (`open`, `walk`, `read`, `op`, `refresh_written`, `findings`,
-  `publish`) and per write queued at a server's gate, with the front end it came from.
+  `publish`), per read of MCP over HTTP that waited for the gate to read a change
+  (`look`) and per write queued at a server's gate, with the front end it came from.
   `cargo xtask bench locks` runs writers of several front ends at once and reads it
   (added 2026-12).
 - **Same runtime directory.** The lock is only shared by writers that use the same
