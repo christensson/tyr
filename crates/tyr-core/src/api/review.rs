@@ -245,12 +245,33 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         .map(|(i, _)| ws.item(*i).id.clone())
         .collect();
     let before = ws.findings_around(&ids, &[])?;
-    for (i, values) in &by_item {
-        let it = ws.item(*i);
-        crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
-    }
-    ws.refresh_written()?;
-    let findings = super::new_findings(&before, ws.findings_around(&ids, &[])?);
+    // Each file's bytes before its first write: when a later item or the read after the
+    // writes fails, every file is put back.
+    let mut saved: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
+    let mut write = |ws: &mut Workspace| -> Result<Vec<String>> {
+        for (i, values) in &by_item {
+            let it = ws.item(*i);
+            if !saved.iter().any(|(p, _)| *p == it.path)
+                // Unread, it is not written: the edit says why.
+                && let Ok(bytes) = std::fs::read(&it.path)
+            {
+                saved.push((it.path.clone(), bytes));
+            }
+            crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
+        }
+        ws.refresh_written()?;
+        ws.findings_around(&ids, &[])
+    };
+    let after = match write(ws) {
+        Ok(after) => after,
+        Err(e) => {
+            let e = crate::edit::put_back(&saved, "", e);
+            // What the workspace shows follows the files put back.
+            let _ = ws.refresh_written();
+            return Err(e);
+        }
+    };
+    let findings = super::new_findings(&before, after);
     let links = links
         .into_iter()
         .map(|l| ReviewLink {
@@ -569,5 +590,53 @@ mod tests {
             parsed.len() == n - 2 && !parsed.contains(&"s.md".to_string()),
             "{parsed:?}"
         );
+    }
+
+    /// <tyr-item id="062a90b9-d574-41f7-b0f7-1ec18d5eb073" type="unittest">
+    /// When an item cannot be marked after another one was (here: gone from its file
+    /// since the workspace read it), every file the review wrote is put back as it was,
+    /// byte for byte, in the same file and across files, the error says that nothing
+    /// was changed, and the workspace shows the links as they were.
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_failed_item_puts_the_files_back() {
+        // `gone`: the file and item that another program removes after the workspace
+        // read the files; the items before it are written first.
+        for (files, gone) in [
+            (vec![("a.md", vec![1, 2])], ("a.md", 2)),
+            (vec![("a.md", vec![1]), ("b.md", vec![2])], ("b.md", 2)),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            std::fs::write(dir.join("tyr-model.yaml"), MODEL.replace("vcs: git\n", "")).unwrap();
+            std::fs::write(dir.join("t.md"), item(9, "Target.", &[])).unwrap();
+            let text = |items: &[usize]| -> String {
+                (items.iter().map(|&n| item(n, "Source.", &[9]))).collect()
+            };
+            for (f, items) in &files {
+                std::fs::write(dir.join(f), text(items)).unwrap();
+            }
+            let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+            let (f, n) = gone;
+            let left = text(&[1, 2]).replace(&item(n, "Source.", &[9]), "");
+            let left = if f == "a.md" { left } else { String::new() };
+            std::fs::write(dir.join(f), &left).unwrap();
+            let before: Vec<Vec<u8>> = (files.iter())
+                .map(|(f, _)| std::fs::read(dir.join(f)).unwrap())
+                .collect();
+            let args = ReviewArgs {
+                items: vec![".".into()],
+                ..Default::default()
+            };
+            let e = run(&mut ws, &args).unwrap_err();
+            assert!(e.message.ends_with("; nothing was changed"), "{e}");
+            for ((f, _), was) in files.iter().zip(&before) {
+                assert_eq!(&std::fs::read(dir.join(f)).unwrap(), was, "{f}");
+            }
+            // The workspace reads the files as they are: item 1 still unreviewed.
+            let one = ws.resolve("R-1").unwrap();
+            assert!(ws.item(one).links[0].reviewed.is_none(), "{files:?}");
+        }
     }
 }

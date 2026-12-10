@@ -922,6 +922,44 @@ pub fn written_since(mark: Mark) -> Option<Vec<std::path::PathBuf>> {
     })
 }
 
+/// The end of the error of an operation of several writes that put its files back.
+const NOTHING: &str = "; nothing was changed";
+
+/// The error `e` of a part (`what`, prefixed when not empty) of an operation of several
+/// writes that could not be written: every file it wrote put back as it was before its
+/// first write (`files`: each path with its bytes then), atomically and only where it
+/// differs, so that nothing was changed, or, for each file even that fails for, why. The
+/// error keeps `e`'s kind.
+pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
+    files: &[(P, B)],
+    what: &str,
+    e: crate::Error,
+) -> crate::Error {
+    let what = if what.is_empty() {
+        String::new()
+    } else {
+        format!("{what}: ")
+    };
+    // Said once: an inner part may have put the files back already.
+    let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
+    let failed: String = (files.iter())
+        .filter_map(|(path, before)| {
+            let (path, before) = (path.as_ref(), before.as_ref());
+            if std::fs::read(path).is_ok_and(|now| now == before) {
+                return None;
+            }
+            let w = write_atomic(path, before).err()?;
+            Some(format!(
+                "; {} could not be put back as it was: {}",
+                path.display(),
+                w.message
+            ))
+        })
+        .collect();
+    let end = if failed.is_empty() { NOTHING } else { &failed };
+    crate::Error::new(e.kind, format!("{what}{message}{end}"))
+}
+
 /// Remove a file of the project, recorded as [`write_atomic`] records what it writes:
 /// every write of a project file goes through one of the two.
 pub fn remove_file(path: &Path) -> std::io::Result<()> {

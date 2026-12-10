@@ -451,36 +451,12 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The end of the error of a `set` that put the file back as it was.
-const NOTHING: &str = "; nothing was changed";
-
 /// The error of a part of `set` (`what`, prefixed when not empty) that could not be
 /// written: the file put back as it was before the first part was written (`before`, byte
-/// for byte), so that nothing was changed, or, when even that fails, why.
+/// for byte), so that nothing was changed, or, when even that fails, why
+/// ([`crate::edit::put_back`]).
 fn put_back(path: &std::path::Path, before: &[u8], what: &str, e: crate::Error) -> crate::Error {
-    let what = if what.is_empty() {
-        String::new()
-    } else {
-        format!("{what}: ")
-    };
-    // Said once: an inner part may have put the file back already.
-    let message = e.message.strip_suffix(NOTHING).unwrap_or(&e.message);
-    let restored = if std::fs::read(path).is_ok_and(|now| now == before) {
-        Ok(())
-    } else {
-        crate::edit::write_atomic(path, before)
-    };
-    match restored {
-        Ok(()) => crate::Error::new(e.kind, format!("{what}{message}{NOTHING}")),
-        Err(w) => crate::Error::new(
-            e.kind,
-            format!(
-                "{what}{message}; {} could not be put back as it was: {}",
-                path.display(),
-                w.message
-            ),
-        ),
-    }
+    crate::edit::put_back(&[(path, before)], what, e)
 }
 
 fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
