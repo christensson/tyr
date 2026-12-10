@@ -61,13 +61,14 @@ fn main() {
         .unwrap();
     }
     table.push_str("];\n");
+    // One element per file, written out: a repeat `[x; 0]` without the app fails
+    // clippy's `zero_repeat_side_effects`.
     writeln!(
         table,
         "/// A gzipped file inflated, once, for a client that does not take gzip.\n\
-         pub static INFLATED: [std::sync::OnceLock<Vec<u8>>; {}] = \
-         [const {{ std::sync::OnceLock::new() }}; {}];",
+         pub static INFLATED: [std::sync::OnceLock<Vec<u8>>; {}] = [{}];",
         files.len(),
-        files.len()
+        "std::sync::OnceLock::new(), ".repeat(files.len())
     )
     .unwrap();
     writeln!(table, "pub const BUILD: &str = \"{hash:016x}\";").unwrap();
