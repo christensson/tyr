@@ -32,21 +32,7 @@ use crate::{Context, Result, err};
 /// `$TYR_RUNTIME_DIR` overrides them. Created when missing, readable by its owner only
 /// (on Unix).
 pub fn runtime_dir() -> Result<PathBuf> {
-    let env = |k: &str| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let dir = if let Some(d) = env("TYR_RUNTIME_DIR") {
-        Some(d)
-    } else if cfg!(windows) {
-        env("LOCALAPPDATA").map(|d| d.join("tyr"))
-    } else if cfg!(target_os = "macos") {
-        env("HOME").map(|d| d.join("Library/Caches/tyr"))
-    } else {
-        env("XDG_RUNTIME_DIR").map(|d| d.join("tyr"))
-    };
-    let dir = dir.unwrap_or_else(|| {
+    let dir = runtime_dir_of(Platform::this(), &|k| std::env::var_os(k)).unwrap_or_else(|| {
         let user = std::env::var("USER")
             .or_else(|_| std::env::var("USERNAME"))
             .unwrap_or_else(|_| "user".into());
@@ -56,28 +42,170 @@ pub fn runtime_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// [`runtime_dir`] for the platform `os`, with the environment variables `env` gives;
+/// `None` for the one in the temporary directory.
+pub(crate) fn runtime_dir_of(
+    os: Platform,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let get = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = get("TYR_RUNTIME_DIR") {
+        return Some(d);
+    }
+    match os {
+        Platform::Windows => get("LOCALAPPDATA").map(|d| d.join("tyr")),
+        Platform::Mac => get("HOME").map(|d| d.join("Library").join("Caches").join("tyr")),
+        Platform::Unix => get("XDG_RUNTIME_DIR").map(|d| d.join("tyr")),
+    }
+}
+
+/// The operating systems whose conventions place tyr's directories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    /// Linux and the other Unix systems: the XDG base directories.
+    Unix,
+    Mac,
+    Windows,
+}
+
+impl Platform {
+    /// The platform tyr was built for.
+    pub fn this() -> Platform {
+        if cfg!(windows) {
+            Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::Mac
+        } else {
+            Platform::Unix
+        }
+    }
+
+    /// Whether `path` is absolute on this platform (`/…`; on Windows `C:\…`, `C:/…` or
+    /// `\\server\…`), judged by its text so that a test can ask about another platform.
+    fn absolute(self, path: &Path) -> bool {
+        let s = path.to_string_lossy();
+        match self {
+            Platform::Windows => {
+                let b = s.as_bytes();
+                s.starts_with(r"\\")
+                    || (b.len() >= 3
+                        && b[0].is_ascii_alphabetic()
+                        && b[1] == b':'
+                        && matches!(b[2], b'\\' | b'/'))
+            }
+            _ => s.starts_with('/'),
+        }
+    }
+}
+
+/// The directory for tyr's per-user state, kept across logins and restarts: the pinned
+/// items (ADR 0032). `$TYR_STATE_DIR` when set; else on Linux and other Unix systems
+/// `$XDG_STATE_HOME/tyr`, or `~/.local/state/tyr`; on macOS `~/Library/Application
+/// Support/tyr`; on Windows `%LOCALAPPDATA%\tyr-state` (beside the runtime directory
+/// `%LOCALAPPDATA%\tyr`, not in it), or the same under `%USERPROFILE%\AppData\Local`.
+/// A variable that is empty or names a relative path is ignored, as the XDG base
+/// directory specification says. Not created here ([`state_dir_created`]): a read of a
+/// state file that is not there finds nothing.
+pub fn state_dir() -> Result<PathBuf> {
+    let dir = state_dir_of(Platform::this(), &|k| std::env::var_os(k))?;
+    // A relative `TYR_STATE_DIR` is taken from the directory tyr started in.
+    Ok(std::path::absolute(&dir).unwrap_or(dir))
+}
+
+/// [`state_dir`] for the platform `os`, with the environment variables `env` gives.
+pub(crate) fn state_dir_of(
+    os: Platform,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<PathBuf> {
+    let get = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = get("TYR_STATE_DIR") {
+        return Ok(d);
+    }
+    let abs = |k: &str| get(k).filter(|p| os.absolute(p));
+    let (dir, vars) = match os {
+        Platform::Unix => (
+            abs("XDG_STATE_HOME")
+                .map(|d| d.join("tyr"))
+                .or_else(|| abs("HOME").map(|h| h.join(".local").join("state").join("tyr"))),
+            "`XDG_STATE_HOME` nor `HOME`",
+        ),
+        Platform::Mac => (
+            abs("HOME").map(|h| h.join("Library").join("Application Support").join("tyr")),
+            "`HOME`",
+        ),
+        Platform::Windows => (
+            abs("LOCALAPPDATA")
+                .map(|d| d.join("tyr-state"))
+                .or_else(|| {
+                    abs("USERPROFILE").map(|h| h.join("AppData").join("Local").join("tyr-state"))
+                }),
+            "`LOCALAPPDATA` nor `USERPROFILE`",
+        ),
+    };
+    dir.ok_or_else(|| {
+        err!(
+            Io,
+            "no directory for tyr's state (your pinned items): neither {vars} names an absolute directory; set `TYR_STATE_DIR` to one"
+        )
+    })
+}
+
+/// [`state_dir`], created when missing and readable by its owner only (on Unix), for a
+/// write. A directory that cannot be created (a read-only home) is an error that says to
+/// set `TYR_STATE_DIR`.
+pub fn state_dir_created() -> Result<PathBuf> {
+    let dir = state_dir()?;
+    // Kept in the user's home, never in a directory others share: a link there is the
+    // user's own choice, and so is a directory their group may write (umask 002).
+    private_dir_for(&dir, "TYR_STATE_DIR", true)?;
+    Ok(dir)
+}
+
 /// Create `dir` for its owner only, and refuse one that is a link or open to others.
 fn private_dir(dir: &Path) -> Result<()> {
+    private_dir_for(dir, "TYR_RUNTIME_DIR", false)
+}
+
+/// [`private_dir`], whose errors name `var` as the setting that chooses another one.
+/// Directories above it are created as usual; only `dir` is made private. With
+/// `home` (the state directory), `dir` may be a link, and only a directory everyone may
+/// write is refused.
+fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
+    let cannot = |e: std::io::Error| {
+        err!(
+            Io,
+            "cannot create {}: {e}; set `{var}` to a directory you can write",
+            dir.display()
+        )
+    };
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         if !dir.exists() {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(dir)
-                .with_context(|| format!("cannot create {}", dir.display()))?;
+            if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent).map_err(cannot)?;
+            }
+            match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+                Ok(()) => {}
+                // Made meanwhile by another tyr.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(cannot(e)),
+            }
         }
-        let meta = std::fs::symlink_metadata(dir)
-            .with_context(|| format!("cannot read {}", dir.display()))?;
+        let meta = match home {
+            true => std::fs::metadata(dir),
+            false => std::fs::symlink_metadata(dir),
+        }
+        .with_context(|| format!("cannot read {}", dir.display()))?;
         if !meta.is_dir() {
             return Err(err!(
                 Io,
-                "{} is not a private directory (a link, or not a directory); set `TYR_RUNTIME_DIR` to one",
+                "{} is not a private directory (a link, or not a directory); set `{var}` to one",
                 dir.display()
             ));
         }
-        if meta.permissions().mode() & 0o022 != 0 {
+        let others = if home { 0o002 } else { 0o022 };
+        if meta.permissions().mode() & others != 0 {
             return Err(err!(
                 Io,
                 "{} is not a private directory (writable by others): `chmod 700 {}` makes it one",
@@ -87,11 +215,23 @@ fn private_dir(dir: &Path) -> Result<()> {
         }
     }
     #[cfg(not(unix))]
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    {
+        let _ = home;
+        std::fs::create_dir_all(dir).map_err(cannot)?;
+    }
     Ok(())
 }
 
-/// A short hash naming a project root in the runtime directory.
+/// A short hash naming a project root in the runtime directory and the state directory:
+/// the first 8 bytes of the SHA-256 of its canonical path (`canonicalize`: `realpath` on
+/// Unix, the final path of an open handle on Windows, in `\\?\` form). So every way of
+/// writing the same directory names it the same: `..`, a link to it or above it, a
+/// relative path; on Windows another case, a `\\?\` prefix, a short (8.3) name, a
+/// `subst` drive and a mapped network drive (which become `\\?\UNC\server\share`); on
+/// macOS another case and Unicode form, as `realpath` gives the names the file system
+/// keeps. Not folded: case on Linux's case-insensitive directories (ext4 `casefold`), and
+/// one share reached under two server names. Spaces and non-ASCII names are hashed as
+/// they are. A root that cannot be made canonical (it is gone) is hashed as written.
 pub fn root_key(root: &Path) -> String {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
@@ -442,7 +582,7 @@ impl WriteLock {
     }
 }
 
-fn open_lock_file(path: &Path) -> Result<File> {
+pub(crate) fn open_lock_file(path: &Path) -> Result<File> {
     let mut options = std::fs::OpenOptions::new();
     options.create(true).truncate(false).write(true);
     #[cfg(unix)]
@@ -584,6 +724,31 @@ mod tests {
         assert!(e.contains(&format!("`chmod 700 {}`", dir.display())), "{e}");
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         private_dir(&dir).unwrap();
+    }
+
+    /// <tyr-item id="92f53d5a-ec89-40e1-8185-009615df4d53" type="unittest">
+    /// The state directory may be a link and writable by the user's group (umask 002),
+    /// which the runtime directory may not; one everyone may write is refused for both.
+    /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_state_directory_may_be_a_link_or_shared_with_the_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("state");
+        std::fs::create_dir(&dir).unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o775);
+        private_dir_for(&dir, "TYR_STATE_DIR", true).unwrap();
+        assert!(private_dir(&dir).is_err());
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        private_dir_for(&link, "TYR_STATE_DIR", true).unwrap();
+        assert!(private_dir(&link).is_err());
+        mode(0o777);
+        let e = private_dir_for(&dir, "TYR_STATE_DIR", true).unwrap_err();
+        assert!(e.message.contains("chmod 700"), "{}", e.message);
     }
 
     /// <tyr-item id="7f0b4f1e-3c55-4d43-9a3b-2d4b8f6c1e01" type="unittest">

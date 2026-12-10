@@ -24,6 +24,7 @@ pub mod list;
 pub mod moving;
 pub mod obsolete;
 pub mod ops;
+pub mod pins;
 pub mod point;
 pub mod projects;
 pub mod reference;
@@ -1181,7 +1182,7 @@ impl Workspace {
     }
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ItemSummary {
     pub id: String,
     /// The id's first 8 characters; left out where the whole id is enough (`list` with

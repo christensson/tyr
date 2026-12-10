@@ -22,6 +22,7 @@ pub mod lock;
 pub mod markdown;
 pub mod model;
 pub mod parse;
+pub mod pins;
 pub mod query;
 pub mod query_builder;
 pub mod refs;

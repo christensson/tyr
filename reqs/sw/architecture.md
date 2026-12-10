@@ -127,3 +127,17 @@ The core library shall compare two snapshots of a project by item id and hash an
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="dd32091d-e870-4753-9c53-bc6d466b5eaa" type="sw-req" status="implemented">
+```
+
+### Pinned items kept per user and project
+
+The core shall keep each user's pinned items and documents of a project, in the user's order, in one JSON file per project root (named by the root's key, as the write lock is) in the user's state directory: `$TYR_STATE_DIR`, else `$XDG_STATE_HOME/tyr` or `~/.local/state/tyr` on Linux (a relative value ignored), `~/Library/Application Support/tyr` on macOS and `%LOCALAPPDATA%\tyr-state` on Windows, apart from the runtime directory; never in the project and never under its write lock. A pin shall keep the item's id (and its project's id, or a document's path) and the key and title last seen, so that a pin no longer in the project is shown and unpinned by them. A write shall read, change and write the file under a lock file of its own (at most 2 s, then `busy`) and atomically, so that writers at once lose nothing; reading a missing file, or without a state directory, shall give no pins and never fail, and a write that cannot create or write the directory shall be an I/O error saying to set `TYR_STATE_DIR`. The file shall carry a version: one of a newer version shall be shown and never written, and one that cannot be read shall be reported and kept as `.bad` when the next write replaces it. A long-running front end shall tell a change of the file by its time and length, and by its contents while its time is recent.
+
+```xml tyr
+<tyr-field name="key">SW-ARCH-10</tyr-field>
+<tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
+</tyr-item>
+```

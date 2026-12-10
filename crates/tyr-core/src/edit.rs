@@ -788,6 +788,12 @@ pub fn remove_file(path: &Path) -> std::io::Result<()> {
 /// [`remove_file`], which record it ([`recording_writes`]).
 pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
     record(path);
+    replace_atomic(path, text.as_ref())
+}
+
+/// [`write_atomic`] without recording: for a file outside every project (the user's
+/// pinned items), which a rescan must not read.
+pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
