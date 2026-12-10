@@ -46,10 +46,11 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030), `alloc_count.rs` (tests count a scan's allocations), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;
-  ADR 0030), `derive.rs` (derived fields, `{CEL}` holes, into `fields`, never
-  `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
+  racy stamps read again before a write; ADR 0030), `derive.rs` (derived fields, `{CEL}`
+  holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
   `query.rs` (CEL; words or a query), `query_builder.rs` (Search's builder; ADR 0025),
-  `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; ADR 0015),
+  `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; `grid`/`table_cells`
+  serve every front end; ADR 0015),
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
   written; ADR 0031), `edit.rs` (incl. values of several lines, ADR 0027) `template.rs`,
   `review.rs` (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No
@@ -66,7 +67,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (Lucide), `search.rs` (Search: paged grid, choosing, reading view), `builder.rs` (its
   query builder), `panes.rs` (pane widths, rails, drawers), `tree.rs` (the navigator's rows
   and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F), `topbar.rs`, `edit.rs`
-  `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text editor), `md.rs` (escaping Markdown
+  `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text editor; a list is nested
+  `rich::Item`s, an edited paragraph keeps its line breaks), `md.rs` (escaping Markdown
   renderer, through a `Sink`), `static/` (page, CSS); `DESIGN.md` holds the tokens, layout
   and behaviour. Native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace
   too): `web`, `verify`, `bench locks` (`bench.rs`).
@@ -113,7 +115,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 
 ## Pitfalls
 - Every subcommand has its own `#[derive(Args)]` struct, and global flags live in
-  `GlobalArgs`: inline flags overflow Windows' 1 MB stack (`command_line_fits_a_small_stack`).
+  `GlobalArgs`: inline flags overflow Windows' 1 MB stack
+  (`command_line_fits_a_small_stack`).
 - Test paths come from `example()`, `top()` or `common::real_path`, never a raw tempdir
   (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
 - Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
@@ -176,8 +179,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - CI builds tyr-server without the web app; locally `assets/` usually holds one, so a
   plain `verify` never lints the code build.rs generates for the placeholder.
   `TYR_NO_WEB=1` builds the placeholder anyway (`verify --full`'s pinned clippy sets it);
-  with `TYR_REQUIRE_WEB=1` too the build is refused. Code under `#[cfg(windows)]`/`unix`/`target_os` is linted
-  for Windows and macOS only by `verify --full` (`target/cross`).
+  with `TYR_REQUIRE_WEB=1` too the build is refused. Code under
+  `#[cfg(windows)]`/`unix`/`target_os` is linted for Windows and macOS only by
+  `verify --full` (`target/cross`).
 - Every project write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the
   TUI's `write_lock`); `pin`/`unpin` are personal (`Operation::personal`) and take none.
   `TYR_RUNTIME_DIR` moves lock, registry and token files, `TYR_STATE_DIR` the pins;

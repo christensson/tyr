@@ -49,8 +49,8 @@ The plan is in `docs/plans/web-ui.md`.
   from the check the published snapshot keeps: a write's own findings computed it
   already), `vcs`, `waiting` when a write waits for another writer's lock (ADR
   0022), `point` (a request to point the user at places, ADR 0023) and `pins` (the
-  user's pinned items, without a revision: ADR 0032). Every other event and every response
-  carries the project's revision; the client drops anything older than what it has.
+  user's pinned items, ADR 0032). `changed` and every response carry the project's
+  revision; the client drops anything older than what it has.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an
   HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An

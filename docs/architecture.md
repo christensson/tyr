@@ -71,7 +71,7 @@ gives a small CLI.
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`; `offer_parses` hands a scan's kept parses to the edits of an operation's run, `leaking` lets a one-shot command exit without freeing its snapshots), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,moving,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`, `moving.rs` `move`. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,moving,edit_model,init,projects,pins}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`, `moving.rs` `move`. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/api/{wire,delta,point,activity}.rs` | What the web server and its clients share: the HTTP and event types (`wire`), the difference between two snapshots (`delta`), the activity both UIs keep (`activity`: one `Feed` of changes and items marked ●, what is new, `ago`), and the requests to point the user at places with the kinds of places, one list for every front end ([ADR 0023](adr/0023-point-requests.md)). |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model; finding it (`index`: walking up to a model file or to a `tyr-index.yaml` naming a project below, [ADR 0029](adr/0029-project-index.md)). |
@@ -359,7 +359,7 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   [ADR 0023](adr/0023-point-requests.md)), `waiting`, and `pins` (the user's pinned
   items, the opened project's list sent for every served project as it names them, when a
   window pinned or the 2 s look found the opened project's pins file changed; no revision: [ADR 0032](adr/0032-pinned-items.md)). Every response and
-  other event carries the revision.
+  `changed` carry the revision.
 - **Assets.** `build.rs` embeds the browser app from `assets/`, its text files and wasm
   gzipped only (`src/gz.rs`, `miniz_oxide` at level 9; fonts and images as they are):
   sent so with `Content-Encoding: gzip` and `Vary: Accept-Encoding` to a client that

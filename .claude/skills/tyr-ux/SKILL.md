@@ -111,11 +111,12 @@ all of them at once, and do not count it as done until each one has it.
   `trace`, `check`, `coverage`, `review`, `impact`, `log`, `diff`; `tyr tui ITEM`) with
   the same arguments and defaults.
 - **Keys stay put.** Perspective numbers are fixed (TUI 1–7: Browse, Document, Search,
-  Check, Review, Impact, Log); one the project cannot use leaves a gap. A key means the same in every perspective (SW-TUI-33): space actions, `z` view
-  menu (settings, with `[x]`), Esc back (menu, Log mark, then the perspective left last),
-  q quit, `g` `G` first/last, Ctrl+D/U page the active pane, PgUp/PgDn scroll the reading
-  pane from any pane, `A` activity, `p` pin or unpin, `'` the pins. A new setting goes in the `z` menu, not on a key of its own. Only
-  keys every terminal passes: no Ctrl+Tab, Ctrl+PgUp/PgDn, Ctrl+Shift, nor a Ctrl+arrow
+  Check, Review, Impact, Log); one the project cannot use leaves a gap. A key means the
+  same in every perspective (SW-TUI-33): space actions, `z` view menu (settings, with
+  `[x]`), Esc back (menu, Log mark, then the perspective left last), q quit, `g` `G`
+  first/last, Ctrl+D/U page the active pane, PgUp/PgDn scroll the reading pane from any
+  pane, `A` activity, `p` pin or unpin, `'` the pins. A new setting goes in the `z` menu,
+  not on a key of its own. Only keys every terminal passes: no Ctrl+Tab, Ctrl+PgUp/PgDn, Ctrl+Shift, nor a Ctrl+arrow
   without another key; avoid `[ ] { } \ @` (AltGr on Nordic layouts). The footer shows
   the keys that fit, most used first, ending in `? help`; the help and the README keys
   table list every key.
@@ -132,8 +133,8 @@ all of them at once, and do not count it as done until each one has it.
 `tyr webui` (`crates/tyr-web`, design rules in `crates/tyr-web/DESIGN.md`) shows what the
 TUI shows, with the same words, rows and keys where a browser allows:
 
-- **Same perspectives and keys.** 1–8 (the TUI's seven, then Model 8), `j` `k` / ↑ ↓ through the tree
-  (in Search, Log, Impact and Review the list's rows), `f` filter, `y` `Y`, `e` edit, `R`
+- **Same perspectives and keys.** 1–8 (the TUI's seven, then Model 8), `j` `k` / ↑ ↓
+  through the tree (in Search, Log, Impact and Review the list's rows), `f` filter, `y` `Y`, `e` edit, `R`
   mark reviewed, `r`, `A` activity (`a` too), `p` pin, `'` the pins, `s` a diff inline or
   side by side, `v` its text as rich text or Markdown, `?`, Ctrl+K or `/` Go to (the
   palette: items, documents, commands). `t` `i` `o` open or close the tree, the
@@ -169,8 +170,9 @@ TUI shows, with the same words, rows and keys where a browser allows:
 1. Its stakeholder requirement and sw requirement (see the repository's tyr items).
 2. The operation and its argument and result types in the core.
 3. The CLI flags, named and shaped as above, and the MCP tool, from the registry. The
-   user's own state (pins) is read-only over MCP: an operation that writes it is
-   `personal` and `mcp.rs`'s `offered` leaves it out; an agent points instead (ADR 0023).
+   user's own state (pins) is read-only over MCP: the pin operations are `personal`
+   (`api/pins.rs` `PERSONAL`) and `mcp.rs`'s `offered` drops the personal writes; an
+   agent points instead (ADR 0023).
 4. The text renderer, the JSON, and the TUI if it shows the data or runs the operation:
    words, rows, keys, footer, help, the README keys table and `reqs/sw/tui.md`; the web
    UI likewise (help, palette, README web section, `reqs/sw/webui.md`).

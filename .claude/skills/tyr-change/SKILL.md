@@ -49,8 +49,7 @@ browser app (fmt, test, clippy native and wasm32, its quick build, `xtask web --
 in seconds after a change, with its size shown; tyr rebuilt with it); `--full` CI's
 feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
 when rustup has it (`rustup toolchain install 1.93.1 --profile minimal -c clippy`; an
-older clippy flags what a newer one may not), as CI's clippy
-step runs it: without the web app (`TYR_NO_WEB=1`, so build.rs's placeholder code is
+older clippy flags what a newer one may not), as CI's clippy step runs it: without the web app (`TYR_NO_WEB=1`, so build.rs's placeholder code is
 linted), and for Windows and macOS too (`--target`, in `target/cross`: `cfg` code Linux
 never compiles; it needs `rustup target add --toolchain 1.93.1 x86_64-pc-windows-gnu
 x86_64-apple-darwin`), and with `--web` the app's release build and its budgets (3.4 MB,
@@ -79,9 +78,9 @@ $X kill-server
 Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
 
 For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a
-git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` and `TYR_STATE_DIR` set
-to scratch directories) and open the one-time address it prints, in a headless Chrome driven
-over CDP or the Chrome extension; after a restart, open its new address (the old cookie
+git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` and
+`TYR_STATE_DIR` set to scratch directories) and open the one-time address it prints, in a
+headless Chrome driven over CDP or the Chrome extension; after a restart, open its new address (the old cookie
 is gone). Try the flows end to end (create, link, delete, review), not only the view. Check the change at 1440, 1150, 900 and 700 px: no
 label clipped (`scrollWidth` > `clientWidth`), panes open, closed and as drawers, a
 reload keeps what is saved; take screenshots and look at them.
