@@ -615,7 +615,8 @@ impl Workspace {
     /// when the files cannot be read again.
     pub(crate) fn after_write(&self) -> Option<Workspace> {
         let mut ws = self.clone();
-        ws.refresh_written().ok()?;
+        // This workspace reads the same writes after it: the parses handed over stay.
+        ws.read_written(true).ok()?;
         Some(ws)
     }
 
@@ -628,6 +629,8 @@ impl Workspace {
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
         let wrote = crate::edit::mark();
+        // A full scan parses every file: the parses edits handed over are not needed.
+        drop(crate::edit::take_handed(wrote, false));
         self.snapshot = Arc::new(Snapshot::load_keeping(
             &self.start,
             &self.locations,
@@ -650,8 +653,15 @@ impl Workspace {
     /// file outside every project here, or files written on another thread make it a full
     /// scan ([`Workspace::refresh`]); nothing written keeps the snapshot. A
     /// [`Workspace::watched`] one reads only the files whose kept parse cannot stand for
-    /// them now.
+    /// them now. A written file still holding the text its edit parsed before writing it
+    /// takes that parse ([`crate::edit::take_handed`]) instead of being parsed again.
     pub fn refresh_written(&mut self) -> Result<()> {
+        self.read_written(false)
+    }
+
+    /// [`Workspace::refresh_written`]; with `peek`, the parses the edits handed over are
+    /// copied, not taken ([`crate::edit::take_handed`]).
+    fn read_written(&mut self, peek: bool) -> Result<()> {
         let _span = crate::lock::span("refresh_written");
         let t0 = Instant::now();
         let Some(written) = crate::edit::written_since(self.wrote) else {
@@ -702,7 +712,8 @@ impl Workspace {
                     .collect();
             }
             drop(w);
-            self.rescan(&read, &total, &touched, t0);
+            let handed = crate::edit::take_handed(self.wrote, peek);
+            self.rescan(&read, &total, &touched, handed, t0);
         }
         self.wrote = wrote;
         Ok(())
@@ -802,18 +813,20 @@ impl Workspace {
                 r.push((e.path.clone(), e.stamp));
             }
         }
-        self.rescan(&read, &total, &touched, t0);
+        self.rescan(&read, &total, &touched, HashMap::new(), t0);
         Ok(())
     }
 
     /// The snapshot again with the projects `touched` (as `Entry::member` counts them)
     /// scanned from their files `read`, of the `total` files of a scanned type each has
-    /// ([`Project::scan_files`]); the others kept as they are. `t0`: when the work began.
+    /// ([`Project::scan_files`]); the others kept as they are. `handed`: the parses the
+    /// edits made of the files they wrote. `t0`: when the work began.
     fn rescan(
         &mut self,
         read: &[Vec<(PathBuf, crate::disk::Stamp)>],
         total: &[usize],
         touched: &[bool],
+        handed: HashMap<PathBuf, crate::edit::Handed>,
         t0: Instant,
     ) {
         let old = &self.snapshot;
@@ -821,10 +834,14 @@ impl Workspace {
         // old one's then, and so are its check and what else it computes.
         let same = std::cell::Cell::new(self.keep_parses);
         let index = std::cell::Cell::new(Duration::ZERO);
+        let handed = std::cell::RefCell::new(handed);
         // A project read again, with its graph: the old one when it reads as it did.
         let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Project, Arc<Graph>) {
             let kept = self.keep_parses.then_some(&*p.parses);
-            let project = Project::scan_files(p.model.clone(), &read[m], total[m], kept);
+            let mine = (read[m].iter())
+                .filter_map(|(f, _)| handed.borrow_mut().remove_entry(f))
+                .collect();
+            let project = Project::scan_files(p.model.clone(), &read[m], total[m], kept, mine);
             // A template read again may have changed: the check reads it (placeholders).
             let template = (read[m].iter())
                 .any(|(path, _)| (p.model.items.iter()).any(|d| d.template.as_ref() == Some(path)));

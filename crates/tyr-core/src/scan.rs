@@ -480,7 +480,7 @@ impl FileScan {
 
     /// What assembling a project takes of it ([`Parsed`]): all but the raw tags, left
     /// empty.
-    fn kept(&self) -> FileScan {
+    pub(crate) fn kept(&self) -> FileScan {
         FileScan {
             items: self.items.clone(),
             raw: Vec::new(),
@@ -508,7 +508,20 @@ pub const DOC_ATTRIBUTES: [&str; 2] = ["id", "tyr-layout"];
 
 /// Parse one file's text. `rel` is its project-relative path.
 pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<FileScan> {
+    scan_text_views(model, path, rel, text).map(|(fs, _)| fs)
+}
+
+/// [`scan_text`], with the views of the text it was parsed from, for an edit, which reads
+/// them too.
+pub(crate) fn scan_text_views(
+    model: &Model,
+    path: &Path,
+    rel: &str,
+    text: &str,
+) -> Option<(FileScan, crate::formats::Views)> {
     let ft = model.file_type_for(path)?;
+    #[cfg(test)]
+    PARSES.with(|n| *n.borrow_mut().entry(rel.to_string()).or_insert(0) += 1);
     let views = ft.format.views(text);
     let parsed = parse::parse(&views);
     let idx = LineIndex::new(text);
@@ -889,7 +902,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         .is_markdown()
         .then(|| ft.format.title(&crate::refs::without_tags(text)))
         .flatten();
-    Some(FileScan {
+    let fs = FileScan {
         items,
         raw: parsed.items,
         doc: parsed.doc,
@@ -904,7 +917,16 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         queries,
         raw_queries: parsed.queries,
         diagnostics,
-    })
+    };
+    Some((fs, views))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`scan_text`] parsed each file on this thread, by project-relative
+    /// path, for the tests that count the parses a write makes.
+    pub(crate) static PARSES: std::cell::RefCell<std::collections::HashMap<String, usize>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// The extensions of the file types the model scans, as `.md`.
@@ -964,6 +986,9 @@ struct Found {
     /// reading, which a parse's time must lie [`SETTLED`] before to be reused.
     keep: Option<std::time::SystemTime>,
     kept: Mutex<Vec<(String, Parsed)>>,
+    /// Parses of files just written, made by the edits that wrote them, by path
+    /// ([`crate::edit::take_handed`]): a file reading as the text parsed is not parsed again.
+    handed: Mutex<std::collections::HashMap<PathBuf, crate::edit::Handed>>,
 }
 
 impl Found {
@@ -1012,7 +1037,11 @@ impl Found {
                     return;
                 }
                 self.known.lock().unwrap().push(rel.clone());
-                if let Some(fs) = scan_text(model, path, &rel, &text) {
+                let handed = self.handed.lock().unwrap().remove(path);
+                let handed = handed
+                    .filter(|h| h.text == text && h.model_path == model.model_path)
+                    .map(|h| h.scan);
+                if let Some(fs) = handed.or_else(|| scan_text(model, path, &rel, &text)) {
                     if let (Some(started), Some(stamp)) = (self.keep, stamp) {
                         // Hashed once, for every rescan that reuses the parse.
                         for it in &fs.items {
@@ -1182,14 +1211,19 @@ impl Project {
     ///
     /// With `kept` (the last scan's [`Project::parses`]), a file whose parse there
     /// [`Parsed::reusable`] at its stamp is not read again, and the parses are kept for
-    /// the next rescan; without, nothing is reused or kept.
-    pub fn scan_files(
+    /// the next rescan; without, nothing is reused or kept. A file holding the text an edit
+    /// parsed before writing it (`handed`, [`crate::edit::take_handed`]) takes that parse.
+    pub(crate) fn scan_files(
         model: Model,
         files: &[(PathBuf, crate::disk::Stamp)],
         total: usize,
         kept: Option<&Parses>,
+        handed: std::collections::HashMap<PathBuf, crate::edit::Handed>,
     ) -> Project {
-        let found = Found::new(kept.is_some());
+        let found = Found {
+            handed: Mutex::new(handed),
+            ..Found::new(kept.is_some())
+        };
         let files: Vec<&Path> = match kept {
             None => files.iter().map(|(f, _)| f.as_path()).collect(),
             Some(kept) => {

@@ -11,7 +11,7 @@ use crate::{Context, Result, bail, err};
 use crate::formats::{CommentStyle, Layout};
 use crate::model::{FileType, Model, TagStyle};
 use crate::parse::{RawItem, escape_attr};
-use crate::scan::{FileScan, canonical_id, read_text, scan_text};
+use crate::scan::{FileScan, canonical_id, read_text};
 
 /// A file loaded for editing.
 struct Doc {
@@ -280,14 +280,14 @@ impl Doc {
         let layout = ft.layout();
         let tags = ft.tags;
         let rel = model.rel_path(path);
-        let parsed = scan_text(model, path, &rel, &text).ok_or_else(|| {
-            err!(
-                NotAllowed,
-                "{} is not a file type the model knows",
-                path.display()
-            )
-        })?;
-        let views = ft.format.views(&text);
+        let (parsed, views) =
+            crate::scan::scan_text_views(model, path, &rel, &text).ok_or_else(|| {
+                err!(
+                    NotAllowed,
+                    "{} is not a file type the model knows",
+                    path.display()
+                )
+            })?;
         Ok(Doc {
             path: path.to_path_buf(),
             nl: line_ending(&text),
@@ -442,6 +442,92 @@ impl Doc {
                 .ok_or_else(|| unpaired(&self.path))?;
         write_atomic(&self.path, &out)
     }
+
+    /// [`Doc::save`] of `new_text`, which `check` was read from with `model`: its parse
+    /// is handed to the read after the write ([`write_checked`]).
+    fn save_checked(&self, new_text: &str, model: &Model, check: Doc) -> Result<()> {
+        let (out, _) =
+            paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
+                .ok_or_else(|| unpaired(&self.path))?;
+        write_checked(model, &self.path, &out, check)
+    }
+}
+
+/// Write `text` to `path` ([`write_atomic`]); when `check`, read with `model`, is that
+/// text of that path, hand its parse to the read after the write ([`take_handed`]),
+/// which then does not parse the file again.
+fn write_checked(model: &Model, path: &Path, text: &str, check: Doc) -> Result<()> {
+    write_atomic(path, text)?;
+    if check.path == path && check.text == text {
+        hand_over(model, check);
+    }
+    Ok(())
+}
+
+/// A file's parse an edit made of the text it then wrote, for the read after the write
+/// ([`crate::api::Workspace::refresh_written`]): the same text of the same path, read
+/// with the same model, parses the same, so that the file is parsed once, not again.
+pub(crate) struct Handed {
+    /// The model file of the model it was parsed with.
+    pub(crate) model_path: PathBuf,
+    pub(crate) text: String,
+    pub(crate) scan: FileScan,
+    /// The point after its write among the files written on the thread.
+    at: Mark,
+}
+
+/// How many handed parses a thread keeps: an edit writes one file, a move two.
+const HANDED_LEN: usize = 4;
+
+thread_local! {
+    static HANDED: std::cell::RefCell<std::collections::VecDeque<(PathBuf, Handed)>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Keep `check`'s parse, of the text just written to its file, for the read after the
+/// write.
+fn hand_over(model: &Model, check: Doc) {
+    let handed = Handed {
+        model_path: model.model_path.clone(),
+        text: check.text,
+        scan: check.parsed,
+        at: mark(),
+    };
+    HANDED.with(|h| {
+        let mut h = h.borrow_mut();
+        h.retain(|(p, _)| *p != check.path);
+        h.push_back((check.path, handed));
+        while h.len() > HANDED_LEN {
+            h.pop_front();
+        }
+    });
+}
+
+/// The parses handed over on this thread for files written after `since`, by path, the
+/// last of each; empty when `since` is another thread's. With `peek`, copies for a read
+/// that another read of the same writes follows (a workspace's copy read first), and
+/// those kept stay; else they are taken, and the others dropped.
+pub(crate) fn take_handed(since: Mark, peek: bool) -> std::collections::HashMap<PathBuf, Handed> {
+    let fresh = |h: &Handed| h.at.thread == since.thread && h.at.at > since.at;
+    if peek {
+        return HANDED.with(|h| {
+            (h.borrow().iter())
+                .filter(|(_, h)| fresh(h))
+                .map(|(p, h)| {
+                    let copy = Handed {
+                        model_path: h.model_path.clone(),
+                        text: h.text.clone(),
+                        // What a read takes of it: all but the raw tags.
+                        scan: h.scan.kept(),
+                        at: h.at,
+                    };
+                    (p.clone(), copy)
+                })
+                .collect()
+        });
+    }
+    let all = HANDED.with(|h| std::mem::take(&mut *h.borrow_mut()));
+    all.into_iter().filter(|(_, h)| fresh(h)).collect()
 }
 
 fn unpaired(path: &Path) -> crate::Error {
@@ -1129,7 +1215,7 @@ pub fn insert_item(
             let line = open_line(&out, written(model, &check, item, problems)?);
             let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
                 .ok_or_else(|| unpaired(path))?;
-            write_atomic(path, &out)?;
+            write_checked(model, path, &out, check)?;
             Ok((path.clone(), line))
         }
         Placement::Before { path, id } => insert_before(model, path, id, item),
@@ -1192,7 +1278,7 @@ pub fn insert_item(
             out.insert_str(at, &format!("{lead}{body}"));
             let check = Doc::from_text(model, path, out.clone())?;
             let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
-            doc.save(&out)?;
+            doc.save_checked(&out, model, check)?;
             Ok((path.clone(), line))
         }
     }
@@ -1272,7 +1358,7 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
     }
     let check = Doc::from_text(model, path, out.clone())?;
     let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok((path.to_path_buf(), line))
 }
 
@@ -1436,7 +1522,7 @@ fn insert_at_line(
     if let Some(out) = join_doc_comment(&doc, &comments, &starts, k, item) {
         let check = Doc::from_text(model, path, out.clone())?;
         let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
-        doc.save(&out)?;
+        doc.save_checked(&out, model, check)?;
         return Ok((path.to_path_buf(), line));
     }
     let indent: String = line_at(&doc.text, at)
@@ -1463,7 +1549,7 @@ fn insert_at_line(
     out.insert_str(at, &body);
     let check = Doc::from_text(model, path, out.clone())?;
     let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok((path.to_path_buf(), line))
 }
 
@@ -1591,10 +1677,11 @@ fn name_of_code(t: &str) -> &str {
 /// or body (`fn show_and_trace`); `None` in Markdown, or when a blank line or the file's
 /// end comes first.
 pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>> {
-    let doc = Doc::load(model, path)?;
-    if doc.layout.markdown {
+    // Known without reading the file again: Markdown has no code.
+    if model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
         return Ok(None);
     }
+    let doc = Doc::load(model, path)?;
     let it = doc.item(id)?;
     let Some(close) = &it.close else {
         return Ok(None);
@@ -1798,7 +1885,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
             "that edit would change an item; give text outside the items"
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(true)
 }
 
@@ -1892,7 +1979,7 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
         remove_file(path)?;
         return Ok(true);
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(false)
 }
 
@@ -2099,9 +2186,9 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("cannot create {}", parent.display()))?;
             }
-            write_atomic(to, &out)?;
+            write_checked(model, to, &out, check)?;
         } else {
-            src.save(&out)?;
+            src.save_checked(&out, model, check)?;
         }
         return Ok(());
     }
@@ -2387,9 +2474,9 @@ pub fn move_section(
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("cannot create {}", parent.display()))?;
         }
-        write_atomic(to, &out)?;
+        write_checked(model, to, &out, check)?;
     } else {
-        src.save(&out)?;
+        src.save_checked(&out, model, check)?;
     }
     Ok(())
 }
@@ -2633,7 +2720,7 @@ fn finish_link(
     }) {
         bail!(Internal, "internal error: the new link did not parse back");
     }
-    doc.save(&out)
+    doc.save_checked(&out, model, check)
 }
 
 /// Remove links of `link_type` (or any type, if `None`) from `from_id` to `target`.
@@ -2717,7 +2804,9 @@ pub fn remove_link(
             out.replace_range(span.clone(), "");
         }
     }
-    doc.save(&out)?;
+    // Parsed here for the read after the write, which takes the parse.
+    let check = Doc::from_text(model, path, out.clone())?;
+    doc.save_checked(&out, model, check)?;
     Ok(removed)
 }
 
@@ -2845,7 +2934,7 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<Restyled> {
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(Restyled {
         items: count,
         doc: tag_off,
@@ -2981,7 +3070,7 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(fixes.len())
 }
 
@@ -3067,7 +3156,7 @@ pub fn update_links(
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(fixes.len())
 }
 
@@ -3165,7 +3254,7 @@ pub fn update_queries(
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(fixes.len())
 }
 
@@ -3257,7 +3346,7 @@ pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(fixes.len())
 }
 
@@ -3680,7 +3769,7 @@ pub fn fix_plain_keys(
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(found)
 }
 
@@ -3990,7 +4079,7 @@ pub fn add_refs(
             "writing the reference there would change the file's items or tags; write it by hand where it belongs"
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(at)
 }
 
@@ -4237,7 +4326,7 @@ pub fn remove_refs(model: &Model, path: &Path, host: RefHost, what: RefRemove) -
             "removing the reference there would change the file's items or tags; remove it by hand"
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(removed)
 }
 
@@ -4279,7 +4368,7 @@ pub fn wrap_long_tags(model: &Model, path: &Path) -> Result<usize> {
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(count)
 }
 
@@ -4528,7 +4617,7 @@ pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Res
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(true)
 }
 
@@ -4590,7 +4679,7 @@ pub fn set_links_reviewed(
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(count)
 }
 
@@ -4781,7 +4870,7 @@ pub fn replace_text(
         }
     }
     if !dry {
-        doc.save(&out)?;
+        doc.save_checked(&out, model, check)?;
     }
     Ok(true)
 }
@@ -5015,7 +5104,7 @@ pub fn set_field(
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(true)
 }
 
@@ -5205,7 +5294,7 @@ pub fn set_long_field(
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(true)
 }
 
@@ -5366,7 +5455,7 @@ pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>
             path.display()
         );
     }
-    doc.save(&out)?;
+    doc.save_checked(&out, model, check)?;
     Ok(true)
 }
 
@@ -5377,6 +5466,7 @@ pub fn new_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::scan_text;
 
     const MODEL: &str =
         "items:\n  - name: req\n  - name: test\nlinks:\n  - name: verifies\n  - name: refines\n";

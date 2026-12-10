@@ -158,7 +158,10 @@ flowchart LR
 
 Every edit re-reads and re-parses the file it changes, so it never works from stale
 offsets. It keeps the file's line endings and comment style, checks that the result parses
-back to what was intended, and writes atomically. Write operations first check the
+back to what was intended, and writes atomically. That check's parse is handed to the
+read after the write (`edit::take_handed`, `Workspace::refresh_written`), which takes it
+for the file while the file holds the text checked: a write parses its file twice, not
+three or four times. Write operations first check the
 workspace's `Access`, so a read-only workspace refuses them whichever frontend asks.
 
 ## Extending tyr

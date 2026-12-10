@@ -119,7 +119,7 @@ For a front end that keeps running, tyr shall keep a state of what a scan reads:
 
 ### A large file read in linear time
 
-Reading and checking a file shall take time that grows with its size, not with the square of its items, so that one file of tens of thousands of items is read, checked and written in seconds: no step of reading or checking it shall compare every tag, heading or item in it with every other, and `tyr check --fix` shall give each item without an id its id in one pass over the file.
+Reading and checking a file shall take time that grows with its size, not with the square of its items, so that one file of tens of thousands of items is read, checked and written in seconds: no step of reading or checking it shall compare every tag, heading or item in it with every other, and `tyr check --fix` shall give each item without an id its id in one pass over the file. A write shall parse the file it writes at most twice, to edit it and to check the text it writes (a move three times, checking the file without the item too): the read after the write takes the check's parse while the file holds that text.
 
 ```xml tyr
 <tyr-field name="key">SW-SCAN-3</tyr-field>

@@ -609,7 +609,9 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     }
     // The title and the first edit are tried before anything is written, as the field
     // values are; later edits are tried as they come, and a failure puts the file back.
-    if let Some(title) = &args.title {
+    // A title alone is tried by writing it: it fails before writing as the trial would.
+    let alone = edits.is_empty() && plan.is_empty();
+    if let Some(title) = args.title.as_ref().filter(|_| !alone) {
         crate::edit::replace_text(model, &path, &it.id, &it.title, title.trim(), true, true)?;
     }
     if let Some((old, new)) = edits.first() {

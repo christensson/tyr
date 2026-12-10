@@ -1310,4 +1310,73 @@ mod tests {
         );
         assert!(e.is_err());
     }
+
+    /// <tyr-item id="3c2300b8-f07e-4ea6-a904-520cc2de8057" type="unittest">
+    /// A write parses the file it writes at most twice, to edit it and to check what it
+    /// writes, the read after it taking the check's parse (a move three times: it checks
+    /// the file without the item too); set, create, link, move, unlink and delete then
+    /// leave the workspace listing and checking the project as a fresh one does.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_parses_its_file_twice() {
+        let shown = |ws: &mut Workspace| {
+            let list = find("list")
+                .unwrap()
+                .run(ws, json!({"full": true}))
+                .unwrap();
+            let check = find("check").unwrap().run(ws, json!({})).unwrap();
+            (list.to_json(), check.to_json())
+        };
+        let sw = "requirements/software/brake-sw.md";
+        let writes = [
+            (
+                "set",
+                json!({"item": "SW-BRK-1", "fields": ["status=review"]}),
+            ),
+            (
+                "set",
+                json!({"item": "SW-BRK-1", "title": "Brake request latency"}),
+            ),
+            (
+                "create",
+                json!({"type": "sw_req", "file": sw, "title": "Hold",
+                "fields": ["key=SW-BRK-9", "asil=B"]}),
+            ),
+            ("link", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"})),
+            ("move", json!({"items": ["SW-BRK-9"], "before": "SW-BRK-1"})),
+            ("unlink", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"})),
+            ("delete", json!({"items": ["SW-BRK-9"]})),
+        ];
+        // As the CLI and MCP write, and as a front end keeping its parses (ADR 0030).
+        for watched in [false, true] {
+            let d = example();
+            let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+            if watched {
+                ws = ws.watched();
+            }
+            let mut disk = DiskState::walk(ws.snapshot());
+            for (name, args) in &writes {
+                crate::scan::PARSES.with(|n| n.borrow_mut().clear());
+                if watched {
+                    let (r, after) = find(name).unwrap().run_from(&mut ws, args.clone(), &disk);
+                    r.unwrap();
+                    disk = after;
+                } else {
+                    find(name).unwrap().run(&mut ws, args.clone()).unwrap();
+                    // The scan inside the write lock reads on threads of its own, not
+                    // counted. (A watched one reads a file just written again there.)
+                    let parses = crate::scan::PARSES.with(|n| n.borrow().get(sw).copied());
+                    let most = if *name == "move" { 3 } else { 2 };
+                    assert!(parses <= Some(most), "{name} {args}: {parses:?} parses");
+                }
+                let fresh = &mut Workspace::open(d.path(), Access::ReadWrite).unwrap();
+                assert_eq!(
+                    shown(&mut ws),
+                    shown(fresh),
+                    "{name} {args} watched {watched}"
+                );
+            }
+        }
+    }
 }
