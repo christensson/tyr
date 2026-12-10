@@ -104,10 +104,11 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Done: `cargo xtask verify` passes (fmt; clippy `-D warnings` and test, with default
   features and, in parallel in `target/slim`, without; `check --strict`; coverage 100 %);
   `--web` adds the web app (its quick build, sizes raw and gzip shown), `--full` CI's
-  feature matrix, wasm32 core, dependency rule and clippy on CI's pinned Rust (when
-  installed: `rustup toolchain install 1.93.1 -c clippy`), and with `--web` the app's
-  release build and its budgets, 3.4 MB and 1.35 MB gzipped, which need CI's wasm-opt
-  (Pitfalls): `--web --full` before merging a web change.
+  feature matrix, wasm32 core, dependency rule and clippy on CI's pinned Rust as CI runs
+  it, without the web app (`TYR_NO_WEB`; when installed: `rustup toolchain install
+  1.93.1 -c clippy`), and with `--web` the app's release build and its budgets, 3.4 MB
+  and 1.35 MB gzipped, which need CI's wasm-opt (Pitfalls): `--web --full` before
+  merging a web change.
   It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
   when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
   cores ÷ agents. A front-end change also gets a
@@ -185,6 +186,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   embedded: run `cargo xtask web` before a release build of tyr. Without assets a
   placeholder page is served; `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must
   keep compiling to wasm32.
+- CI builds tyr-server without the web app; locally `assets/` usually holds one, so a
+  plain `verify` never lints the code build.rs generates for the placeholder.
+  `TYR_NO_WEB=1` builds the placeholder anyway (`verify --full`'s pinned clippy sets
+  it); with `TYR_REQUIRE_WEB=1` too the build is refused.
 - Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
   `write_lock`); `TYR_RUNTIME_DIR` moves lock, registry and token files; `.cargo/config.toml` sets it to
   `target/tyr-runtime` for tests and `cargo run`. A long-running front end calls

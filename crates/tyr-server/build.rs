@@ -1,6 +1,8 @@
 //! Embeds the browser app from `assets/` (written by `cargo xtask web`) as a table of
 //! files, with a build id. Without the assets a placeholder page says how to build them;
 //! with `TYR_REQUIRE_WEB=1` (release builds) their absence fails the build instead.
+//! `TYR_NO_WEB=1` builds the placeholder even when the assets exist, as CI builds it (no
+//! app; `cargo xtask verify --full` lints that build); asking for both is refused.
 //! tyr's icon is embedded either way. Text and wasm are embedded gzipped only
 //! (`src/gz.rs`): the server sends them so, or inflates them once for a client that does
 //! not take gzip.
@@ -23,11 +25,18 @@ fn main() {
         println!("cargo:rerun-if-changed=.");
     }
     println!("cargo:rerun-if-env-changed=TYR_REQUIRE_WEB");
+    println!("cargo:rerun-if-env-changed=TYR_NO_WEB");
     println!("cargo:rerun-if-changed=src/gz.rs");
+    let set = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
+    let (require, without) = (set("TYR_REQUIRE_WEB"), set("TYR_NO_WEB"));
+    if require && without {
+        panic!("TYR_REQUIRE_WEB=1 and TYR_NO_WEB=1 contradict each other: unset one");
+    }
     let mut files = Vec::new();
-    if dir.join("index.html").is_file() {
+    // With `TYR_NO_WEB`, the placeholder, as built without the assets.
+    if !without && dir.join("index.html").is_file() {
         collect(&dir, &dir, &mut files);
-    } else if std::env::var("TYR_REQUIRE_WEB").is_ok_and(|v| v == "1") {
+    } else if require {
         panic!("crates/tyr-server/assets has no web UI: run `cargo xtask web` first");
     }
     files.sort();

@@ -17,7 +17,8 @@
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server`. `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
-//! (default lane, in `<target>/pinned`).
+//! (default lane, in `<target>/pinned`), as CI's clippy job runs it: without the browser
+//! app (`TYR_NO_WEB=1`).
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs and test threads: several runs at once
@@ -128,9 +129,10 @@ pub fn usage() -> &'static str {
      --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
-     clippy with CI's pinned Rust when installed; with --web the app's release\n            \
-     build and its size budgets, 3.4 MB and 1.35 MB gzipped (it needs CI's\n            \
-     wasm-opt), instead of the quick build\n  \
+     clippy with CI's pinned Rust when installed, as CI runs it: without\n            \
+     the web app (TYR_NO_WEB=1); with --web the app's release build and its\n            \
+     size budgets, 3.4 MB and 1.35 MB gzipped (it needs CI's wasm-opt),\n            \
+     instead of the quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -348,7 +350,11 @@ impl Env {
                     .arg("--target-dir")
                     .arg(self.target.join("pinned"))
                     .args(["--", "-D", "warnings"])
-                    .env("CARGO_TERM_COLOR", "never");
+                    .env("CARGO_TERM_COLOR", "never")
+                    // CI has no browser app: tyr-server's build script takes that path
+                    // even when `assets/` holds one.
+                    .env("TYR_NO_WEB", "1")
+                    .env_remove("TYR_REQUIRE_WEB");
                 steps.push(Env::step(&format!("clippy (Rust {v}, CI's)"), c));
             }
             steps.push(Env::step(
