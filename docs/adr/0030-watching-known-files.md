@@ -40,7 +40,19 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   was read at (`Project::parses`, opt-in through `Workspace::watched`). A rescan reads
   only the files whose stamp differs from their parse's, or whose time was within 2 s
   of being read; it reuses the others' parses and assembles the project as a full scan
-  does. The CLI and MCP over stdio keep nothing: keeping costs a full scan about 10 %.
+  does. The CLI and MCP over stdio keep nothing for a read: keeping costs a full scan
+  about 10 %, most of it hashing every item for later rescans.
+- A parse is reused for the bytes it was made of, compared whole, wherever no stamp
+  stands for them (`scan::Keep`; added 2026-12). A one-shot write (the CLI and MCP over
+  stdio, inside the lock) opens keeping every tagged file's parse whole, with its raw
+  tags and text, unhashed (`Workspace::open_for_write`): its edit takes the parse of the
+  file it edits, and the read after the write reads every known file but parses only
+  those whose bytes differ, trusting no stamp. A long-running front end keeps whole only
+  the parse a write's check handed over (the files it wrote): a racy read of such a
+  file compares its bytes with that text instead of parsing it. Either offers its parses
+  to the edits of the operation it runs (`Workspace::offer_parses`, a guard per thread,
+  as servers run several projects at once). A parse is a pure function of the model,
+  the path and the text, as the parse an edit hands to the read after it already assumes.
 - A stamp is **racy** when the file's time lay within 2 s of the moment it was taken, or
   after it (git's rule): a rewrite then may keep the time and length on a clock counting
   in 2 s (FAT, some file servers). Before a write, a racy file, model or ignore file
@@ -89,9 +101,19 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   115 ms and 160 to 103 ms (release builds, 16 cores).
 - A file a write wrote is racy until it is read again after 2 s: the next write reads
   it once more, ~50 ms in the server and ~130 ms in the TUI (which recomputes its views)
-  on the large project above, though nothing changed.
-- Three ways to build a project (full scan, rescan reading files, rescan reusing parses)
-  must agree; they share one assembly, and a test compares a rescan that reuses parses
+  on the large project above, though nothing changed. Since 2026-12 it compares the
+  bytes with the text the last write checked instead of parsing them, and the edit
+  takes that parse: a write to a file written before parses it once, to check it (a
+  second write to a file of 20,000 items: 4 parses to 1). The first write to a file
+  still parses it to edit it; keeping every file's raw tags and text for that (+50 % of
+  the kept parses' memory, and the texts) was not chosen.
+- A one-shot write parses the file it writes twice, counting the scan that opens it (a
+  field set at 20,000 items: 4 parses to 2, about a fifth less time), and the read
+  after it parses no other file (an ordinary project's write about 30 % faster). It
+  holds every tagged text and raw tags while it runs; its peak memory still fell, as
+  fewer copies of the edited file are alive.
+- Three ways to build a project (full scan, rescan reading files, rescan reusing parses,
+  by stamp or by bytes) must agree; they share one assembly, and a test compares a rescan that reuses parses
   with a full scan after each kind of edit. Only what they count of their own work
   differs: a rescan's bytes read (`tyr info`) are those of the files it read, and its
   timing has no model part.
@@ -99,7 +121,8 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   before a write, an editor's save of the same bytes) keeps the state: the new snapshot
   shares the old one's check, query answers and graphs, so the write that follows does
   not check the project again and the server's delta is empty. Parses are compared whole,
-  not by a hash; with `plain_keys`, whose check reads prose, the files' text too, which
+  not by a hash, but for the raw tags a parse kept whole has and others not
+  (`FileScan::same_kept`); with `plain_keys`, whose check reads prose, the files' text too, which
   the parses then keep and the check reads. A template read again (a Markdown one the
   walk sees) is never kept: the check reads it.
 - A file gone between the walk and its read is left out by either scan, not reported as

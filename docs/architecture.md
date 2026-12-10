@@ -154,19 +154,26 @@ reader (`api::check::Checked`, ADR 0005).
 ```mermaid
 flowchart LR
   R["resolve\nreference"] --> L["re-read file"]
-  L --> P["re-parse\n(fresh offsets)"]
+  L --> P["parse, or take a parse\nof the same bytes"]
   P --> E["compute text edit\n(Layout of the format)"]
   E --> V["parse result again:\nedit present?"]
   V -- yes --> W["atomic write\n(temp file + rename)"]
   V -- no --> X["Internal error,\nnothing written"]
 ```
 
-Every edit re-reads and re-parses the file it changes, so it never works from stale
-offsets. It keeps the file's line endings and comment style, checks that the result parses
-back to what was intended, and writes atomically. That check's parse is handed to the
-read after the write (`edit::take_handed`, `Workspace::refresh_written`), which takes it
-for the file while the file holds the text checked: besides the scan that opens the
-write, the edit parses its file twice and the read after it does not parse it again.
+Every edit re-reads the file it changes inside the write lock and works from a parse of
+exactly those bytes, so it never works from stale offsets. It keeps the file's line
+endings and comment style, checks that the result parses back to what was intended, and
+writes atomically. That check's parse is handed to the read after the write
+(`edit::take_handed`, `Workspace::refresh_written`), which takes it for the file while
+the file holds the text checked, and to the next edit of the file on the thread. The edit
+takes a parse made before when its text is the file's bytes, read with the same model:
+the last edit's check, or one the workspace offers while the operation runs
+(`Workspace::offer_parses`, `scan::Keep`, ADR 0030). A one-shot write (CLI, MCP over
+stdio) keeps every file's parse whole with its text (`Workspace::open_for_write`), so
+that it parses the file it writes twice, counting the scan that opens it, and the read
+after it parses no other file; a long-running front end keeps the parses of the files
+it wrote whole, so that a write to such a file parses it once, to check it.
 Write operations first check the
 workspace's `Access`, so a read-only workspace refuses them whichever frontend asks.
 
