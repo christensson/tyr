@@ -1354,9 +1354,86 @@ pub fn set_diff_side(side: bool) {
     );
 }
 
+/// Show a diff's text as rich text or as Markdown, and keep the choice.
+pub fn set_diff_rich(rich: bool) {
+    store().diff_rich.set(rich);
+    crate::state::save(
+        crate::state::DIFF_TEXT_KEY,
+        if rich { "rich" } else { "markdown" },
+    );
+}
+
+/// Unchanged lines around a change of the text that the Markdown view shows, as `tyr diff`.
+const CONTEXT: usize = 3;
+
+/// Arguments for `diff` that give each item's whole text: a rich diff compares blocks
+/// that 3 lines of context would cut.
+pub fn whole_texts(args: &Value) -> Value {
+    let mut a = args.clone();
+    if let Some(o) = a.as_object_mut() {
+        o.insert("context".into(), json!(1_000_000));
+    }
+    a
+}
+
+/// A diff read with [`whole_texts`] made as `tyr diff` gives it: each item's text's
+/// hunks with 3 lines of context, computed as the server does, and its whole texts kept
+/// in `old` and `new` for the rich text.
+pub fn with_texts(mut v: Value) -> Value {
+    for d in v["items"].as_array_mut().into_iter().flatten() {
+        let Some(lines) = d["text"]["hunks"].as_array().map(|h| {
+            h.iter()
+                .flat_map(|h| h["lines"].as_array().cloned().unwrap_or_default())
+                .collect::<Vec<Value>>()
+        }) else {
+            continue;
+        };
+        let side = |keep: &str| {
+            (lines.iter())
+                .filter(|l| l["op"] == "equal" || l["op"] == keep)
+                .map(|l| l["text"].as_str().unwrap_or(""))
+                .collect::<Vec<&str>>()
+                .join("\n")
+        };
+        let (old, new) = (side("delete"), side("insert"));
+        let opts = tyr_core::diff::Options {
+            context: CONTEXT,
+            ignore_whitespace: false,
+        };
+        let hunks = tyr_core::diff::hunks(&old, &new, &opts);
+        d["text"]["hunks"] = serde_json::to_value(hunks).unwrap_or_default();
+        d["text"]["old"] = old.into();
+        d["text"]["new"] = new.into();
+    }
+    v
+}
+
+/// An item's text as rich text: its blocks compared ([`crate::rdiff`]), drawn as HTML in
+/// one piece; a note with a way to the Markdown when only the Markdown changed.
+fn rich_text(d: &Value, side: bool) -> AnyView {
+    let what = match (d["item"]["project"].as_str(), d["item"]["id"].as_str()) {
+        (None, Some(id)) => Read::Item(id),
+        _ => Read::Other,
+    };
+    let leaves = |k: &str| crate::shell::markdown_leaves(d["text"][k].as_str().unwrap_or(""), what);
+    let hunks = crate::rdiff::compare(&leaves("old"), &leaves("new"), CONTEXT);
+    let html: String = hunks
+        .iter()
+        .map(|h| crate::rdiff::hunk_html(h, side))
+        .collect();
+    let note = (!crate::rdiff::reads_otherwise(&hunks)).then(|| {
+        view! {
+            <p class="diff-note">"Only the Markdown changed, not what it shows."
+                <button class="sm" on:click=move |_| set_diff_rich(false)>"Markdown"</button></p>
+        }
+    });
+    view! { {note}<div class="diff-text md rdiff" on:click=follow_refs inner_html=html></div> }
+        .into_any()
+}
+
 /// A diff as `tyr diff` gives it: per item the change, fields, links and the text by
-/// words, inline or side by side.
-pub fn diff_view(v: &Value, side: bool) -> AnyView {
+/// words, inline or side by side, as rich text or as Markdown.
+pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
     let items = v["items"].as_array().cloned().unwrap_or_default();
     if items.is_empty() {
         return view! { <p class="muted">"No changes to items."</p> }.into_any();
@@ -1395,8 +1472,10 @@ pub fn diff_view(v: &Value, side: bool) -> AnyView {
                             view! { <li class=format!("c-{ch}")>{format!("{ch} link {} → ", l["type"].as_str().unwrap_or(""))}<strong>{target}</strong></li> }
                         }).collect_view()}</ul>
                     })}
-                    {(!hunks.is_empty()).then(|| view! {
-                        <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div>
+                    {(!hunks.is_empty()).then(|| if rich {
+                        rich_text(&d, side)
+                    } else {
+                        view! { <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div> }.into_any()
                     })}
                 </div>
             }
@@ -1483,8 +1562,8 @@ fn diff_panel_with(
         async move {
             match a {
                 Some(a) => {
-                    let r = api::read(&p, "diff", a.clone()).await;
-                    Some((a, r))
+                    let r = api::read(&p, "diff", whole_texts(&a)).await;
+                    Some((a, r.map(with_texts)))
                 }
                 None => None,
             }
@@ -1527,6 +1606,7 @@ fn diff_panel_with(
         }
     });
     let side = Memo::new(move |_| !narrow.get() && s.diff_side.get().unwrap_or(s.diff_wide.get()));
+    let rich = s.diff_rich;
     // A memo: the diff is drawn again only when what is shown changes, not with every
     // change to the address or the items that `args` and `waiting` follow (it would lose
     // the pane's scroll and what is unfolded).
@@ -1546,7 +1626,13 @@ fn diff_panel_with(
                     let text = !empty && v["items"].as_array().is_some_and(|i| i.iter().any(|d| d["text"]["hunks"].as_array().is_some_and(|h| !h.is_empty())));
                     let bar = text.then(|| view! {
                         <div class="diff-bar">
-                            <div class="seg" role="group" aria-label="How the text is compared">
+                            <div class="seg" role="group" aria-label="How the text is shown">
+                                <button class:active=move || rich.get() aria-pressed=move || rich.get().to_string() title="The text as it reads, the changed words marked (v)"
+                                    on:click=move |_| set_diff_rich(true)>"Rich text"</button>
+                                <button class:active=move || !rich.get() aria-pressed=move || (!rich.get()).to_string() title="The Markdown as written in the file (v)"
+                                    on:click=move |_| set_diff_rich(false)>"Markdown"</button>
+                            </div>
+                            <div class="seg layout" role="group" aria-label="How the text is compared">
                                 <button class:active=move || !side.get() aria-pressed=move || (!side.get()).to_string() title="Old and new text, a line under the other (s)"
                                     on:click=move |_| set_diff_side(false)>"Inline"</button>
                                 <button class:active=move || side.get() aria-pressed=move || side.get().to_string() title="Old text beside the new (s)"
@@ -1556,7 +1642,7 @@ fn diff_panel_with(
                     });
                     match (extra(&a, &v), empty) {
                         (Some(x), true) => x,
-                        (x, _) => view! { {bar}{move || diff_view(&v, side.get())}{x} }.into_any(),
+                        (x, _) => view! { {bar}{move || diff_view(&v, side.get(), rich.get())}{x} }.into_any(),
                     }
                 }
                 (DiffShown::Answer, Some(Some((_, Err(e))))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
@@ -3372,5 +3458,47 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    /// <tyr-item id="93873fd9-1b42-4322-9ebf-821f69dc5352" type="unittest">
+    /// A diff read with the whole texts gives back each version's text as written, and
+    /// the Markdown view's hunks it computes from them are those `tyr diff` gives with 3
+    /// lines of context; under 760 px only the layout switch hides, Rich text | Markdown
+    /// stays.
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn whole_texts_give_the_markdown_hunks() {
+        use tyr_core::diff::{Options, hunks};
+        let old = (1..=20)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let new = old
+            .replace("line 3", "line three")
+            .replace("line 17", "line 17 and more");
+        let server = |context| {
+            let opts = Options {
+                context,
+                ignore_whitespace: false,
+            };
+            serde_json::to_value(hunks(&old, &new, &opts)).unwrap()
+        };
+        assert_eq!(whole_texts(&json!({"item": "a"}))["context"], 1_000_000);
+        let v = with_texts(
+            json!({"items": [{"text": {"hunks": server(1_000_000)}}, {"change": "added"}]}),
+        );
+        let t = &v["items"][0]["text"];
+        assert_eq!(t["old"], old.as_str());
+        assert_eq!(t["new"], new.as_str());
+        assert_eq!(t["hunks"], server(3));
+        assert_eq!(t["hunks"].as_array().unwrap().len(), 2);
+        let css = include_str!("../static/tyr.css");
+        assert!(
+            css.contains(
+                "@media (max-width: 759.98px) { .diff-bar .seg.layout { display: none; } }"
+            )
+        );
+        assert!(!css.contains(".diff-bar { display: none"));
     }
 }

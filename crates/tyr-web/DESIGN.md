@@ -252,7 +252,15 @@ marked, the marks inline in one text span `.dt` beside the sign, wrapping with i
 or side by side in a two-column grid, `.hunk.side`, an unchanged line on both sides and a
 removed run beside the added run after it, `.dl.none` filling the shorter side; side by side
 at first when the diff is at least 900 px wide, chosen with the Inline | Side by side
-segment or `s` and kept in `tyr-diff-side`, always inline under 760 px), framed blocks for
+segment or `s` and kept in `tyr-diff-side`, always inline under 760 px, where only that
+segment hides; the text as Rich text or Markdown, the segment left of it or `v`, kept in
+`tyr-diff-text`, Rich text at first: as rich text the blocks that hold no other block
+(`md::leaves`: a heading, a paragraph, a list item's text, a table row, a line of code)
+compared as the TUI's rendered diff (`rdiff.rs`), in the reading serif, headings scaled
+down, list items indented with their own version's numbers, quotes with their bar, a
+table's rows of equal columns; the changed words `ins` and `del` inside the HTML, a block
+tinted with `+` or `−` and a hidden "added:" or "removed:"; when only the Markdown changed
+a note with a Markdown button), framed blocks for
 `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states (`empty_state`: an icon, what is
 empty, what to do), and loading (`loading`, `loading_block`: the loading icon at the text's
 size, then what is read, a `role="status"`; `--spin-*` tokens: shown after `--spin-delay`

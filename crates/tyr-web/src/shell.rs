@@ -47,6 +47,22 @@ pub enum Read<'a> {
     Other,
 }
 
+/// A text's leaves for reading, as [`markdown_read`] renders it (a rich diff's blocks).
+pub fn markdown_leaves(text: &str, what: Read) -> Vec<md::Leaf> {
+    let s = store();
+    s.track_others();
+    let links = s.autolinks.get_value();
+    s.index.with_untracked(|i| {
+        let which = links.as_ref().and_then(|l| which(l, i, what));
+        let text = md::linked(
+            text,
+            links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
+            &|k| s.names_an_item(i, k),
+        );
+        md::leaves(&text, &Names(i))
+    })
+}
+
 /// Render Markdown for reading: [`markdown`] with the project's autolinks as links.
 pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
     let s = store();
@@ -521,6 +537,13 @@ fn keys() {
             }) =>
             {
                 views::set_diff_side(!views::diff_side_now());
+            }
+            // As the TUI's `v`: a diff's text as it reads, or as written.
+            "v" if s.route.with_untracked(|r| {
+                matches!(r.persp, Persp::Log | Persp::Impact | Persp::Review)
+            }) =>
+            {
+                views::set_diff_rich(!s.diff_rich.get_untracked());
             }
             "t" => crate::panes::toggle(Pane::Nav),
             "i" => crate::panes::toggle(Pane::Inspector),
@@ -1548,7 +1571,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 23] = [
+    const COMMANDS: [(&str, &str); 24] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -1580,6 +1603,7 @@ fn Palette() -> impl IntoView {
         ("pinned", "Pinned items (')"),
         ("pins-search", "Read the pinned items together in Search"),
         ("diff-side", "Diffs inline or side by side (s)"),
+        ("diff-text", "Diffs as rich text or as Markdown (v)"),
         ("help", "Keys and help (?)"),
     ];
     // Back to every choice once closed: `'` opens it on the pins alone.
@@ -1639,6 +1663,7 @@ fn Palette() -> impl IntoView {
                 "pin" => crate::pins::toggle_focused(),
                 "pins-search" => crate::pins::read_together(),
                 "diff-side" => views::set_diff_side(!views::diff_side_now()),
+                "diff-text" => views::set_diff_rich(!s.diff_rich.get_untracked()),
                 "find" => {
                     if !crate::find::open() {
                         s.toast(
@@ -1743,6 +1768,10 @@ pub const KEYS: &[(&str, &str)] = &[
         "the next row alone (Shift: more rows), add or take away a row, every match, let every chosen row go, build a query",
     ),
     ("s", "a diff inline or side by side (Log, Impact, Review)"),
+    (
+        "v",
+        "a diff's text as rich text or as Markdown (Log, Impact, Review)",
+    ),
     (
         "t, i, o",
         "open or close the tree, the item pane, the outline (Document)",

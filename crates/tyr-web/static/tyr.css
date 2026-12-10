@@ -582,12 +582,37 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .dl.delete mark { background: var(--mark-del); color: inherit; text-decoration: line-through; }
 /* Old beside new: rows of two cells, an unchanged line on both sides, a run removed
    beside the run added after it. One scroll for both. */
-.diff-bar { display: flex; justify-content: flex-end; margin-bottom: var(--s2); }
+.diff-bar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s2); }
 .diff-bar .seg button svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
 .hunk.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .hunk.side .dl:nth-child(odd) { border-right: 1px solid var(--border); }
 .hunk.side .dl.none { background: var(--panel-2); }
-@media (max-width: 759.98px) { .diff-bar { display: none; } }
+@media (max-width: 759.98px) { .diff-bar .seg.layout { display: none; } }
+/* Rich text: the blocks as they read, the changed words marked inside them. */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.diff-note { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin: var(--s2) 10px; color: var(--muted); }
+.md.rdiff { font: 15px/1.55 var(--serif); overflow-wrap: break-word; }
+.rdiff .dl { white-space: normal; padding-top: 3px; padding-bottom: 3px; }
+.rdiff .dl .sign { line-height: inherit; }
+.md.rdiff p, .md.rdiff .md-h, .md.rdiff pre.code, .md.rdiff hr, .md.rdiff table { margin: 0; }
+.md.rdiff .md-h { font-size: 1em; line-height: inherit; }
+.md.rdiff h1.md-h { font-size: 1.15em; }
+.md.rdiff h2.md-h { font-size: 1.05em; }
+.md.rdiff hr { border: 0; border-top: 1px solid var(--border); margin: .7em 0; }
+.rdiff .ri { position: relative; padding-left: 1.9em; }
+.rdiff .rm { position: absolute; left: 0; width: 1.5em; text-align: right; color: var(--muted); }
+.rdiff .rq { border-left: 3px solid var(--border); padding-left: var(--s3); color: var(--muted); }
+.rdiff .rq.alert-note, .rdiff .rq.alert-tip, .rdiff .rq.alert-important { border-color: var(--accent); color: var(--text); }
+.rdiff .rq.alert-warning, .rdiff .rq.alert-caution { border-color: var(--warn); color: var(--text); }
+.rdiff .rq.rf { border-left: 1px dashed var(--control); color: var(--text); }
+.rdiff .dl:has(pre.code), .rdiff .dl:has(table.rrow) { padding-top: 0; padding-bottom: 0; }
+.md.rdiff pre.code { border: 0; border-radius: 0; padding: 0 var(--s2); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.6em; }
+.rdiff .dl:not(.equal) pre.code { background: none; }
+.md.rdiff table.rrow { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.md.rdiff table.rrow td, .md.rdiff table.rrow th { border: 1px solid var(--border); border-top: 0; padding: 2px var(--s2); font-size: 14px; }
+.md.rdiff table.rrow th { border-top: 1px solid var(--border); }
+.rdiff ins.w { background: var(--mark-ins); text-decoration: none; color: inherit; }
+.rdiff del.w { background: var(--mark-del); text-decoration: line-through; color: inherit; }
 
 /* Overlays: one modal look. */
 .overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 20; }

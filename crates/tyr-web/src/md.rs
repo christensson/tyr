@@ -41,9 +41,18 @@ pub fn render_read(
     links: Option<(&tyr_core::autolink::Autolinks, tyr_core::autolink::Which)>,
     is_key: &dyn Fn(&str) -> bool,
 ) -> String {
+    render(&linked(text, links, is_key), r, skip_title)
+}
+
+/// `text` with the autolinks `links` names made links (ADR 0031), for reading.
+pub fn linked<'a>(
+    text: &'a str,
+    links: Option<(&tyr_core::autolink::Autolinks, tyr_core::autolink::Which)>,
+    is_key: &dyn Fn(&str) -> bool,
+) -> std::borrow::Cow<'a, str> {
     match links {
-        Some((rules, which)) => render(&rules.apply(text, which, is_key), r, skip_title),
-        None => render(text, r, skip_title),
+        Some((rules, which)) => rules.apply(text, which, is_key),
+        None => text.into(),
     }
 }
 
@@ -118,6 +127,116 @@ pub enum Block<'a> {
 pub trait Sink {
     fn markup(&mut self, html: &str);
     fn block(&mut self, b: Block);
+    /// The blocks after this, up to the matching [`Sink::close`], are held by `h`; a list
+    /// item gives its marker.
+    fn open(&mut self, _h: Holder, _marker: Option<Bullet>) {}
+    fn close(&mut self) {}
+}
+
+/// What holds a block: a list item, a quote, an alert (of its kind), a tyr block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holder {
+    Item,
+    Quote,
+    Alert(String),
+    Frame,
+}
+
+/// A list item's marker: a bullet, or its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bullet {
+    Bullet,
+    Number(u32),
+}
+
+/// What a [`Leaf`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Para,
+    Heading(usize),
+    Footnote,
+    /// A line of a code block, with the block's language.
+    Code(String),
+    Rule,
+    /// An alert's or a tyr block's title, by its class.
+    Label(&'static str),
+    Row,
+}
+
+/// A block that holds no other block, as a rich diff compares it: a heading, a paragraph
+/// (also a list item's text), a table row, a line of code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaf {
+    pub kind: Kind,
+    /// Its HTML inside its element, as [`render`] writes it (a row's cells).
+    pub html: String,
+    /// What holds it, outermost first.
+    pub holders: Vec<Holder>,
+    /// On a list item's first block: the item's marker.
+    pub marker: Option<Bullet>,
+}
+
+/// The leaves of a text, in order, as a [`Sink`] is given them.
+#[derive(Default)]
+struct Leaves {
+    out: Vec<Leaf>,
+    holders: Vec<Holder>,
+    marker: Option<Bullet>,
+    task: Option<bool>,
+}
+
+impl Leaves {
+    fn push(&mut self, kind: Kind, html: &str) {
+        let mut task = String::new();
+        if let Some(done) = self.task.take() {
+            task.block(Block::Task(done));
+        }
+        self.out.push(Leaf {
+            kind,
+            html: task + html,
+            holders: self.holders.clone(),
+            marker: self.marker.take(),
+        });
+    }
+}
+
+impl Sink for Leaves {
+    fn markup(&mut self, _: &str) {}
+
+    fn open(&mut self, h: Holder, marker: Option<Bullet>) {
+        self.holders.push(h);
+        self.marker = marker;
+    }
+
+    fn close(&mut self) {
+        self.holders.pop();
+        self.marker = None;
+    }
+
+    fn block(&mut self, b: Block) {
+        match b {
+            Block::Task(done) => self.task = Some(done),
+            Block::Code { lang, code } => {
+                for line in code.split('\n') {
+                    self.push(Kind::Code(lang.to_string()), &escape(line));
+                }
+            }
+            Block::Para { html, .. } => self.push(Kind::Para, html),
+            Block::Heading(n, html) => self.push(Kind::Heading(n), html),
+            Block::Footnote(html) => self.push(Kind::Footnote, html),
+            Block::Rule => self.push(Kind::Rule, ""),
+            Block::Label { class, html } => self.push(Kind::Label(class), html),
+            Block::Row(cells) => self.push(Kind::Row, cells),
+        }
+    }
+}
+
+/// `text` rendered into its [`Leaf`]s.
+pub fn leaves(text: &str, r: &dyn Resolve) -> Vec<Leaf> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Leaves::default();
+    blocks(&lines, r, &mut out);
+    out.out
 }
 
 /// HTML, as [`render`] writes it.
@@ -427,6 +546,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 },
             };
             out.markup("<div class=\"tyr-block\">");
+            out.open(Holder::Frame, None);
             out.block(Block::Label {
                 class: "tyr-block-label",
                 html: &label,
@@ -447,6 +567,7 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 })
                 .collect();
             blocks(&inner, r, out);
+            out.close();
             out.markup("</div>");
             i = j;
             continue;
@@ -477,16 +598,20 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                     if ["note", "tip", "important", "warning", "caution"].contains(&k.as_str()) =>
                 {
                     out.markup(&format!("<div class=\"alert alert-{k}\">"));
+                    out.open(Holder::Alert(k.clone()), None);
                     out.block(Block::Label {
                         class: "alert-title",
                         html: &escape(&(k[..1].to_uppercase() + &k[1..])),
                     });
                     blocks(&inner[1..], r, out);
+                    out.close();
                     out.markup("</div>");
                 }
                 _ => {
                     out.markup("<blockquote>");
+                    out.open(Holder::Quote, None);
                     blocks(&inner, r, out);
+                    out.close();
                     out.markup("</blockquote>");
                 }
             }
@@ -573,6 +698,8 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
     } else {
         out.markup(&format!("<ol start=\"{}\">", head.start));
     }
+    // The browser numbers on from the first number; so do the leaves.
+    let mut number = head.start;
     while i < lines.len() && same(lines[i]) {
         let Some((m, first)) = list_marker(lines[i]) else {
             break;
@@ -619,6 +746,15 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
             _ => (None, refs),
         };
         out.markup("<li>");
+        out.open(
+            Holder::Item,
+            Some(if head.ordered() {
+                Bullet::Number(number)
+            } else {
+                Bullet::Bullet
+            }),
+        );
+        number += 1;
         if let Some(c) = task {
             out.block(Block::Task(c));
         }
@@ -631,6 +767,7 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
         } else {
             blocks(&refs, r, out);
         }
+        out.close();
         out.markup("</li>");
         while i < lines.len() && lines[i].trim().is_empty() {
             if i + 1 < lines.len() && same(lines[i + 1]) {
@@ -975,6 +1112,50 @@ mod tests {
         assert!(
             compared > 0,
             "no file left as it was: TYR_BLESS=1 writes md.golden again"
+        );
+    }
+
+    /// <tyr-item id="251b815c-b664-4c4e-ac0a-c8c8ebdb857e" type="unittest">
+    /// A text renders into leaves as the HTML has them: each with its kind, its HTML,
+    /// what holds it (list items, quotes, alerts, tyr blocks) and on a list item's first
+    /// block its marker, numbered on from the list's first number; a code block gives a
+    /// leaf per line and a table one per row.
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn leaves_hold_what_render_draws() {
+        let l = leaves(
+            "# T\n\n3. a\n4. b\n   - [x] c\n\n> [!NOTE]\n> q\n\n```rs\nx\ny\n```\n\n| a |\n|---|\n| 1 |\n",
+            &(),
+        );
+        let got: Vec<(Kind, &str, Vec<Holder>, Option<Bullet>)> = (l.iter())
+            .map(|l| (l.kind.clone(), l.html.as_str(), l.holders.clone(), l.marker))
+            .collect();
+        use Holder::*;
+        assert_eq!(
+            got,
+            [
+                (Kind::Heading(1), "T", vec![], None),
+                (Kind::Para, "a", vec![Item], Some(Bullet::Number(3))),
+                (Kind::Para, "b", vec![Item], Some(Bullet::Number(4))),
+                (
+                    Kind::Para,
+                    "<span class=\"task done\">☑</span> c",
+                    vec![Item, Item],
+                    Some(Bullet::Bullet)
+                ),
+                (
+                    Kind::Label("alert-title"),
+                    "Note",
+                    vec![Alert("note".into())],
+                    None
+                ),
+                (Kind::Para, "q", vec![Alert("note".into())], None),
+                (Kind::Code("rs".into()), "x", vec![], None),
+                (Kind::Code("rs".into()), "y", vec![], None),
+                (Kind::Row, "<th>a</th>", vec![], None),
+                (Kind::Row, "<td>1</td>", vec![], None),
+            ]
         );
     }
 

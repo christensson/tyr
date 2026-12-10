@@ -432,10 +432,25 @@ Search shall offer a builder of queries (Build, or b): rows of field, comparison
 
 ### Diffs side by side
 
-The web UI shall show the text of a diff (Log, Impact, Review) inline or side by side, as the TUI does: side by side, the old text left and the new right, an unchanged line on both sides, a run of removed lines beside the run of added lines that follows it, row by row, with nothing beside the longer run's rest, the changed words marked on each side within the line's text, wrapping with it, both sides scrolling together. It shall start side by side when the diff is at least 900 px wide and inline when narrower; a switch Inline | Side by side above the diff, the key s and a command in the palette shall choose, and the choice shall be kept. Under 760 px the diff shall always be inline. Fields and links stay as they are.
+The web UI shall show the text of a diff (Log, Impact, Review) inline or side by side, as the TUI does: side by side, the old text left and the new right, an unchanged line on both sides, a run of removed lines beside the run of added lines that follows it, row by row, with nothing beside the longer run's rest, as Markdown the changed words marked on each side within the line's text, wrapping with it, both sides scrolling together. It shall start side by side when the diff is at least 900 px wide and inline when narrower; a switch Inline | Side by side above the diff, the key s and a command in the palette shall choose, and the choice shall be kept. Under 760 px the diff shall always be inline and its layout switch hidden. Fields and links stay as they are.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-30</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d8f9809b-7aa3-4bac-9585-f5ee5656897e" type="sw-req" status="implemented">
+```
+
+### Diffs as rich text or as Markdown
+
+The web UI shall show the text of a diff (Log, Impact, Review) as rich text, as the item's text reads in Browse, or as Markdown, as written, in either layout, as the TUI's rendered and plain diffs: as rich text each heading, paragraph, list item, quote paragraph, table row and line of code compared as it reads, before it wraps, so that a changed word marks that word inside the rendered text, a block added or removed is shown whole, a list's numbers are no change, and each side shows its own version. A change only to the Markdown shall be no change in the rich text, and when nothing else changed the diff shall say "Only the Markdown changed, not what it shows." with a button Markdown that shows it. A switch Rich text | Markdown above the diff (the editor's words), left of Inline | Side by side, the key v and a command in the palette shall choose, the choice kept for every diff, rich text at first; it stays under 760 px.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-37</tyr-field>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>

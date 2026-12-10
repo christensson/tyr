@@ -12,6 +12,7 @@ mod md;
 mod model;
 mod panes;
 mod pins;
+mod rdiff;
 mod rich;
 mod search;
 mod shell;

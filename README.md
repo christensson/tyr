@@ -1465,6 +1465,7 @@ opening in a new tab; the editors show the text as written.
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
 | Space or `m`, Ctrl+A or `*`, Esc, `b` | In Search: add or take away the row, choose every match (`*` again: none), let every chosen row go (**Clear selection**), build a query; rows a narrower search let go come back when its words are deleted again |
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
+| `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
@@ -1613,6 +1614,14 @@ diff. When what changed cannot be shown (never reviewed, no version control, the
 reviewed not in the history), it is shown as it is now under the reason, as in the
 terminal UI; a linked item of another project that is in no repository has no version
 control (`history` false in `tyr review --list --format json`).
+
+A diff's text (Log, Impact, Review) reads as **Rich text** at first, as the terminal UI's
+rendered diff: each heading, paragraph, list item, table row and line of code compared as
+it reads, the changed words marked inside it, a block added or removed shown whole, a
+list's numbers no change. **Markdown** shows the text as written, line by line. The switch
+sits above the diff, left of **Inline | Side by side**; `v` and `s` switch them, and each
+choice is kept. When only the Markdown changed, not what it shows, the diff says so and
+offers **Markdown**.
 
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and

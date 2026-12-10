@@ -907,6 +907,8 @@ pub struct Store {
     pub diff_side: RwSignal<Option<bool>>,
     /// The diff shown last was wide enough to show side by side.
     pub diff_wide: RwSignal<bool>,
+    /// A diff's text as rich text (`true`, at first) or as Markdown: kept.
+    pub diff_rich: RwSignal<bool>,
     /// A field of several lines edited in the main pane: the item's id and the field's name
     /// (ADR 0027). Browse and Document show the editor where the item is.
     pub field_edit: RwSignal<Option<(String, String)>>,
@@ -962,6 +964,9 @@ fn storage() -> Option<web_sys::Storage> {
 
 /// Where the choice of inline or side-by-side diffs is kept.
 pub const DIFF_SIDE_KEY: &str = "tyr-diff-side";
+
+/// Where the choice of a diff's text as rich text or as Markdown is kept.
+pub const DIFF_TEXT_KEY: &str = "tyr-diff-text";
 
 pub fn saved(key: &str) -> Option<String> {
     storage()?.get_item(key).ok()?
@@ -1099,6 +1104,7 @@ impl Store {
                 _ => None,
             }),
             diff_wide: RwSignal::new(false),
+            diff_rich: RwSignal::new(saved(DIFF_TEXT_KEY).as_deref() != Some("markdown")),
             field_edit: RwSignal::new(None),
             panes: crate::panes::Panes::load(),
             details: RwSignal::new(HashMap::new()),
