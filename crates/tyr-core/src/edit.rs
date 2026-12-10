@@ -31,6 +31,55 @@ struct Doc {
     parsed: FileScan,
     /// The file's format, to read back what is saved.
     format: std::sync::Arc<dyn crate::formats::Format>,
+    /// Where its block comments open and close, built when first asked for.
+    blocks: std::cell::OnceCell<BlockIndex>,
+}
+
+/// Where each block comment style's opener and closer occur in a text (every start,
+/// overlapping ones too), by style: the comment holding a tag is found by bisection, not by
+/// searching all of the text before each tag, which grew with the square of the tags.
+#[derive(Clone)]
+pub(crate) struct BlockIndex(Vec<(Vec<usize>, Vec<usize>)>);
+
+impl BlockIndex {
+    fn new(text: &str, styles: &[CommentStyle]) -> BlockIndex {
+        let all = |pat: &str| {
+            let mut out = Vec::new();
+            let mut from = 0;
+            while let Some(p) = text[from..].find(pat) {
+                out.push(from + p);
+                // The next one may overlap this one (`**` in `***`).
+                from += p + pat.chars().next().map_or(1, char::len_utf8);
+            }
+            out
+        };
+        BlockIndex(
+            styles
+                .iter()
+                .map(|s| match s {
+                    CommentStyle::Block { open, close, .. } if !open.is_empty() => {
+                        (all(open), all(close))
+                    }
+                    _ => (Vec::new(), Vec::new()),
+                })
+                .collect(),
+        )
+    }
+
+    /// Where the block comment of style `k` (`open` … `close`) holding `offset` opens: the
+    /// last opener ending at or before `offset`, unless a closer lies wholly between.
+    fn open_before(&self, k: usize, open: &str, close: &str, offset: usize) -> Option<usize> {
+        let (opens, closes) = &self.0[k];
+        let at = *opens.get(
+            opens
+                .partition_point(|&p| p + open.len() <= offset)
+                .checked_sub(1)?,
+        )?;
+        // The closer starting first after the opener also ends first.
+        let next = closes.partition_point(|&p| p < at + open.len());
+        let closed = closes.get(next).is_some_and(|&c| c + close.len() <= offset);
+        (!closed).then_some(at)
+    }
 }
 
 /// A file's text with its scan view and its format's comment styles: what the line helpers
@@ -39,6 +88,24 @@ pub(crate) struct TextLines<'a> {
     pub text: &'a str,
     pub scan: &'a str,
     pub styles: &'a [CommentStyle],
+    /// The text's [`BlockIndex`]: its own, or the one a [`Doc`] keeps for all its callers.
+    blocks: std::borrow::Cow<'a, std::cell::OnceCell<BlockIndex>>,
+}
+
+impl<'a> TextLines<'a> {
+    pub(crate) fn new(text: &'a str, scan: &'a str, styles: &'a [CommentStyle]) -> Self {
+        TextLines {
+            text,
+            scan,
+            styles,
+            blocks: std::borrow::Cow::Owned(std::cell::OnceCell::new()),
+        }
+    }
+
+    fn blocks(&self) -> &BlockIndex {
+        self.blocks
+            .get_or_init(|| BlockIndex::new(self.text, self.styles))
+    }
 }
 
 impl TextLines<'_> {
@@ -124,18 +191,14 @@ impl TextLines<'_> {
         {
             return Some(s.clone());
         }
-        let before = &self.text[..offset];
         self.styles
             .iter()
-            .filter_map(|s| match s {
-                CommentStyle::Block { open, close, .. } => {
-                    let at = before.rfind(open.as_str())?;
-                    (!before[at + open.len()..].contains(close.as_str())).then_some((
-                        at,
-                        open.len(),
-                        s,
-                    ))
-                }
+            .enumerate()
+            .filter_map(|(k, s)| match s {
+                CommentStyle::Block { open, close, .. } => self
+                    .blocks()
+                    .open_before(k, open, close, offset)
+                    .map(|at| (at, open.len(), s)),
                 CommentStyle::Line { .. } => None,
             })
             // The nearest opener; at the same place the longest (`/**` rather than `/*`).
@@ -301,6 +364,7 @@ impl Doc {
             line_width: ft.line_width,
             parsed,
             format: ft.format.clone(),
+            blocks: std::cell::OnceCell::new(),
         })
     }
 
@@ -336,6 +400,7 @@ impl Doc {
             text: &self.text,
             scan: &self.scan_view,
             styles: &self.styles,
+            blocks: std::borrow::Cow::Borrowed(&self.blocks),
         }
     }
 
@@ -613,11 +678,7 @@ fn paired_in_doc_comments(
     let self_closing = |text: &str| {
         let views = format.views(text);
         let parsed = crate::parse::parse(&views);
-        let lines = TextLines {
-            text,
-            scan: &views.scan,
-            styles,
-        };
+        let lines = TextLines::new(text, &views.scan, styles);
         (lines.self_closing_in_doc(&parsed), parsed)
     };
     let (spans, parsed) = self_closing(new);

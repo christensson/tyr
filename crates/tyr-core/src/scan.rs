@@ -693,11 +693,7 @@ pub(crate) fn scan_text_views(
     // Tables: the prefix their rows take, and columns the model knows.
     if parsed.lists.iter().any(|l| l.columns.is_some()) {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines {
-            text,
-            scan: &views.scan,
-            styles: &styles,
-        };
+        let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
         for (l, raw) in lists.iter_mut().zip(&parsed.lists) {
             let Some(columns) = &l.columns else { continue };
             if views.in_tag_block(raw.open.start) {
@@ -743,11 +739,7 @@ pub(crate) fn scan_text_views(
     // Opening tags longer than the file type's line width.
     if let Some(width) = ft.line_width {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines {
-            text,
-            scan: &views.scan,
-            styles: &styles,
-        };
+        let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
         let nl = crate::edit::line_ending(text);
         for raw in &parsed.items {
             if lines.wrap_edit(raw.open.clone(), width, nl).is_some() {
@@ -769,11 +761,7 @@ pub(crate) fn scan_text_views(
     // Self-closing tags in documentation comments, which rustdoc warns about.
     {
         let styles = ft.format.comment_styles();
-        let lines = crate::edit::TextLines {
-            text,
-            scan: &views.scan,
-            styles: &styles,
-        };
+        let lines = crate::edit::TextLines::new(text, &views.scan, &styles);
         for r in lines.self_closing_in_doc(&parsed) {
             let (line, col) = idx.pos(text, r.start);
             diagnostics.push(Diagnostic {
@@ -1411,6 +1399,42 @@ mod tests {
         assert!(
             ratio < 40.0,
             "250 items {small:?}, 4000 items {large:?}: {ratio:.1}"
+        );
+    }
+
+    /// <tyr-item id="e8c18169-1fbc-4a6c-9984-2bedc9f8568a" type="unittest">
+    /// Scanning a C file of 4,000 items in `/** … */` comments, each with a self-closing
+    /// link, takes less than 40 times as long as one of 250, best of five: finding the
+    /// comment that holds each tag does not search the text before it (quadratic: 256).
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn block_comments_are_found_in_linear_time() {
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
+        let path = d.path().join("t.c");
+        let item = |n: usize| {
+            format!(
+                "/**\n * <tyr-item id=\"{}\" type=\"req\">\n * Case {n}, `x < y`.\n * <tyr-link type=\"refines\" target=\"{}\"/>\n * </tyr-item>\n */\nvoid case_{n}(void) {{ /* <b> */ }}\n\n",
+                id(n),
+                id(0)
+            )
+        };
+        let [small, large] = [250, 4000].map(|n| (0..n).map(item).collect::<String>());
+        let self_closing = |text: &str| {
+            let fs = scan_text(&model, &path, "t.c", text).unwrap();
+            (fs.diagnostics.iter())
+                .filter(|d| d.code == Code::SelfClosingTag)
+                .count()
+        };
+        let ratio = growth(
+            || assert_eq!(self_closing(&small), 250),
+            || assert_eq!(self_closing(&large), 4000),
+        );
+        eprintln!("self-closing tags in block comments: {ratio:.1}");
+        assert!(
+            ratio < 40.0,
+            "self-closing tags in block comments: {ratio:.1}"
         );
     }
 

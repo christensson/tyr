@@ -131,7 +131,9 @@ flowchart LR
    scanned, and only their fence lines are blanked, in both views. See
    [ADR 0008](adr/0008-fenced-markdown-tags.md).
 4. `parse` finds the tags; `scan_text` turns them into `Item`s, references, lists and
-   queries, and file-level diagnostics. A file with items, references, lists or a `<tyr-doc>` tag is a
+   queries, and file-level diagnostics. The comment holding a tag is found in an index of
+   the block comments' openers and closers (`edit::BlockIndex`), never by searching the
+   text before each tag (SW-SCAN-3). A file with items, references, lists or a `<tyr-doc>` tag is a
    document: a `scan::Document` in `Project::docs` (path order), an item of the built-in
    type `tyr-doc` with its own fields (the attributes of its `<tyr-doc>`, typed by the
    model's `documents:`) and the range of `Project::items` it holds; each item names its
