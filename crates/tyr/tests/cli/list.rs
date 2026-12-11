@@ -560,3 +560,41 @@ fn query_multiple_fields() {
     let q = r#"type == "test" && market == "eu""#;
     assert_eq!(keys(&["-q", q]), Vec::<String>::new());
 }
+
+/// <tyr-item id="d7a3f610-2c8e-4b95-a41d-8e6b0c9f3a52" type="integrationtest">
+/// Grouped by two fields, the groups of the first field's value stay together, by that
+/// value's total, then by count.
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn nested_groups_stay_together() {
+    let d = example();
+    let j = tyr(
+        d.path(),
+        &["list", "--group-by", "type,asil", "--format", "json"],
+    )
+    .json();
+    let groups: Vec<String> = j["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            format!(
+                "{} {} {}",
+                g["values"]["type"], g["values"]["asil"], g["count"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            "\"test\" null 3",
+            "\"sw_req\" \"B\" 1",
+            "\"sw_req\" \"D\" 1",
+            "\"sys_req\" \"B\" 1",
+            "\"sys_req\" \"D\" 1",
+            "\"note\" null 1"
+        ],
+        "{j}"
+    );
+}

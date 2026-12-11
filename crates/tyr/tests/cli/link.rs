@@ -300,44 +300,6 @@ fn link_text() {
     assert_eq!(text.matches(">SW-BRK-10</tyr-link>").count(), 2, "{text}");
 }
 
-/// <tyr-item id="d7a3f610-2c8e-4b95-a41d-8e6b0c9f3a52" type="integrationtest">
-/// Grouped by two fields, the groups of the first field's value stay together, by that
-/// value's total, then by count.
-/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
-/// </tyr-item>
-#[test]
-fn nested_groups_stay_together() {
-    let d = example();
-    let j = tyr(
-        d.path(),
-        &["list", "--group-by", "type,asil", "--format", "json"],
-    )
-    .json();
-    let groups: Vec<String> = j["groups"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|g| {
-            format!(
-                "{} {} {}",
-                g["values"]["type"], g["values"]["asil"], g["count"]
-            )
-        })
-        .collect();
-    assert_eq!(
-        groups,
-        [
-            "\"test\" null 3",
-            "\"sw_req\" \"B\" 1",
-            "\"sw_req\" \"D\" 1",
-            "\"sys_req\" \"B\" 1",
-            "\"sys_req\" \"D\" 1",
-            "\"note\" null 1"
-        ],
-        "{j}"
-    );
-}
-
 /// <tyr-item id="81620f4f-2097-44c4-8caf-0ba452ade6e4" type="integrationtest">
 /// `link --unreviewed` writes a link of a reviewed type without a fingerprint, says so with
 /// the `tyr review` that confirms it, and `check` reports it unreviewed until `review`; the default writes the

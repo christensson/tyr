@@ -33,8 +33,10 @@ description: How to make a change in the tyr repository from plan to report — 
   check warns `self-closing-tag`), `/// </tyr-item>`. Get a fresh id with `tyr create` or `uuidgen`.
 - Changing a test's assertions: update its sentence too.
 - Where: TUI → `crates/tyr/src/tui/tests.rs` (`example()`, `screen(&app, w, h)`, `key()`);
-  CLI → `crates/tyr/tests/cli/<command>.rs` (helpers in `cli/main.rs`); MCP →
-  `crates/tyr/tests/mcp.rs` (`feature = "mcp"`); server → `crates/tyr-server/src/tests.rs`; web → native tests in the module itself
+  CLI → `crates/tyr/tests/cli/<topic>.rs`, the module of the command the test runs
+  first (shared helpers and the `mod` lines in `cli/main.rs`); MCP →
+  `crates/tyr/tests/mcp.rs` (`feature = "mcp"`); server → `crates/tyr-server/src/tests.rs`;
+  web → native tests in the module itself
   (pure functions: layout decisions, matching; a CSS rule read from `tyr.css`).
 - After a rescan in a TUI test call `app.load()` before pressing keys.
 
