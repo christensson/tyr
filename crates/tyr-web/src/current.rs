@@ -360,10 +360,26 @@ pub fn CurrentSection() -> impl IntoView {
             ));
         }
     };
+    // Resized (the navigator shorter, the window narrower): the item's row stays in view.
+    let resized = move || {
+        if let Some(t) = list.get_untracked() {
+            let (top, h) = (
+                t.scroll_top().max(0) as usize,
+                t.client_height().max(0) as usize,
+            );
+            if let Some(at) = built.try_with_untracked(|b| root_row(&b.rows)).flatten() {
+                let y = at * ROW_H;
+                if y < top || y + ROW_H > top + h {
+                    t.set_scroll_top((y + ROW_H).saturating_sub(h.max(ROW_H) * 2 / 3) as i32);
+                }
+            }
+        }
+        measure();
+    };
     Effect::new(move |_| {
         let Some(t) = list.get() else { return };
         measure();
-        if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(measure)
+        if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(resized)
             .into_js_value()
             .dyn_into::<js_sys::Function>()
             && let Ok(o) = web_sys::ResizeObserver::new(&cb)

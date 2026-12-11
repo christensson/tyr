@@ -870,6 +870,31 @@ mod tests {
         assert!(current.contains("class:empty=move || root.with(Option::is_none)"));
     }
 
+    /// <tyr-item id="1feae5af-17d2-4d8f-9a8f-af00f745c5d2" type="unittest">
+    /// Under 760 px the stacked navigator may take 70 % of the window's height (480 px at
+    /// least) and the tree keeps six rows (156 px) with its head whole: Pinned and Current
+    /// give way, scrolling after two to five rows (a list of one row keeps its own height).
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn narrow_navigator_keeps_the_tree() {
+        let css = include_str!("../static/tyr.css");
+        let narrow = &css[css
+            .find(".nav { max-height: max(70vh, 480px);")
+            .expect("the narrow navigator")..];
+        let narrow = &narrow[..narrow.find("\n}").unwrap_or(narrow.len())];
+        for rule in [
+            ".tree { flex: 1 1 auto; min-height: 156px; }",
+            ".pins-list { flex: 0 1 auto; min-height: 0; max-height: 140px; }",
+            ".cur-list { flex: 0 1 auto; min-height: 0; max-height: 104px; }",
+            ".pins-list:has(.row ~ .row), .cur-list:has(.row ~ .row) { min-height: 52px; }",
+            ".pins:has(.row ~ .row) { min-height: 84px; }",
+            ".current:has(.row ~ .row) { min-height: 80px; }",
+        ] {
+            assert!(narrow.contains(rule), "{rule}");
+        }
+    }
+
     /// <tyr-item id="9ac7cd3f-b940-4748-b01f-2f8e857f91fd" type="unittest">
     /// A pane is never narrower than its least width nor wider than its most, nor than
     /// the room the window leaves; a saved width out of bounds is brought within them.

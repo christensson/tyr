@@ -176,8 +176,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   horizontal `ShareSplitter` under it (`Share::Pins`: drag, ↑ ↓, Shift for more,
   double-click or Home resets; 10–50 %, 30 % at first, `tyr-h-pins`; with Current at most 60 % together, `panes::section_shares`, Current giving way first). A closed
   navigator's rail shows a pin and the count at its foot, a button that opens the
-  navigator as a drawer. Under 760 px the rows scroll after about five and there is no
-  separator.
+  navigator as a drawer. Under 760 px the rows scroll after two to five and there is no
+  separator: the stacked navigator takes up to 70 % of the window's height (480 px at least), the tree keeping
+  six rows and its head whole.
 - Current (`current.rs`), under the pinned items and above the tree's head: the focused
   item's trace. A 28 px header as the pins' (a chevron, "Current", the traced item's name in
   mono; a Lucide `crosshair` button "Trace from SW-7 (.)" while the focus is elsewhere)
@@ -197,7 +198,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   refines SYS-1"). Another project's item is PROJECT:KEY; a broken link's target muted and
   italic, "missing". Downstream two levels are unfolded, deeper ones folded; a group past
   the levels read is read when unfolded ("Reading…" under it), a group of more than 20 shows
-  20 and "N more". Under 760 px no separator, the rows scroll after about five.
+  20 and "N more". Under 760 px no separator, the rows scroll after two to five (four
+  at most), giving way before the pins.
 - Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
   column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to
   its item, an obsolete row dimmed, a broken reference's row in the error colour; "No
