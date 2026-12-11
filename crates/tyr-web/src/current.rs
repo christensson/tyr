@@ -146,7 +146,8 @@ pub fn CurrentSection() -> impl IntoView {
     let asked = StoredValue::new(HashSet::<String>::new());
     let cache = StoredValue::new(Vec::<(Root, u64, Arc<Read>)>::new());
     let busy = StoredValue::new(false);
-    let cursor = RwSignal::new(None::<usize>);
+    // The keyboard's row, by its place: kept on its row when a change moves the rows.
+    let cursor = RwSignal::new(None::<String>);
     let list: NodeRef<leptos::html::Div> = NodeRef::new();
     let scroll = RwSignal::new((0usize, 0usize));
     let visible = Memo::new(move |_| {
@@ -258,7 +259,7 @@ pub fn CurrentSection() -> impl IntoView {
         pump(root, shown, cache, busy, visible);
     });
     // The rows, of the trace shown (another root's for 200 ms after a move).
-    let built = Memo::new(move |_| {
+    let built: Memo<Built> = Memo::new(move |_| {
         let project = s.route.with(|r| r.project.clone());
         shown.with(|x| {
             let Some(Shown { read: Ok(read), .. }) = x else {
@@ -407,6 +408,16 @@ pub fn CurrentSection() -> impl IntoView {
         }
         now
     });
+    // The cursor's row now, and putting it on row `at`.
+    let cur_at = Memo::new(move |_| {
+        cursor.with(|c| {
+            (c.as_ref()).and_then(|p| built.with(|b| b.rows.iter().position(|r| &r.place == p)))
+        })
+    });
+    let set_cursor = move |at: Option<usize>| {
+        cursor
+            .set(at.and_then(|a| built.with_untracked(|b| b.rows.get(a).map(|r| r.place.clone()))));
+    };
     // Keep row `at` in view.
     let reveal = move |at: usize| {
         if let Some(t) = list.get_untracked() {
@@ -427,11 +438,15 @@ pub fn CurrentSection() -> impl IntoView {
         let Some(row) = built.with_untracked(|b| b.rows.get(at).cloned()) else {
             return;
         };
-        cursor.set(Some(at));
+        set_cursor(Some(at));
         match row.kind {
-            Kind::More { group, .. } => folds.update(|f| {
-                f.whole.insert(group);
-            }),
+            Kind::More { group, .. } => {
+                folds.update(|f| {
+                    f.whole.insert(group);
+                });
+                // On the first row shown in its stead.
+                set_cursor(Some(at));
+            }
             Kind::Item(e) => {
                 let Some((project, _)) = &e.at else {
                     s.toast(format!("{}: {}", e.name, e.title), false);
@@ -492,9 +507,8 @@ pub fn CurrentSection() -> impl IntoView {
             return;
         }
         let rows = built.with_untracked(|b| b.rows.clone());
-        let at = cursor
+        let at = cur_at
             .get_untracked()
-            .filter(|&c| c < rows.len())
             .or_else(|| {
                 focused.with_untracked(|f| {
                     rows.iter()
@@ -504,7 +518,7 @@ pub fn CurrentSection() -> impl IntoView {
             .or_else(|| root_row(&rows));
         let go = move |to: Option<usize>| {
             if let Some(t) = to {
-                cursor.set(Some(t));
+                set_cursor(Some(t));
                 reveal(t);
             }
         };
@@ -601,7 +615,7 @@ pub fn CurrentSection() -> impl IntoView {
             .saturating_sub(OVERSCAN);
         let last = (first + height.max(400) / ROW_H + 2 * OVERSCAN).min(n);
         let f = focused.get();
-        let cur = cursor.get();
+        let cur = cur_at.get();
         let here = s.route.with(|r| r.project.clone());
         let rows = (all.into_iter().enumerate().skip(first).take(last - first)).map(|(i, row)| {
             let style = format!("top:{}px;padding-left:{}px", i * ROW_H, 8 + row.depth * 14);
@@ -665,15 +679,16 @@ pub fn CurrentSection() -> impl IntoView {
                     </div>
                 }
                 .into_any(),
+                // Inside a `role="tree"` every row is a treeitem: these two can't be chosen.
                 Kind::Reading => view! {
-                    <div class="row more" style=style>
+                    <div class="row more" id=id role="treeitem" aria-disabled="true" aria-busy="true" style=style>
                         <span class="twisty"></span>
                         {crate::shell::loading("Reading…")}
                     </div>
                 }
                 .into_any(),
                 Kind::NoLinks => view! {
-                    <div class="row more" style=style>
+                    <div class="row more" id=id role="treeitem" aria-disabled="true" style=style>
                         <span class="twisty"></span>
                         <span class="title">"No links to or from it"</span>
                     </div>
@@ -708,18 +723,18 @@ pub fn CurrentSection() -> impl IntoView {
             <Show when=move || open.get()>
                 <div class="cur-list" id="current-list" role="tree" tabindex="0" node_ref=list
                     aria-label="The focused item's trace: upstream, the item, downstream"
-                    aria-activedescendant=move || cursor.get().map(|c| format!("cur-{c}"))
+                    aria-activedescendant=move || cur_at.get().map(|c| format!("cur-{c}"))
                     on:keydown=on_key
                     on:focus=move |_| {
                         // Tabbed into: the cursor on the focused item's row, else the item's.
-                        if cursor.get_untracked().is_none() {
+                        if cur_at.get_untracked().is_none() {
                             let f = focused.get_untracked();
                             let at = built.with_untracked(|b| {
                                 let at = |r: &tyr_core::api::current::CurRow| r.entry().and_then(|e| e.at.clone());
                                 (b.rows.iter().position(|r| f.is_some() && at(r) == f))
                                     .or_else(|| b.rows.iter().position(|r| r.part == Part::Root))
                             });
-                            cursor.set(at);
+                            set_cursor(at);
                         }
                     }
                     on:scroll=move |ev| {
@@ -774,5 +789,31 @@ mod tests {
         assert_eq!(Share::Current.spec(), ("tyr-h-current", 25, 10, 40));
         assert!(!Share::Current.across());
         assert!(code.contains("<crate::panes::ShareSplitter which=Share::Current/>"));
+    }
+
+    /// <tyr-item id="65b8926f-65c5-40be-b7cd-068492ac6723" type="unittest">
+    /// Current's cursor is kept by its row's place, not its index, so that a link added
+    /// above it leaves it on its row (a place gone, it falls back to the focused item's
+    /// row); and its rows that cannot be chosen, "Reading…" and "No links", are tree items
+    /// marked disabled, as a tree's rows must all be.
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn current_keeps_its_cursor_by_place() {
+        let code = include_str!("current.rs");
+        assert!(code.contains("let cursor = RwSignal::new(None::<String>);"));
+        assert!(code.contains("b.rows.iter().position(|r| &r.place == p)"));
+        let keys = &code[code.find("let on_key = move").unwrap()..];
+        let at = &keys[..keys.find("let go = ").unwrap()];
+        assert!(at.contains("cur_at") && at.contains("focused.with_untracked"));
+        for kind in ["Kind::Reading => view!", "Kind::NoLinks => view!"] {
+            let row = &code[code.find(kind).unwrap()..];
+            let row = &row[row.find("<div").unwrap()..];
+            let row = &row[..row.find('>').unwrap()];
+            assert!(
+                row.contains(r#"role="treeitem" aria-disabled="true""#),
+                "{kind}"
+            );
+        }
     }
 }

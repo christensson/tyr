@@ -488,7 +488,9 @@ loader).
   as it is (`inside`: the route it goes to is its own). `.`, the header's crosshair and
   the palette's Trace from here trace from the focused item; `.` on a row, from that row.
   The list is one tab stop (`aria-activedescendant`, a dashed outline on the keyboard's
-  row): ↑ ↓ (j k), Home, End, ← → fold, unfold or go to the row above, Enter. The trace is
+  row, kept by its place, so a change read again leaves it on its row; "Reading…" and "No
+  links" are disabled tree items): ↑ ↓ (j k), Home, End, ← → fold, unfold or go to the row
+  above, Enter. The trace is
   read with `trace` (all of upstream, two levels down, both at once), one read at a time,
   the latest root winning when it ends, so that stepping through the tree sends no pile of
   reads; kept per root and revision (24 kept), so a step back shows at once. A new root
