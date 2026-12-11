@@ -1491,6 +1491,7 @@ opening in a new tab; the editors show the text as written.
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
 | `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
+| `L` | Show the selected item again in Document: scrolled back into view, a third down, when you read elsewhere |
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |
@@ -1559,7 +1560,9 @@ the text; the key's tooltip names the item's type. Its outline lists the documen
 bar, whether or not an item is selected, and changes neither the selected item nor the
 address. A link to a heading opened in a new tab or copied opens the document there. A
 change read while you read (on disk, by an agent, in another window) leaves the view where
-it is.
+it is. While the selected item is out of view, the document bar shows its key and ↑ or ↓
+at its right end; a click on it, or `L`, scrolls it back into view, a third down. Below
+760 px the document bar stays at the top of the window.
 
 The tree by files lists every document, also one without items. A document's id, layout
 and fields show below its bar in the Document perspective; when the model declares fields

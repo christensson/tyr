@@ -267,6 +267,19 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   leaves the view; with Items only a heading goes to the first item or table after it, and
   one with none is dimmed. An address read again that gives the same route sets nothing
   (`main::changed`), so following a fragment re-runs no route effect.
+- Document's bar ends in "show the selected item" (`.to-focus`, a `sm ghost` button: Lucide
+  `locate-fixed`, the item's key in the accent, cut with an ellipsis at 200 px, ↑ or ↓
+  muted), shown only while the selected item is in this document and less than a line of
+  it (24 px) shows between the bar and the view's bottom (`views::spot_of`, measured once a
+  frame while anything scrolls, and when the focus or Items only changes); otherwise
+  `visibility: hidden`, so the bar does not move and it is out of the tab order; nothing
+  is announced. Its name and tooltip: "Show the selected item SW-12, above (L)". It, `L`
+  and the palette's command scroll the item a third down the view (`views::landing`; one
+  taller than two thirds of it, its top 12 px below the bar), the selection and the
+  address unchanged. Under 760 px it shows the icon and arrow only, and `.app`, `.main`
+  are `overflow-x: clip` (not `hidden`, which makes a scroll container that never
+  scrolls): the page scrolls and the bar sticks to the window's top, as a diff's bar
+  (Log, Impact, Review) does there (`top: 0`).
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
   the item being reviewed (as Browse shows it) and the changed target (its word diff, the
   version reviewed, **Mark reviewed (R)** in its header; once marked, the link now in its

@@ -504,6 +504,11 @@ button.stat:hover { border-color: var(--accent); background: var(--panel); }
 /* A long path is cut at its start: the file name stays. */
 .doc-bar .path { font: var(--t-sm) var(--mono); flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .doc-bar .path bdi { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--text); }
+/* The selected item out of view: its key and where it is, at the bar's right end
+   (visibility hidden while it is in view, so that nothing in the bar moves). */
+.doc-bar .to-focus { flex: none; max-width: 200px; gap: 4px; }
+.doc-bar .to-focus-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--accent); }
+.doc-bar .to-focus-dir { color: var(--muted); }
 /* A document's own id, layout and fields (views.rs doc_fields), below its bar. */
 .doc-about { padding: var(--s2) var(--s5) var(--s3); border-bottom: 1px solid var(--border); background: var(--panel); }
 .doc-about h3 { margin-top: var(--s2); }
@@ -818,7 +823,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
   .side-stack { top: auto; bottom: var(--s3); max-height: 60vh; }
   .body { display: block; }
-  .app, .main { max-width: 100vw; overflow-x: hidden; }
+  /* Clipped, not hidden: neither is a scroll container then, so the page scrolls and the
+     document bar sticks to the window's top. */
+  .app, .main { max-width: 100vw; overflow: visible; overflow-x: clip; }
   .nav { max-height: max(70vh, 480px); border-right: 0; border-bottom: 1px solid var(--border); }
   /* The tree keeps six rows and its head whole; Pinned and Current scroll after two to
      five rows. */
@@ -826,6 +833,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .inspector { max-height: none; }
   .doc-grid, .split { grid-template-columns: minmax(0, 1fr); }
   .outline, .splitter { display: none; }
+  .doc-bar .to-focus-name { display: none; }
+  /* The parts do not scroll here: a diff's bar sticks to the window's top, whole. */
+  .diff-bar, .rcard-body .diff-bar { top: 0; }
   .closed > .rail { flex-direction: row; height: auto; min-height: 0; padding: 6px var(--s3); }
   .rail-label { writing-mode: horizontal-tb; }
   .split, .split > .list-pane, .split > .diff-pane, .review-cards, .rcard { height: auto; max-height: none; overflow: visible; }

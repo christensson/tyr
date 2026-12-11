@@ -583,6 +583,12 @@ fn keys() {
             "t" => crate::panes::toggle(Pane::Nav),
             "i" => crate::panes::toggle(Pane::Inspector),
             "o" => crate::panes::toggle(Pane::Outline),
+            // Document: the selected item scrolled back into view (as the TUI's `L`).
+            "L" if s.route.with_untracked(|r| r.persp == Persp::Document) => {
+                if views::show_selected() {
+                    e.prevent_default();
+                }
+            }
             // As the TUI's `e`: the focused item's text, in every perspective.
             "e" => {
                 let focused = s
@@ -2023,7 +2029,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 26] = [
+    const COMMANDS: [(&str, &str); 27] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -2055,6 +2061,10 @@ fn Palette() -> impl IntoView {
         ("tree", "Open or close the tree (t)"),
         ("item-pane", "Open or close the item pane (i)"),
         ("outline", "Open or close the outline of the document (o)"),
+        (
+            "show-selected",
+            "Show the selected item in the document (L)",
+        ),
         ("reload", "Read the project again (r)"),
         ("pin", "Pin or unpin the focused item (p)"),
         ("pinned", "Pinned items (')"),
@@ -2135,6 +2145,15 @@ fn Palette() -> impl IntoView {
                 "tree" => crate::panes::toggle(Pane::Nav),
                 "item-pane" => crate::panes::toggle(Pane::Inspector),
                 "outline" => crate::panes::toggle(Pane::Outline),
+                "show-selected" => {
+                    let here = s.route.with_untracked(|r| r.persp == Persp::Document);
+                    if !(here && views::show_selected()) {
+                        s.toast(
+                            "Show the selected item works in Document, on an item of the document shown",
+                            false,
+                        );
+                    }
+                }
                 p => {
                     if let Some(p) = Persp::ALL.into_iter().find(|x| x.slug() == p) {
                         if views::available(p, s.served().as_ref()) {
@@ -2234,6 +2253,10 @@ pub const KEYS: &[(&str, &str)] = &[
     (
         "t, i, o",
         "open or close the tree, the item pane, the outline (Document)",
+    ),
+    (
+        "L",
+        "show the selected item again (Document): scrolled back into view, a third down, when you read elsewhere",
     ),
     ("y, Y", "copy the item's key, its id"),
     (
@@ -3282,5 +3305,26 @@ mod tests {
             .collect::<String>();
         assert!(narrow.contains(".feed-head { flex-wrap: wrap; }"));
         assert!(narrow.contains(".feed-head .feed-close { order: 1; }"));
+    }
+
+    /// <tyr-item id="a44d8493-0051-4cb0-9de9-d75b465ac596" type="unittest">
+    /// `L` shows the selected item in Document: it is in the help's keys, a command of the
+    /// palette naming it, and the key handler's, only in Document.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn locate_key_is_listed() {
+        assert!(
+            KEYS.iter()
+                .any(|(k, d)| *k == "L" && d.starts_with("show the selected item"))
+        );
+        let shell = include_str!("shell.rs");
+        assert!(
+            shell.contains(r#"("show-selected", "Show the selected item in the document (L)"),"#)
+        );
+        assert!(
+            shell.contains(r#""L" if s.route.with_untracked(|r| r.persp == Persp::Document) => {"#)
+        );
+        assert!(shell.contains(r#""show-selected" => {"#));
     }
 }

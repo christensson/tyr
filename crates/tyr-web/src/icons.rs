@@ -82,6 +82,7 @@ pub enum Icon {
     Pin,
     Unpin,
     Crosshair,
+    LocateFixed,
     Loading,
 }
 
@@ -160,6 +161,7 @@ impl Icon {
         Icon::Pin,
         Icon::Unpin,
         Icon::Crosshair,
+        Icon::LocateFixed,
         Icon::Loading,
     ];
 
@@ -326,6 +328,10 @@ impl Icon {
             // crosshair: trace from here (the navigator's Current)
             Icon::Crosshair => {
                 r#"<circle cx="12" cy="12" r="10"/> <line x1="22" x2="18" y1="12" y2="12"/> <line x1="6" x2="2" y1="12" y2="12"/> <line x1="12" x2="12" y1="6" y2="2"/> <line x1="12" x2="12" y1="22" y2="18"/>"#
+            }
+            // locate-fixed: show the selected item (Document's bar, `L`)
+            Icon::LocateFixed => {
+                r#"<line x1="2" x2="5" y1="12" y2="12"/> <line x1="19" x2="22" y1="12" y2="12"/> <line x1="12" x2="12" y1="2" y2="5"/> <line x1="12" x2="12" y1="19" y2="22"/> <circle cx="12" cy="12" r="7"/> <circle cx="12" cy="12" r="3"/>"#
             }
             // loader-circle: turned by the CSS (`.spin`)
             Icon::Loading => r#"<path d="M21 12a9 9 0 1 1-6.219-8.56"/>"#,

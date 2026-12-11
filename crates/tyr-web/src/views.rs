@@ -852,6 +852,119 @@ pub(crate) fn should_scroll(was: Option<&DocPlace>, now: &DocPlace) -> bool {
     was != Some(now)
 }
 
+/// Where the selected item is, seen from the document's reading band (below its bar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Spot {
+    /// Not in this document, or nothing selected.
+    Absent,
+    InView,
+    Above,
+    Below,
+}
+
+/// Where an item drawn from `top` to `bottom` is, for a reading band from `band.0` to
+/// `band.1` (window coordinates): in view while a line of it (24 px, or all of a shorter
+/// one) shows there.
+pub(crate) fn spot_of(item: Option<(f64, f64)>, band: (f64, f64)) -> Spot {
+    let Some((top, bottom)) = item else {
+        return Spot::Absent;
+    };
+    let shown = bottom.min(band.1) - top.max(band.0);
+    if shown >= 24f64.min(bottom - top) && shown > 0.0 {
+        Spot::InView
+    } else if top < band.0 {
+        Spot::Above
+    } else {
+        Spot::Below
+    }
+}
+
+/// How far to scroll for an item drawn from `top` to `bottom` to stand a third down the
+/// reading band `band`, with what is above it in view; one taller than two thirds of the
+/// band, its top 12 px below the bar.
+pub(crate) fn landing(item: (f64, f64), band: (f64, f64)) -> f64 {
+    let (top, bottom) = item;
+    let room = band.1 - band.0;
+    let to = if bottom - top <= room * 2.0 / 3.0 {
+        band.0 + room / 3.0
+    } else {
+        band.0 + 12.0
+    };
+    top - to
+}
+
+/// The selected item drawn in the document shown, at its first place.
+fn focused_in_doc(d: &web_sys::Document) -> Vec<web_sys::Element> {
+    use wasm_bindgen::JsCast;
+    let Ok(list) = d.query_selector_all(".doc .doc-item.focused") else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| {
+            list.item(i)
+                .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+        })
+        .collect()
+}
+
+/// Where the selected item is now ([`spot_of`]); in view if any place of it is.
+fn spot_now() -> Spot {
+    let Some(d) = web_sys::window().and_then(|w| w.document()) else {
+        return Spot::Absent;
+    };
+    let band = reading_band(&d);
+    let spots: Vec<Spot> = (focused_in_doc(&d).iter())
+        .map(|e| {
+            let r = e.get_bounding_client_rect();
+            spot_of(Some((r.top(), r.bottom())), band)
+        })
+        .collect();
+    if spots.contains(&Spot::InView) {
+        Spot::InView
+    } else {
+        spots.first().copied().unwrap_or(Spot::Absent)
+    }
+}
+
+/// `L`, the document bar's button: scroll the selected item into view, a third down
+/// ([`landing`]), leaving the selection and the address as they are. Whether the item is
+/// in the document shown.
+pub fn show_selected() -> bool {
+    let Some(w) = web_sys::window() else {
+        return false;
+    };
+    let Some(d) = w.document() else {
+        return false;
+    };
+    let Some(el) = focused_in_doc(&d).into_iter().next() else {
+        return false;
+    };
+    let r = el.get_bounding_client_rect();
+    // `#main` scrolls; under 760 px the page does, and the bar may be lower than where it
+    // sticks (at the window's top) until the page has scrolled to it: the band is measured
+    // from where it will stand.
+    let main = d.get_element_by_id("main");
+    let window_h = (w.inner_height().ok().and_then(|h| h.as_f64())).unwrap_or(0.0);
+    let bar_h = (d.query_selector(".doc-bar").ok().flatten())
+        .map_or(0.0, |b| b.get_bounding_client_rect().height());
+    let band = match &main {
+        Some(m) if m.scroll_height() > m.client_height() + 1 => {
+            let mr = m.get_bounding_client_rect();
+            (mr.top() + bar_h, mr.bottom().min(window_h))
+        }
+        _ => (bar_h, window_h),
+    };
+    let by = landing((r.top(), r.bottom()), band).round();
+    let before = main.as_ref().map_or(0, web_sys::Element::scroll_top);
+    if let Some(m) = &main {
+        m.set_scroll_top(before + by as i32);
+    }
+    if main.as_ref().map_or(0, web_sys::Element::scroll_top) == before {
+        w.scroll_by_with_x_and_y(0.0, by);
+    }
+    true
+}
+
 /// A heading of the Document outline (levels 1–3), as `tyr_core::markdown::headings`
 /// reads the document's prose: underlined headings too, never a line in a code block.
 #[derive(Clone, Debug, PartialEq)]
@@ -1177,9 +1290,23 @@ fn doc_body(
     let written = written_by_line(&parts);
     // The outline's heading scrolled to last, `aria-current` until it is out of view.
     let at_heading = RwSignal::new(None::<usize>);
+    // Where the selected item is: the bar offers to show it while it is out of view.
+    let spot = RwSignal::new(Spot::Absent);
+    let measure = move || {
+        let now = spot_now();
+        if spot.try_get_untracked().is_some_and(|was| was != now) {
+            spot.try_set(now);
+        }
+    };
+    Effect::new(move |_| {
+        let _ = focus();
+        let _ = items_only.get();
+        request_animation_frame(measure);
+    });
     {
         let outline = outline.clone();
         on_doc_scroll(move || {
+            measure();
             let Some(Some(line)) = at_heading.try_get_untracked() else {
                 return;
             };
@@ -1207,6 +1334,21 @@ fn doc_body(
                     <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
+                {move || {
+                    // Shown only while the selected item is out of view; hidden, it keeps
+                    // the bar's layout and is out of the tab order.
+                    let sp = spot.get();
+                    let away = matches!(sp, Spot::Above | Spot::Below);
+                    let name = focus().and_then(|id| s.index.with(|x| x.find(&id).map(Row::name))).unwrap_or_default();
+                    let (arrow, side) = if sp == Spot::Above { ("↑", "above") } else { ("↓", "below") };
+                    let label = format!("Show the selected item {name}, {side} (L)");
+                    view! {
+                        <button class="sm ghost to-focus" style:visibility=if away { "visible" } else { "hidden" }
+                            title=label.clone() aria-label=label on:click=move |_| { show_selected(); }>
+                            {icon(Icon::LocateFixed)}<bdi class="to-focus-name">{name}</bdi><span class="to-focus-dir" aria-hidden="true">{arrow}</span>
+                        </button>
+                    }
+                }}
             </div>
             {doc_fields(&v, &file, declared)}
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), None, crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
@@ -4344,5 +4486,68 @@ mod tests {
         assert!(body.contains("if !should_scroll(scrolled.get_value().as_ref(), &now) {"));
         assert!(body.contains("scrolled.set_value(Some(now));"));
         assert!(body.contains("if named.is_some() && item.is_none() && unread {"));
+    }
+
+    /// <tyr-item id="bfeeb2cd-a5d5-4e63-a990-62b71d5901b6" type="unittest">
+    /// The selected item counts as in view while a line of it (24 px, all of a shorter
+    /// one) shows below the document bar, else above or below; shown again, it stands a
+    /// third down the view, or one taller than two thirds of it 12 px below the bar.
+    /// The bar's button is hidden while the item is in view and names it and its side.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn selected_item_spot_and_landing() {
+        let band = (100.0, 700.0);
+        assert_eq!(spot_of(None, band), Spot::Absent);
+        assert_eq!(spot_of(Some((300.0, 400.0)), band), Spot::InView);
+        // A line of it under the bar, or above the window's bottom: in view.
+        assert_eq!(spot_of(Some((0.0, 124.0)), band), Spot::InView);
+        assert_eq!(spot_of(Some((676.0, 900.0)), band), Spot::InView);
+        // Less than a line: out of view, on its side.
+        assert_eq!(spot_of(Some((0.0, 120.0)), band), Spot::Above);
+        assert_eq!(spot_of(Some((-900.0, -500.0)), band), Spot::Above);
+        assert_eq!(spot_of(Some((690.0, 900.0)), band), Spot::Below);
+        assert_eq!(spot_of(Some((2000.0, 2100.0)), band), Spot::Below);
+        // A short item whole in view; one taller than the band across it.
+        assert_eq!(spot_of(Some((650.0, 660.0)), band), Spot::InView);
+        assert_eq!(spot_of(Some((0.0, 1000.0)), band), Spot::InView);
+        // A third down (100 + 600 / 3 = 300).
+        assert_eq!(landing((2000.0, 2100.0), band), 1700.0);
+        assert_eq!(landing((-500.0, -400.0), band), -800.0);
+        // Taller than two thirds of the band: its top 12 px below the bar.
+        assert_eq!(landing((1000.0, 1500.0), band), 888.0);
+        let views = include_str!("views.rs");
+        assert!(views.contains(r#"style:visibility=if away { "visible" } else { "hidden" }"#));
+        assert!(views.contains(r#"format!("Show the selected item {name}, {side} (L)")"#));
+    }
+
+    /// <tyr-item id="49f88b05-c728-4037-83bf-c25522ba080f" type="unittest">
+    /// Under 760 px the page and the perspective clip what is too wide instead of hiding it,
+    /// so that neither scrolls on its own and the document bar sticks to the window's top
+    /// as the page scrolls, a diff's bar whole; the button there shows its icon and arrow,
+    /// the key in its name.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn narrow_main_clips_instead_of_scrolling() {
+        let css = include_str!("../static/tyr.css");
+        let narrow = &css[css
+            .find(".app, .main { max-width: 100vw;")
+            .expect("the narrow block")..];
+        let narrow = &narrow[..narrow.find("\n}").unwrap_or(narrow.len())];
+        assert!(
+            narrow.starts_with(
+                ".app, .main { max-width: 100vw; overflow: visible; overflow-x: clip; }"
+            )
+        );
+        assert!(narrow.contains(".doc-bar .to-focus-name { display: none; }"));
+        assert!(narrow.contains(".diff-bar, .rcard-body .diff-bar { top: 0; }"));
+        assert!(!narrow.contains("overflow-x: hidden"));
+        // The bar sticks to the top of whatever scrolls.
+        let bar = css
+            .lines()
+            .find(|l| l.starts_with(".doc-bar {"))
+            .expect("the bar");
+        assert!(bar.contains("position: sticky; top: 0;"));
     }
 }
