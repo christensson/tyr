@@ -806,7 +806,7 @@ fn field_row(
 
 /// Remove a link (tyr unlink), from the item that writes it.
 pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
-    if !writable() || l["project"].is_string() && l["outgoing"] == false {
+    if !writable() || !removable(l) {
         return ().into_any();
     }
     let this_id = this["id"].as_str().unwrap_or("").to_string();
@@ -848,6 +848,13 @@ pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
         }}
     }
     .into_any()
+}
+
+/// Whether link `l` of `show` is written in this project, so that `unlink` here can remove
+/// it: an outgoing link is (into another project too); an incoming one only when its item
+/// is not another project's, which writes it.
+pub fn removable(l: &Value) -> bool {
+    l["outgoing"] != false || l["item"]["project"].is_null()
 }
 
 /// Add a link from the item: the link types its type may have, then the target by key.
@@ -1636,6 +1643,27 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="24a70b55-34f0-47a3-81a4-751381ea41e3" type="unittest">
+    /// A link is offered for removal when it is written here: an outgoing one (into another
+    /// project too) and an incoming one from this project, not one whose item is another
+    /// project's.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn only_links_written_here_are_removable() {
+        let out = json!({"outgoing": true, "item": {"id": "A"}});
+        let out_ext =
+            json!({"outgoing": true, "project": "lib", "item": {"id": "L", "project": "lib"}});
+        let dangling = json!({"outgoing": true, "item": null, "target": "gone"});
+        let inc = json!({"outgoing": false, "item": {"id": "B"}});
+        let inc_ext = json!({"outgoing": false, "item": {"id": "C", "project": "customer"}});
+        assert!(removable(&out));
+        assert!(removable(&out_ext));
+        assert!(removable(&dangling));
+        assert!(removable(&inc));
+        assert!(!removable(&inc_ext));
+    }
 
     /// <tyr-item id="0f4fc61c-deb0-48fc-be5e-0a2b5c520e44" type="unittest">
     /// A writable project has no read-only reason; an external served without
