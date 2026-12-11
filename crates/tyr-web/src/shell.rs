@@ -726,10 +726,10 @@ pub fn brand_finish_in(ms: f64) -> f64 {
         return 0.0;
     }
     let at = (ms - SPIN_DELAY) % NAME_CYCLE;
-    if at < SLACK || at >= NAME_TURNING + SLACK {
-        0.0
-    } else {
+    if (SLACK..NAME_TURNING + SLACK).contains(&at) {
         NAME_TURNING + SLACK - at
+    } else {
+        0.0
     }
 }
 

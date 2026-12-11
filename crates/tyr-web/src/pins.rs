@@ -610,10 +610,10 @@ pub fn PinnedSection() -> impl IntoView {
     // A press outside closes the menu (a click does not focus a button everywhere).
     let h = window_event_listener(leptos::ev::pointerdown, move |ev| {
         if menu.get_untracked()
-            && !ev
+            && ev
                 .target()
                 .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                .is_some_and(|e| e.closest(".pins-menu-at").ok().flatten().is_some())
+                .is_none_or(|e| e.closest(".pins-menu-at").ok().flatten().is_none())
         {
             close_menu();
         }
