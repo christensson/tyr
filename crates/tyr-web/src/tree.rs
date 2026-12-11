@@ -92,23 +92,29 @@ impl Folds {
     }
 
     /// Unfold `group` for the focus alone, until the focus moves (an open document's file).
-    pub fn show(&mut self, group: &str) {
-        if group != TOP {
-            self.shown.insert(group.to_string());
-        }
+    /// Whether that changed anything.
+    pub fn show(&mut self, group: &str) -> bool {
+        group != TOP && self.shown.insert(group.to_string())
     }
 
     /// Unfold the groups on `path` (from [`path_to`]) for the focus, folding again those
     /// only an earlier focus unfolded, and show the whole of a trimmed one whose row kept
-    /// is not the one on the path: the focused item is never hidden.
-    pub fn reveal(&mut self, path: &[(String, String)]) {
-        self.shown.clear();
+    /// is not the one on the path: the focused item is never hidden. Whether that changed
+    /// anything: a path already shown changes nothing, and the tree is not built again.
+    pub fn reveal(&mut self, path: &[(String, String)]) -> bool {
+        let shown: HashSet<String> = (path.iter())
+            .filter(|(g, _)| g != TOP)
+            .map(|(g, _)| g.clone())
+            .collect();
+        let mut changed = shown != self.shown;
+        self.shown = shown;
         for (group, row) in path {
-            self.show(group);
             if self.trimmed.get(group).is_some_and(|k| k != row) {
                 self.trimmed.remove(group);
+                changed = true;
             }
         }
+        changed
     }
 
     /// Every group of `groups` unfolded, all their rows shown.
@@ -740,6 +746,31 @@ mod tests {
             rows(&idx, true, None, &g),
             ["a.md", "  STK-1", "  STK-2", "  SYS-1", "  SYS-2", "b.md"]
         );
+    }
+
+    /// <tyr-item id="39901e12-4674-4884-a62d-c4ff6dc8af24" type="unittest">
+    /// Revealing a path already shown changes nothing, so the tree is not built again for
+    /// a step to a row in view; another path, a group trimmed off the path, or an open
+    /// document's file not yet shown is a change.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn reveal_of_a_shown_path_changes_nothing() {
+        let idx = index();
+        let mut f = Folds::default();
+        let sw2 = path_to(&idx, false, "SW-2");
+        assert!(f.reveal(&sw2));
+        assert!(!f.reveal(&sw2));
+        // SW-1 has the same groups above it.
+        assert!(!f.reveal(&path_to(&idx, false, "SW-1")));
+        assert!(f.reveal(&path_to(&idx, false, "STK-2")));
+        f.fold_all(groups(&idx, false), &sw2, false, false);
+        assert!(!f.reveal(&sw2));
+        // SW-1 was trimmed away under SYS-1: its group shows whole again.
+        assert!(f.reveal(&path_to(&idx, false, "SW-1")));
+        assert!(f.show("b.md"));
+        assert!(!f.show("b.md"));
+        assert!(!f.show(TOP));
     }
 
     /// <tyr-item id="478bd6d6-74ce-41f0-b9b2-6e32ad7be8bd" type="unittest">

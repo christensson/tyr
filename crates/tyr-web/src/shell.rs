@@ -818,6 +818,15 @@ fn in_view(n: usize, top: usize, height: usize) -> (usize, usize) {
     (first, last)
 }
 
+/// Whether the tree's rows are others than before: compared by pointer, as a rebuild
+/// always makes new ones.
+fn other_rows(
+    old: Option<&std::sync::Arc<Vec<NavRow>>>,
+    new: Option<&std::sync::Arc<Vec<NavRow>>>,
+) -> bool {
+    !matches!((old, new), (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b))
+}
+
 /// "Fold all" (around the focused item) or "Unfold all", in the tree's present layout.
 fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
     let s = store();
@@ -916,36 +925,41 @@ fn Navigator() -> impl IntoView {
         }
         p
     });
-    let rows = Memo::new(move |_| {
-        let files = s.nav_files.get();
-        let f = s.filter.get().to_lowercase();
-        let obsolete = s.show_obsolete.get();
-        let q = query_ids.get();
-        let set = s.tree_set.get();
-        let filtering = set.is_some() || q.is_some() || !f.trim().is_empty();
-        let matches = |r: &Row| -> bool {
-            if let Some((_, ids)) = &set {
-                return ids.contains(&r.id);
-            }
-            if let Some(q) = &q {
-                return q.contains(&r.id);
-            }
-            f.trim().is_empty()
-                || r.name().to_lowercase().contains(f.trim())
-                || r.title().to_lowercase().contains(f.trim())
-        };
-        let visible = |r: &Row| obsolete || !r.obsolete;
-        let shown = Shown {
-            files,
-            filtering,
-            matches: &matches,
-            visible: &visible,
-        };
-        std::sync::Arc::new(folds.with(|fs| {
-            s.index
-                .with(|idx| nav_rows(idx, &shown, &fs[usize::from(files)]))
-        }))
-    });
+    // Compared by pointer, not row by row: a rebuild is a change, and comparing tens of
+    // thousands of rows costs as much as building them.
+    let rows = Memo::new_with_compare(
+        move |_| {
+            let files = s.nav_files.get();
+            let f = s.filter.get().to_lowercase();
+            let obsolete = s.show_obsolete.get();
+            let q = query_ids.get();
+            let set = s.tree_set.get();
+            let filtering = set.is_some() || q.is_some() || !f.trim().is_empty();
+            let matches = |r: &Row| -> bool {
+                if let Some((_, ids)) = &set {
+                    return ids.contains(&r.id);
+                }
+                if let Some(q) = &q {
+                    return q.contains(&r.id);
+                }
+                f.trim().is_empty()
+                    || r.name().to_lowercase().contains(f.trim())
+                    || r.title().to_lowercase().contains(f.trim())
+            };
+            let visible = |r: &Row| obsolete || !r.obsolete;
+            let shown = Shown {
+                files,
+                filtering,
+                matches: &matches,
+                visible: &visible,
+            };
+            std::sync::Arc::new(folds.with(|fs| {
+                s.index
+                    .with(|idx| nav_rows(idx, &shown, &fs[usize::from(files)]))
+            }))
+        },
+        other_rows,
+    );
     // Shared, not copied: tens of thousands of rows by trace.
     Effect::new(move |_| {
         let order = rows.get();
@@ -1095,18 +1109,23 @@ fn Navigator() -> impl IntoView {
         if !shown && !asked {
             KEPT.with(|k| *k.borrow_mut() = (!path.is_empty()).then(|| path.clone()));
         }
-        folds.update(|fs| {
+        // Only a change of the folds builds the rows again: by trace unfolded, that is
+        // tens of thousands of rows for each step.
+        folds.maybe_update(|fs| {
+            let mut changed = false;
             if switched {
+                changed = *fs != <[Folds; 2]>::default();
                 *fs = Default::default();
             }
             let f = &mut fs[usize::from(files)];
             if !shown {
-                f.reveal(&path);
+                changed |= f.reveal(&path);
             }
             // An open document's file is unfolded in the tree by files.
             if files && let Some(d) = &doc {
-                f.show(d);
+                changed |= f.show(d);
             }
+            changed
         });
         let Some(id) = id else { return p };
         // Once the rows are built anew.
