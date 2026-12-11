@@ -675,7 +675,11 @@ impl Workspace {
                 let snap = self.snapshot();
                 let w = snap.world();
                 let me = ItemRef::local(i);
-                let mut from: Vec<String> = w
+                // Each source with the `tyr` words that run a command in its project (none
+                // for this one, `--project ID ` for an external, where its links are
+                // reviewed: a review here refuses them), its name there, and its name here
+                // (`ID:KEY` for an external's).
+                let mut from: Vec<(String, String, String)> = w
                     .edges(me)
                     .iter()
                     .filter(|e| {
@@ -683,24 +687,52 @@ impl Workspace {
                     })
                     .filter_map(|e| {
                         let m = w.member(e.other.project)?;
-                        Some(crate::graph::key_or_short(m.project, w.item(e.other)))
+                        let name = crate::graph::key_or_short(m.project, w.item(e.other));
+                        Some(match (e.other.project, w.ids[e.other.project]) {
+                            (0, _) | (_, None) => (String::new(), name.clone(), name),
+                            (_, Some(id)) => (
+                                format!("--project {id} "),
+                                name.clone(),
+                                format!("{id}:{name}"),
+                            ),
+                        })
                     })
                     .collect();
-                from.sort();
+                from.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
                 from.dedup();
                 let me = crate::graph::key_or_short(self.project(), it);
                 match from.as_slice() {
                     [] => {}
-                    [one] => out.push(format!(
-                        "warning[suspect-link]: the link from {one} to {me} is suspect now \
-                         (`tyr review {one} --to {me}` once it is checked)"
-                    )),
-                    many => out.push(format!(
-                        "warning[suspect-link]: {} links to {me} are suspect now, from {} \
-                         (`tyr review --list`)",
-                        many.len(),
-                        many.join(", ")
-                    )),
+                    [(there, one, shown)] => {
+                        // Seen from the external, this item is one of its externals': named
+                        // with this project's id, as a key there may name its own item.
+                        let to = match self.project().model.id.as_deref() {
+                            Some(id) if !there.is_empty() => format!("{id}:{me}"),
+                            _ => me.clone(),
+                        };
+                        out.push(format!(
+                            "warning[suspect-link]: the link from {shown} to {me} is suspect now \
+                             (`tyr {there}review {one} --to {to}` once it is checked)"
+                        ))
+                    }
+                    many => {
+                        // This project's first: an empty `there` sorts first.
+                        let mut theres: Vec<&str> =
+                            many.iter().map(|(t, _, _)| t.as_str()).collect();
+                        theres.sort();
+                        theres.dedup();
+                        let lists: Vec<String> = (theres.iter())
+                            .map(|there| format!("`tyr {there}review --list`"))
+                            .collect();
+                        let names: Vec<&str> = many.iter().map(|(_, _, n)| n.as_str()).collect();
+                        out.push(format!(
+                            "warning[suspect-link]: {} links to {me} are suspect now, from {} \
+                             ({})",
+                            many.len(),
+                            names.join(", "),
+                            lists.join(", ")
+                        ))
+                    }
                 }
                 // Opened as another project's external: its links to the item too.
                 for line in self.home_findings(&[(it.id.clone(), me.clone())]) {
@@ -1276,16 +1308,28 @@ impl Workspace {
     }
 
     pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {
+        self.resolve_own_hinted(reference, what, |_, _| "do it there".to_string())
+    }
+
+    /// [`Workspace::resolve_own`], with `there(project, name)` saying what to do instead
+    /// for an item of another project (`do it there`, or the exact command).
+    pub fn resolve_own_hinted(
+        &self,
+        reference: &str,
+        what: &str,
+        there: impl FnOnce(&str, &str) -> String,
+    ) -> Result<usize> {
         match self.resolve(reference) {
             Ok(i) => Ok(i),
             Err(e) if e.kind == crate::ErrorKind::NotFound => match self.resolve_any(reference) {
                 Ok(r) if !r.is_local() => {
                     let s = self.summary_ref(r);
+                    let name = s.key.unwrap_or(s.short_id);
+                    let project = s.project.unwrap_or_default();
                     bail!(
                         NotAllowed,
-                        "cannot {what} {}: it belongs to project '{}'; do it there",
-                        s.key.unwrap_or(s.short_id),
-                        s.project.unwrap_or_default()
+                        "cannot {what} {name}: it belongs to project '{project}'; {}",
+                        there(&project, &name)
                     )
                 }
                 _ => Err(e),

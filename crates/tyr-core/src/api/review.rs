@@ -142,6 +142,8 @@ struct Pending {
 }
 
 pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
+    // First: an item of an external project is reviewed there, whatever this model reviews.
+    let items = items(ws, args)?;
     let reviewed = ws.project().model.reviewed_types();
     if reviewed.is_empty() {
         bail!(NotAllowed, "{OPT_IN}");
@@ -165,7 +167,6 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     if !list {
         ws.require_write("mark links reviewed")?;
     }
-    let items = items(ws, &args.items)?;
     let to = match &args.to {
         Some(t) => Some(ws.resolve_any(t)?),
         None => None,
@@ -289,8 +290,10 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
 }
 
 /// The local items the arguments name, each once, in project order; every item without
-/// arguments. An item of another project is refused: it is reviewed in its own project.
-fn items(ws: &Workspace, args: &[String]) -> Result<Vec<usize>> {
+/// arguments. An item of another project is refused: it is reviewed in its own project,
+/// as the hint's `tyr --project ID review …` does.
+fn items(ws: &Workspace, review: &ReviewArgs) -> Result<Vec<usize>> {
+    let args = &review.items;
     let n = ws.project().items.len();
     if args.is_empty() {
         return Ok((0..n).collect());
@@ -304,10 +307,37 @@ fn items(ws: &Workspace, args: &[String]) -> Result<Vec<usize>> {
                 keep[i] |= scope.contains(&it.file);
             }
         } else {
-            keep[ws.resolve_own(a, "review the links of")?] = true;
+            // `--link` is left out: a link type of this project's model is not the other's.
+            let there = |project: &str, name: &str| {
+                let to = (review.to.as_deref()).map_or(String::new(), |t| {
+                    format!(" --to {}", target_there(ws, t, project))
+                });
+                format!("review it there (`tyr --project {project} review {name}{to}`)")
+            };
+            keep[ws.resolve_own_hinted(a, "review the links of", there)?] = true;
         }
     }
     Ok((0..n).filter(|&i| keep[i]).collect())
+}
+
+/// `--to TARGET` as given here, named as project `there` names it: an item of this project
+/// or of a third one as `PROJECT:KEY` (a key there may name an item of its own), one of
+/// `there` by its key; as given when it names no item.
+fn target_there(ws: &Workspace, target: &str, there: &str) -> String {
+    let Ok(r) = ws.resolve_any(target) else {
+        return target.to_string();
+    };
+    let s = ws.summary_ref(r);
+    let name = s.key.unwrap_or(s.short_id);
+    let project = if r.is_local() {
+        ws.project().model.id.clone()
+    } else {
+        s.project
+    };
+    match project {
+        Some(p) if p != there => format!("{p}:{name}"),
+        _ => name,
+    }
 }
 
 /// A link left out of review: item, link index, target, why.
@@ -645,5 +675,86 @@ mod tests {
             let one = ws.resolve("R-1").unwrap();
             assert!(ws.item(one).links[0].reviewed.is_none(), "{files:?}");
         }
+    }
+
+    /// <tyr-item id="1da5dc2f-84b4-49c9-afa0-4a2715418169" type="unittest">
+    /// A suspect link written in an external project is reviewed there: a write's findings
+    /// in the opened project name it with `tyr --project ID review ITEM --to HOME:TARGET`,
+    /// and reviewing it from here is refused with that exact command, its `--to` named as
+    /// the external names it, also when the external has a key of its own alike.
+    /// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_externals_link_is_reviewed_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, ext) = (tmp.path().join("home"), tmp.path().join("ext"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ext).unwrap();
+        let model = format!("id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n");
+        std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(
+            ext.join("tyr-model.yaml"),
+            "id: ext\nitems:\n  - name: creq\n    fields:\n      - {name: key, type: string, unique: true}\n\
+             links:\n  - name: satisfies\n    from: creq\n    to: home:req\n    review: true\n\
+             externals:\n  - id: home\n    path: ../home\n",
+        )
+        .unwrap();
+        std::fs::write(home.join("a.md"), item(1, "First.", &[])).unwrap();
+        let sat = format!(
+            "<tyr-link type=\"satisfies\" project=\"home\" target=\"{}\"/>\n",
+            id(1)
+        );
+        let e1 = format!(
+            "<tyr-item id=\"{}\" type=\"creq\" key=\"E-1\">\n\nOuter.\n\n{sat}</tyr-item>\n",
+            id(9)
+        );
+        // A key of the external's own that is also one here: the hints name home's.
+        let same = format!(
+            "<tyr-item id=\"{}\" type=\"creq\" key=\"R-1\">\n\nSame key.\n\n</tyr-item>\n",
+            id(8)
+        );
+        std::fs::write(ext.join("e.md"), e1 + &same).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        let marked = run(&mut Workspace::open(&ext, Access::ReadWrite).unwrap(), &all).unwrap();
+        assert_eq!(marked.links.len(), 1, "{marked:?}");
+        std::fs::write(home.join("a.md"), item(1, "Second.", &[])).unwrap();
+
+        let mut ws = Workspace::open(&home, Access::ReadWrite).unwrap();
+        let findings = ws.findings(&[&id(1)], true, false).unwrap();
+        assert!(
+            findings.contains(
+                &"warning[suspect-link]: the link from ext:E-1 to R-1 is suspect now \
+                  (`tyr --project ext review E-1 --to home:R-1` once it is checked)"
+                    .to_string()
+            ),
+            "{findings:?}"
+        );
+        let here = ReviewArgs {
+            items: vec!["E-1".into()],
+            to: Some("R-1".into()),
+            link_type: Some("refines".into()),
+            ..Default::default()
+        };
+        let e = run(&mut ws, &here).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::NotAllowed);
+        assert_eq!(
+            e.message,
+            "cannot review the links of E-1: it belongs to project 'ext'; review it there \
+             (`tyr --project ext review E-1 --to home:R-1`)"
+        );
+        // The command given works there; `--to R-1` alone would name the external's own.
+        let mut there = ReviewArgs {
+            items: vec!["E-1".into()],
+            to: Some("R-1".into()),
+            ..Default::default()
+        };
+        let mut ext_ws = Workspace::open(&ext, Access::ReadWrite).unwrap();
+        assert!(run(&mut ext_ws, &there).unwrap().links.is_empty());
+        there.to = Some("home:R-1".into());
+        let r = run(&mut ext_ws, &there).unwrap();
+        assert_eq!(r.links.len(), 1, "{r:?}");
     }
 }

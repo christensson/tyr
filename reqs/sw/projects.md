@@ -91,7 +91,7 @@ A `require_incoming` rule that names an external item type shall count each such
 
 ### External projects are read-only
 
-Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project. Such a change is made in that project, with `project` (`tyr --project ID`), against its own model (SW-MCP-7).
+Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project; `review` shall add the `tyr --project ID review ITEM` command that reviews its links there, with `--to` when given. A write's findings that name a suspect link written in an external project shall name its source as `ID:KEY` and give its `tyr --project ID review ITEM --to THIS:TARGET` command (several: `tyr --project ID review --list`, beside `tyr review --list` for this project's), since a review here refuses it; the refusal names its `--to` as that project names it, and comes before a refusal for this model reviewing no link type. Such a change is made in that project, with `project` (`tyr --project ID`), against its own model (SW-MCP-7).
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-7</tyr-field>
