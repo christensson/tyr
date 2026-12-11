@@ -1,0 +1,898 @@
+use super::*;
+
+// ---------------------------------------------------------------------------------------------
+// New items
+
+pub struct NewItem<'a> {
+    pub id: String,
+    pub item_type: &'a str,
+    /// Rendered body (from the template), without comment markers.
+    pub body: String,
+    /// Fields written as attributes on the item tag.
+    pub attr_fields: Vec<(String, String)>,
+    /// Fields written as visible `<tyr-field>` lines.
+    pub node_fields: Vec<(String, String)>,
+    /// Links, local and into other projects.
+    pub links: Vec<NewLink>,
+}
+
+/// A link of a new item.
+pub struct NewLink {
+    pub link_type: String,
+    /// The canonical target id.
+    pub target: String,
+    /// The id of the target's project, when it is another one.
+    pub project: Option<String>,
+    /// The target's fingerprint, for a link of a reviewed type.
+    pub reviewed: Option<String>,
+    /// The target's key, written between the tags with `link_text: true` (ADR 0016).
+    pub text: Option<String>,
+}
+
+pub enum Placement {
+    /// Append at the end of the file (created if missing).
+    Append(PathBuf),
+    /// Insert after the item with this id, in `path`.
+    After { path: PathBuf, id: String },
+    /// Insert before the item with this id, in `path`: in a source file, in its comment.
+    Before { path: PathBuf, id: String },
+    /// Insert above the code at `line` (1-based) of the source file `path`.
+    AtLine { path: PathBuf, line: usize },
+}
+
+/// `tag` as a Markdown code span, with a delimiter longer than any backtick run inside it.
+pub fn code_span(tag: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for c in tag.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let d = "`".repeat(longest + 1);
+    if longest == 0 {
+        format!("{d}{tag}{d}")
+    } else {
+        format!("{d} {tag} {d}")
+    }
+}
+
+pub fn link_tag(link_type: &str, target: &str) -> String {
+    link_tag_to(link_type, target, None, None, None)
+}
+
+/// A link tag; `project` is the id of the target's project when it is another one,
+/// `reviewed` the target's fingerprint for a link of a reviewed type, and `text` what goes
+/// between the tags (the target's key, with `link_text: true`).
+pub fn link_tag_to(
+    link_type: &str,
+    target: &str,
+    project: Option<&str>,
+    reviewed: Option<&str>,
+    text: Option<&str>,
+) -> String {
+    let project = match project {
+        Some(p) => format!(" project=\"{}\"", escape_attr(p)),
+        None => String::new(),
+    };
+    let reviewed = match reviewed {
+        Some(r) => format!(" reviewed=\"{}\"", escape_attr(r)),
+        None => String::new(),
+    };
+    let end = match text {
+        Some(t) => format!(">{t}</tyr-link>"),
+        None => "/>".to_string(),
+    };
+    format!(
+        "<tyr-link type=\"{}\" target=\"{}\"{project}{reviewed}{end}",
+        escape_attr(link_type),
+        escape_attr(target)
+    )
+}
+
+/// The lines of a new item, without prefix or line endings. The opening tag is wrapped when
+/// it is longer than `first_avail` (the line width less the prefix the caller adds).
+pub fn item_lines(
+    layout: &Layout,
+    tags: TagStyle,
+    item: &NewItem,
+    first_avail: Option<usize>,
+) -> Vec<String> {
+    let mut attrs = vec![
+        (
+            "id".to_string(),
+            format!("id=\"{}\"", escape_attr(&item.id)),
+        ),
+        (
+            "type".to_string(),
+            format!("type=\"{}\"", escape_attr(item.item_type)),
+        ),
+    ];
+    for (k, v) in &item.attr_fields {
+        attrs.push((k.clone(), format!("{k}=\"{}\"", escape_attr(v))));
+    }
+    let open = wrap_open_tag("<tyr-item", &attrs, ">", first_avail);
+
+    let md = layout.markdown;
+    let mut nodes: Vec<String> = item
+        .node_fields
+        .iter()
+        .map(|(k, v)| format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(k)))
+        .collect();
+    // Local links first, then links into other projects.
+    let (local, external): (Vec<&NewLink>, Vec<&NewLink>) =
+        item.links.iter().partition(|l| l.project.is_none());
+    nodes.extend(local.into_iter().chain(external).map(|l| {
+        link_tag_to(
+            &l.link_type,
+            &l.target,
+            l.project.as_deref(),
+            l.reviewed.as_deref(),
+            l.text.as_deref(),
+        )
+    }));
+    nodes.push("</tyr-item>".into());
+    let body = item.body.trim_end().lines().map(str::to_string);
+    if md && tags == TagStyle::Fenced {
+        // The open tag in one tag block above the text, the other tags in one below it.
+        let mut lines = tag_block(&open);
+        lines.push(String::new());
+        lines.extend(body);
+        lines.push(String::new());
+        lines.extend(tag_block(&nodes));
+        return lines;
+    }
+    let mut lines = open;
+    if md {
+        // CommonMark only renders Markdown inside an HTML block after a blank line.
+        lines.push(String::new());
+    }
+    lines.extend(body);
+    if md && lines.last().is_some_and(|l| !l.is_empty()) {
+        lines.push(String::new());
+    }
+    lines.extend(nodes);
+    lines
+}
+
+/// `tags` as one Markdown tag block: a fence with the info string `xml tyr`, one tag per
+/// line. The fence is longer than any backtick run in the tags.
+pub fn tag_block(tags: &[String]) -> Vec<String> {
+    let n = fence_len(tags.iter().map(String::as_str));
+    let mut lines = vec![crate::formats::tag_block_fence(n)];
+    lines.extend(tags.iter().cloned());
+    lines.push("`".repeat(n));
+    lines
+}
+
+/// Backticks for a fence around `lines`: three, or one more than their longest run.
+fn fence_len<'a>(lines: impl Iterator<Item = &'a str>) -> usize {
+    let mut longest = 0;
+    for l in lines {
+        let mut run = 0;
+        for c in l.chars() {
+            run = if c == '`' { run + 1 } else { 0 };
+            longest = longest.max(run);
+        }
+    }
+    (longest + 1).max(3)
+}
+
+fn join_lines(lines: &[String], prefix: &str, nl: &str) -> String {
+    let mut s = String::new();
+    for l in lines {
+        if l.is_empty() {
+            s.push_str(prefix.trim_end());
+        } else {
+            s.push_str(prefix);
+            s.push_str(l);
+        }
+        s.push_str(nl);
+    }
+    s
+}
+
+/// What starts each line of a comment in `style` (or of document text without one), indented
+/// by `indent`.
+pub(crate) fn line_prefix(indent: &str, style: Option<&CommentStyle>) -> String {
+    match style {
+        None | Some(CommentStyle::Block { star: false, .. }) => indent.to_string(),
+        Some(CommentStyle::Line { marker }) => format!("{indent}{marker} "),
+        Some(CommentStyle::Block { star: true, .. }) => format!("{indent} * "),
+    }
+}
+
+/// The room for a new item's first line: `width` less the line prefix tyr writes before it.
+pub(super) fn avail(
+    width: Option<usize>,
+    indent: &str,
+    style: Option<&CommentStyle>,
+) -> Option<usize> {
+    width.map(|w| w.saturating_sub(line_prefix(indent, style).chars().count()))
+}
+
+/// The lines of an opening tag: one line when it fits in `first_avail` (or when that is
+/// `None`), else the name with `id` and `type` on the first line and every other attribute
+/// on a line of its own, indented two spaces, the last one followed by `end` (`>` or `/>`).
+/// `attrs` are (name, as written) in written order. Lines carry no prefix.
+pub(crate) fn wrap_open_tag(
+    name: &str,
+    attrs: &[(String, String)],
+    end: &str,
+    first_avail: Option<usize>,
+) -> Vec<String> {
+    let first_line = |n: &str| n == "id" || n == "type";
+    let joined = |keep: &dyn Fn(&str) -> bool| -> String {
+        attrs
+            .iter()
+            .filter(|(n, _)| keep(n))
+            .map(|(_, w)| format!(" {w}"))
+            .collect()
+    };
+    let one = format!("{name}{}{end}", joined(&|_| true));
+    let rest: Vec<&str> = attrs
+        .iter()
+        .filter(|(n, _)| !first_line(n))
+        .map(|(_, w)| w.as_str())
+        .collect();
+    match first_avail {
+        Some(w) if one.chars().count() > w && !rest.is_empty() => {
+            let mut lines = vec![format!("{name}{}", joined(&first_line))];
+            for (i, w) in rest.iter().enumerate() {
+                let last = if i + 1 == rest.len() { end } else { "" };
+                lines.push(format!("  {w}{last}"));
+            }
+            lines
+        }
+        _ => vec![one],
+    }
+}
+
+/// `lines` as a new comment (or as document text without a style), indented by `indent`.
+/// Returns the text and the number of lines before the first of `lines`.
+pub fn comment_block(
+    lines: &[String],
+    indent: &str,
+    style: Option<&CommentStyle>,
+    nl: &str,
+) -> (String, usize) {
+    let cont = line_prefix(indent, style);
+    match style {
+        None | Some(CommentStyle::Line { .. }) => (join_lines(lines, &cont, nl), 0),
+        Some(CommentStyle::Block { open, close, star }) => {
+            let end = if *star {
+                format!("{indent} {close}")
+            } else {
+                format!("{indent}{close}")
+            };
+            (
+                format!(
+                    "{indent}{open}{nl}{}{end}{nl}",
+                    join_lines(lines, &cont, nl)
+                ),
+                1,
+            )
+        }
+    }
+}
+
+/// A new item as text in a file type, as `tyr create` prints it without a file: in the
+/// model's comment style, or the format's primary one.
+pub fn render_item(ft: &FileType, item: &NewItem) -> String {
+    let layout = ft.layout();
+    let style = ft.comment.clone().or(layout.comment.clone());
+    comment_block(
+        &item_lines(
+            &layout,
+            ft.tags,
+            item,
+            avail(ft.line_width, "", style.as_ref()),
+        ),
+        "",
+        style.as_ref(),
+        "\n",
+    )
+    .0
+}
+
+/// Insert a new item. Returns (path, 1-based line of the new item's open tag).
+pub fn insert_item(
+    model: &Model,
+    placement: &Placement,
+    item: &NewItem,
+) -> Result<(PathBuf, usize)> {
+    match placement {
+        Placement::Append(path) => {
+            let existing = if path.exists() {
+                Some(
+                    read_text(path)
+                        .with_context(|| format!("cannot read {}", path.display()))?
+                        .ok_or_else(|| {
+                            err!(InvalidInput, "{} is not valid UTF-8", path.display())
+                        })?,
+                )
+            } else {
+                None
+            };
+            let text = existing.unwrap_or_default();
+            let ft = model.file_type_for(path).ok_or_else(|| {
+                err!(
+                    NotAllowed,
+                    "{} is not a file type the model knows",
+                    path.display()
+                )
+            })?;
+            let nl = line_ending(&text);
+            // The style of the file's last item, when the model does not set one.
+            let mut problems = 0;
+            let style = if text.is_empty() {
+                ft.comment.clone().or(ft.layout().comment)
+            } else {
+                let doc = Doc::from_text(model, path, text.clone())?;
+                problems = parse_problems(&doc);
+                let last = doc.parsed.raw.last().map(|it| it.open.start);
+                doc.new_style(last)
+            };
+            let mut out = text.clone();
+            if !out.is_empty() {
+                if !out.ends_with('\n') {
+                    out.push_str(nl);
+                }
+                if !out.ends_with(&format!("{nl}{nl}")) && out.trim() != "" {
+                    out.push_str(nl);
+                }
+            }
+            let (block, _) = comment_block(
+                &item_lines(
+                    &ft.layout(),
+                    ft.tags,
+                    item,
+                    avail(ft.line_width, "", style.as_ref()),
+                ),
+                "",
+                style.as_ref(),
+                nl,
+            );
+            out.push_str(&block);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            // Verify the result parses back to the new item before writing.
+            let check = Doc::from_text(model, path, out.clone())?;
+            let line = open_line(&out, written(model, &check, item, problems)?);
+            let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
+                .ok_or_else(|| unpaired(path))?;
+            write_checked(model, path, &out, check)?;
+            Ok((path.clone(), line))
+        }
+        Placement::Before { path, id } => insert_before(model, path, id, item),
+        Placement::AtLine { path, line } => insert_at_line(model, path, *line, item),
+        Placement::After { path, id } => {
+            let doc = Doc::load(model, path)?;
+            let anchor = doc.item(id)?;
+            let close = anchor.close.clone().ok_or_else(|| {
+                err!(
+                    NotAllowed,
+                    "item {} is not terminated",
+                    crate::scan::short_id(id)
+                )
+            })?;
+            let le = doc.item_end(&close);
+            let nl = doc.nl;
+            let anchor_style = doc.style_at(anchor.open.start);
+            // A block comment that stays open after the anchor is continued with the prefix
+            // of the anchor's close tag line; otherwise the new item gets a comment of its own.
+            let continues = match &anchor_style {
+                Some(CommentStyle::Block { close: c, .. }) => doc.text[close.end..]
+                    .find(c.as_str())
+                    .is_some_and(|p| close.end + p > le),
+                _ => false,
+            };
+            let open_prefix = doc.prefix_at(anchor.open.start);
+            let (prefix, style) = if doc.styles.is_empty() {
+                (open_prefix, None)
+            } else if continues {
+                (doc.prefix_at(close.start), None)
+            } else {
+                let indent: String = open_prefix
+                    .chars()
+                    .take_while(|c| c.is_whitespace())
+                    .collect();
+                (indent, doc.new_style(Some(anchor.open.start)))
+            };
+            // A blank line separates the anchor from the new item: a comment line when both
+            // are line comments, so that the comment stays one block.
+            let blank_prefix = match &style {
+                Some(CommentStyle::Line { marker }) => format!("{prefix}{marker}"),
+                Some(CommentStyle::Block { .. }) => prefix.clone(),
+                None => prefix.clone(),
+            };
+            let blank = join_lines(&[String::new()], &blank_prefix, nl);
+            let (at, lead) = if le < doc.text.len() {
+                (le + 1, blank)
+            } else {
+                // The anchor ends the file without a final newline.
+                (le, format!("{nl}{blank}"))
+            };
+            let lines = item_lines(
+                &doc.layout,
+                doc.tags,
+                item,
+                avail(doc.line_width, &prefix, style.as_ref()),
+            );
+            let (body, _) = comment_block(&lines, &prefix, style.as_ref(), nl);
+            let mut out = doc.text.clone();
+            out.insert_str(at, &format!("{lead}{body}"));
+            let check = Doc::from_text(model, path, out.clone())?;
+            let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+            doc.save_checked(&out, model, check)?;
+            Ok((path.clone(), line))
+        }
+    }
+}
+
+/// Insert `item` before the item `id` of `path`: in Markdown separated by a blank line;
+/// in a source file directly above `id`'s open tag, in its comment, a blank comment line
+/// between them. When the tag shares the comment's opening line (`/** <tyr-item`), the new
+/// item is a comment of its own before that one; after code on its line it is refused.
+fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result<(PathBuf, usize)> {
+    let doc = Doc::load(model, path)?;
+    let anchor = doc.item(id)?;
+    let mut out = doc.text.clone();
+    if doc.layout.markdown {
+        let at = doc.item_span(anchor).start;
+        let lines = item_lines(&doc.layout, doc.tags, item, doc.line_width);
+        let (body, _) = comment_block(&lines, "", None, doc.nl);
+        out.insert_str(at, &format!("{body}{}", doc.nl));
+    } else {
+        let open = anchor.open.start;
+        let ls = doc.text[..open]
+            .rfind('\n')
+            .map_or(doc.text.starts_with('\u{feff}') as usize * 3, |p| p + 1);
+        let raw = doc.prefix(ls, open);
+        let indent: String = raw.chars().take_while(|c| c.is_whitespace()).collect();
+        let p = raw.trim();
+        let opener = doc.styles.iter().find(|s| match s {
+            CommentStyle::Block { open, .. } => p == open,
+            CommentStyle::Line { .. } => false,
+        });
+        let in_comment = p.is_empty()
+            || p == "*"
+            || doc
+                .styles
+                .iter()
+                .any(|s| matches!(s, CommentStyle::Line { marker } if marker == p));
+        let body = if let Some(style) = opener {
+            // The tag opens its comment: the new item gets a comment of its own.
+            let lines = item_lines(
+                &doc.layout,
+                doc.tags,
+                item,
+                avail(doc.line_width, &indent, Some(style)),
+            );
+            comment_block(&lines, &indent, Some(style), doc.nl).0
+        } else if in_comment {
+            let prefix = doc.lines().continuation_prefix(open);
+            let mut lines = item_lines(
+                &doc.layout,
+                doc.tags,
+                item,
+                avail(doc.line_width, &prefix, None),
+            );
+            lines.push(String::new());
+            join_lines(&lines, &prefix, doc.nl)
+        } else {
+            let name = doc
+                .parsed
+                .items
+                .iter()
+                .find(|i| i.id == canonical_id(id))
+                .map_or_else(
+                    || crate::scan::short_id(id).to_string(),
+                    |i| crate::graph::key_in(model, i).unwrap_or_else(|| i.short_id().to_string()),
+                );
+            let what = if doc.styles.iter().any(|s| p.starts_with(s.name())) {
+                "text"
+            } else {
+                "code"
+            };
+            bail!(
+                InvalidInput,
+                "item {name}'s tag follows {what} on its line, so nothing goes before it in its comment; put the new item `after` it, or above code at a `line`"
+            );
+        };
+        out.insert_str(ls, &body);
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+    doc.save_checked(&out, model, check)?;
+    Ok((path.to_path_buf(), line))
+}
+
+/// The start of every line of `text` (a final newline starts no line).
+fn line_starts(text: &str) -> Vec<usize> {
+    // The first line starts after a byte-order mark, which stays first.
+    let mut v = vec![if text.starts_with('\u{feff}') { 3 } else { 0 }];
+    v.extend(
+        text.match_indices('\n')
+            .map(|(p, _)| p + 1)
+            .filter(|&p| p < text.len()),
+    );
+    if text.is_empty() {
+        v.clear();
+    }
+    v
+}
+
+/// The line of `text` starting at `ls`, without its line ending.
+fn line_at(text: &str, ls: usize) -> &str {
+    let le = text[ls..].find('\n').map_or(text.len(), |p| ls + p);
+    text[ls..le].trim_end_matches('\r')
+}
+
+/// Does the line at `ls` start (after its indentation) in one of `comments`?
+fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> bool {
+    let line = line_at(text, ls);
+    let first = ls + (line.len() - line.trim_start().len());
+    comments.iter().any(|r| r.contains(&first))
+}
+
+/// Is `line` an attribute or a decorator that belongs to the code below it: `#[…]` (Rust),
+/// `@name` (Python, Java, TypeScript), `[Name]` (C#)?
+fn attribute_line(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("#[")
+        || t.starts_with("#![")
+        || (t.starts_with('@') && t.len() > 1)
+        || (t.starts_with('[') && t.ends_with(']'))
+}
+
+/// Insert `item` above the code at `line` (1-based) of the source file `path`, and above
+/// the attributes and decorators directly over it. When an item's comment ends directly
+/// above, the new item joins that comment at its end (as `after` that item); otherwise it
+/// gets a comment of its own, indented as the code. Refused: Markdown, a line past the end,
+/// a blank line and a line in a comment.
+fn insert_at_line(
+    model: &Model,
+    path: &Path,
+    line: usize,
+    item: &NewItem,
+) -> Result<(PathBuf, usize)> {
+    let doc = Doc::load(model, path)?;
+    let rel = model.rel_path(path);
+    if doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "`line` places an item above code in a source file; in a Markdown file put it `before` or `after` an item"
+        );
+    }
+    let starts = line_starts(&doc.text);
+    if line == 0 || line > starts.len() {
+        bail!(
+            InvalidInput,
+            "line {line} is past the end of {rel}, which has {} lines",
+            starts.len()
+        );
+    }
+    let (comments, strings) = doc.comments();
+    let ls = starts[line - 1];
+    if line_at(&doc.text, ls).trim().is_empty() {
+        bail!(
+            InvalidInput,
+            "line {line} of {rel} is blank: give the line of the code the item is about"
+        );
+    }
+    if comment_line(&doc.text, &comments, ls) {
+        bail!(
+            InvalidInput,
+            "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `before` or `after` an item of that comment"
+        );
+    }
+    if comment_line(&doc.text, &strings, ls) || strings.iter().any(|r| r.start < ls && ls < r.end) {
+        bail!(
+            InvalidInput,
+            "line {line} of {rel} is inside a string: give the line of the code the item is about"
+        );
+    }
+    // Above the attributes and decorators directly over the line, those of several lines
+    // (`@pytest.mark.parametrize(` … `)`) too.
+    let code = |j: usize| {
+        let l = line_at(&doc.text, starts[j]);
+        !l.trim().is_empty() && !comment_line(&doc.text, &comments, starts[j])
+    };
+    let mut k = line - 1;
+    while k > 0 && code(k - 1) {
+        let above = line_at(&doc.text, starts[k - 1]);
+        if attribute_line(above) {
+            k -= 1;
+        } else if above.trim_start().starts_with(')') {
+            // The end of an attribute's arguments: its first line, within a few lines.
+            match (k.saturating_sub(30)..k - 1)
+                .rev()
+                .take_while(|&j| code(j))
+                .find(|&j| attribute_line(line_at(&doc.text, starts[j])))
+            {
+                Some(j) => k = j,
+                None => break,
+            }
+        } else {
+            break;
+        }
+    }
+    let at = starts[k];
+    // An item whose comment ends directly above: the new item joins it.
+    let above = doc
+        .parsed
+        .raw
+        .iter()
+        .filter_map(|it| it.close.as_ref().map(|c| (it, c.end)))
+        .filter(|(_, end)| *end <= at)
+        .max_by_key(|(_, end)| *end)
+        // Not one in a comment after code on its line.
+        .filter(|(it, _)| {
+            let ls = doc.text[..it.open.start].rfind('\n').map_or(0, |p| p + 1);
+            comment_line(&doc.text, &comments, ls)
+        });
+    if let Some((it, end)) = above {
+        let between = &doc.text[end..at];
+        let mut rows = between.split('\n');
+        let rest = rows.next().unwrap_or_default().trim();
+        let closer = |t: &str| {
+            t.is_empty()
+                || doc
+                    .styles
+                    .iter()
+                    .any(|s| matches!(s, CommentStyle::Block { close, .. } if close == t))
+        };
+        let middle: Vec<&str> = rows.collect();
+        let next_to = match middle.split_last() {
+            // `between` ends at the start of line `at`: its last piece is empty.
+            Some((_, mid)) => {
+                mid.len() <= 1 && mid.iter().all(|m| !m.trim().is_empty() && closer(m.trim()))
+            }
+            None => false,
+        };
+        if closer(rest)
+            && next_to
+            && let Some(id) = it.attr("id")
+        {
+            return insert_item(
+                model,
+                &Placement::After {
+                    path: path.to_path_buf(),
+                    id: id.to_string(),
+                },
+                item,
+            );
+        }
+    }
+    if let Some(out) = join_doc_comment(&doc, &comments, &starts, k, item) {
+        let check = Doc::from_text(model, path, out.clone())?;
+        let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+        doc.save_checked(&out, model, check)?;
+        return Ok((path.to_path_buf(), line));
+    }
+    let indent: String = line_at(&doc.text, at)
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let near = doc
+        .parsed
+        .raw
+        .iter()
+        .rev()
+        .find(|it| it.open.start < at)
+        .or(doc.parsed.raw.first())
+        .map(|it| it.open.start);
+    let style = doc.new_style(near);
+    let lines = item_lines(
+        &doc.layout,
+        doc.tags,
+        item,
+        avail(doc.line_width, &indent, style.as_ref()),
+    );
+    let (body, _) = comment_block(&lines, &indent, style.as_ref(), doc.nl);
+    let mut out = doc.text.clone();
+    out.insert_str(at, &body);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+    doc.save_checked(&out, model, check)?;
+    Ok((path.to_path_buf(), line))
+}
+
+/// The text with `item` joined to the end of the documentation comment holding no item
+/// that ends directly above line `k` (0-based) of `starts`: in its style, after a blank
+/// comment line, so that the code's description keeps its summary and the item is a
+/// paragraph of its own. A format without documentation comments (`#`) counts every
+/// comment as one. `None` when no such comment is there.
+fn join_doc_comment(
+    doc: &Doc,
+    comments: &[Range<usize>],
+    starts: &[usize],
+    k: usize,
+    item: &NewItem,
+) -> Option<String> {
+    let text = &doc.text;
+    if k == 0 || !comment_line(text, comments, starts[k - 1]) {
+        return None;
+    }
+    let first = |ls: usize| {
+        let l = line_at(text, ls);
+        ls + (l.len() - l.trim_start().len())
+    };
+    let r = comments
+        .iter()
+        .find(|r| r.contains(&first(starts[k - 1])))?;
+    // The comment's style: the longest marker or opener it starts with.
+    let style = doc
+        .styles
+        .iter()
+        .filter(|s| text[r.start..].starts_with(s.name()))
+        .max_by_key(|s| s.name().len())?
+        .clone();
+    let any_doc = doc.styles.iter().any(CommentStyle::is_doc);
+    // Not a comment about something else: inner docs (`//!`, `/*!`, the module's).
+    if (any_doc && !style.is_doc()) || style.name().ends_with('!') {
+        return None;
+    }
+    // The whole comment: a run of line comments, or the block.
+    let mut top = k - 1;
+    if matches!(style, CommentStyle::Line { .. }) {
+        while top > 0 && comment_line(text, comments, starts[top - 1]) {
+            top -= 1;
+        }
+    }
+    let begin = starts[top].min(r.start);
+    // Nor a shebang or an encoding line.
+    if (top..k).any(|j| {
+        let l = line_at(text, starts[j]).trim_start();
+        l.starts_with("#!") || (l.starts_with('#') && l.contains("coding"))
+    }) {
+        return None;
+    }
+    if doc
+        .parsed
+        .raw
+        .iter()
+        .any(|it| begin <= it.open.start && it.open.start < starts[k])
+    {
+        return None;
+    }
+    let bl = text[..begin].rfind('\n').map_or(0, |p| p + 1);
+    let indent: String = line_at(text, bl)
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let prefix = line_prefix(&indent, Some(&style));
+    let mut lines = vec![String::new()];
+    lines.extend(item_lines(
+        &doc.layout,
+        doc.tags,
+        item,
+        avail(doc.line_width, &prefix, None),
+    ));
+    let body = join_lines(&lines, &prefix, doc.nl);
+    let mut out = text.clone();
+    match &style {
+        CommentStyle::Line { .. } => out.insert_str(starts[k], &body),
+        CommentStyle::Block { close, star, .. } => {
+            let c = r.end.checked_sub(close.len())?;
+            let cls = text[..c].rfind('\n').map_or(0, |p| p + 1);
+            if text[cls..c].trim().is_empty() {
+                out.insert_str(cls, &body);
+            } else {
+                // The closer ends a line of text: it goes on a line of its own.
+                let end = text[..c].trim_end().len();
+                let tail = if *star {
+                    format!("{indent} ")
+                } else {
+                    indent.clone()
+                };
+                out.replace_range(end..c, &format!("{}{body}{tail}", doc.nl));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The code on line `t` as `code_below` names it: cut before its arguments, body, type or
+/// value (at `(`, `{`, `:` but not `::`, `=`, `;`); a macro call in capitals keeps its
+/// arguments (`TEST_F(Suite, Name)`).
+fn name_of_code(t: &str) -> &str {
+    let b = t.as_bytes();
+    let at = (0..b.len()).find(|&i| match b[i] {
+        b'(' | b'{' | b'=' | b';' => true,
+        b':' => b.get(i + 1) != Some(&b':') && (i == 0 || b[i - 1] != b':'),
+        _ => false,
+    });
+    let Some(p) = at else { return t };
+    let name = t[..p].trim_end();
+    let macro_call = b[p] == b'('
+        && !name.is_empty()
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_');
+    match (macro_call, t[p..].find(')')) {
+        (true, Some(q)) => &t[..p + q + 1],
+        _ if name.is_empty() => t,
+        _ => name,
+    }
+}
+
+/// The code a source file's item `id` is about: the first line of code below its comment
+/// (and the items' comments and the attributes that follow it), cut before its arguments
+/// or body (`fn show_and_trace`); `None` in Markdown, or when a blank line or the file's
+/// end comes first.
+pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>> {
+    // Known without reading the file again: Markdown has no code.
+    if model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
+        return Ok(None);
+    }
+    let doc = Doc::load(model, path)?;
+    let it = doc.item(id)?;
+    let Some(close) = &it.close else {
+        return Ok(None);
+    };
+    let (comments, _) = doc.comments();
+    let end = comments
+        .iter()
+        .find(|r| r.contains(&close.start))
+        .map_or(close.end, |r| r.end.max(close.end));
+    let mut ls = doc.line_end(end) + 1;
+    while ls < doc.text.len() {
+        let line = line_at(&doc.text, ls);
+        if line.trim().is_empty() {
+            return Ok(None);
+        }
+        if !comment_line(&doc.text, &comments, ls) && !attribute_line(line) {
+            let t = line.trim().trim_start_matches('\u{feff}');
+            let cut = name_of_code(t);
+            let mut name: String = cut.chars().take(60).collect();
+            if cut.chars().count() > 60 {
+                name.push('…');
+            }
+            return Ok(Some(name));
+        }
+        ls = doc.line_end(ls) + 1;
+    }
+    Ok(None)
+}
+
+/// The 1-based line of an item's open tag.
+/// The new item as `check` (the file with it written) reads it: whole, with every link, and
+/// with no more parse problems in the file than the `before` it had. A tag in the given
+/// text, outside `code`, would end or start an item there.
+fn written<'a>(
+    model: &Model,
+    check: &'a Doc,
+    item: &NewItem,
+    before: usize,
+) -> Result<&'a RawItem> {
+    let Ok(it) = check.item(&item.id) else {
+        let rel = model.rel_path(&check.path);
+        bail!(
+            NotAllowed,
+            "the new item would be read as part of another: {rel} has an item without \
+             </tyr-item> (`tyr check {rel}` shows where); close it first"
+        );
+    };
+    if it.links.len() > item.links.len() {
+        bail!(
+            InvalidInput,
+            "the item's text holds a <tyr-link> tag; give links with `link` (`--link` on the \
+             command line), or write the tag as code, between backticks"
+        );
+    }
+    if parse_problems(check) > before || it.links.len() != item.links.len() {
+        bail!(
+            InvalidInput,
+            "the item's text holds a tyr tag (such as `</tyr-item>`), which would end or start \
+             an item there; write it as code, between backticks"
+        );
+    }
+    Ok(it)
+}
+
+fn open_line(text: &str, it: &RawItem) -> usize {
+    text[..it.open.start].matches('\n').count() + 1
+}
