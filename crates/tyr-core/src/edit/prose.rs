@@ -1,0 +1,226 @@
+use super::*;
+
+/// Where prose goes in a document: [`edit_prose`].
+#[derive(Debug, Clone)]
+pub enum ProseEdit {
+    /// Replace text outside every item; it must occur once there, or else the first place
+    /// it stands on or after `line` (1-based) is replaced.
+    Replace {
+        old: String,
+        new: String,
+        line: Option<usize>,
+    },
+    /// Insert a paragraph (or heading) before the item with this id.
+    Before { id: String, text: String },
+    /// Insert a paragraph after the item with this id.
+    After { id: String, text: String },
+    /// Add a paragraph at the end of the file, which is created if missing.
+    Append { text: String },
+    /// Insert a paragraph before a heading, or after its whole section (the heading's text,
+    /// or its line with `#`s).
+    AtHeading {
+        heading: String,
+        after: bool,
+        text: String,
+    },
+}
+
+/// Change the prose of the document `path`: the text outside its items (headings,
+/// introductions, sections). The items are left as they are: the file is parsed again and
+/// the edit refused if any item would change. Returns `false` for a replacement by the same
+/// text.
+pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> {
+    let text_of = |t: &str| -> Result<()> {
+        if has_structure_tags(t) {
+            bail!(
+                InvalidInput,
+                "prose may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>; create items with `create`"
+            );
+        }
+        Ok(())
+    };
+    let mut out;
+    let doc = if path.exists() {
+        Some(Doc::load(model, path)?)
+    } else {
+        None
+    };
+    match (edit, &doc) {
+        (ProseEdit::Append { text }, None) => {
+            text_of(text)?;
+            if model.file_type_for(path).is_none() {
+                bail!(
+                    NotAllowed,
+                    "{} is not a file type the model knows",
+                    path.display()
+                );
+            }
+            out = format!("{}\n", text.trim_end());
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            write_atomic(path, &out)?;
+            return Ok(true);
+        }
+        (_, None) => bail!(NotFound, "{} does not exist", path.display()),
+        (_, Some(_)) => {}
+    }
+    let doc = doc.expect("exists");
+    if !doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "prose is edited in Markdown files; {} is code",
+            path.display()
+        );
+    }
+    let nl = doc.nl;
+    let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
+    out = doc.text.clone();
+    match edit {
+        ProseEdit::Replace { old, new, line } => {
+            text_of(old)?;
+            text_of(new)?;
+            if old.is_empty() {
+                bail!(InvalidInput, "the text to replace is empty");
+            }
+            if old == new {
+                return Ok(false);
+            }
+            let old = old.replace("\r\n", "\n").replace('\n', nl);
+            let hits: Vec<Range<usize>> = doc
+                .text
+                .match_indices(old.as_str())
+                .map(|(at, m)| at..at + m.len())
+                .filter(|r| !items.iter().any(|i| i.start < r.end && r.start < i.end))
+                .filter(|r| line.is_none_or(|l| doc.text[..r.start].matches('\n').count() + 1 >= l))
+                .take(if line.is_some() { 1 } else { usize::MAX })
+                .collect();
+            match hits.len() {
+                0 if line.is_some() => bail!(
+                    NotFound,
+                    "the text to replace is not in the prose of {} from line {} on",
+                    path.display(),
+                    line.unwrap_or(0)
+                ),
+                0 => bail!(
+                    NotFound,
+                    "the text to replace is not in the prose of {} (item text is changed with `set`)",
+                    path.display()
+                ),
+                1 => {
+                    let new = new.replace("\r\n", "\n").replace('\n', nl);
+                    out.replace_range(hits[0].clone(), &new);
+                    // Removing prose between blocks leaves its blank lines: one stays.
+                    out = squeeze_blank_lines(&out, hits[0].start, hits[0].start + new.len(), nl);
+                }
+                n => bail!(
+                    Ambiguous,
+                    "the text to replace occurs {n} times outside items; give more of the text around it, or the line it starts on (`line`)"
+                ),
+            }
+        }
+        ProseEdit::Before { id, text } => {
+            text_of(text)?;
+            let at = doc.item_span(doc.item(id)?).start;
+            out.insert_str(
+                at,
+                &format!("{}{nl}{nl}", text.trim_end().replace('\n', nl)),
+            );
+        }
+        ProseEdit::After { id, text } => {
+            text_of(text)?;
+            let end = doc.item_span(doc.item(id)?).end;
+            let lead = if doc.text[..end].ends_with('\n') {
+                ""
+            } else {
+                nl
+            };
+            out.insert_str(
+                end,
+                &format!("{lead}{nl}{}{nl}", text.trim_end().replace('\n', nl)),
+            );
+        }
+        ProseEdit::AtHeading {
+            heading,
+            after,
+            text,
+        } => {
+            text_of(text)?;
+            let s = section_span(model, &doc, heading)?;
+            let at = if *after { s.end } else { s.start };
+            let (lead, trail) = block_around(&doc.text, at, nl);
+            out.insert_str(
+                at,
+                &format!("{lead}{}{trail}", text.trim_end().replace('\n', nl)),
+            );
+        }
+        ProseEdit::Append { text } => {
+            text_of(text)?;
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str(nl);
+            }
+            if !out.trim().is_empty() && !out.ends_with(&format!("{nl}{nl}")) {
+                out.push_str(nl);
+            }
+            out.push_str(&text.trim_end().replace('\n', nl));
+            out.push_str(nl);
+        }
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    if !same_items(&check.parsed, &doc.parsed) {
+        bail!(
+            InvalidInput,
+            "that edit would change an item; give text outside the items"
+        );
+    }
+    doc.save_checked(&out, model, check)?;
+    Ok(true)
+}
+
+/// What goes before and after a block inserted at `at` (a line's start, or the end) so
+/// that a blank line stands around it, and no more than one.
+pub(super) fn block_around(text: &str, at: usize, nl: &str) -> (String, String) {
+    let lead = if at == 0 || text[..at].ends_with(&format!("{nl}{nl}")) {
+        String::new()
+    } else if text[..at].ends_with('\n') {
+        nl.to_string()
+    } else {
+        format!("{nl}{nl}")
+    };
+    let rest = &text[at..];
+    // At the end, or before a blank line: one line end.
+    let trail = if rest.trim().is_empty() || rest.starts_with(nl) {
+        nl.to_string()
+    } else {
+        format!("{nl}{nl}")
+    };
+    (lead, trail)
+}
+
+/// `text` with the blank lines around `from..to` (an edited range) cut to one: the run of
+/// line ends and blank lines that touches the range becomes a single blank line.
+fn squeeze_blank_lines(text: &str, from: usize, to: usize, nl: &str) -> String {
+    let blank = |c: char| c == '\n' || c == '\r' || c == ' ' || c == '\t';
+    let mut start = from;
+    while start > 0 && text[..start].ends_with(blank) {
+        start -= 1;
+    }
+    let mut end = to;
+    while end < text.len() && text[end..].starts_with(blank) {
+        end += 1;
+    }
+    // Keep the edited text itself; only a run of whitespace that is all line ends counts.
+    let run = &text[start..end];
+    if !run.chars().all(blank) || run.matches('\n').count() <= 2 {
+        return text.to_string();
+    }
+    // Spaces at the start of the next line belong to it (indentation).
+    let lead = text[start..end].rfind('\n').map_or(end, |p| start + p + 1);
+    let sep = if start == 0 {
+        String::new()
+    } else {
+        format!("{nl}{nl}")
+    };
+    format!("{}{sep}{}", &text[..start], &text[lead..])
+}
