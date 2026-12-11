@@ -1,0 +1,237 @@
+use super::*;
+
+impl Text for ImpactResult {
+    fn text(&self, s: &Styles) -> String {
+        let head = if self.head == "working tree" {
+            "the working tree".to_string()
+        } else {
+            self.head.clone()
+        };
+        // The default base in the words of the help, not git's.
+        let base = if self.base == "HEAD" {
+            "the last commit".to_string()
+        } else {
+            self.base.clone()
+        };
+        let mut out = String::new();
+        if !self.scope.is_empty() {
+            out.push_str(&format!("{} {}\n", s.bold("Scope:"), self.scope.join(", ")));
+        }
+        if self.changed.is_empty() {
+            out.push_str(&format!("No item changed from {base} to {head}.\n"));
+            for n in &self.notes {
+                out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
+            }
+            return out;
+        }
+        out.push_str(&format!(
+            "{}\n",
+            s.bold(&format!("Changed from {base} to {head}"))
+        ));
+        for c in &self.changed {
+            out.push_str(&changed_line(c, s));
+        }
+        out.push_str(&format!("{}\n", s.bold("Affected downstream (links away)")));
+        if self.affected.is_empty() {
+            out.push_str(&format!("  {}\n", s.dim("(none)")));
+        }
+        for a in &self.affected {
+            out.push_str(&format!(
+                "  {}  {}  {}\n",
+                a.distance,
+                a.item.one_line(s),
+                s.dim(&format!("{} {}", s.link(&a.link), a.via))
+            ));
+        }
+        for n in &self.notes {
+            out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
+        }
+        out
+    }
+}
+
+/// `  added     ITEM  file:line`, for `impact` and the project log (`reviewed` for an item
+/// whose links' review fingerprints alone changed).
+fn changed_line(c: &ChangedItem, s: &Styles) -> String {
+    let what = match c.change {
+        Change::Added => s.ok("added   "),
+        Change::Modified => s.warn("modified"),
+        Change::Removed => s.err("removed "),
+        Change::Reviewed => s.dim("reviewed"),
+    };
+    // A review never affects anything: its word says so already.
+    let quiet = if c.affects || c.change == Change::Reviewed {
+        String::new()
+    } else {
+        format!("  {}", s.dim("(affects nothing downstream)"))
+    };
+    format!(
+        "  {what}  {}  {}{quiet}\n",
+        c.item.one_line(s),
+        s.dim(&format!("{}:{}", c.item.file, c.item.line))
+    )
+}
+
+/// What a change did to the model, a line each: `  model     links[satisfies].review: …`.
+pub fn model_lines(lines: &[String], s: &Styles) -> String {
+    lines
+        .iter()
+        .map(|l| format!("  {}  {l}\n", s.warn("model   ")))
+        .collect()
+}
+
+/// `abcdef12  2026-12-03  summary  author`.
+fn commit_line(c: &Commit, s: &Styles) -> String {
+    format!(
+        "{}  {}  {}  {}\n",
+        s.id(&c.id[..c.id.len().min(8)]),
+        s.dim(&c.date[..c.date.len().min(10)]),
+        c.summary,
+        s.dim(&c.author)
+    )
+}
+
+impl Text for LogResult {
+    fn text(&self, s: &Styles) -> String {
+        let start = LogStart {
+            vcs: self.vcs.clone(),
+            item: self.item.clone(),
+            uncommitted: self.uncommitted,
+            scope: self.scope.clone(),
+            working_tree: self.working_tree.clone(),
+            working_tree_diffs: self.working_tree_diffs.clone(),
+            working_tree_model: self.working_tree_model.clone(),
+            notes: self.notes.clone(),
+        };
+        let for_item = self.item.is_some();
+        let nothing = self.commits.is_empty()
+            && self.working_tree.is_empty()
+            && self.working_tree_diffs.is_empty()
+            && self.working_tree_model.is_empty()
+            && self.uncommitted != Some(true);
+        // With diffs: the layout of `tyr log -p`, unified.
+        let diffs =
+            !self.working_tree_diffs.is_empty() || self.commits.iter().any(|c| !c.diffs.is_empty());
+        let text = crate::difftext::DiffText {
+            layout: crate::difftext::Layout::Unified,
+            width: 120,
+            marks: false,
+            styles: s,
+        };
+        let mut out = if diffs {
+            text.log_start(&start, None)
+        } else {
+            log_start_text(&start, s)
+        };
+        for c in &self.commits {
+            out.push_str(&if diffs {
+                text.log_commit(c, None)
+            } else {
+                commit_log_text(c, for_item, s)
+            });
+        }
+        let end = LogEnd {
+            looked_at: self.looked_at,
+            read_to: self.read_to.clone(),
+            next: self.next.clone(),
+        };
+        if nothing {
+            out.push_str(&log_empty_text(for_item, &end, s));
+        }
+        out.push_str(&log_end_text(&end, s));
+        out
+    }
+}
+
+/// What a log prints when it has no commit and nothing uncommitted; `partly` when it
+/// did not read all of the history.
+pub fn log_empty_text(for_item: bool, end: &LogEnd, s: &Styles) -> String {
+    let partly = end.next.is_some();
+    // A depth of 0 read no history: the last line says so.
+    if partly && end.looked_at == 0 {
+        return String::new();
+    }
+    match (for_item, partly) {
+        (true, false) => format!("  {}\n", s.dim("(no commits)")),
+        (true, true) => format!("  {}\n", s.dim("(no commits in the history read)")),
+        (false, false) => "No commit changed an item.\n".to_string(),
+        (false, true) => "No commit changed an item in the history read.\n".to_string(),
+    }
+}
+
+/// The end of a log that stopped before the beginning of the history: how far it read
+/// and how to go on.
+pub fn log_end_text(end: &LogEnd, s: &Styles) -> String {
+    let Some(next) = &end.next else {
+        return String::new();
+    };
+    let back = end
+        .read_to
+        .as_deref()
+        .map(|d| format!(" back to {}", &d[..d.len().min(10)]))
+        .unwrap_or_default();
+    let n = end.looked_at;
+    if n == 0 {
+        return format!(
+            "{}\n",
+            s.dim(&s.cmd(&format!(
+                "No commit looked at (a depth of 0). The history: the same command with `--next {next}` instead of `--depth 0`."
+            )))
+        );
+    }
+    format!(
+        "{}\n",
+        s.dim(&s.cmd(&format!(
+            "History read{back} ({n} commit{} looked at). Older: the same command with `--next {next}`, or all of it with `--depth all`.",
+            if n == 1 { "" } else { "s" }
+        )))
+    )
+}
+
+/// The start of a log: the item with whether it has uncommitted changes, or the scope
+/// and the items with uncommitted changes.
+pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
+    let mut out = String::new();
+    if let Some(item) = &start.item {
+        out.push_str(&format!(
+            "{}  {}\n",
+            item.one_line(s),
+            s.dim(&format!("{}:{}", item.file, item.line))
+        ));
+        if start.uncommitted == Some(true) {
+            out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
+        }
+        return out;
+    }
+    if !start.scope.is_empty() {
+        out.push_str(&format!(
+            "{} {}\n",
+            s.bold("Scope:"),
+            start.scope.join(", ")
+        ));
+    }
+    for n in &start.notes {
+        out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
+    }
+    if !start.working_tree.is_empty() || !start.working_tree_model.is_empty() {
+        out.push_str(&format!("{}\n", s.warn("uncommitted changes")));
+        out.push_str(&model_lines(&start.working_tree_model, s));
+        for c in &start.working_tree {
+            out.push_str(&changed_line(c, s));
+        }
+    }
+    out
+}
+
+/// One commit of a log: indented under its item, or with the items it changed.
+pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
+    if for_item {
+        return format!("  {}", commit_line(&c.commit, s));
+    }
+    let mut out = commit_line(&c.commit, s);
+    out.push_str(&model_lines(&c.model, s));
+    for ch in &c.changed {
+        out.push_str(&changed_line(ch, s));
+    }
+    out
+}
