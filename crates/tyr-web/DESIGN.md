@@ -75,12 +75,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   with the turn so that a wait just shown moves at once. The mark is symmetric about its
   stem: its back is the same picture.
 - The name turning (`.yaw.busy`: the page loader, and the top bar's brand while a request
-  is on its way): the mark, then t, y and r, each
-  about its own vertical axis with a perspective of 4 times its size, one after another
-  (the mark .7 s, each letter .4 s, starting when the one before is 65 % through), then a
-  rest of .7 s: `--spin-name` 2.075 s, `tyr-yaw-0`…`3`. The letters show their true,
-  mirrored back for a moment, as a coin would. Under reduced motion each part fades to
-  .3 and back in its turn (`tyr-calm-0`…`3`). The parts are `aria-hidden`: the words
+  is on its way): the mark, then t, y and r, each about its own vertical axis with a
+  perspective of `4em` (about 4 times its size), one after another (the mark .7 s, each
+  letter .4 s, starting when the one before is 65 % through), then a rest of .7 s:
+  `--spin-name` 2.075 s, `tyr-yaw-0`…`3`. The letters show their true, mirrored back for
+  a moment, as a coin would. Under reduced motion each part fades to .3 and back in its
+  turn (`tyr-calm-0`…`3`). The parts are `aria-hidden`: the words
   beside them say what is read. The brand turns while `api::in_flight` counts a request
   (every `fetch`, from sent to answered, failed or dropped), after the same `--spin-delay`
   (CSS); when the count falls to 0 it turns on to the end of the turn in progress and stops
@@ -513,8 +513,9 @@ the page loader).
   row is chosen it says "Comparing…" until that row's diff is read, never the diff of the
   row before. Nothing shows for
   the first 200 ms, so a quick read does not flash; the mark turns and rests, or pulses
-  under `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the mark and the
-  name turning at `--spin-lg` 40 px above "Loading tyr…" from the first paint, before the app's code has come;
+  under `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the mark
+  and the name turning at `--spin-lg` 40 px above "Loading tyr…" from the first paint,
+  before the app's code has come;
   the app draws nothing until the server has answered `hello`, then removes it, so it is
   one loader throughout; when the code cannot be loaded, `boot.js` puts why in its place.
   While anything is read or written, the top bar's mark and name turn the same way (Icon,
@@ -577,8 +578,8 @@ the page loader).
   read with `trace` (all of upstream, two levels down, both at once), one read at a time,
   the latest root winning when it ends, so that stepping through the tree sends no pile of
   reads; kept per root and revision (24 kept), so a step back shows at once. A new root
-  keeps the rows before for 200 ms, then "Reading the trace…" with the icon at once (`.waited`:
-  no second delay); a revision re-reads and keeps
+  keeps the rows before for 200 ms, then "Reading the trace…" with the icon at once
+  (`.waited`: no second delay); a revision re-reads and keeps
   the rows meanwhile, as do groups read below. Folds are the section's own, reset for a new
   root; nothing scrolls the tree for it, and Current scrolls itself, its item a third down.
   Folded or with the navigator closed, nothing is read.

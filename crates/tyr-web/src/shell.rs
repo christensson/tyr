@@ -751,21 +751,35 @@ fn brand_turning() -> RwSignal<bool> {
                 turning.set(true);
             }
         } else if turning.get_untracked() {
-            let left = brand_finish_in(js_sys::Date::now() - since.get_value());
-            if left <= 0.0 {
-                turning.set(false);
-            } else {
-                let h = set_timeout_with_handle(
-                    move || {
-                        turning.try_set(false);
-                    },
-                    std::time::Duration::from_millis(left as u64),
-                );
-                stop.set_value(h.ok());
-            }
+            stop_at_rest(turning, since, stop);
         }
     });
     turning
+}
+
+/// Stop the brand once its turn in progress has ended: now if it rests, else look again
+/// then (a busy main thread may fire the timer late, in the next turn).
+fn stop_at_rest(
+    turning: RwSignal<bool>,
+    since: StoredValue<f64>,
+    stop: StoredValue<Option<TimeoutHandle>>,
+) {
+    let Some(start) = since.try_get_value() else {
+        return;
+    };
+    let left = brand_finish_in(js_sys::Date::now() - start);
+    if left <= 0.0 {
+        turning.try_set(false);
+        return;
+    }
+    let h = set_timeout_with_handle(
+        move || {
+            stop.try_set_value(None);
+            stop_at_rest(turning, since, stop);
+        },
+        std::time::Duration::from_millis(left as u64),
+    );
+    stop.try_set_value(h.ok());
 }
 
 #[component]
@@ -3261,10 +3275,10 @@ mod tests {
     }
 
     /// <tyr-item id="f118b344-82e3-46d2-9d8e-7e974712707e" type="unittest">
-    /// The top bar's mark and name turn while any request is on its way, after the
-    /// loading icon's delay; when the requests end they finish the turn in progress and
-    /// stop at rest, at once if they have not shown yet or rest; screen readers hear the
-    /// name once.
+    /// The top bar's mark and name turn while any request is on its way, counted from
+    /// sent to answered, failed or dropped; when the requests end they turn on to the end
+    /// of the turn in progress, by the stylesheet's timings, and stop at once if they have
+    /// not shown yet or rest; screen readers hear the name once.
     /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
     /// </tyr-item>
     #[test]

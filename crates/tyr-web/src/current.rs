@@ -606,10 +606,13 @@ pub fn CurrentSection() -> impl IntoView {
         if wanted.is_none() {
             return view! { <p class="muted pad cur-note">"Choose an item: its trace shows here"</p> }.into_any();
         }
-        let slow = slow.get();
-        if waiting && (slow || x.is_none()) {
-            // After the 200 ms the rows were kept, the icon shows at once (`.waited`).
-            return view! { <p class="muted pad cur-note" class:waited=slow>{crate::shell::loading("Reading the trace…")}</p> }.into_any();
+        // Read only while waiting: a trace shown before the 200 ms is not drawn again.
+        if waiting {
+            let slow = slow.get();
+            if slow || x.is_none() {
+                // After the 200 ms the rows were kept, the icon shows at once (`.waited`).
+                return view! { <p class="muted pad cur-note" class:waited=slow>{crate::shell::loading("Reading the trace…")}</p> }.into_any();
+            }
         }
         if let Some(Shown { read: Err(e), .. }) = &x {
             return view! { <p class="muted pad cur-note">{e.clone()}</p> }.into_any();

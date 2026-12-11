@@ -213,7 +213,7 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 
 /* Loading: nothing for --spin-delay, so that a quick read does not flash; then tyr's
    mark turns about its stem and rests, starting with a turn, or pulses under reduced
-   motion. The perspective is in the transform, 4 times the size: a coin, not a card. */
+   motion. The perspective is in the transform, 4em (about 4 times the size): a coin, not a card. */
 @keyframes tyr-appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes tyr-yaw { 0% { transform: perspective(4em) rotateY(0deg); } 50%, 100% { transform: perspective(4em) rotateY(360deg); } }
 @keyframes tyr-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }

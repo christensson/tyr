@@ -1473,9 +1473,10 @@ logged in, it goes straight to the page). It shows the project as the
 [Terminal UI](#terminal-ui) does, with the same perspectives, words and checks, and changes
 made by an assistant, the command line or an editor appear as they happen, marked with who
 made them. While it reads or writes for more than a moment, tyr's mark and name in the
-top bar turn, and the place that waits says what it reads. The server looks at the files with tags every 2 s and walks the whole tree every
-15 s (`watch.walk_every` in [your configuration](#your-configuration-tyr-configyml)): a file
-without tags that gains its first one in place shows at that walk, unless the file watcher
+top bar turn, and the place that waits says what it reads. The server looks at the files
+with tags every 2 s and walks the whole tree every 15 s (`watch.walk_every` in
+[your configuration](#your-configuration-tyr-configyml)): a file without tags that gains
+its first one in place shows at that walk, unless the file watcher
 reports it at once (it does on local disks). The browser reads only what its tree and lists show, an item's text when it is
 shown, and after a change only the files it touched, so a large project opens at once;
 `?perf` in the address logs timings to the browser console. A second `tyr webui` for the
