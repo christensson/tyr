@@ -497,6 +497,7 @@ fn base64(data: &[u8]) -> String {
 }
 
 #[cfg(test)]
+#[rustfmt::skip]
 mod tests {
     use super::app::{Mode, Pane, Side, Split};
     use super::*;
@@ -4309,9 +4310,7 @@ mod tests {
         assert!(screen(&app, 160, 30).contains(&format!("changes since {first}")));
         // The chosen version is marked the next time.
         let p = base_picker(&mut app);
-        assert!(
-            p.current().unwrap().label.starts_with("● ") && p.current().unwrap().value == first
-        );
+        assert!(p.current().unwrap().label.starts_with("● ") && p.current().unwrap().value == first);
         app.handle_key(key(KeyCode::Esc));
         app.handle_key(key(KeyCode::Char('d')));
         app.load();
@@ -4959,8 +4958,8 @@ mod tests {
             id: "tyr/brake-customer-reqs".into(),
             read_only: Some("tui".into()),
         };
-        let ws = (Workspace::open(&ext, tyr_core::api::Access::ReadWrite).unwrap())
-            .with_home(Some(home));
+        let ws =
+            (Workspace::open(&ext, tyr_core::api::Access::ReadWrite).unwrap()).with_home(Some(home));
         let why = ws.read_only_why().unwrap().to_string();
         assert!(
             why.ends_with(&format!(
@@ -6481,8 +6480,7 @@ mod tests {
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         // The help names it.
         assert!(
-            super::ui::help_text("Document")
-                .contains("L             the selected item back into view")
+            super::ui::help_text("Document").contains("L             the selected item back into view")
         );
     }
 
@@ -6667,8 +6665,7 @@ mod tests {
         assert!(all >= 3, "{all}");
         let s = screen(&app, 160, 40);
         assert!(
-            s.contains(&format!("1 of {all}"))
-                && s.contains("Find in requirements/system/brake.md"),
+            s.contains(&format!("1 of {all}")) && s.contains("Find in requirements/system/brake.md"),
             "{s}"
         );
         press(&mut app, KeyCode::Enter);
@@ -7107,13 +7104,10 @@ mod tests {
             "{}",
             app.status
         );
-        let sw =
-            std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
+        let sw = std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
         assert!(sw.contains("<tyr-query q='type == \"sys_req\"'>"), "{sw}");
         assert!(
-            sw.contains(
-                "<tyr-table columns=\"key, title\">\n<tyr-query q='asil == \"D\"'/>\n\n| Key"
-            ),
+            sw.contains("<tyr-table columns=\"key, title\">\n<tyr-query q='asil == \"D\"'/>\n\n| Key"),
             "{sw}"
         );
         // Written as `check --fix` writes them: nothing stale (the item changed, so a
@@ -7158,8 +7152,7 @@ mod tests {
              warning[suspect-link]: the link from 1cb97a70 to SW-BRK-1 is suspect now \
              (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked)"
         );
-        let sw =
-            std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
+        let sw = std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
         assert!(
             sw.contains("project=\"tyr/brake-customer-reqs\">[CUS-BRK-2]("),
             "{sw}"
@@ -7177,8 +7170,7 @@ mod tests {
             "{}",
             app.status
         );
-        let sw =
-            std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
+        let sw = std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
         assert!(
             sw.contains("<tyr-list>\n\n- <tyr-ref target=\"7712bd70"),
             "{sw}"
@@ -7739,9 +7731,7 @@ mod tests {
         let s = screen(&app, 160, 50);
         assert!(s.contains("[Any of] the following"), "{s}");
         assert!(
-            s.contains(
-                "finds: type is sys_req and (asil is D or not (has a link of type verifies))"
-            ),
+            s.contains("finds: type is sys_req and (asil is D or not (has a link of type verifies))"),
             "{s}"
         );
         for w in [100, 70] {
