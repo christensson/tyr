@@ -12732,10 +12732,8 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
         ],
     );
     assert_ne!(r.code, 0);
-    let again = format!(
-        "tyr -C {} set CUS-BRK-1 --title 'Braking, now'",
-        ext.display()
-    );
+    let again =
+        tyr_core::api::projects::in_own_directory(&ext, "set CUS-BRK-1 --title 'Braking, now'");
     assert!(
         r.stderr.contains(
             "project 'tyr/brake-customer-reqs' is read-only from this one: its entry under \

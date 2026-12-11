@@ -4946,8 +4946,8 @@ mod tests {
             app.status,
             format!(
                 "CUS-BRK-1 belongs to project tyr/brake-customer-reqs, read-only from this \
-                 one: change it in its own directory (`tyr -C {} tui`)",
-                ext.display()
+                 one: change it in its own directory (`{}`)",
+                tyr_core::api::projects::in_own_directory(&ext, "tui")
             )
         );
 
@@ -4962,7 +4962,10 @@ mod tests {
             .with_home(Some(home));
         let why = ws.read_only_why().unwrap().to_string();
         assert!(
-            why.ends_with(&format!("(`tyr -C {} tui`)", ext.display())),
+            why.ends_with(&format!(
+                "(`{}`)",
+                tyr_core::api::projects::in_own_directory(&ext, "tui")
+            )),
             "{why}"
         );
         let mut app = App::new(ws, Some("CUS-BRK-1")).unwrap();

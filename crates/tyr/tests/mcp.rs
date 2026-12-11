@@ -1104,8 +1104,8 @@ fn a_readonly_external_is_not_written_even_with_write_externals() {
         format!(
             "project 'tyr/brake-customer-reqs' is read-only from this one: its entry under \
              `externals` in this project's model says `readonly: true`; change it in its own \
-             directory (`tyr_set` on `tyr -C {} mcp`)",
-            ext.display()
+             directory (`tyr_set` on `{}`)",
+            tyr_core::api::projects::in_own_directory(&ext, "mcp")
         )
     );
     let r = c.call(
