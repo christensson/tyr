@@ -539,7 +539,8 @@ async fn a_write_without_items_is_no_disk_change() {
 
 /// <tyr-item id="a7933f38-eb94-4b7b-ae26-1c2dfc868d78" type="unittest">
 /// The rescan after a write, of an item in a file in a subdirectory or of a new file
-/// beside it, reads nothing, whether it looks or walks: the written files and their
+/// beside it, reads nothing, whether it looks (at the files known to hold tags, or at the
+/// written file as a watcher's event names it) or walks: the written files and their
 /// directory are taken as read. A file another program adds there meanwhile is read. A
 /// file without tags that another program gives one in place just before a write is read
 /// by the write, and sent with it.
@@ -563,7 +564,11 @@ async fn a_write_is_not_read_again() {
         serde_json::json!({"type": "sw_req", "file": "requirements/software/more.md",
             "title": "Brake again", "fields": {"key": "SW-BRK-99", "asil": "B"}}),
     ];
-    for (op, args) in ["set", "create"].into_iter().zip(writes) {
+    let files = [
+        "requirements/software/brake-sw.md",
+        "requirements/software/more.md",
+    ];
+    for ((op, args), file) in ["set", "create"].into_iter().zip(writes).zip(files) {
         // Times may not move within one tick: wait a little.
         std::thread::sleep(std::time::Duration::from_millis(20));
         let (out, _) = hub.run(&home.id, op, args, Source::Web, "you").await;
@@ -571,6 +576,12 @@ async fn a_write_is_not_read_again() {
         let look = crate::hub::Scan::Look(Default::default());
         hub.rescan_one_by(&home, Source::Disk, &look, &|| read.set(true));
         assert!(!read.get(), "{op}: its write was read again by a look");
+        let named = crate::hub::Scan::Look([root.join(file)].into());
+        hub.rescan_one_by(&home, Source::Disk, &named, &|| read.set(true));
+        assert!(
+            !read.get(),
+            "{op}: its write was read again by the watcher's look"
+        );
         hub.rescan_one(&home, Source::Disk, &|| read.set(true));
         assert!(!read.get(), "{op}: its write was read again by a walk");
     }
