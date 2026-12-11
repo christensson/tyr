@@ -1,0 +1,946 @@
+use super::*;
+
+/// <tyr-item id="32dbcc8f-155b-4069-b9f9-e5e7c384129b" type="integrationtest">
+/// `tyr obsolete` retires an item and reports who still links to it; list, trace, info
+/// and completion leave it out unless asked; show still shows it.
+/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"></tyr-link>
+/// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn obsolete_hidden_by_default() {
+    let d = example();
+    let p = d.path();
+    let j = tyr(p, &["obsolete", "SW-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["obsolete"], true);
+    assert_eq!(j["changed"], true);
+    assert_eq!(j["linked_from"][0]["file"], "tests/test_light.py");
+    assert_eq!(j["item"]["obsolete"], true);
+
+    let keys = |args: &[&str]| -> Vec<String> {
+        let mut a = vec!["list", "--format", "json"];
+        a.extend_from_slice(args);
+        tyr(p, &a).json()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["key"].as_str().map(str::to_string))
+            .collect()
+    };
+    assert_eq!(keys(&["-t", "sw_req"]), ["SW-BRK-1"]);
+    assert_eq!(
+        keys(&["-t", "sw_req", "--obsolete"]),
+        ["SW-BRK-1", "SW-BRK-2"]
+    );
+    assert_eq!(keys(&["-q", "obsolete"]), ["SW-BRK-2"]);
+    assert_eq!(
+        keys(&["-q", "!obsolete && type == \"sw_req\""]),
+        ["SW-BRK-1"]
+    );
+    let r = tyr(p, &["list", "--obsolete", "-t", "sw_req"]);
+    assert!(
+        r.stdout.contains("(obsolete) Brake light output"),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(p, &["trace", "SYS-BRK-2", "--down"]);
+    assert!(!r.stdout.contains("SW-BRK-2 53f01fb8"), "{}", r.stdout);
+    let r = tyr(p, &["trace", "SYS-BRK-2", "--down", "--obsolete"]);
+    assert!(
+        r.stdout
+            .contains("SW-BRK-2 53f01fb8 sw_req  Brake light output (obsolete)"),
+        "{}",
+        r.stdout
+    );
+
+    let j = tyr(p, &["info", "--format", "json"]).json();
+    assert_eq!(
+        (j["items"].as_u64(), j["obsolete"].as_u64()),
+        (Some(7), Some(1))
+    );
+    assert_eq!(j["items_by_type"]["sw_req"], 1);
+    assert!(
+        tyr(p, &["info"])
+            .stdout
+            .contains("and 1 obsolete, not counted")
+    );
+
+    let r = tyr(p, &["show", "SW-BRK-2"]);
+    assert_eq!(r.code, 0);
+    assert!(r.stdout.contains("(obsolete)"), "{}", r.stdout);
+
+    assert_eq!(complete(p, &["tyr", "show", "SW-BRK"]), ["SW-BRK-1"]);
+    assert_eq!(
+        complete(p, &["tyr", "obsolete", "--undo", "SW-BRK"]),
+        ["SW-BRK-1", "SW-BRK-2"]
+    );
+
+    let r = tyr(p, &["obsolete", "SW-BRK-2", "--undo"]);
+    assert!(
+        r.stdout.starts_with("active again: SW-BRK-2"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(keys(&["-t", "sw_req"]), ["SW-BRK-1", "SW-BRK-2"]);
+}
+
+/// <tyr-item id="feb828c3-1e4f-4126-a294-c97fcf72a7c1" type="integrationtest">
+/// Obsolete items are still checked (their keys stay taken), but neither need nor give
+/// coverage, and links to them are warnings; an invalid obsolete value and a field named
+/// obsolete are refused.
+/// <tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"></tyr-link>
+/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn obsolete_items_still_checked() {
+    let d = example();
+    let p = d.path();
+    // A link to an obsolete item is a warning and does not count for required links.
+    assert_eq!(tyr(p, &["obsolete", "SYS-BRK-2"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("warning[link-to-obsolete]: SW-BRK-2: 'refines' link to SYS-BRK-2"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("error[missing-outgoing-link]"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["obsolete", "SYS-BRK-2", "--undo"]).code, 0);
+
+    // Links from an obsolete test do not cover a requirement.
+    assert_eq!(tyr(p, &["obsolete", "4a31d54d"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("error[missing-incoming-link]"),
+        "{}",
+        r.stdout
+    );
+    let s = tyr(p, &["info"]).stdout;
+    assert!(s.contains("verifies from test: 3/4 (75%)"), "{s}");
+    assert_eq!(tyr(p, &["obsolete", "4a31d54d", "--undo"]).code, 0);
+
+    // An obsolete item needs no links, but its key stays taken.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "Old",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert!(r.stdout.contains("key=SW-BRK-3"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["check"]).code, 1);
+    assert_eq!(tyr(p, &["obsolete", "SW-BRK-3"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "New",
+            "-f",
+            "key=SW-BRK-3",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("SW-BRK-3"), "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "--title",
+            "New",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert!(r.stdout.contains("SW-BRK-4"), "{}", r.stdout);
+
+    // Invalid values and a field named obsolete.
+    let t = read(p, "requirements/software/brake-sw.md")
+        .replace("obsolete=\"true\"", "obsolete=\"yes\"");
+    std::fs::write(p.join("requirements/software/brake-sw.md"), t).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("error[invalid-obsolete]"), "{}", r.stdout);
+    let m = read(p, "tyr-model.yaml").replace(
+        "      - {name: latency_ms",
+        "      - {name: obsolete, type: string}\n      - {name: latency_ms",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), m).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(r.stderr.contains("the name is reserved"), "{}", r.stderr);
+}
+
+/// <tyr-item id="68a5074f-8975-4a62-987b-810f251c85d7" type="integrationtest">
+/// Every write says what it changed in `check`'s report about the items it touched, as
+/// `check` prints it: `create` a missing required link (not the missing incoming one; a
+/// batch once all are written), `link` and `unlink` for both ends, `set` the links to the
+/// item that turned suspect (the exact `tyr review` for one) and text out of date; what was
+/// reported before the write, and a write that changed nothing, report none. `set` takes
+/// `-f NAME=VALUE` as `create` does, `--title` with `--text` for the text below the title,
+/// and `unlink` names a missing target as written.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"></tyr-link>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn writes_report_the_check() {
+    let d = example();
+    let p = d.path();
+    let new = "requirements/software/new.md";
+    let missing = "error[missing-outgoing-link]: needs at least one outgoing 'refines' link to \
+         sys_req (`tyr link SW-BRK-3 refines TARGET`)";
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            new,
+            "--title",
+            "Ramp",
+            "--text",
+            "The software shall ramp.",
+            "-f",
+            "key=SW-BRK-3",
+            "-f",
+            "asil=B",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["findings"], json!([missing]));
+
+    // Both ends: the link fixes SW-BRK-3, unlinking the only test of it breaks SW-BRK-3.
+    let r = tyr(p, &["link", "SW-BRK-3", "refines", "SYS-BRK-1"]);
+    assert!(
+        !r.stdout.contains("missing") && !r.stdout.contains("error"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["link", "SW-BRK-3", "refines", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.starts_with("already linked") && r.stdout.lines().count() == 2,
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["unlink", "SW-BRK-3", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.contains(&format!("\n  {missing}\n")),
+        "{}",
+        r.stdout
+    );
+    // A batch: what each has once all are written; the test then unlinked leaves SW-BRK-4
+    // without one, which is reported at that end.
+    let batch = json!([
+        {"type": "sw_req", "file": new, "title": "Hold", "text": "The software shall hold.", "fields": {"key": "SW-BRK-4", "asil": "B"}, "link": ["SYS-BRK-1"]},
+        {"type": "test", "file": "tests/hold_test.py", "title": "Hold test", "link": ["SW-BRK-4"]}
+    ]);
+    let r = tyr_stdin(
+        p,
+        &["create", "sw_req", "--from", "-", "--format", "json"],
+        &batch.to_string(),
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    assert_eq!(j["created"][0]["findings"], json!(null), "{j}");
+    assert_eq!(j["created"][1]["findings"], json!(null), "{j}");
+    let test = j["created"][1]["id"].as_str().unwrap().to_string();
+    let r = tyr(p, &["unlink", &test, "SW-BRK-4"]);
+    assert!(
+        r.stdout.contains("\n  error[missing-incoming-link]: needs at least one incoming 'verifies' link from test\n"),
+        "{}",
+        r.stdout
+    );
+
+    // `set`: the links to the item that turned suspect, and text out of date elsewhere.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-1",
+            "--title",
+            "Brake when the pedal is pressed",
+            "--text",
+            "The brake controller shall apply the brakes.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("title: Brake on pedal press → Brake when the pedal is pressed"),
+        "{}",
+        r.stdout
+    );
+    assert!(read(p, "requirements/system/brake.md").contains(
+        "### Brake when the pedal is pressed\n\nThe brake controller shall apply the brakes.\n"
+    ));
+    assert!(
+        r.stdout.contains("warning[suspect-link]: ")
+            && r.stdout
+                .contains(" links to SYS-BRK-1 are suspect now, from ")
+            && r.stdout.contains("(`tyr review --list`)"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("are out of date (`tyr check --fix`)"),
+        "{}",
+        r.stdout
+    );
+    // Already reported: not again.
+    let r = tyr(
+        p,
+        &["set", "SYS-BRK-1", "--replace", "apply", "--with", "engage"],
+    );
+    assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
+    let r = tyr(p, &["set", "SW-BRK-1", "-f", "status=review"]);
+    assert!(
+        r.stdout.contains("status: approved → review") && !r.stdout.contains("suspect"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(
+        p,
+        &["set", "SW-BRK-1", "-f", "status=review", "--format", "json"],
+    );
+    assert_eq!(r.json()["findings"], json!(null));
+    // One suspect link: the command that confirms it.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SW-BRK-1",
+            "--replace",
+            "within 10 ms",
+            "--with",
+            "in 10 ms",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let list = tyr(p, &["review", "--list", "--format", "json"]).json();
+    let from = list["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["target"]["key"] == "SW-BRK-1")
+        .map(|l| l["item"]["short_id"].as_str().unwrap().to_string())
+        .unwrap();
+    assert!(r.stdout.contains(&format!("warning[suspect-link]: the link from {from} to SW-BRK-1 is suspect now (`tyr review {from} --to SW-BRK-1` once it is checked)")), "{}", r.stdout);
+
+    // A missing target is named as written.
+    let file = p.join(new);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let at = text.find("</tyr-item>").unwrap();
+    std::fs::write(
+        &file,
+        format!(
+            "{}<tyr-link type=\"refines\" target=\"SYS-BRK-99\"/>\n{}",
+            &text[..at],
+            &text[at..]
+        ),
+    )
+    .unwrap();
+    let j = tyr(p, &["unlink", "SW-BRK-3", "SYS-BRK-99", "--format", "json"]).json();
+    assert_eq!(j["to"]["short_id"], "SYS-BRK-99", "{j}");
+}
+
+/// <tyr-item id="fbfe00fa-17d8-4600-81ae-5bc92f10fc9c" type="integrationtest">
+/// `tyr move` puts items next to another item or at the end of a file, several in the
+/// order given, keeping their ids, links and fingerprints, removes a file left empty, moves
+/// an item between source files in the destination's style, and refuses a destination
+/// the item type forbids with every file left as it was.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_items() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let sw = "requirements/software/brake-sw.md";
+    let original = read(p, sw);
+    let clean = |p: &std::path::Path| {
+        let out = tyr(p, &["check"]).stdout;
+        assert!(out.contains("0 errors, 0 warnings"), "{out}");
+    };
+
+    // In the same file.
+    let out = ok(&["move", "SW-BRK-2", "--before", "SW-BRK-1"]);
+    assert!(out.contains("moved: SW-BRK-2"), "{out}");
+    assert!(
+        out.contains("(requirements/software/brake-sw.md:4)"),
+        "{out}"
+    );
+    let t = read(p, sw);
+    assert!(
+        t.find("SW-BRK-2").unwrap() < t.find("SW-BRK-1").unwrap(),
+        "{t}"
+    );
+    clean(p);
+    // Two items to a new file, in the order given; back again, and the file is gone.
+    ok(&[
+        "move",
+        "SW-BRK-1",
+        "224333b9",
+        "--to",
+        "requirements/software/more.md",
+    ]);
+    let more = read(p, "requirements/software/more.md");
+    assert!(more.find("SW-BRK-1").unwrap() < more.find("Sensor filtering").unwrap());
+    assert!(!read(p, sw).contains("SW-BRK-1"));
+    let out = ok(&["move", "SW-BRK-1", "224333b9", "--after", "SW-BRK-2"]);
+    assert!(
+        out.contains("removed requirements/software/more.md"),
+        "{out}"
+    );
+    assert!(!p.join("requirements/software/more.md").exists());
+    ok(&["move", "SW-BRK-1", "--before", "SW-BRK-2"]);
+    // Byte for byte as before: so the reviewed links to them are still current.
+    assert_eq!(read(p, sw), original);
+    clean(p);
+
+    // Between source files, written in the destination's comment style.
+    ok(&["move", "4a31d54d", "--after", "a40ea637"]);
+    assert!(!read(p, "tests/test_light.py").contains("tyr-item"));
+    let rs = read(p, "src/lib.rs");
+    assert!(
+        rs.contains("The brake light output follows the actuator command."),
+        "{rs}"
+    );
+    assert_eq!(rs.matches("<tyr-item").count(), 2, "{rs}");
+    clean(p);
+
+    // Refused: a type's paths, before an item in a source file, an item next to itself.
+    let before = read(p, sw);
+    for (args, says) in [
+        (
+            &["move", "SW-BRK-1", "--to", "requirements/system/x.md"][..],
+            "may not be in requirements/system/x.md",
+        ),
+        (
+            &["move", "SW-BRK-1", "--to", "src/x.rs"][..],
+            "may not be in rust files",
+        ),
+        (
+            &["move", "4a31d54d", "--before", "a40ea637"][..],
+            "goes after another",
+        ),
+        (
+            &["move", "SW-BRK-1", "--after", "SW-BRK-1"][..],
+            "next to itself",
+        ),
+    ] {
+        let r = tyr(p, args);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, sw), before);
+    assert!(!p.join("requirements/system/x.md").exists());
+    assert!(!p.join("src/x.rs").exists());
+}
+
+/// <tyr-item id="7347c72c-f1cf-4b56-a5de-c63904462d0a" type="integrationtest">
+/// `tyr doc FILE --move HEADING` moves a section with what it holds before or after a
+/// heading, to another document and back, and leaves the documents as they were; setext
+/// headings end a section, a batch edit takes the outer file, a move next to what the
+/// section holds or where its items' type may not be is refused, and stale references
+/// are reported.
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_sections() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let f = "requirements/overview.md";
+    let original = read(p, f);
+    ok(&[
+        "doc",
+        f,
+        "--move",
+        "Safety levels",
+        "--before",
+        "Software requirements",
+    ]);
+    let t = read(p, f);
+    assert!(t.find("## Safety levels").unwrap() < t.find("## Software requirements").unwrap());
+    assert!(
+        t.contains("</tyr-table>\n\n## Software requirements"),
+        "{t}"
+    );
+    ok(&[
+        "doc",
+        f,
+        "--move",
+        "Safety levels",
+        "--after",
+        "Not yet approved",
+    ]);
+    assert_eq!(read(p, f), original);
+    // To another document, created, and back.
+    ok(&[
+        "doc",
+        f,
+        "--move",
+        "Not yet approved",
+        "--to",
+        "requirements/other.md",
+    ]);
+    assert!(read(p, "requirements/other.md").starts_with("## Not yet approved"));
+    assert!(!read(p, f).contains("Not yet approved"));
+    ok(&[
+        "doc",
+        "requirements/other.md",
+        "--move",
+        "Not yet approved",
+        "--before",
+        "Safety levels",
+        "--to",
+        f,
+    ]);
+    assert_eq!(read(p, f), original);
+    assert!(!p.join("requirements/other.md").exists());
+    // A section that is not there.
+    let r = tyr(
+        p,
+        &["doc", f, "--move", "Nowhere", "--before", "Safety levels"],
+    );
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr
+            .contains("no heading 'Nowhere' outside items in requirements/overview.md"),
+        "{}",
+        r.stderr
+    );
+
+    // A setext heading ends a section; the first heading counts after a byte order mark.
+    let g = "requirements/g.md";
+    std::fs::write(
+        p.join(g),
+        "\u{feff}# Top\n\n## Alpha\n\nA.\n\nGamma\n-----\n\nG.\n\n## Beta\n\nB.\n\n### Sub\n\nS.\n",
+    )
+    .unwrap();
+    ok(&["doc", g, "--move", "Alpha", "--after", "Beta"]);
+    assert_eq!(
+        read(p, g),
+        "\u{feff}# Top\n\nGamma\n-----\n\nG.\n\n## Beta\n\nB.\n\n### Sub\n\nS.\n\n## Alpha\n\nA.\n"
+    );
+    // In a batch, an edit takes the outer file.
+    let batch = p.join("batch.json");
+    std::fs::write(&batch, r#"[{"move": "Alpha", "before": "Gamma"}]"#).unwrap();
+    ok(&["doc", g, "--from", batch.to_str().unwrap()]);
+    assert!(read(p, g).starts_with("\u{feff}# Top\n\n## Alpha\n\nA.\n\nGamma\n"));
+    // Refused: next to what the section holds; where the items' type may not be.
+    let r = tyr(p, &["doc", g, "--move", "Beta", "--before", "Sub"]);
+    assert!(
+        r.stderr.contains("cannot be moved next to what it holds"),
+        "{}",
+        r.stderr
+    );
+    let sw = "requirements/software/brake-sw.md";
+    ok(&["doc", sw, "--add", "## Group", "--before", "SW-BRK-1"]);
+    let before = read(p, sw);
+    let r = tyr(
+        p,
+        &[
+            "doc",
+            sw,
+            "--move",
+            "Group",
+            "--to",
+            "requirements/system/x.md",
+        ],
+    );
+    assert!(
+        r.stderr
+            .contains("sw_req items may not be in requirements/system/x.md"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, sw), before);
+    assert!(!p.join("requirements/system/x.md").exists());
+    // Moved to another file: the references now out of date are reported.
+    let out = ok(&[
+        "doc",
+        sw,
+        "--move",
+        "Group",
+        "--to",
+        "requirements/software/g.md",
+    ]);
+    assert!(out.contains("warning[stale]"), "{out}");
+}
+
+/// <tyr-item id="d3b0a6f4-1d55-4f43-9a40-6b3a8f2c5e21" type="integrationtest">
+/// `show` gives an item's hash; `set`, `link` and `obsolete` with `--expected` and a hash the
+/// item no longer has fail with a conflict and change no file, and with the current hash
+/// they write. `model --raw` gives the model file's hash, and `model --expected` refuses a
+/// stale one; `doc FILE` gives each prose part's, and `doc --replace --expected` refuses a
+/// stale one.
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn expected_hash_refuses_stale_writes() {
+    let d = example();
+    let p = d.path();
+    let hash = |key: &str| -> String {
+        let r = tyr(p, &["show", key, "--format", "json"]);
+        let v: Value = serde_json::from_str(&r.stdout).unwrap();
+        v["hash"].as_str().unwrap().to_string()
+    };
+    let old = hash("SW-BRK-1");
+    assert_eq!(old.len(), 16);
+    // Someone else changes the item.
+    let r = tyr(p, &["set", "SW-BRK-1", "--title", "Brake on time"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let file = read(p, "requirements/software/brake-sw.md");
+    for args in [
+        vec!["set", "SW-BRK-1", "--title", "Mine", "--expected", &old],
+        vec!["link", "SW-BRK-1", "SYS-BRK-2", "--expected", &old],
+        vec!["obsolete", "SW-BRK-1", "--expected", &old],
+    ] {
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr.contains("SW-BRK-1 changed since it was read"),
+            "{}",
+            r.stderr
+        );
+        assert!(r.stderr.contains("`tyr show SW-BRK-1`"), "{}", r.stderr);
+    }
+    assert_eq!(read(p, "requirements/software/brake-sw.md"), file);
+    let now = hash("SW-BRK-1");
+    assert_ne!(now, old);
+    let r = tyr(
+        p,
+        &["set", "SW-BRK-1", "--title", "Mine", "--expected", &now],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let r = tyr(p, &["model", "--raw", "--format", "json"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    let model_hash = v["hash"].as_str().unwrap().to_string();
+    let r = tyr(
+        p,
+        &[
+            "model",
+            "--replace",
+            "name:",
+            "--with",
+            "name:",
+            "--expected",
+            "0000000000000000",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("the model changed since it was read"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["model", "--check", "--expected", &model_hash]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let sw = "requirements/software/brake-sw.md";
+    let r = tyr(p, &["doc", sw, "--outline", "--format", "json"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    let doc_hash = v["parts"][0]["hash"].as_str().unwrap().to_string();
+    assert_eq!(doc_hash.len(), 16);
+    let edit = |expected: &str| {
+        tyr(
+            p,
+            &[
+                "doc",
+                sw,
+                "--replace",
+                "# Software requirements: braking",
+                "--with",
+                "# Software requirements: braking and holding",
+                "--expected",
+                expected,
+            ],
+        )
+    };
+    let r = edit(&doc_hash);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let file = read(p, sw);
+    let r = edit(&doc_hash);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains(&format!("{sw} changed since it was read")),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, sw), file);
+}
+
+/// <tyr-item id="7ac2fd0b-b130-438b-87fa-1ad68097a034" type="integrationtest">
+/// `obsolete`, `delete` and `doc --replace` answer what they changed in the check: a
+/// reference to the item now obsolete, the reference a forced delete left dangling, a
+/// reference written by key; `delete` without `--force` is refused, naming the reference
+/// and the command that removes it, and an item in a source file is refused before that.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// </tyr-item>
+#[test]
+fn every_write_answers_findings() {
+    let d = example();
+    let p = d.path();
+    // SYS-BRK-2 is named in overview.md and in SW-BRK-2's text, and linked from SW-BRK-2.
+    let j = tyr(p, &["obsolete", "SYS-BRK-2", "--format", "json"]).json();
+    let f = j["findings"].to_string();
+    assert!(f.contains("warning[ref-to-obsolete]"), "{j}");
+    assert!(f.contains("warning[link-to-obsolete]"), "{j}");
+    let r = tyr(p, &["obsolete", "SYS-BRK-2", "--undo"]);
+    assert!(!r.stdout.contains("warning["), "{}", r.stdout);
+
+    // An item a list names: refused, naming the place, then forced.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "Temp",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=B",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(
+        p,
+        &["ref", "requirements/overview.md", "SW-BRK-3", "--list"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["delete", "SW-BRK-3"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains("SW-BRK-3 is named at requirements/overview.md:")
+            && r.stderr
+                .contains("`tyr ref requirements/overview.md --remove SW-BRK-3`")
+            && r.stderr.contains("`tyr delete SW-BRK-3 --force`"),
+        "{}",
+        r.stderr
+    );
+    assert!(read(p, "requirements/software/brake-sw.md").contains("Temp"));
+    let r = tyr(p, &["delete", "SW-BRK-3", "--force"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("deleted: SW-BRK-3"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("  error[dangling-ref]: reference to "),
+        "{}",
+        r.stdout
+    );
+    // An item in a source file is refused first: `--force` would not delete it either.
+    let r = tyr(
+        p,
+        &["ref", "requirements/overview.md", "a40ea637", "--list"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["delete", "a40ea637"]);
+    assert!(
+        r.stderr.contains("a40ea637 is in a source file") && !r.stderr.contains("--force"),
+        "{}",
+        r.stderr
+    );
+
+    // Prose: a reference written by key.
+    let j = tyr(
+        p,
+        &[
+            "doc",
+            "requirements/overview.md",
+            "--replace",
+            "The latency is measured",
+            "--with",
+            "See <tyr-ref target=\"SW-BRK-1\"/>. The latency is measured",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(
+        j["findings"].to_string().contains("warning[stale-ref]"),
+        "{j}"
+    );
+}
+
+/// Run `tyr create note notes.md --title TITLE` in `dir` and say whether it succeeded within
+/// 10 s; one still running then (waiting for the write lock) is stopped.
+#[cfg(unix)]
+fn creates_soon(dir: &std::path::Path, title: &str) -> bool {
+    let mut c = tyr_core::vcs::command_outside_repository(EXE)
+        .args(["create", "note", "notes.md", "--title", title])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Some(status) = c.try_wait().unwrap() {
+            return status.success();
+        }
+        if std::time::Instant::now() > until {
+            let _ = c.kill();
+            let _ = c.wait();
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// <tyr-item id="e779507a-0c90-4cca-b32a-8f82fe13b614" type="integrationtest">
+/// A command waiting for its standard input (`--text -`) or for the editor
+/// (`create --edit`) does not hold the project's write lock: another writer goes on
+/// meanwhile, and the first then writes what it was given.
+/// <tyr-link type="verifies" target="5c3aadd9-aad5-4c05-aad1-af070bae8d4b"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn waiting_for_the_user_holds_no_lock() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let d = example();
+    let p = d.path();
+    // Standard input stays open until the second writer is done.
+    let mut first = tyr_core::vcs::command_outside_repository(EXE)
+        .args([
+            "create", "note", "notes.md", "--title", "Typed", "--text", "-",
+        ])
+        .current_dir(p)
+        .env("NO_COLOR", "1")
+        .env("TYR_CONFIG", p.join(".no-user-config/tyr-config.yml"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        creates_soon(p, "While typing"),
+        "a writer waiting for its standard input holds the lock"
+    );
+    let mut stdin = first.stdin.take().unwrap();
+    stdin.write_all(b"From standard input.\n").unwrap();
+    drop(stdin);
+    let out = first.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let t = read(p, "notes.md");
+    assert!(t.contains("### While typing"), "{t}");
+    assert!(t.contains("### Typed\n\nFrom standard input.\n"), "{t}");
+
+    // An editor that stays open until told to close.
+    let tmp = tempfile::tempdir().unwrap();
+    let close = tmp.path().join("close");
+    let script = tmp.path().join("editor");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n",
+            close.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = tmp.path().join("tyr-config.yml");
+    let command = format!("editor:\n  command: ['{}', '{{file}}']\n", script.display());
+    std::fs::write(&cfg, command).unwrap();
+    let mut first = tyr_core::vcs::command_outside_repository(EXE)
+        .args(["create", "note", "notes.md", "--title", "Edited", "--edit"])
+        .current_dir(p)
+        .env("NO_COLOR", "1")
+        .env("TYR_CONFIG", &cfg)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Written before the editor opens.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !read(p, "notes.md").contains("### Edited") {
+        assert!(std::time::Instant::now() < until, "not written");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let meanwhile = creates_soon(p, "While editing");
+    std::fs::write(&close, "").unwrap();
+    assert!(first.wait().unwrap().success());
+    assert!(meanwhile, "a writer waiting for the editor holds the lock");
+    assert!(read(p, "notes.md").contains("### While editing"));
+}
+
+/// <tyr-item id="427499ab-be98-4cfb-9fa9-42545eb110b7" type="integrationtest">
+/// A command waiting for the project's write lock says on standard error, after 1.5 s,
+/// whom it waits for by pid and command line, and at its time limit (`TYR_LOCK_WAIT`)
+/// fails with exit status 2 and an error naming the holder; once the lock is free it
+/// writes.
+/// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
+/// <tyr-link type="verifies" target="5c3aadd9-aad5-4c05-aad1-af070bae8d4b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_writer_waiting_for_the_lock_names_the_holder() {
+    let d = example();
+    let p = d.path();
+    let holder = tyr_core::lock::WriteLock::acquire(p).unwrap();
+    let pid = std::process::id();
+    let start = std::time::Instant::now();
+    let args = ["set", "SW-BRK-1", "--title", "Held"];
+    let r = tyr_env(p, &args, &[("TYR_LOCK_WAIT", "2")]);
+    assert!(start.elapsed() >= std::time::Duration::from_secs(2));
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    let named = format!("(pid {pid}: ");
+    assert!(
+        r.stderr.starts_with(&format!(
+            "waiting for another tyr writing to this project {named}"
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains(&format!(
+            "error: another tyr held this project's write lock for the 2 s this write waited \
+             {named}"
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(!read(p, "requirements/software/brake-sw.md").contains("Held"));
+    drop(holder);
+    let r = tyr_env(p, &args, &[("TYR_LOCK_WAIT", "2")]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stderr.is_empty(), "{}", r.stderr);
+}

@@ -1,0 +1,548 @@
+use super::*;
+
+/// <tyr-item id="4ac55f21-5236-4338-8ee6-33c9fac10697" type="integrationtest">
+/// The brake example links into the customer project beside it: `check` is clean and
+/// coverage counts the customer's items; `link`, `unlink` and `create --link` write and
+/// remove links with the project's id, also by `PROJECT:REF`; a target deleted over there
+/// is a dangling link; without the other project there is one warning, an error with
+/// `--require-externals`.
+/// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
+/// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_into_another_project() {
+    let d = example();
+    let p = d.path();
+    let customer = d.top().join("brake-customer-reqs");
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(tyr(&customer, &["check"]).code, 0);
+    let s = tyr(p, &["info"]).stdout;
+    assert!(
+        s.contains("tyr/brake-customer-reqs:customer_req ← satisfies from sys_req: 3/3 (100%)"),
+        "{s}"
+    );
+
+    // Remove a link: the customer requirement is no longer covered.
+    let r = tyr(p, &["unlink", "SYS-BRK-2", "CUS-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!read(p, "requirements/system/brake.md").contains("bb96ba9b"));
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("[tyr/brake-customer-reqs] requirements/customer.md")
+            && r.stdout.contains("CUS-BRK-3 of project 'tyr/brake-customer-reqs' needs at least one incoming 'satisfies' link"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["coverage", "--format", "json"]).json();
+    assert_eq!(j["rules"][0]["covered"], 2);
+    assert_eq!(j["rules"][0]["uncovered"][0]["key"], "CUS-BRK-3");
+    assert_eq!(
+        j["rules"][0]["uncovered"][0]["project"],
+        "tyr/brake-customer-reqs"
+    );
+
+    // Link again: the link type follows from the rules, the project id is written.
+    let r = tyr(
+        p,
+        &[
+            "link",
+            "SYS-BRK-2",
+            "brake-customer-reqs:CUS-BRK-3",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    assert_eq!(j["link_types"][0], "satisfies");
+    assert_eq!(j["to"]["project"], "tyr/brake-customer-reqs");
+    assert_eq!(j["reviewed"], true, "{j}");
+    assert!(
+        read(p, "requirements/system/brake.md")
+            .contains("<tyr-link type=\"satisfies\" target=\"bb96ba9b-")
+    );
+    // `satisfies` is reviewed: the link records CUS-BRK-3 as it is in its own project.
+    assert!(
+        read(p, "requirements/system/brake.md")
+            .contains("\" project=\"tyr/brake-customer-reqs\" reviewed=\"sha256:")
+    );
+    assert_eq!(
+        tyr(p, &["link", "SYS-BRK-2", "CUS-BRK-3", "--format", "json"]).json()["changed"],
+        false
+    );
+    assert_eq!(tyr(p, &["check"]).code, 0);
+    // The rules allow it from system requirements only.
+    let r = tyr(p, &["link", "SW-BRK-1", "CUS-BRK-1"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains(
+            "no link type is allowed from sw_req to tyr/brake-customer-reqs:customer_req"
+        ),
+        "{}",
+        r.stderr
+    );
+
+    // A new item with a link into the other project.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sys_req",
+            "requirements/system/brake.md",
+            "--title",
+            "Hold",
+            "-f",
+            "key=SYS-BRK-#",
+            "-f",
+            "asil=B",
+            "-l",
+            "CUS-BRK-1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let new_id = r.json()["id"].as_str().unwrap().to_string();
+    let j = tyr(p, &["show", &new_id, "--format", "json"]).json();
+    assert_eq!(j["links_out"][0]["item"]["key"], "CUS-BRK-1");
+    assert_eq!(j["links_out"][0]["project"], "tyr/brake-customer-reqs");
+    // Retire it again: nothing verifies it.
+    assert_eq!(tyr(p, &["obsolete", &new_id]).code, 0);
+
+    // The target goes away over there: a dangling link here.
+    let text = read(&customer, "requirements/customer.md");
+    let a = text.find("```xml tyr\n<tyr-item id=\"bb96ba9b").unwrap();
+    std::fs::write(customer.join("requirements/customer.md"), &text[..a]).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("error[dangling-link]")
+            && r.stdout
+                .contains("in project 'tyr/brake-customer-reqs', which does not exist there"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
+    assert!(j["links_out"][0]["item"].is_null(), "{j}");
+    let t = tyr(p, &["trace", "SYS-BRK-2", "--up"]).stdout;
+    assert!(
+        t.contains("satisfies → bb96ba9b")
+            && t.contains("(not found in project tyr/brake-customer-reqs)"),
+        "{t}"
+    );
+    // It can still be removed by its id.
+    let r = tyr(
+        p,
+        &[
+            "unlink",
+            "SYS-BRK-2",
+            "bb96ba9b-2b0f-4e4d-a4d0-000000000000",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    let id = j["links_out"][0]["target"].as_str().unwrap().to_string();
+    assert_eq!(tyr(p, &["unlink", "SYS-BRK-2", &id]).code, 0);
+
+    // Without the other project: one warning, links not checked, still a success.
+    std::fs::rename(&customer, d.top().join("moved")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("tyr-model.yaml:1:1: warning[external-unavailable]")
+            && r.stdout
+                .contains("3 links and 1 reference into it were not checked"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 errors, 1 warning"), "{}", r.stdout);
+    let r = tyr(p, &["check", "--require-externals"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("error[external-unavailable]"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(
+        r.stdout
+            .contains("(not found in project tyr/brake-customer-reqs)"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["link", "SYS-BRK-2", "brake-customer-reqs:CUS-BRK-1"]);
+    assert!(r.stderr.contains("is not available"), "{}", r.stderr);
+    // Found again where this run says it is.
+    let moved = format!(
+        "tyr/brake-customer-reqs={}",
+        d.top().join("moved").display()
+    );
+    let r = tyr(p, &["--project-path", &moved, "check"]);
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+}
+
+/// <tyr-item id="c94400f5-a395-44b0-a30b-23e21ef07ecc" type="integrationtest">
+/// `show`, `trace` and `list --linked-to` cross into the customer project in both
+/// directions and mark its items; `list --project` lists them, and a query over them counts
+/// the links written here with `linked_from`; completion offers them as
+/// link targets; `edit` aside, commands that change an item or read its history refuse one.
+/// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"></tyr-link>
+/// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn reading_across_projects() {
+    let d = example();
+    let p = d.path();
+    let ext = "tyr/brake-customer-reqs";
+
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.contains("satisfies → CUS-BRK-1")
+            && r.stdout.contains("[tyr/brake-customer-reqs]"),
+        "{}",
+        r.stdout
+    );
+    // An item of the other project, by key: its incoming links from here.
+    let r = tyr(p, &["show", "CUS-BRK-2"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("in project tyr/brake-customer-reqs (read-only here)"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("satisfies ← SYS-BRK-1"), "{}", r.stdout);
+    let j = tyr(p, &["show", "CUS-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["project"], ext);
+    assert_eq!(j["links_in"][0]["item"]["key"], "SYS-BRK-1");
+    assert!(j["links_in"][0]["item"].get("project").is_none(), "{j}");
+
+    // Up from software to the customer, down from the customer to the tests.
+    let j = tyr(p, &["trace", "SW-BRK-1", "--up", "--format", "json"]).json();
+    let sys = j["upstream"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["item"]["key"] == "SYS-BRK-1")
+        .unwrap();
+    let customers: Vec<&str> = sys["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["item"]["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(customers, ["CUS-BRK-1", "CUS-BRK-2"]);
+    assert_eq!(sys["children"][0]["item"]["project"], ext);
+    assert_eq!(sys["children"][0]["link"], "satisfies");
+    let r = tyr(p, &["trace", "CUS-BRK-1", "--down"]);
+    assert!(
+        r.stdout.contains("satisfies ← SYS-BRK-1")
+            && r.stdout.contains("refines ← SW-BRK-1")
+            && r.stdout.contains("verifies ←"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["trace", "CUS-BRK-1", "--up", "--format", "json"]).json();
+    assert_eq!(j["upstream"].as_array().unwrap().len(), 0);
+
+    let j = tyr(p, &["list", "--linked-to", "CUS-BRK-3", "--format", "json"]).json();
+    assert_eq!(j["items"][0]["key"], "SYS-BRK-2");
+    assert_eq!(j["items"].as_array().unwrap().len(), 1);
+    let j = tyr(p, &["list", "--full", "-t", "sys_req", "--format", "json"]).json();
+    assert_eq!(j["items"][0]["links"][0]["project"], ext);
+    // The list is of this project unless another is asked for.
+    let j = tyr(p, &["list", "--format", "json"]).json();
+    assert!(
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.get("project").is_none())
+    );
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "--project",
+            "brake-customer-reqs",
+            "-f",
+            "priority=must",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let keys: Vec<&str> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["CUS-BRK-1", "CUS-BRK-2"]);
+    assert_eq!(j["items"][0]["project"], ext);
+    // A query over the other project sees the links this project writes into it.
+    let uncovered = |p: &std::path::Path| -> Vec<String> {
+        let j = tyr(
+            p,
+            &[
+                "list",
+                "--project",
+                "brake-customer-reqs",
+                "-q",
+                "!linked_from(\"satisfies\")",
+                "--format",
+                "json",
+            ],
+        )
+        .json();
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["key"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(uncovered(p).is_empty(), "{:?}", uncovered(p));
+    let r = tyr(p, &["unlink", "SYS-BRK-2", "satisfies", "CUS-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(uncovered(p), ["CUS-BRK-3"]);
+    let r = tyr(p, &["link", "SYS-BRK-2", "satisfies", "CUS-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["list", "--project", "nope"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("no project 'nope'"), "{}", r.stderr);
+
+    let c = complete(p, &["tyr", "link", "SYS-BRK-2", ""]);
+    assert!(
+        c.contains(&"CUS-BRK-1".to_string()) && c.contains(&"satisfies".to_string()),
+        "{c:?}"
+    );
+    let c = complete(p, &["tyr", "link", "SW-BRK-1", ""]);
+    assert!(!c.contains(&"CUS-BRK-1".to_string()), "{c:?}");
+    let c = complete(p, &["tyr", "unlink", "SYS-BRK-2", ""]);
+    assert!(c.contains(&"CUS-BRK-3".to_string()), "{c:?}");
+
+    // The other project's items cannot be changed from here.
+    let before = read(
+        &d.top().join("brake-customer-reqs"),
+        "requirements/customer.md",
+    );
+    for args in [
+        &["obsolete", "CUS-BRK-1"][..],
+        &["link", "CUS-BRK-1", "SYS-BRK-1"][..],
+        &["unlink", "CUS-BRK-1", "SYS-BRK-1"][..],
+        &["log", "CUS-BRK-1"][..],
+        &[
+            "create",
+            "sys_req",
+            "--after",
+            "CUS-BRK-1",
+            "--title",
+            "X",
+            "-f",
+            "key=SYS-BRK-9",
+            "-f",
+            "asil=B",
+        ][..],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?} {}", r.stdout);
+        assert!(
+            r.stderr
+                .contains("it belongs to project 'tyr/brake-customer-reqs'"),
+            "{args:?} {}",
+            r.stderr
+        );
+    }
+    assert_eq!(
+        read(
+            &d.top().join("brake-customer-reqs"),
+            "requirements/customer.md"
+        ),
+        before
+    );
+}
+
+/// <tyr-item id="31910201-ec09-4f7f-8764-093feb6f5fd0" type="integrationtest">
+/// A write with `--project` into an external project reports what the opened project's
+/// links to the item now give: a suspect link after a change, a link to an obsolete item,
+/// and a dangling link, with its `tyr unlink`, after a delete.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn writes_into_an_external_report_this_projects_links() {
+    let d = example();
+    let p = d.path();
+    let ext = ["--project", "brake-customer-reqs"];
+    let run = |args: &[&str]| {
+        let r = tyr(p, &[&ext[..], args].concat());
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let out = run(&[
+        "set",
+        "CUS-BRK-2",
+        "--replace",
+        "150 ms",
+        "--with",
+        "120 ms",
+    ]);
+    assert!(
+        out.contains(
+            "warning[suspect-link]: in project 'tyr/brake-example', the link from SYS-BRK-1 to \
+             CUS-BRK-2 is suspect now (`tyr review SYS-BRK-1 --to CUS-BRK-2` once it is \
+             checked)"
+        ),
+        "{out}"
+    );
+    // Already said: not again.
+    let out = run(&[
+        "set",
+        "CUS-BRK-2",
+        "--replace",
+        "120 ms",
+        "--with",
+        "100 ms",
+    ]);
+    assert!(!out.contains("suspect"), "{out}");
+    let out = run(&["obsolete", "CUS-BRK-1"]);
+    assert!(
+        out.contains(
+            "warning[link-to-obsolete]: in project 'tyr/brake-example', the 'satisfies' link \
+             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item (`tyr unlink SYS-BRK-1 \
+             satisfies tyr/brake-customer-reqs:CUS-BRK-1`, or link the item that replaced it)"
+        ),
+        "{out}"
+    );
+    assert!(!run(&["obsolete", "CUS-BRK-1", "--undo"]).is_empty());
+    let out = run(&["delete", "CUS-BRK-1"]);
+    assert!(
+        out.contains(
+            "error[dangling-link]: in project 'tyr/brake-example', SYS-BRK-1's 'satisfies' link \
+             points to CUS-BRK-1, which is gone (`tyr unlink SYS-BRK-1 satisfies \
+             b87445d4-eba1-4e39-88c0-7eb57441c04c`)"
+        ),
+        "{out}"
+    );
+    // The command given works here.
+    let r = tyr(
+        p,
+        &[
+            "unlink",
+            "SYS-BRK-1",
+            "satisfies",
+            "b87445d4-eba1-4e39-88c0-7eb57441c04c",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    // The opened project itself: no such lines.
+    let r = tyr(p, &["set", "SYS-BRK-2", "--title", "Brake light on"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!r.stdout.contains("in project"), "{}", r.stdout);
+}
+
+/// <tyr-item id="1b85acf9-9e2a-4373-abf0-2941c459023f" type="integrationtest">
+/// An external the model marks `readonly: true` is shown so by `projects`, `info` and
+/// `model`; `tyr --project ID` reads it but refuses a write with the same command in its
+/// own directory, which then writes it; `model --replace`, `init` and `edit` refuse too.
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_readonly_external_is_written_only_in_its_own_directory() {
+    let e = example();
+    let p = e.path();
+    let model = p.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap().replace(
+        "    path: ../brake-customer-reqs\n",
+        "    path: ../brake-customer-reqs\n    readonly: true\n",
+    );
+    std::fs::write(&model, text).unwrap();
+    let ext = e.top().join("brake-customer-reqs");
+
+    let r = tyr(p, &["projects"]);
+    assert!(r.stdout.contains("(read-only from here)"), "{}", r.stdout);
+    let j = tyr(p, &["projects", "--format", "json"]).json();
+    assert_eq!(j["projects"][1]["readonly"], true);
+    let r = tyr(p, &["info"]);
+    assert!(
+        r.stdout.contains("1 reference (read-only from here)"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["model"]);
+    assert!(
+        r.stdout
+            .contains("at ../brake-customer-reqs  read-only from here"),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(
+        p,
+        &["--project", "brake-customer-reqs", "show", "CUS-BRK-1"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "set",
+            "CUS-BRK-1",
+            "--title",
+            "Braking, now",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    let again =
+        tyr_core::api::projects::in_own_directory(&ext, "set CUS-BRK-1 --title 'Braking, now'");
+    assert!(
+        r.stderr.contains(
+            "project 'tyr/brake-customer-reqs' is read-only from this one: its entry under \
+             `externals` in this project's model says `readonly: true`; change it in its \
+             own directory"
+        ) && r.stderr.contains(&format!("(`{again}`)")),
+        "{}",
+        r.stderr
+    );
+    // The commands that write without an operation refuse it too; `tyr edit` does not open
+    // its files.
+    let model_before = std::fs::read_to_string(ext.join("tyr-model.yaml")).unwrap();
+    for args in [
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "model",
+            "--replace",
+            "version: 1",
+            "--with",
+            "version: 2",
+        ][..],
+        &["--project", "brake-customer-reqs", "init", "--force"][..],
+        &["--project", "brake-customer-reqs", "edit", "CUS-BRK-1"][..],
+    ] {
+        let r = tyr_env(p, args, &[("EDITOR", "false"), ("VISUAL", "false")]);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(
+            r.stderr.contains("is read-only from this one"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(ext.join("tyr-model.yaml")).unwrap(),
+        model_before
+    );
+    let before = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
+    assert!(!before.contains("Braking, now"));
+    let ext_s = ext.display().to_string();
+    let r = tyr(
+        p,
+        &["-C", &ext_s, "set", "CUS-BRK-1", "--title", "Braking, now"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let after = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
+    assert!(after.contains("Braking, now"));
+}

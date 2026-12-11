@@ -1,0 +1,1081 @@
+use super::*;
+
+/// <tyr-item id="815041b2-4d62-4f69-8bd0-2cc86750373c" type="integrationtest">
+/// Broken files give `file:line:col` diagnostics; `--fix` assigns ids.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// <tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"></tyr-link>
+/// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"></tyr-link>
+/// <tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"></tyr-link>
+/// </tyr-item>
+#[test]
+fn diagnostics_for_broken_files() {
+    let d = example();
+    std::fs::write(
+        path(d.path(), "requirements/software/broken.md"),
+        r#"<tyr-item type="sw_req" asil="E" bogus="1">
+x
+<tyr-link type="refines" target="00000000-0000-4000-8000-000000000000"/>
+<tyr-link type="nope" target="x"/>
+</tyr-item>
+<tyr-item id="not-a-uuid" type="sw_req" asil="A" key="SW-BRK-1">
+<tyr-field name="asil">B</tyr-field>
+</tyr-item>
+<tyr-item id="11111111-2222-4333-8444-555555555555" type="sys_req" asil="A" key="SYS-X-1">
+</tyr-item>
+<tyr-item id="11111111-2222-4333-8444-555555555556" type="mystery">
+<tyr-link target="x"/>
+<tyr-item id="nested">
+</tyr-item>
+</tyr-item>
+<tyr-item id="22222222-2222-4333-8444-555555555555" type="note">
+"#,
+    )
+    .unwrap();
+    std::fs::write(path(d.path(), "tests/bad.py"), "# <tyr-item id=\"33333333-2222-4333-8444-555555555555\" type=\"sw_req\" key=\"SW-PY-1\" asil=\"A\">\n# </tyr-item>\n").unwrap();
+    let r = tyr(d.path(), &["check", "--format", "json"]);
+    assert_eq!(r.code, 1);
+    let j = r.json();
+    let codes: std::collections::BTreeSet<String> = j["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].as_str().unwrap().to_string())
+        .collect();
+    for want in [
+        "missing-id",
+        "invalid-id",
+        "invalid-field-value",
+        "unknown-field",
+        "missing-field",
+        "duplicate-field",
+        "duplicate-unique-value",
+        "dangling-link",
+        "unknown-link-type",
+        "path-not-allowed",
+        "file-type-not-allowed",
+        "unknown-item-type",
+        "malformed-tag",
+        "nested-item",
+        "stray-close",
+        "unterminated-item",
+        "missing-outgoing-link",
+        "missing-incoming-link",
+    ] {
+        assert!(codes.contains(want), "missing {want} in {codes:?}");
+    }
+    // Text form is file:line:col: severity[code]: message
+    let t = tyr(d.path(), &["check"]).stdout;
+    assert!(
+        t.contains("requirements/software/broken.md:1:1: error[missing-id]:"),
+        "{t}"
+    );
+
+    // --fix assigns the missing id.
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("broken.md: assigned 1 new id"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("missing-id"));
+}
+
+/// <tyr-item id="97403fd9-4d28-4da7-986a-223100fc1fca" type="integrationtest">
+/// `check` warns about the other tag style, for items and the document's `<tyr-doc>`, and
+/// `check --fix` rewrites both.
+/// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
+/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
+/// </tyr-item>
+#[test]
+fn tag_style_warning_and_fix() {
+    let d = example();
+    let f = "requirements/system/brake.md";
+    let fenced = read(d.path(), f);
+    // Plain tags are flagged and `check --fix` puts them in `xml tyr` blocks again.
+    let plain: String = fenced
+        .lines()
+        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(d.path().join(f), &plain).unwrap();
+    let r = tyr(d.path(), &["check"]);
+    assert_eq!(r.code, 0, "warnings only: {}", r.stdout);
+    assert!(
+        r.stdout.contains("brake.md:8:1: warning[tag-style]:"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout
+            .contains("brake.md:3:1: warning[tag-style]: the document's <tyr-doc> is not in an ```xml tyr block"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("brake.md: rewrote the tags of 2 items and the document's tag\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert_eq!(read(d.path(), f), fenced);
+
+    // Tags written as code spans, by tyr before fences, are flagged and rewritten as fences.
+    let spans = plain
+        .lines()
+        .map(|l| {
+            if l.starts_with("<tyr-") || l.starts_with("</tyr-") {
+                format!("`{l}`\n\n")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect::<String>()
+        .replace("\n\n\n", "\n\n")
+        .trim_end()
+        .to_string()
+        + "\n";
+    std::fs::write(d.path().join(f), &spans).unwrap();
+    let r = tyr(d.path(), &["check"]);
+    assert!(
+        r.stdout
+            .contains("brake.md:3:2: warning[tag-style]: the document's <tyr-doc>"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert_eq!(read(d.path(), f), fenced);
+
+    // With `tags: hidden` the fenced tags are flagged instead, and new items are plain.
+    let model = read(d.path(), "tyr-model.yaml");
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        format!("files:\n  - {{name: markdown, tags: hidden}}\n{model}"),
+    )
+    .unwrap();
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("brake.md: rewrote the tags of 2 items and the document's tag\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert_eq!(read(d.path(), f), plain);
+    let r = tyr(d.path(), &["create", "note", "notes.md", "--title", "N"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(d.path(), "notes.md").starts_with("<tyr-item id="));
+}
+
+/// <tyr-item id="9ec73485-99ed-469d-9279-b2e216fffadf" type="integrationtest">
+/// `check --strict` reports items without a title and requirements without one of their
+/// type's required words, not counting words in an alert; without `--strict` the same
+/// project is ok.
+/// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_strict_wording() {
+    let d = example();
+    let model = path(d.path(), "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap().replace(
+        "    template: templates/sw_req.md.j2\n",
+        "    template: templates/sw_req.md.j2\n    required_words: [shall, Must]\n",
+    );
+    std::fs::write(&model, m).unwrap();
+    let r = tyr(d.path(), &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+
+    // A requirement worded as a wish, and a note without text.
+    let f = path(d.path(), "requirements/software/brake-sw.md");
+    let t = std::fs::read_to_string(&f).unwrap();
+    let t = t.replacen("shall", "will", 1);
+    std::fs::write(&f, t).unwrap();
+    std::fs::write(
+        path(d.path(), "requirements/note.md"),
+        "```xml tyr\n<tyr-item id=\"44444444-2222-4333-8444-555555555555\" type=\"note\">\n</tyr-item>\n```\n",
+    )
+    .unwrap();
+    assert_eq!(tyr(d.path(), &["check"]).code, 0);
+    let r = tyr(d.path(), &["check", "--strict", "--format", "json"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let j = r.json();
+    let codes: Vec<(&str, &str)> = j["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["code"].as_str().unwrap(), d["file"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            ("missing-title", "requirements/note.md"),
+            ("missing-required-word", "requirements/software/brake-sw.md"),
+            // The test's link was reviewed against the old wording.
+            ("suspect-link", "tests/test_latency.cpp")
+        ],
+        "{j}"
+    );
+    let text = tyr(d.path(), &["check", "--strict"]).stdout;
+    assert!(
+        text.contains("the text has none of the words shall, must"),
+        "{text}"
+    );
+    assert!(!text.contains("alert do not count"), "{text}");
+
+    // A required word only in a note does not count, and the message says why.
+    let t = std::fs::read_to_string(&f).unwrap().replacen(
+        "within 10 ms[^budget].\n",
+        "within 10 ms[^budget].\n\n> [!NOTE]\n> The actuator shall be fast.\n",
+        1,
+    );
+    std::fs::write(&f, t).unwrap();
+    let text = tyr(d.path(), &["check", "--strict"]).stdout;
+    assert!(
+        text.contains(
+            "shall, must (required_words of sw_req) (words in a note or other alert do not count)"
+        ),
+        "{text}"
+    );
+}
+
+/// <tyr-item id="210b325a-a0b6-4469-bc78-627dfda20936" type="integrationtest">
+/// `check --strict` applies an item type's wording rules: a forbidden phrase, a missing
+/// `Acceptance:` paragraph and two sentences with a required word are errors naming what
+/// was found and what to do; text in an alert or a table and the "shall" of the acceptance
+/// paragraph and its list do not count, and without `--strict` the rules do not run.
+/// <tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_wording_rules() {
+    let d = example();
+    let model = path(d.path(), "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap().replace(
+        "    template: templates/sw_req.md.j2\n",
+        concat!(
+            "    template: templates/sw_req.md.j2\n    required_words: [shall]\n",
+            "    forbidden_words: [quickly, as appropriate]\n",
+            "    required_paragraphs: [\"Acceptance:\"]\n    one_requirement: true\n",
+        ),
+    );
+    std::fs::write(&model, m).unwrap();
+    let f = path(d.path(), "requirements/software/brake-sw.md");
+    let t = std::fs::read_to_string(&f).unwrap().replacen(
+        "within 10 ms[^budget].\n",
+        concat!(
+            "within 10 ms[^budget].\n\n**Acceptance**:\n\n- the bench test shall pass;\n",
+            "- the vehicle test shall pass.\n\n| Test | It shall |\n|---|---|\n\n",
+            "> [!NOTE]\n> It shall react quickly. It shall log.\n",
+        ),
+        1,
+    );
+    std::fs::write(&f, t).unwrap();
+    let codes = |d: &std::path::Path| -> Vec<(String, String)> {
+        let r = tyr(d, &["check", "--strict", "--format", "json"]);
+        r.json()["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["code"] != "suspect-link")
+            .map(|d| {
+                let item = d["item"].as_str().unwrap().to_string();
+                (d["code"].as_str().unwrap().to_string(), item)
+            })
+            .collect()
+    };
+    // SW-BRK-1 passes (its "shall" in the note and acceptance do not count); SW-BRK-2 lacks
+    // the paragraph.
+    assert_eq!(
+        codes(d.path()),
+        [("missing-paragraph".to_string(), "SW-BRK-2".to_string())]
+    );
+    assert_eq!(tyr(d.path(), &["check"]).code, 0);
+
+    let t = std::fs::read_to_string(&f).unwrap().replacen(
+        "within 10 ms[^budget].\n",
+        "within 10 ms[^budget]. As appropriate, it shall also log.\n",
+        1,
+    );
+    std::fs::write(&f, t).unwrap();
+    let text = tyr(d.path(), &["check", "--strict"]).stdout;
+    assert!(
+        text.contains(
+            "error[forbidden-word]: SW-BRK-1: the text uses \"as appropriate\" (forbidden_words of sw_req)"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(concat!(
+            "error[several-requirements]: SW-BRK-1: 2 sentences hold one of the words shall ",
+            "(one_requirement of sw_req): \"When the pedal sensor reports a…\", ",
+            "\"As appropriate, it shall also log.\"; split the item, one requirement each"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "SW-BRK-2: no paragraph starts with \"Acceptance:\" (required_paragraphs of sw_req): add one starting so"
+        ),
+        "{text}"
+    );
+}
+
+/// <tyr-item id="2b11e93c-c829-4fcc-923b-c0f47763ba60" type="integrationtest">
+/// `tyr model` shows an item type's wording rules in its text and JSON and every link
+/// type's direction, and `check --strict` notes the item types it found no rules for.
+/// <tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"></tyr-link>
+/// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn wording_rules_are_shown() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["check", "--strict"]);
+    assert!(
+        r.stdout.contains(
+            "note: no wording rules for 'sys_req', 'sw_req', 'test', 'note': --strict checks only that \
+             their items have titles (`tyr model --schema` describes required_words and the \
+             rest)\n"
+        ),
+        "{}",
+        r.stdout
+    );
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap().replace(
+        "    template: templates/sw_req.md.j2\n",
+        concat!(
+            "    template: templates/sw_req.md.j2\n    required_words: [shall, should]\n",
+            "    forbidden_words: [easily, quickly]\n",
+            "    required_paragraphs: [\"Acceptance:\"]\n    one_requirement: true\n",
+        ),
+    );
+    std::fs::write(&model, m).unwrap();
+    let text = tyr(p, &["model"]).stdout;
+    assert!(
+        text.contains(
+            "    wording (--strict): one of shall, should; not easily, quickly; paragraphs \
+             Acceptance:; one requirement\n"
+        ) && text.matches("wording (--strict)").count() == 1,
+        "{text}"
+    );
+    let j = tyr(p, &["model", "--format", "json"]).json();
+    let sw = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "sw_req");
+    let sw = sw.unwrap();
+    assert_eq!(sw["required_words"], json!(["shall", "should"]));
+    assert_eq!(sw["forbidden_words"], json!(["easily", "quickly"]));
+    assert_eq!(sw["required_paragraphs"], json!(["Acceptance:"]));
+    assert_eq!(sw["one_requirement"], true);
+    let sys = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "sys_req");
+    assert!(sys.unwrap().get("required_words").is_none(), "{j}");
+    let dirs: Vec<(&str, &str)> = (j["links"].as_array().unwrap().iter())
+        .map(|l| {
+            (
+                l["name"].as_str().unwrap(),
+                l["direction"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dirs,
+        [
+            ("satisfies", "up"),
+            ("refines", "up"),
+            ("verifies", "up"),
+            ("relates", "down")
+        ]
+    );
+    let j = tyr(p, &["check", "--strict", "--format", "json"]).json();
+    let notes = j["notes"].as_array().unwrap();
+    assert!(
+        notes[0]
+            .as_str()
+            .unwrap()
+            .starts_with("no wording rules for 'sys_req', 'test', 'note':"),
+        "{j}"
+    );
+    assert!(
+        tyr(p, &["check", "--format", "json"])
+            .json()
+            .get("notes")
+            .is_none()
+    );
+}
+
+/// <tyr-item id="20815c54-1266-4ad1-8030-0a9e7075e8fa" type="integrationtest">
+/// Keys written as plain text: not looked for by default; with `plain_keys: warn` each in
+/// a document's prose or an item's text is a warning naming `tyr ref`, or how to write one
+/// of several mentions (not in headings, code, links, paths, HTML, link definitions or
+/// longer words, nor an item's own key); with `fix`, `check --fix` writes them as
+/// references, reviewed links to a changed item stay current and are reported, and a second
+/// run finds nothing; another value is a model error.
+/// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
+/// </tyr-item>
+#[test]
+fn plain_keys_warn_and_fix() {
+    let d = example();
+    let p = d.path();
+    let doc = path(p, "requirements/overview.md");
+    let mut t = std::fs::read_to_string(&doc).unwrap();
+    t.push_str(concat!(
+        "\n## About SW-BRK-1\n\nThe latency SW-BRK-1 sets. Not `SW-BRK-2`, ",
+        "[SW-BRK-2](x.md), SW-BRK-10 nor xSW-BRK-1.\n",
+        // Words that something else reads: none is a plain key.
+        "\nNor docs/SW-BRK-1.md, example.com/SW-BRK-1, SW-BRK-1.2, [SW-BRK-1],\n",
+        "<a href=\"SW-BRK-1\">a</a>, <SW-BRK-1> or <!-- SW-BRK-1 -->.\n\n",
+        "[def]: x.md \"SW-BRK-1\"\n\n    SW-BRK-1 in code\n\nSW-BRK-2 as a heading\n---\n",
+    ));
+    std::fs::write(&doc, t).unwrap();
+    let sys = path(p, "requirements/system/brake.md");
+    let t = std::fs::read_to_string(&sys).unwrap().replacen(
+        "presses the brake pedal.",
+        "presses the brake pedal (see SYS-BRK-2, SYS-BRK-1, again SYS-BRK-2).",
+        1,
+    );
+    std::fs::write(&sys, t).unwrap();
+    // The links to SYS-BRK-1 reviewed against the new wording.
+    let r = tyr(p, &["review", "SW-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["review", "1cb97a70", "--to", "SYS-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let plain = |p: &std::path::Path| -> Vec<String> {
+        tyr(p, &["check"])
+            .stdout
+            .lines()
+            .filter(|l| l.contains("plain-key") || l.contains("suspect"))
+            .map(str::to_string)
+            .collect()
+    };
+    assert!(plain(p).is_empty(), "{:?}", plain(p));
+
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("{m}plain_keys: warn\n")).unwrap();
+    assert_eq!(
+        plain(p),
+        [
+            concat!(
+                "requirements/overview.md:53:13: warning[plain-key]: SW-BRK-1 is written as ",
+                "plain text; `tyr ref requirements/overview.md SW-BRK-1` writes it as a reference"
+            ),
+            concat!(
+                "requirements/system/brake.md:16:90: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
+                "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
+                "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
+                "`plain_keys: fix` to write all"
+            ),
+            concat!(
+                "requirements/system/brake.md:16:118: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
+                "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
+                "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
+                "`plain_keys: fix` to write all"
+            ),
+        ]
+    );
+
+    std::fs::write(&model, format!("{m}plain_keys: fix\n")).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .contains("requirements/overview.md: turned 1 plain key into a reference"),
+        "{}",
+        r.stdout
+    );
+    // The links to SYS-BRK-1, current before, stay so.
+    assert!(
+        r.stdout
+            .contains("tests/test_latency.cpp: recorded 1 reviewed link again"),
+        "{}",
+        r.stdout
+    );
+    assert!(plain(p).is_empty(), "{:?}", plain(p));
+    let t = std::fs::read_to_string(&doc).unwrap();
+    assert!(
+        t.contains("The latency <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\">"),
+        "{t}"
+    );
+    assert!(t.contains("## About SW-BRK-1\n"), "{t}");
+    assert!(
+        t.contains("<!-- SW-BRK-1 -->") && t.contains("SW-BRK-2 as a heading\n"),
+        "{t}"
+    );
+    let again = tyr(p, &["check", "--fix"]);
+    assert!(!again.stdout.contains("plain key"), "{}", again.stdout);
+
+    std::fs::write(&model, format!("{m}plain_keys: always\n")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stderr
+            .contains("plain_keys: 'always' is not one of warn, fix"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="28057120-115f-4bb6-92f7-5fe2b39e52d4" type="integrationtest">
+/// Every example under `examples/` checks clean with `--strict`, has a README, and the
+/// expected examples are there: the two brake projects, the Markdown specification and the
+/// two tractor projects.
+/// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"></tyr-link>
+/// </tyr-item>
+#[test]
+fn examples_check_clean() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut names = Vec::new();
+    for e in std::fs::read_dir(&root).unwrap() {
+        let dir = e.unwrap().path();
+        if !dir.join("tyr-model.yaml").is_file() {
+            continue;
+        }
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(dir.join("README.md").is_file(), "{name}: no README");
+        let r = tyr(&dir, &["check", "--strict"]);
+        assert_eq!(r.code, 0, "{name}: {}{}", r.stdout, r.stderr);
+        assert!(
+            r.stdout.contains("0 errors, 0 warnings"),
+            "{name}: {}",
+            r.stdout
+        );
+        names.push(name);
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "brake",
+            "brake-customer-reqs",
+            "markdown",
+            "tractor",
+            "tractor-regulations"
+        ]
+    );
+    // The Markdown specification: one requirement per feature, each refining MD-0.
+    let md = root.join("markdown");
+    let j = tyr(&md, &["list", "--format", "json"]).json();
+    assert_eq!(j["items"].as_array().unwrap().len(), 20);
+    let r = tyr(&md, &["trace", "MD-0", "--down"]);
+    assert_eq!(r.stdout.matches("refines ←").count(), 19, "{}", r.stdout);
+}
+
+/// <tyr-item id="c9f15082-fa39-4b93-b99a-d95ea1a2390a" type="integrationtest">
+/// With `line_width` set, `check` reports a long opening tag, `check --fix` wraps it, and
+/// `create` writes new items wrapped.
+/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
+/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
+/// </tyr-item>
+#[test]
+fn long_tags_wrapped() {
+    let d = example();
+    let model = read(d.path(), "tyr-model.yaml");
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        format!("files:\n  - {{name: markdown, line_width: 80}}\n{model}"),
+    )
+    .unwrap();
+    let f = "requirements/software/brake-sw.md";
+    let r = tyr(d.path(), &["check"]);
+    assert!(
+        r.stdout.contains("brake-sw.md:4:1: warning[long-tag]:"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("brake-sw.md: wrapped 2 long opening tags")
+            && r.stdout.contains("brake.md: wrapped 2 long opening tags"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert!(read(d.path(), f).contains(
+        "```xml tyr\n<tyr-item id=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\" type=\"sw_req\"\n  asil=\"D\"\n  status=\"approved\"\n  latency_ms=\"10\">\n```\n"
+    ));
+    let r = tyr(
+        d.path(),
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "N",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=B",
+            "-f",
+            "status=draft",
+            "-f",
+            "latency_ms=20",
+            "--text",
+            "The brake software shall hold the brakes.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let t = read(d.path(), f);
+    let open = t.rfind("<tyr-item").unwrap();
+    assert!(t[open..].lines().nth(1).unwrap().starts_with("  "), "{t}");
+    let tag = &t[open..open + t[open..].find('>').unwrap()];
+    assert!(
+        tag.lines().count() > 1 && tag.lines().all(|l| l.chars().count() <= 80),
+        "{t}"
+    );
+    // The new draft is one more item the overview's query finds; nothing else to say.
+    let r = tyr(d.path(), &["check"]);
+    assert!(
+        r.stdout.contains("errors, 1 warning\n") && r.stdout.contains("stale-query"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="36f23b7c-e3e1-45c7-9078-6bf8af9564e8" type="integrationtest">
+/// Links of one type that go round in a cycle (three items, or an item linking to itself)
+/// are a `link-cycle` warning, once per cycle with its path, in the answer of the `link`
+/// that closes it and in `check`; links of a type that names no types (`relates`) written
+/// both ways are not.
+/// <tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"></tyr-link>
+/// </tyr-item>
+#[test]
+fn link_cycles_are_warned() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n  - name: req\n    files: [markdown]\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n",
+            "links:\n  - {name: refines, from: req, to: req, direction: up}\n",
+            "  - {name: relates, direction: down}\n"
+        ),
+    )
+    .unwrap();
+    for k in ["R-1", "R-2", "R-3", "R-4"] {
+        let r = tyr(
+            p,
+            &[
+                "create",
+                "req",
+                "reqs.md",
+                "--title",
+                k,
+                "--text",
+                "Text.",
+                "-f",
+                &format!("key={k}"),
+            ],
+        );
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    for (a, b) in [("R-1", "R-2"), ("R-2", "R-3")] {
+        let r = tyr(p, &["link", a, "refines", b]);
+        assert!(!r.stdout.contains("link-cycle"), "{}", r.stdout);
+    }
+    let r = tyr(p, &["link", "R-3", "refines", "R-1"]);
+    assert!(
+        r.stdout.contains(
+            "warning[link-cycle]: the 'refines' links go round in a cycle: R-1 → R-2 → R-3 → R-1"
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["link", "R-4", "refines", "R-4"]);
+    assert!(r.stdout.contains("cycle: R-4 → R-4"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["link", "R-1", "relates", "R-4"]).code, 0);
+    assert_eq!(tyr(p, &["link", "R-4", "relates", "R-1"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.stdout.matches("link-cycle").count(), 2, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("warning[link-cycle]: R-3: the 'refines' links"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="125a6eb8-ae46-485e-8c17-91360fe5e50b" type="integrationtest">
+/// A misspelt attribute on a link is an `unknown-attribute` warning naming what the tag
+/// takes and the likely name, and stays one after `review`; a misspelt field gets the
+/// likely name too.
+/// <tyr-link type="verifies" target="ce13f460-8685-474f-a122-23b32e2f33be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn misspelt_attributes() {
+    let d = market_project();
+    let p = d.path();
+    let args = [
+        "create",
+        "test",
+        "tests.md",
+        "--title",
+        "T",
+        "--text",
+        "Text.",
+        "-f",
+        "key=T-1",
+        "--link",
+        "verifies=R-1",
+    ];
+    assert_eq!(tyr(p, &args).code, 0);
+    let file = p.join("tests.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(" reviewed=\"sha256:"), "{text}");
+    std::fs::write(
+        &file,
+        text.replace(" reviewed=\"sha256:", " reviewd=\"sha256:"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[unknown-attribute]: T-1: <tyr-link> has no attribute 'reviewd', so it is ",
+            "ignored (it takes type, target, project, reviewed); did you mean 'reviewed'?"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["review", "T-1"]).code, 0);
+    assert!(
+        tyr(p, &["check"])
+            .stdout
+            .contains("warning[unknown-attribute]")
+    );
+
+    let r1 = p.join("reqs.md");
+    let text = std::fs::read_to_string(&r1).unwrap();
+    std::fs::write(&r1, text.replacen("asil=\"D\"", "asl=\"D\"", 1)).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "unknown field 'asl' for req (known: key, market, asil); did you mean 'asil'?"
+        ),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="f3fddd4a-7e27-4992-a25d-31f383cf5180" type="integrationtest">
+/// Check of multiple fields: each value against the type, a repeated value a warning,
+/// several values in a single field an error that names `multiple: true`, and a reviewed
+/// link stays reviewed when the values are only reordered.
+/// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_multiple_fields() {
+    let d = market_project();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "tests.md",
+            "--title",
+            "T",
+            "--text",
+            "The test shows it.",
+            "-f",
+            "key=T-1",
+            "--link",
+            "verifies=R-1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["review", "T-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    let edit = |from: &str, to: &str| {
+        let t = read(p, "reqs.md");
+        assert!(t.contains(from), "no '{from}' in {t}");
+        std::fs::write(p.join("reqs.md"), t.replacen(from, to, 1)).unwrap();
+    };
+    edit(r#"market="eu, uk""#, r#"market="uk,eu""#);
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+
+    edit(r#"market="uk,eu""#, r#"market="uk, eu, uk""#);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("field 'market' gives uk more than once"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("repeated-value"), "{}", r.stdout);
+    edit(r#"market="uk, eu, uk""#, r#"market="uk, xx""#);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(r.stdout.contains("'xx' is not one of"), "{}", r.stdout);
+    edit(r#"asil="D""#, r#"asil="A, D""#);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("give it `multiple: true` in the model"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="0af64bdd-fd8e-45d5-af64-b4768277f748" type="integrationtest">
+/// A dangling link, a duplicate key and a link to an obsolete item each name the command
+/// that fixes them, the two items sharing a key by short id, and the command pasted fixes
+/// it.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn problems_name_their_remedy() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/brake-sw.md";
+    let gone = "9c3ce621-5a1e-4c1b-9a43-0d2b6c1f7e10";
+    let text = read(p, f).replacen(
+        "<tyr-field name=\"key\">SW-BRK-1</tyr-field>\n",
+        &format!(
+            "<tyr-field name=\"key\">SW-BRK-1</tyr-field>\n\
+             <tyr-link type=\"relates\" target=\"{gone}\"/>\n"
+        ),
+        1,
+    );
+    let text = text.replacen(
+        "<tyr-field name=\"key\">SW-BRK-2</tyr-field>",
+        "<tyr-field name=\"key\">SW-BRK-1</tyr-field>",
+        1,
+    );
+    std::fs::write(path(p, f), text).unwrap();
+    // The command between the backticks after `before` in `out`.
+    let command = |out: &str, before: &str| -> Vec<String> {
+        let at = out
+            .find(before)
+            .unwrap_or_else(|| panic!("{before}: {out}"));
+        let rest = &out[at..];
+        let start = rest.find("(`tyr ").unwrap() + 6;
+        let end = start + rest[start..].find('`').unwrap();
+        rest[start..end].split(' ').map(String::from).collect()
+    };
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(&format!(
+            "error[dangling-link]: 8b8e724f: link 'relates' points to {gone}, which does not \
+             exist: remove it (`tyr unlink 8b8e724f relates {gone}`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains(
+            "error[duplicate-unique-value]: 53f01fb8: field 'key' must be unique, but \
+             'SW-BRK-1' is also used by 8b8e724f at requirements/software/brake-sw.md:4; "
+        ) && r
+            .stdout
+            .contains("; the next free is SW-BRK-2 (`tyr set 53f01fb8 --field key=SW-BRK-2`)"),
+        "{}",
+        r.stdout
+    );
+    // Both pasted: the key first, so that SW-BRK-1 names one item again.
+    let set = command(&r.stdout, "error[duplicate-unique-value]");
+    let set: Vec<&str> = set.iter().map(String::as_str).collect();
+    assert_eq!(tyr(p, &set).code, 0);
+    let r = tyr(p, &["check"]);
+    let unlink = command(&r.stdout, "error[dangling-link]");
+    assert_eq!(
+        unlink[..3],
+        ["unlink", "SW-BRK-1", "relates"],
+        "{}",
+        r.stdout
+    );
+    let unlink: Vec<&str> = unlink.iter().map(String::as_str).collect();
+    assert_eq!(tyr(p, &unlink).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        !r.stdout.contains("dangling-link") && !r.stdout.contains("duplicate-unique-value"),
+        "{}",
+        r.stdout
+    );
+
+    // A link to an obsolete item: unlink it, or link the item that replaced it.
+    assert_eq!(tyr(p, &["obsolete", "SW-BRK-1"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "warning[link-to-obsolete]: 224333b9: 'relates' link to SW-BRK-1, which is obsolete \
+             (`tyr unlink 224333b9 relates SW-BRK-1`, or link the item that replaced it)"
+        ),
+        "{}",
+        r.stdout
+    );
+    let unlink = command(&r.stdout, "warning[link-to-obsolete]: 224333b9");
+    let unlink: Vec<&str> = unlink.iter().map(String::as_str).collect();
+    assert_eq!(tyr(p, &unlink).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        !r.stdout.contains("224333b9: 'relates' link"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="9c4f0b52-7e1d-4a8b-b3f6-2d5e8a1c7f90" type="integrationtest">
+/// An item missing its closing tag gives one `nested-item` error naming the item read into
+/// it, with no follow-on duplicates; an item without an id is named by its key, else its title.
+/// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn one_diagnostic_per_cause() {
+    let d = example();
+    let p = d.path();
+    let sw = p.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&sw).unwrap();
+    let close = concat!("reviewed=\"sha256:2ffd28f07a1355b7\"/>\n", "</tyr-item>\n");
+    assert!(text.contains(close));
+    std::fs::write(
+        &sw,
+        text.replace(close, "reviewed=\"sha256:2ffd28f07a1355b7\"/>\n"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "error[nested-item]: SW-BRK-1: <tyr-item> inside another item (item 53f01fb8 is ",
+            "read as part of it, so it is missing); is the previous item missing </tyr-item>?"
+        )),
+        "{}",
+        r.stdout
+    );
+    for code in ["duplicate-field", "duplicate-link", "text-in-tag-block"] {
+        assert!(!r.stdout.contains(code), "{code}: {}", r.stdout);
+    }
+    std::fs::write(&sw, &text).unwrap();
+
+    let doc = p.join("requirements/new.md");
+    std::fs::write(
+        &doc,
+        concat!(
+            "```xml tyr\n<tyr-item type=\"note\">\n```\n\n",
+            "A note written by hand, without a key, and long enough to be cut.\n\n",
+            "```xml tyr\n</tyr-item>\n```\n"
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "error[missing-id]: \"A note written by hand, without a key,…\": item has no id"
+        ),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="f4b8e2a9-1c6d-4e73-8a05-6d2c9b7e1f38" type="integrationtest">
+/// A link the model does not allow between two types names what the source type may link
+/// to, in `link`'s refusal and in `check`.
+/// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
+/// </tyr-item>
+#[test]
+fn refused_link_names_what_is_allowed() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n  - name: stk\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "  - name: sys\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "links:\n  - {name: satisfies, from: sys, to: stk}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        p.join("r.md"),
+        concat!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"sys\" key=\"S-1\">\nOne.\n</tyr-item>\n\n",
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002\" type=\"sys\" key=\"S-2\">\nTwo.\n",
+            "<tyr-link type=\"satisfies\" target=\"aaaaaaaa-0000-4000-8000-000000000001\"/>\n</tyr-item>\n"
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["link", "S-1", "S-2"]);
+    assert!(
+        r.stderr
+            .contains("no link type is allowed from sys to sys; sys may link: satisfies → stk"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "'satisfies' links from sys to sys are not allowed; sys may link: ",
+            "satisfies → stk"
+        )),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="8e1d5c3b-4a72-4f96-b0e8-2c7a9f6d3b15" type="integrationtest">
+/// A required link whose only target is obsolete is missing, and the message says that
+/// link is there but does not count.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// </tyr-item>
+#[test]
+fn obsolete_target_does_not_count() {
+    let d = example();
+    let p = d.path();
+    assert_eq!(tyr(p, &["obsolete", "SYS-BRK-2"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "error[missing-outgoing-link]: SW-BRK-2: needs at least one outgoing 'refines' link ",
+            "to sys_req; the link to SYS-BRK-2 does not count: it is obsolete"
+        )),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="69b57471-1009-4d17-aeac-e17b8973a907" type="integrationtest">
+/// A link written by key that the model does not allow, to an item of this project or of
+/// the external one, is reported at once as `link-not-allowed`, not as `link-by-key`, and
+/// `check --fix` leaves it as written.
+/// <tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn forbidden_links_written_by_key() {
+    let d = example();
+    let p = d.path();
+    let sw = p.join("requirements/software/brake-sw.md");
+    let key = "<tyr-field name=\"key\">SW-BRK-2</tyr-field>\n";
+    let text = std::fs::read_to_string(&sw).unwrap();
+    assert!(text.contains(key));
+    let forbidden = concat!(
+        "<tyr-link type=\"refines\" target=\"SW-BRK-1\"/>\n",
+        "<tyr-link type=\"refines\" target=\"CUS-BRK-1\"/>\n"
+    );
+    std::fs::write(&sw, text.replace(key, &format!("{key}{forbidden}"))).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains(
+            "error[link-not-allowed]: SW-BRK-2: 'refines' links from sw_req to sw_req are not allowed"
+        ) && r.stdout.contains(concat!(
+            "error[link-not-allowed]: SW-BRK-2: 'refines' links from sw_req to ",
+            "tyr/brake-customer-reqs:customer_req are not allowed"
+        )) && !r.stdout.contains("link-by-key")
+            && r.stdout.contains("2 errors, 0 warnings"),
+        "{}",
+        r.stdout
+    );
+    let before = std::fs::read_to_string(&sw).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(!r.stdout.contains("wrote the target's id"), "{}", r.stdout);
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+}

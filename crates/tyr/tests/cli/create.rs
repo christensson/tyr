@@ -1,0 +1,604 @@
+use super::*;
+
+/// <tyr-item id="c8540660-ea02-4b1b-8be4-6ac409e797d6" type="integrationtest">
+/// `create` puts a new file under the first base where its folder exists inside the
+/// project: from an index's directory a path relative to the project and one relative
+/// to the top both land in the project, as with `-C`; a folder found nowhere is made
+/// under the project.
+/// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_finds_the_folder_of_a_new_file() {
+    let d = example();
+    let top = d.top();
+    let create = |dir: &std::path::Path, args: &[&str], file: &str| {
+        let mut all = args.to_vec();
+        all.extend([
+            "create",
+            "sys_req",
+            file,
+            "--title",
+            "New",
+            "-f",
+            "key=SYS-BRK-#",
+        ]);
+        all.extend(["-f", "asil=QM"]);
+        let r = tyr(dir, &all);
+        assert_eq!(r.code, 0, "{all:?}: {}", r.stderr);
+        assert!(r.stdout.contains("requirements/system/"), "{}", r.stdout);
+    };
+    // With -C, from the top: the path from the top, as before the path from the project.
+    create(top, &["-C", "brake"], "brake/requirements/system/c1.md");
+    create(top, &["-C", "brake"], "requirements/system/c2.md");
+    std::fs::write(top.join("tyr-index.yaml"), "projects: [brake]\n").unwrap();
+    create(top, &[], "requirements/system/i1.md");
+    create(top, &[], "brake/requirements/system/i2.md");
+    for f in ["c1", "c2", "i1", "i2"] {
+        assert!(
+            d.path()
+                .join(format!("requirements/system/{f}.md"))
+                .is_file(),
+            "{f}"
+        );
+    }
+    assert!(!d.path().join("brake").exists());
+    let r = tyr(top, &["create", "note", "notes/n.md", "--title", "N"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(d.path().join("notes/n.md").is_file());
+}
+
+/// <tyr-item id="195c1509-a3d7-4b9c-a7d8-992e32d74469" type="integrationtest">
+/// `create --after` inserts after an item; without a file it prints.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_after_and_to_stdout() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create", "note", "--after", "SW-BRK-1", "--title", "Between",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, "requirements/software/brake-sw.md");
+    let a = text.find("Pedal to actuator latency").unwrap();
+    let b = text.find("### Between").unwrap();
+    let c = text.find("Brake light output").unwrap();
+    assert!(a < b && b < c);
+
+    let r = tyr(p, &["create", "test", "--title", "Paste me"]);
+    assert!(r.stdout.starts_with("// <tyr-item id=\""), "{}", r.stdout);
+    assert!(r.stdout.contains("// Paste me\n// </tyr-item>\n"));
+}
+
+/// <tyr-item id="c61d4e8b-7a05-4f93-b2c8-0e9a5d3f1b27" type="integrationtest">
+/// `create --line` puts a test above its function and its `#[test]`, and says which code
+/// it is above, in text and in JSON.
+/// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_at_a_line() {
+    let d = example();
+    let p = d.path();
+    let lib = path(p, "src/lib.rs");
+    let mut text = read(p, "src/lib.rs");
+    text.push_str(concat!(
+        "\n#[cfg(test)]\nmod more {\n    #[test]\n",
+        "    fn pressure_is_kept() {\n        assert_eq!(super::apply(3), 3);\n    }\n}\n"
+    ));
+    std::fs::write(&lib, &text).unwrap();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "src/lib.rs",
+            "--line",
+            "23",
+            "-l",
+            "verifies=SW-BRK-1",
+            "--title",
+            "Pressure is kept.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("  src/lib.rs:22, above `fn pressure_is_kept`"),
+        "{}",
+        r.stdout
+    );
+    let now = read(p, "src/lib.rs");
+    assert!(
+        now.contains("    /// </tyr-item>\n    #[test]\n    fn pressure_is_kept() {"),
+        "{now}"
+    );
+    let r = tyr(
+        p,
+        &[
+            "--format",
+            "json",
+            "create",
+            "test",
+            "src/lib.rs",
+            "--line",
+            "4",
+            "--title",
+            "Applies.",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(v["code_below"], "pub fn apply", "{}", r.stdout);
+}
+
+/// <tyr-item id="0d7e3b96-5a21-4c8f-b4e0-9f6a2c1d8e53" type="integrationtest">
+/// `create --before` in a Rust file puts the new test into the other one's comment, above
+/// its tag, about the same function.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_before_in_a_source_file() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "--before",
+            "a40ea637",
+            "-l",
+            "verifies=SW-BRK-2",
+            "--title",
+            "Light goes off again.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("  src/lib.rs:10, above `fn light_on_while_braking`"),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, "src/lib.rs");
+    assert!(
+        text.contains("    /// Light goes off again.\n")
+            && text.contains(concat!(
+                "    /// </tyr-item>\n    ///\n",
+                "    /// <tyr-item id=\"a40ea637-768d-40ac-9d46-af6af887a459\" type=\"test\">\n"
+            )),
+        "{text}"
+    );
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
+/// <tyr-item id="6ac15646-60dd-47e2-a75d-679127ba3a78" type="integrationtest">
+/// `create --text` puts the text below the title, from an argument or from standard input,
+/// in templates with and without a `text` slot.
+/// <tyr-link type="verifies" target="8935eb81-07ed-49d8-a1f2-0ac7a149e479"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_with_text() {
+    let d = example();
+    let p = d.path();
+    // The example's sw_req template has no text slot: the text follows the title line.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/new.md",
+            "--title",
+            "Hold",
+            "-f",
+            "key=SW-BRK-9",
+            "-f",
+            "asil=QM",
+            "--text",
+            "The brake shall hold.\n\nSecond.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let t = read(p, "requirements/software/new.md");
+    assert!(t.contains("### Hold\n\nThe brake shall hold."), "{t}");
+    assert!(!t.contains("When [trigger]"), "{t}");
+
+    // The built-in template has one; `-` reads standard input.
+    let mut child = tyr_core::vcs::command_outside_repository(env!("CARGO_BIN_EXE_tyr"))
+        .args(["create", "note", "--title", "Piped", "--text", "-"])
+        .current_dir(p)
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"From standard input.\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(s.contains("### Piped\n\nFrom standard input.\n"), "{s}");
+    assert!(!s.contains("TODO"), "{s}");
+}
+
+/// <tyr-item id="e0f4d47e-69b3-469b-9e9e-7752af83be92" type="integrationtest">
+/// `PREFIX#` takes the next free number (past gaps, keeping zero padding), a missing
+/// required key with a fixed prefix is filled, the result reports both, and completion
+/// offers `PREFIX#`.
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_next_free_key() {
+    let d = example();
+    let p = d.path();
+    let new = |key: &str| {
+        tyr(
+            p,
+            &[
+                "create",
+                "sw_req",
+                "requirements/software/new.md",
+                "--title",
+                "N",
+                "-f",
+                key,
+                "-f",
+                "asil=QM",
+                "--format",
+                "json",
+            ],
+        )
+    };
+    let r = new("key=SW-BRK-#");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["assigned"]["key"], "SW-BRK-3");
+    assert_eq!(new("key=SW-BRK-010").code, 0);
+    let r = new("key=SW-BRK-#");
+    assert_eq!(r.json()["assigned"]["key"], "SW-BRK-011");
+    let r = new("key=SW-NEW-#");
+    assert_eq!(r.json()["assigned"]["key"], "SW-NEW-1");
+    // Text output names the chosen value.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/new.md",
+            "--title",
+            "N",
+            "-f",
+            "key=SW-NEW-#",
+            "-f",
+            "asil=QM",
+        ],
+    );
+    assert!(
+        r.stdout.lines().next().unwrap().ends_with("key=SW-NEW-2"),
+        "{}",
+        r.stdout
+    );
+    let c = complete(p, &["tyr", "create", "sw_req", "-f", "key="]);
+    assert!(c.contains(&"key=SW-BRK-#".to_string()), "{c:?}");
+    assert!(c.contains(&"key=SW-NEW-#".to_string()), "{c:?}");
+
+    // A required unique key whose pattern is a fixed prefix and a number is filled in.
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        "items:\n  - name: req\n    files: [markdown]\n    fields:\n      - {name: key, type: {type: pattern, regex: 'REQ-\\d+'}, required: true, unique: true}\n",
+    )
+    .unwrap();
+    for want in ["REQ-1", "REQ-2"] {
+        let r = tyr(
+            p,
+            &[
+                "create", "req", "reqs.md", "--title", "R", "--format", "json",
+            ],
+        );
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(r.json()["assigned"]["key"], want);
+    }
+    assert_eq!(tyr(p, &["check"]).code, 0);
+}
+
+/// <tyr-item id="c4a7e2b9-1d3f-4e6a-8b5c-7f0e9d2a1b63" type="integrationtest">
+/// `tyr create --from FILE` makes several items from a JSON list, as the `items` argument
+/// of the operation does: TYPE and FILE apply to all, keys count up, later items link to
+/// earlier ones, and fields come as an object or as name=value strings.
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_many_from_a_file() {
+    let d = example();
+    let p = d.path();
+    std::fs::write(
+        p.join("items.json"),
+        r#"[
+            {"title": "Hold on a slope", "fields": {"key": "SW-BRK-#", "asil": "B"}, "link": ["refines=SYS-BRK-1"]},
+            {"title": "Release smoothly", "fields": ["key=SW-BRK-#", "asil=A"], "link": ["refines=SYS-BRK-1"]}
+        ]"#,
+    )
+    .unwrap();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/many.md",
+            "--from",
+            "items.json",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    let keys: Vec<&str> = j["created"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys.len(), 2, "{j}");
+    assert_ne!(keys[0], keys[1]);
+    let t = read(p, "requirements/software/many.md");
+    assert!(
+        t.find("Hold on a slope").unwrap() < t.find("Release smoothly").unwrap(),
+        "{t}"
+    );
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "x.md",
+            "--from",
+            "items.json",
+            "--title",
+            "No",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stderr);
+}
+
+/// <tyr-item id="5c0ffb45-9f5f-446b-abad-424a855ffbfa" type="integrationtest">
+/// A heading that starts `--text` keeps its level: the built-in template writes the title
+/// at it (else at `###`), a template of its own gets it as `level`, and one that does not
+/// use `level` has its title heading set to it; seven `#` or `#hashtag` are no heading.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_keeps_heading_level() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    std::fs::create_dir_all(p.join("t")).unwrap();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n  - name: req\n  - name: deep\n    template: t/deep.md.j2\n",
+            "  - name: plain\n    template: t/plain.md.j2\n",
+            "  - name: fixed\n    template: t/fixed.md.j2\n"
+        ),
+    )
+    .unwrap();
+    // Templates without `level`: one placing the text, one leaving it out.
+    std::fs::write(p.join("t/plain.md.j2"), "### {{ title }}\n\n{{ text }}\n").unwrap();
+    std::fs::write(p.join("t/fixed.md.j2"), "### {{ title }}\n\nShall ...\n").unwrap();
+    std::fs::write(
+        p.join("t/deep.md.j2"),
+        "{{ \"#\" * (level or 2) }} {{ title }}\n\n{{ text }}\n",
+    )
+    .unwrap();
+    for (ty, args) in [
+        ("req", &["--text", "#### Deep\n\nBody one."][..]),
+        ("req", &["--title", "Flat", "--text", "Body two."]),
+        ("deep", &["--text", "##### Five\n\nBody three."]),
+        ("deep", &["--title", "Two", "--text", "Body four."]),
+        ("plain", &["--text", "#### Plain\n\nBody five."]),
+        ("fixed", &["--text", "# Fixed\n\nBody six."]),
+        ("req", &["--text", "####### Seven"]),
+        ("req", &["--text", "#hashtag"]),
+    ] {
+        let mut all = vec!["create", ty, "a.md"];
+        all.extend(args);
+        let r = tyr(p, &all);
+        assert_eq!(r.code, 0, "{all:?}: {}", r.stderr);
+    }
+    let text = read(p, "a.md");
+    for want in [
+        "#### Deep\n\nBody one.\n",
+        "### Flat\n\nBody two.\n",
+        "##### Five\n\nBody three.\n",
+        "## Two\n\nBody four.\n",
+        "#### Plain\n\nBody five.\n",
+        "# Fixed\n\nBody six.\n",
+        "### TODO: title\n\n####### Seven\n",
+        "### TODO: title\n\n#hashtag\n",
+    ] {
+        assert!(text.contains(want), "{want:?}: {text}");
+    }
+}
+
+/// <tyr-item id="c9f1daf4-8421-469a-822c-43e3deab1333" type="integrationtest">
+/// A type's own template left as it wrote it, without text given, is a `placeholder`
+/// warning naming the template, also when the template writes a field's value; a text
+/// written over it, or one that only starts like it, is not.
+/// <tyr-link type="verifies" target="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn own_template_left_is_a_placeholder() {
+    let d = market_project();
+    let p = d.path();
+    std::fs::write(
+        p.join("req.md.j2"),
+        concat!(
+            "### {{ title }}\n\n",
+            "{% if text %}{{ text }}{% else %}The cab shall ...",
+            "{% if fields.asil %} (ASIL {{ fields.asil }}){% endif %}{% endif %}\n"
+        ),
+    )
+    .unwrap();
+    let model = p.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let text = text.replacen(
+        "    files: [markdown]\n",
+        "    files: [markdown]\n    template: req.md.j2\n",
+        1,
+    );
+    std::fs::write(&model, text).unwrap();
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    for args in [
+        vec!["--title", "Quiet", "-f", "key=R-3"],
+        vec!["--title", "Safe", "-f", "key=R-4", "-f", "asil=D"],
+        vec![
+            "--title",
+            "Calm",
+            "-f",
+            "key=R-5",
+            "--text",
+            "The cab shall ... (ASIL D) and more.",
+        ],
+    ] {
+        let mut all = vec!["create", "req", "reqs.md"];
+        all.extend(args);
+        let r = tyr(p, &all);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[placeholder]: R-3: the text is still the placeholder of the template ",
+            "req.md.j2 (`The cab shall ...`): write the real one (`tyr set R-3 --text TEXT`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("warning[placeholder]: R-4:"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("R-5"), "{}", r.stdout);
+    assert_eq!(
+        tyr(p, &["set", "R-3", "--text", "The cab shall be quiet."]).code,
+        0
+    );
+    assert_eq!(
+        tyr(p, &["set", "R-4", "--text", "The cab shall be safe."]).code,
+        0
+    );
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+}
+
+/// <tyr-item id="4729abb0-f61e-4647-b44a-e3d7a6fb1042" type="integrationtest">
+/// `create` takes a heading that starts `--text` as the title and refuses it with
+/// `--title` too; the template's placeholders left in an item are a `placeholder` warning
+/// naming the `tyr set` to run, an error with `--strict`. A tag in the text is written when
+/// shown as code and refused otherwise.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// <tyr-link type="verifies" target="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_title_from_heading_and_placeholders() {
+    let d = market_project();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "reqs.md",
+            "--text",
+            "### Quiet cab\n\nThe cab is quiet.",
+            "-f",
+            "key=R-3",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(p, &["show", "R-3", "--format", "json"]).json();
+    assert_eq!(j["title"], "Quiet cab", "{j}");
+    let text = std::fs::read_to_string(p.join("reqs.md")).unwrap();
+    assert!(
+        text.contains("### Quiet cab\n\nThe cab is quiet.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("TODO"), "{text}");
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "reqs.md",
+            "--title",
+            "X",
+            "--text",
+            "## Y\n\nZ.",
+            "-f",
+            "key=R-4",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("the title is given twice"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+
+    // No title and no text: the template's placeholders.
+    assert_eq!(
+        tyr(p, &["create", "req", "reqs.md", "-f", "key=R-5"]).code,
+        0
+    );
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[placeholder]: R-5: the title is still the template's placeholder ",
+            "(`TODO: …`): write the real one (`tyr set R-5 --title TITLE`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("error[placeholder]: R-5"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["set", "R-5", "--title", "Real"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("R-5: the text is still")
+            && r.stdout.contains("(`tyr set R-5 --text TEXT`)"),
+        "{}",
+        r.stdout
+    );
+
+    // A tag in the text: as code it is text, written as such; outside code it is refused.
+    let new = |text: &str| {
+        tyr(
+            p,
+            &[
+                "create", "req", "reqs.md", "--title", "Tags", "--text", text,
+            ],
+        )
+    };
+    let r = new("Close it with </tyr-item> here.");
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("the item's text holds a tyr tag"),
+        "{}",
+        r.stderr
+    );
+    let r = new("See <tyr-link type=\"x\" target=\"R-1\"/> here.");
+    assert!(r.stderr.contains("give links with `link`"), "{}", r.stderr);
+    assert_eq!(new("Close it with `</tyr-item>` here.").code, 0);
+    assert!(read(p, "reqs.md").contains("Close it with `</tyr-item>` here."));
+}
