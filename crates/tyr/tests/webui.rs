@@ -102,6 +102,19 @@ fn port_of(line: &str) -> u16 {
         .unwrap()
 }
 
+/// The web API's bearer header of the `tyr webui` whose runtime directory is `runtime`.
+fn web_bearer(runtime: &Path) -> String {
+    let file = std::fs::read_dir(runtime.join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    format!("Bearer {}", v["token"].as_str().unwrap())
+}
+
 /// <tyr-item id="e2c4a7b9-31d6-4f0a-8c55-9b7d2e6f1a04" type="integrationtest">
 /// `tyr webui` serves the project and is found again by a second `tyr webui`.
 ///
@@ -262,15 +275,7 @@ fn web_writes_refuse_stale_hashes() {
         2,
     );
     let port = port_of(&s.lines[0]);
-    let file = std::fs::read_dir(runtime.path().join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let bearer = web_bearer(runtime.path());
     let headers = [
         ("Authorization", bearer.as_str()),
         ("Content-Type", "application/json"),
@@ -322,15 +327,7 @@ fn web_prose_edits_refuse_changed_text() {
         2,
     );
     let port = port_of(&s.lines[0]);
-    let file = std::fs::read_dir(runtime.path().join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let bearer = web_bearer(runtime.path());
     let headers = [
         ("Authorization", bearer.as_str()),
         ("Content-Type", "application/json"),
@@ -397,15 +394,7 @@ fn web_model_edits_are_checked() {
         2,
     );
     let port = port_of(&s.lines[0]);
-    let file = std::fs::read_dir(runtime.path().join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let bearer = web_bearer(runtime.path());
     let headers = [
         ("Authorization", bearer.as_str()),
         ("Content-Type", "application/json"),
@@ -684,40 +673,9 @@ fn a_review_sends_one_change() {
         2,
     );
     let port = port_of(&s.lines[0]);
-    let file = std::fs::read_dir(runtime.path().join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let token = v["token"].as_str().unwrap().to_string();
-    let mut ws = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let req = format!(
-        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-    );
-    ws.write_all(req.as_bytes()).unwrap();
-    // The answer's head, up to its blank line; the frames follow.
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        ws.read_exact(&mut byte).unwrap();
-        head.push(byte[0]);
-    }
-    assert!(
-        head.starts_with(b"HTTP/1.1 101"),
-        "{}",
-        String::from_utf8_lossy(&head)
-    );
-    let soon = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let hello = text_frames(&mut ws, soon);
-    assert!(
-        hello.iter().any(|f| f.contains(r#""type":"hello""#)),
-        "{hello:?}"
-    );
+    let bearer = web_bearer(runtime.path());
+    let mut ws = events(port, &bearer);
 
-    let bearer = format!("Bearer {token}");
     let (status, answer) = http(
         port,
         "POST",
@@ -768,15 +726,7 @@ fn webui_walks_as_often_as_configured() {
         &[("TYR_WATCH", "poll")],
     );
     let port = port_of(&s.lines[0]);
-    let file = std::fs::read_dir(runtime.path().join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let bearer = web_bearer(runtime.path());
     let headers = [
         ("Authorization", bearer.as_str()),
         ("Content-Type", "application/json"),
@@ -823,15 +773,7 @@ fn pins_shown_in_every_project() {
         2,
     );
     let port = port_of(&s.lines[0]);
-    let file = std::fs::read_dir(runtime.path().join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let bearer = web_bearer(runtime.path());
     let headers = [
         ("Authorization", bearer.as_str()),
         ("Content-Type", "application/json"),
@@ -909,15 +851,7 @@ fn webui_with_mcp(dir: &Path, runtime: &Path, extra: &[&str]) -> (Running, u16, 
     let mcp = (s.lines.iter())
         .find_map(|l| Some(l.split("Bearer ").nth(1)?.trim_end_matches('"').to_string()))
         .unwrap_or_else(|| panic!("no token: {:?}", s.lines));
-    let file = std::fs::read_dir(runtime.join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let web = format!("Bearer {}", v["token"].as_str().unwrap());
+    let web = web_bearer(runtime);
     (s, port, mcp, web)
 }
 
@@ -935,10 +869,17 @@ fn events(port: u16, bearer: &str) -> std::net::TcpStream {
         ws.read_exact(&mut byte).unwrap();
         head.push(byte[0]);
     }
-    assert!(head.starts_with(b"HTTP/1.1 101"));
+    assert!(
+        head.starts_with(b"HTTP/1.1 101"),
+        "{}",
+        String::from_utf8_lossy(&head)
+    );
     let soon = std::time::Instant::now() + std::time::Duration::from_millis(500);
     let hello = text_frames(&mut ws, soon);
-    assert!(hello.iter().any(|f| f.contains(r#""type":"hello""#)));
+    assert!(
+        hello.iter().any(|f| f.contains(r#""type":"hello""#)),
+        "{hello:?}"
+    );
     ws
 }
 
@@ -1140,15 +1081,7 @@ fn hello_says_which_projects_are_read_only() {
         args.extend_from_slice(extra);
         let s = start(d.path(), runtime.path(), &args, 2);
         let port = port_of(&s.lines[0]);
-        let file = std::fs::read_dir(runtime.path().join("tyr"))
-            .unwrap()
-            .flatten()
-            .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-            .unwrap()
-            .path();
-        let v: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+        let bearer = web_bearer(runtime.path());
         let (status, answer) = http(
             port,
             "GET",
@@ -1197,19 +1130,6 @@ fn mark_readonly(home: &Path) {
         "    path: ../brake-customer-reqs\n    readonly: true\n",
     );
     std::fs::write(&model, text).unwrap();
-}
-
-/// The web API's bearer header of the `tyr webui` whose runtime directory is `runtime`.
-fn web_bearer(runtime: &Path) -> String {
-    let file = std::fs::read_dir(runtime.join("tyr"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
-        .unwrap()
-        .path();
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    format!("Bearer {}", v["token"].as_str().unwrap())
 }
 
 /// <tyr-item id="641998a9-7d1f-4512-b448-7761714e11e2" type="integrationtest">
