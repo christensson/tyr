@@ -56,8 +56,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
   written; ADR 0031), `edit.rs` (`Doc`, the parse handoff, pairing) with a part per
   concern in `edit/`: `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
-  `moving.rs`, `links.rs`, `tags.rs`, `refs.rs`, `keys.rs` (plain keys), `fields.rs`
-  (incl. values of several lines, ADR 0027); `template.rs`, `review.rs` (fingerprints),
+  `moving.rs`, `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
+  keys), `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
+  0027); `template.rs`, `review.rs` (fingerprints),
   `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and
   `lib.rs`'s test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
