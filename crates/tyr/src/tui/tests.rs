@@ -4868,6 +4868,122 @@ fn renders() {
     assert!(matches!(app.mode, Mode::Browse));
 }
 
+/// <tyr-item id="36ce50b1-dd39-4741-9316-bf2daaac7ea5" type="unittest">
+/// README's terminal UI keys table names every key of the help's key column, and every key
+/// in the table's first cells is in the help, apart from listed exceptions with their
+/// reason.
+/// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn readme_tui_keys() {
+    // (key, why README or the help leaves it out)
+    const EXCEPTIONS: &[(&str, &str)] = &[];
+    const NAMED: &[&str] = &[
+        "enter",
+        "esc",
+        "tab",
+        "space",
+        "backspace",
+        "delete",
+        "home",
+        "end",
+        "pgup",
+        "pgdn",
+    ];
+    // `1 … 7` stands for each of 1 to 7, in either text.
+    let ranges = |text: &str| {
+        let mut text = text.to_string();
+        for a in 0..9 {
+            for b in a + 1..=9 {
+                let all: Vec<String> = (a..=b).map(|n| n.to_string()).collect();
+                text = text
+                    .replace(&format!("`{a}` … `{b}`"), &format!("`{}`", all.join(" ")))
+                    .replace(&format!("{a} … {b}"), &all.join(" "));
+            }
+        }
+        text
+    };
+    // A word as a key: a trailing `,` or `;` trimmed, lower case unless one character
+    // (`Ctrl+D` is `ctrl+d`, `A` is not `a`).
+    let token = |t: &str| {
+        let t = t
+            .strip_suffix([',', ';'])
+            .filter(|s| !s.is_empty())
+            .unwrap_or(t);
+        if t.chars().count() == 1 {
+            t.to_string()
+        } else {
+            t.to_lowercase()
+        }
+    };
+    let is_key = |t: &str| t.chars().count() == 1 || t.contains('+') || NAMED.contains(&t);
+    let excepted = |k: &str| EXCEPTIONS.iter().any(|(e, _)| e.eq_ignore_ascii_case(k));
+    // The help's key column: a key line as `renders` reads it, its chars 2 to 14.
+    let mut help_keys = std::collections::BTreeSet::new();
+    let mut help_words = std::collections::HashSet::new();
+    for (_, body) in ui::HELP {
+        let body = ranges(body);
+        for line in body.lines() {
+            let chars: Vec<char> = line.chars().collect();
+            if !line.starts_with("                ")
+                && chars.len() > 16
+                && chars[14..16] == [' ', ' ']
+            {
+                let column: String = chars[2..14].iter().collect();
+                help_keys.extend(column.split_whitespace().map(token).filter(|t| is_key(t)));
+            }
+            for w in line.split_whitespace() {
+                let trimmed = w.trim_matches([',', ';', ':', '(', ')']);
+                help_words.insert(token(if trimmed.is_empty() { w } else { trimmed }));
+            }
+        }
+    }
+    // README's table: every backticked span of every cell.
+    let readme =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
+    let start = readme
+        .find("\n| Key | Action |\n")
+        .expect("README: the terminal UI's keys table");
+    let table = &readme[start + 1..];
+    let table = ranges(&table[..table.find("\n\n").unwrap_or(table.len())]);
+    let spans = |text: &str| -> Vec<String> {
+        text.split('`')
+            .skip(1)
+            .step_by(2)
+            .flat_map(|s| s.split_whitespace().map(token).collect::<Vec<_>>())
+            .collect()
+    };
+    let readme_tokens = spans(&table);
+    // The rules still find the keys: a layout change would leave nothing to compare.
+    assert!(help_keys.len() > 40, "{help_keys:?}");
+    let mut misses = Vec::new();
+    for k in &help_keys {
+        if !readme_tokens.contains(k) && !excepted(k) {
+            misses.push(format!(
+                "the help (ui::HELP) has `{k}`, README's keys table (| Key | Action |) does \
+                 not: add it to its row in README, or to EXCEPTIONS in readme_tui_keys with why"
+            ));
+        }
+    }
+    for row in table.lines().skip(2) {
+        let first = row
+            .trim_start_matches('|')
+            .split(" | ")
+            .next()
+            .unwrap_or_default()
+            .trim();
+        for k in spans(first).into_iter().filter(|t| is_key(t)) {
+            if !help_words.contains(&k) && !excepted(&k) {
+                misses.push(format!(
+                    "README's keys table has `{k}` in the row {first:?}, the help (ui::HELP) \
+                     does not: add it to the help, or to EXCEPTIONS in readme_tui_keys with why"
+                ));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// <tyr-item id="5e50b6ad-fb3c-4215-ad60-6af35c4bc0e7" type="unittest">
 /// Autolinks show in the link style in the rendered text pane, in a `markdown` field and
 /// in a `text` field that names rules, in the reader and in Document; plain text shows
