@@ -30,6 +30,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Edits keep every other byte (CRLF, BOM, attributes), are re-parsed and written atomically.
 - Ids are random UUIDs, short id = unique prefix ≥ 8 (0010); tags sit in ```` ```xml tyr ````
   fences (0008); external projects (0009, 0013); performance matters (`tyr info` times it).
+- Files by command and view in every layer, a soft limit of ~1,500 lines of code (0033):
+  a split keeps the path (`x.rs` plus `x/part.rs`, re-exported) and is a pure move.
 
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
