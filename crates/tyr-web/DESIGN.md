@@ -73,6 +73,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   front) in `--spin-time` .7 s, eased in and out, then resting `--spin-pause` .7 s, starting
   with the turn so that a wait just shown moves at once. The mark is symmetric about its
   stem: its back is the same picture.
+- The name turning (`.yaw.busy`, in the page loader): the mark, then t, y and r, each
+  about its own vertical axis with a perspective of 4 times its size, one after another
+  (the mark .7 s, each letter .4 s, starting when the one before is 65 % through), then a
+  rest of .7 s: `--spin-name` 2.075 s, `tyr-yaw-0`…`3`. The letters show their true,
+  mirrored back for a moment, as a coin would. Under reduced motion each part fades to
+  .3 and back in its turn (`tyr-calm-0`…`3`). The parts are `aria-hidden`: the words
+  beside them say what is read.
 - Favicon (`static/favicon.svg`): the same shapes in white, scaled by .75 into a 32-unit
   tile with a 7-unit radius, stroke 3.39 (2.54 in the tile's units, heavier than a plain
   scale's 2.25, so that it holds at 16 px). The tile's colour
@@ -379,7 +386,8 @@ changed a note with a Markdown button), framed blocks for
 empty, what to do), and loading (`loading`, `loading_block`: the loading icon at the text's
 size, then what is read, a `role="status"`; `--spin-*` tokens: shown after `--spin-delay`
 200 ms, a turn in `--spin-time` .7 s with `--spin-ease` `cubic-bezier(.65, 0, .35, 1)`, a
-rest of `--spin-pause` .7 s, `--spin-lg` 32 px for the big loader).
+rest of `--spin-pause` .7 s, the name's cycle `--spin-name` 2.075 s, `--spin-lg` 40 px for
+the page loader).
 
 ## Behaviour
 
@@ -499,8 +507,8 @@ rest of `--spin-pause` .7 s, `--spin-lg` 32 px for the big loader).
   row is chosen it says "Comparing…" until that row's diff is read, never the diff of the
   row before. Nothing shows for
   the first 200 ms, so a quick read does not flash; the mark turns and rests, or pulses
-  under `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the icon at
-  `--spin-lg` and "Loading tyr…" from the first paint, before the app's code has come;
+  under `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the mark and the
+  name turning at `--spin-lg` 40 px above "Loading tyr…" from the first paint, before the app's code has come;
   the app draws nothing until the server has answered `hello`, then removes it, so it is
   one loader throughout; when the code cannot be loaded, `boot.js` puts why in its place.
   Nothing is said to be absent before it is read: the empty tree says "Reading items…"

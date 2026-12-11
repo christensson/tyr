@@ -39,8 +39,10 @@
   /* Document: its bar's height, and the room a part scrolled to keeps below the bar. */
   --doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));
   /* Loading: shown after a wait; a turn in --spin-time, eased, then a rest of
-     --spin-pause (tyr-yaw turns in its first 50 %: change it with them); the big loader's size. */
-  --spin-delay: 200ms; --spin-time: .7s; --spin-pause: .7s; --spin-ease: cubic-bezier(.65, 0, .35, 1); --spin-lg: 32px;
+     --spin-pause (tyr-yaw turns in its first 50 %: change it with them); the name's
+     cycle (tyr-yaw-0…3's percentages follow from it); the big loader's size. */
+  --spin-delay: 200ms; --spin-time: .7s; --spin-pause: .7s; --spin-ease: cubic-bezier(.65, 0, .35, 1);
+  --spin-name: 2.075s; --spin-lg: 40px;
   color-scheme: light;
 }
 
@@ -219,12 +221,36 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 svg.spin { width: 1em; height: 1em; vertical-align: -.125em; stroke-width: 3; animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-yaw calc(var(--spin-time) + var(--spin-pause)) var(--spin-ease) var(--spin-delay) infinite; }
 button svg.spin { width: 16px; height: 16px; }
 button[aria-busy="true"] { cursor: progress; }
-/* The page's own loader (index.html), from the first paint until the server has answered. */
-.boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s3); color: var(--muted); animation: tyr-appear .15s ease-out var(--spin-delay) both; }
-.boot > svg.spin { width: var(--spin-lg); height: var(--spin-lg); }
+/* The mark and the name turning one after another, then resting (.yaw.busy): the mark
+   in .7 s, then t, y and r in .4 s each, each starting when the one before is 65 %
+   through, then a rest of .7 s: --spin-name 2.075 s in all. Under reduced motion each
+   part fades to .3 and back in its turn. */
+@keyframes tyr-yaw-0 { 0% { transform: perspective(4em) rotateY(0deg); } 33.735%, 100% { transform: perspective(4em) rotateY(360deg); } }
+@keyframes tyr-yaw-1 { 0%, 21.928% { transform: perspective(4em) rotateY(0deg); } 41.205%, 100% { transform: perspective(4em) rotateY(360deg); } }
+@keyframes tyr-yaw-2 { 0%, 34.458% { transform: perspective(4em) rotateY(0deg); } 53.735%, 100% { transform: perspective(4em) rotateY(360deg); } }
+@keyframes tyr-yaw-3 { 0%, 46.988% { transform: perspective(4em) rotateY(0deg); } 66.265%, 100% { transform: perspective(4em) rotateY(360deg); } }
+@keyframes tyr-calm-0 { 0%, 33.735%, 100% { opacity: 1; } 16.867% { opacity: .3; } }
+@keyframes tyr-calm-1 { 0%, 21.928%, 41.205%, 100% { opacity: 1; } 31.566% { opacity: .3; } }
+@keyframes tyr-calm-2 { 0%, 34.458%, 53.735%, 100% { opacity: 1; } 44.096% { opacity: .3; } }
+@keyframes tyr-calm-3 { 0%, 46.988%, 66.265%, 100% { opacity: 1; } 56.627% { opacity: .3; } }
+.yaw .word { display: inline-flex; }
+.yaw .word > span { display: inline-block; }
+.yaw.busy > svg.mark { animation: tyr-yaw-0 var(--spin-name) var(--spin-ease) var(--spin-delay) infinite; }
+.yaw.busy .word > :nth-child(1) { animation: tyr-yaw-1 var(--spin-name) var(--spin-ease) var(--spin-delay) infinite; }
+.yaw.busy .word > :nth-child(2) { animation: tyr-yaw-2 var(--spin-name) var(--spin-ease) var(--spin-delay) infinite; }
+.yaw.busy .word > :nth-child(3) { animation: tyr-yaw-3 var(--spin-name) var(--spin-ease) var(--spin-delay) infinite; }
+/* The page's own loader (index.html), from the first paint until the server has answered:
+   the mark and the name, turning, above what it waits for. */
+.boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); color: var(--muted); animation: tyr-appear .15s ease-out var(--spin-delay) both; }
+.boot .yaw { display: inline-flex; align-items: center; gap: calc(var(--spin-lg) * .3); font: 600 calc(var(--spin-lg) * .95)/1 var(--mono); letter-spacing: -.03em; color: var(--text); }
+.boot svg.mark { width: var(--spin-lg); height: var(--spin-lg); }
 .boot.failed { color: var(--err); padding: 0 var(--s5); text-align: center; }
 @media (prefers-reduced-motion: reduce) {
   svg.spin { animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-pulse 1.6s ease-in-out var(--spin-delay) infinite; }
+  .yaw.busy > svg.mark { animation-name: tyr-calm-0; animation-timing-function: ease-in-out; }
+  .yaw.busy .word > :nth-child(1) { animation-name: tyr-calm-1; animation-timing-function: ease-in-out; }
+  .yaw.busy .word > :nth-child(2) { animation-name: tyr-calm-2; animation-timing-function: ease-in-out; }
+  .yaw.busy .word > :nth-child(3) { animation-name: tyr-calm-3; animation-timing-function: ease-in-out; }
 }
 
 /* Navigator */

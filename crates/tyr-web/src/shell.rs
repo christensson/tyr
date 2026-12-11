@@ -3109,8 +3109,9 @@ mod tests {
     }
 
     /// <tyr-item id="4413dc1e-3647-4b1b-b2fc-f45ca5c86bb1" type="unittest">
-    /// The page shows the loading icon and "Loading tyr…" as a status from its first
-    /// paint, without an inline script, and says why when the app cannot start.
+    /// The page shows tyr's mark and name, hidden from screen readers, and "Loading tyr…"
+    /// as a status from its first paint, without an inline script, and says why when the
+    /// app cannot start.
     /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3121,12 +3122,74 @@ mod tests {
             body.contains(r#"<div id="boot" class="boot" role="status""#),
             "{page}"
         );
-        assert!(body.contains(crate::icons::MARK) && body.contains("Loading tyr…"));
+        assert!(body.contains(concat!(
+            r#"<span class="yaw busy" aria-hidden="true"><svg class="mark" viewBox="0 0 32 32" "#,
+            r#"fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" "#,
+            r#"stroke-linejoin="round" aria-hidden="true" focusable="false">"#
+        )));
+        assert!(body.contains(&format!(
+            "{}</svg><span class=\"word\"><span>t</span><span>y</span><span>r</span></span></span><span>Loading tyr…</span>",
+            crate::icons::MARK
+        )));
         assert!(!page.contains("<script>") && page.matches("<script").count() == 1);
         let boot = include_str!("../static/boot.js");
         assert!(boot.contains(".catch(") && boot.contains("tyr could not start: "));
         assert!(boot.contains("run `tyr webui` again") && body.contains("<noscript>"));
         assert!(include_str!("shell.rs").contains(r#"get_element_by_id("boot")"#));
+    }
+
+    /// <tyr-item id="68ca84a4-a87c-4943-a7d8-57fb42c50c31" type="unittest">
+    /// The mark and the name turn one part after another, in the order mark, t, y, r,
+    /// each eased and after the same delay as the loading icon, then rest; under reduced
+    /// motion each part fades in its turn and none turns.
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_name_turns_one_part_after_another() {
+        let css = include_str!("../static/tyr.css");
+        let line = |start: &str| {
+            css.lines()
+                .find(|l| l.trim_start().starts_with(start))
+                .unwrap_or_else(|| panic!("no line {start}"))
+        };
+        assert!(line("--spin-name: 2.075s;").contains("--spin-lg: 40px;"));
+        // Each part's turn starts later and ends later than the one before.
+        let mut last = (-1.0, -1.0);
+        for n in 0..4 {
+            let k = line(&format!("@keyframes tyr-yaw-{n} {{"));
+            let pcts: Vec<f64> = k
+                .split(['{', ',', ' '])
+                .filter_map(|w| w.strip_suffix('%')?.parse().ok())
+                .collect();
+            let (from, to) = if n == 0 {
+                (0.0, pcts[1])
+            } else {
+                (pcts[1], pcts[2])
+            };
+            assert!(from > last.0 && to > last.1 && to < 100.0, "{k}");
+            assert!(k.contains("rotateY(0deg)") && k.contains("rotateY(360deg)"));
+            last = (from, to);
+            let part = if n == 0 {
+                ".yaw.busy > svg.mark".to_string()
+            } else {
+                format!(".yaw.busy .word > :nth-child({n})")
+            };
+            assert!(line(&format!("{part} {{")).contains(&format!(
+                "animation: tyr-yaw-{n} var(--spin-name) var(--spin-ease) var(--spin-delay) infinite;"
+            )));
+            assert!(css.contains(&format!(
+                "  {part} {{ animation-name: tyr-calm-{n}; animation-timing-function: ease-in-out; }}"
+            )));
+            assert!(line(&format!("@keyframes tyr-calm-{n} {{")).contains("{ opacity: .3; }"));
+        }
+        // The rest: the last letter is still for a third of the cycle (.7 s of 2.075 s).
+        assert!((100.0 - last.1) / 100.0 * 2.075 > 0.69);
+        let still = css
+            .split("@media (prefers-reduced-motion: reduce) {")
+            .nth(1)
+            .and_then(|b| b.split("\n}").next())
+            .expect("a block for reduced motion");
+        assert!(!still.contains("tyr-yaw") && !still.contains("rotate"));
     }
 
     /// <tyr-item id="ad0014a6-0085-4b6b-a7c6-f60fa1b204c6" type="unittest">
