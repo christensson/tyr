@@ -44,10 +44,10 @@ const TYPE_BASE: &str = "\u{1}type";
 /// The most commits the base picker lists.
 const BASE_COMMITS: usize = 100;
 
-/// Why nothing can be changed in this session.
 /// How long a write waits for the project's write lock: on the UI thread, so briefly.
 pub(crate) const WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// Why nothing can be changed in this session.
 const READ_ONLY: &str = "read-only session (started with --readonly)";
 
 #[cfg(test)]
@@ -513,6 +513,8 @@ pub struct App {
     disk: DiskState,
     /// How often the idle look walks the whole tree (`watch.walk_every`, ADR 0030).
     pub walk_every: std::time::Duration,
+    /// How long a write waits for the project's write lock ([`WAIT`]; a test shortens it).
+    pub lock_wait: std::time::Duration,
     /// When the tree was last walked.
     walked: std::time::Instant,
     /// Where the files written by the write under way start ([`App::write_lock`]).
@@ -762,6 +764,7 @@ impl App {
             quick: None,
             disk: DiskState::default(),
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
+            lock_wait: WAIT,
             walked: std::time::Instant::now(),
             write_from: None,
             said: None,
@@ -3115,7 +3118,7 @@ impl App {
     /// before a key is allocated (ADR 0030). A file whose stamp was racy at the last scan
     /// is read again, though its stamp is the same.
     ///
-    /// The lock is waited for on the UI thread, so for at most [`WAIT`] (less when
+    /// The lock is waited for on the UI thread, so for at most `lock_wait` ([`WAIT`]; less when
     /// `TYR_LOCK_WAIT` says so): a writer still
     /// waiting after [`tyr_core::lock::NOTICE`] says whom it waits for in the status line
     /// at once, and one still waiting at the limit fails, naming the holder.
@@ -3125,7 +3128,7 @@ impl App {
         let told = std::cell::Cell::new(false);
         let on_screen = self.on_screen;
         // Never longer, whatever `TYR_LOCK_WAIT` says: the UI would freeze.
-        let limit = WAIT.min(tyr_core::lock::limit(WAIT));
+        let limit = self.lock_wait.min(tyr_core::lock::limit(self.lock_wait));
         let lock = tyr_core::lock::WriteLock::wait(&root, limit, &|h| {
             if on_screen {
                 super::say_now(&h.waiting());

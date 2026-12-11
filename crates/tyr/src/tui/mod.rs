@@ -503,13 +503,16 @@ mod tests {
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
     /// A write of the terminal UI waits for the project's write lock, held by another
-    /// writer, at most 3 s on its UI thread, then refuses in the status line naming the
-    /// holder by pid, and writes nothing; with the lock free it writes.
+    /// writer, at most 3 s on its UI thread (shortened here), then refuses in the status
+    /// line naming the holder by pid, and writes nothing; with the lock free it writes.
     /// <tyr-link type="verifies" target="cfc525ad-4883-449c-91a3-991c91e3f31b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_write_waiting_for_the_lock_gives_up() {
         let (d, mut app) = example();
+        let three = std::time::Duration::from_secs(3);
+        assert_eq!((app.lock_wait, app::WAIT), (three, three));
+        app.lock_wait = std::time::Duration::from_millis(500);
         let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
         let i = app.ws.resolve("SW-BRK-2").unwrap();
         let e = app::FieldEdit {
@@ -523,13 +526,11 @@ mod tests {
         let start = std::time::Instant::now();
         let said = app.write_field(&e, "review", None);
         let waited = start.elapsed();
-        assert!(waited >= app::WAIT && waited < app::WAIT * 2, "{waited:?}");
-        let named = format!(
-            "another write of this tyr held this project's write lock for the 3 s this write \
-             waited (pid {}: ",
-            std::process::id()
-        );
-        assert!(said.contains(&named), "{said}");
+        assert!(waited >= app.lock_wait && waited < app::WAIT, "{waited:?}");
+        // The seconds are `waited` rounded: 1 s, or more under load.
+        let held_for = "another write of this tyr held this project's write lock for the ";
+        let named = format!(" s this write waited (pid {}: ", std::process::id());
+        assert!(said.contains(held_for) && said.contains(&named), "{said}");
         let file = d.path().join("requirements/software/brake-sw.md");
         assert!(
             !std::fs::read_to_string(&file)
