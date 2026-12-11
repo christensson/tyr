@@ -1077,7 +1077,8 @@ fn writes_into_an_external_report_this_projects_links() {
 /// <tyr-item id="2348dea7-b734-49e7-a085-a27c3b91f116" type="integrationtest">
 /// An external the opened project's model marks `readonly: true` is not written over MCP,
 /// even with `--write-externals`: the refusal names the model's entry and the tool on a
-/// server started in its own directory; it is still read.
+/// server started in its own directory; it is still read. A server started with `--project`
+/// there serves it read-only.
 /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1112,6 +1113,14 @@ fn a_readonly_external_is_not_written_even_with_write_externals() {
         json!({"project": "brake-customer-reqs", "item": "CUS-BRK-2"}),
     );
     assert_eq!(r["isError"], false, "{r}");
+    // A server started there with `--project` serves it read-only: only the read tools.
+    let mut c = Client::start_with(
+        d.path(),
+        &["--project", "brake-customer-reqs", "--write-externals"],
+    );
+    let tools = c.tools();
+    assert!(tools.contains(&"tyr_show".to_string()), "{tools:?}");
+    assert!(!tools.contains(&"tyr_set".to_string()), "{tools:?}");
 }
 
 /// <tyr-item id="3f7c1a9e-6b2d-4e85-9a0c-8d4e2b7f1c36" type="integrationtest">

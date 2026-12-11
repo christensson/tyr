@@ -958,8 +958,8 @@ pub fn add_link(v: &Value) -> AnyView {
 
 /// What an item of another project, `project`, shown here offers in place of writes: "KEY
 /// is in PROJECT: edit it there", the link going to it in its project; "read-only from
-/// here" for an external the opened project's model marks `readonly: true`, the link then
-/// to view it.
+/// here" for a project served read-only (`--readonly`, or an external the opened project's
+/// model marks `readonly: true`), the link then to view it.
 fn elsewhere_note(v: &Value, project: &str) -> AnyView {
     let s = store();
     let name = v["key"]
@@ -970,10 +970,11 @@ fn elsewhere_note(v: &Value, project: &str) -> AnyView {
     let served = s.hello.with_untracked(|h| {
         (h.as_ref()).and_then(|h| h.projects.iter().find(|p| p.id == project).cloned())
     });
+    // Read-only there: marked so by the model, or every project with `--readonly`.
     let (what, link) = elsewhere_words(
         &name,
         served.as_ref().map_or(project, |p| p.name.as_str()),
-        served.as_ref().map(|p| p.maintained_in.is_some()),
+        served.as_ref().map(|p| p.readonly),
     );
     let to = (served.is_some()).then(|| crate::shell::other_route(project, &name));
     view! {

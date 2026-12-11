@@ -104,7 +104,7 @@ impl TyrServer {
             format!("{base} {NO_PROJECT}")
         } else if self.has_externals() {
             let write = if self.write_externals {
-                "This server was started with --write-externals: it writes there too, but not in an external tyr_projects marks readonly."
+                "This server was started with --write-externals: it writes there too."
             } else {
                 "This server was not started with --write-externals: the externals are read-only here."
             };
@@ -220,7 +220,9 @@ impl TyrServer {
                 let (id, is_home, dir, home) = served(&p)?;
                 // Marked `readonly: true` in the opened project's model: not written from
                 // here, `--write-externals` or not.
+                // A read-only server says its own reason (`--readonly`), as everywhere.
                 if let Some(command) = home.as_ref().and_then(|h| h.read_only.as_deref())
+                    && self.access == Access::ReadWrite
                     && op.writes(args)
                 {
                     return Err(tyr_core::err!(
@@ -617,7 +619,7 @@ const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check aft
 const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";
 
 /// Added to the instructions where the project has externals.
-const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, and its findings name this project's links to what it changed.";
+const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
 
 /// The name of the prompt that holds `tyr guide`.
 const GUIDE_PROMPT: &str = "tyr-guide";

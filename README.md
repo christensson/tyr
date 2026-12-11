@@ -1326,9 +1326,10 @@ tyr changes nothing in it, in any front end (`tyr --project ID`, the terminal an
 MCP even with `--write-externals`), and a write there is refused with the command that
 makes it in the project's own directory, `tyr -C DIR COMMAND`. Only the opened project's
 model counts: run in its own directory, or reached as an external of an external, the
-project is written as usual. `tyr projects`, `tyr info` and `tyr model` mark such an
-external "read-only from here". It guards against a change by mistake; it is not access
-control.
+project is written as usual; a server started there with `--project` serves it
+read-only. `tyr projects`, `tyr info` and `tyr model` mark such an external "read-only
+from here"; a running `tyr webui` or `tyr mcp --port` takes a change of the key at its
+next start. It guards against a change by mistake; it is not access control.
 
 ### Links into another project
 

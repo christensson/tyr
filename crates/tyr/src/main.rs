@@ -310,9 +310,33 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Ok(ws.with_shell_dir(cwd.clone()).with_home(home.clone()))
     };
     let open = |access: Access| open_for(access, false);
+    // An external this project's model marks `readonly: true` (`--project`): why a write
+    // there is refused, for the commands that write without an operation's check.
+    let read_only = (home.as_ref()).and_then(|h| {
+        let command = h.read_only.as_deref()?;
+        Some(api::projects::read_only_here(&h.id, &dir, command))
+    });
+    let refuse = |why: &Option<String>| -> Result<()> {
+        match why {
+            Some(why) => Err(tyr_core::err!(ReadOnly, "{why}").into()),
+            None => Ok(()),
+        }
+    };
+    // A server there serves it read-only, saying so.
+    #[cfg_attr(not(feature = "mcp"), allow(unused_variables))]
+    let served_read_only = |why: &Option<String>| match why {
+        Some(why) => {
+            eprintln!("note: {why}; serving it read-only");
+            true
+        }
+        None => false,
+    };
     let f = cli.global.format;
     match cli.command {
-        Command::Init(InitCli { force, id, index }) => init(&dir, f, force, id, index),
+        Command::Init(InitCli { force, id, index }) => {
+            refuse(&read_only)?;
+            init(&dir, f, force, id, index)
+        }
         Command::Projects(ProjectsCli {
             action: Some(action),
             ..
@@ -356,11 +380,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             port: None,
             ..
         }) => {
-            crate::mcp::run(&dir, readonly, write_externals, files)?;
+            let readonly = served_read_only(&read_only) || readonly;
+            crate::mcp::run(&dir, readonly, write_externals && !readonly, files)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "mcp-http")]
-        Command::Mcp(a) => {
+        Command::Mcp(mut a) => {
+            if served_read_only(&read_only) {
+                (a.readonly, a.write_externals, a.files) = (true, false, false);
+            }
             crate::webui::mcp_http(&dir, a)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -369,7 +397,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             bail!("this tyr was built without MCP over HTTP (feature 'mcp-http')")
         }
         #[cfg(feature = "webui")]
-        Command::Webui(a) => {
+        Command::Webui(mut a) => {
+            if served_read_only(&read_only) {
+                (a.readonly, a.write_externals) = (true, false);
+            }
             crate::webui::run(&dir, a)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -427,6 +458,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             port,
         }) => {
             let ws = open(access(readonly))?;
+            // Read-only from here (`readonly: true`): its MCP endpoint too.
+            let forced = ws.read_only_why().is_some();
             // One argument that is not a path names the item to start on.
             let (item, paths) = match (item_target(&ws, &targets)?, id) {
                 (Some(_), Some(_)) => {
@@ -446,7 +479,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let serve = move || -> Result<(crate::tui::Link, Box<dyn std::any::Any>)> {
                     let (link, registration) = crate::webui::tui_server(
                         &root,
-                        mcp_readonly || readonly,
+                        mcp_readonly || readonly || forced,
                         false,
                         mcp_files,
                         port,
@@ -465,7 +498,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             #[cfg(not(feature = "mcp-http"))]
             {
-                let _ = (mcp_readonly, mcp_files, port);
+                let _ = (mcp_readonly, mcp_files, port, forced);
                 bail!("this tyr was built without MCP over HTTP (feature 'mcp-http')")
             }
         }
@@ -738,6 +771,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             expected,
             ..
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
+            if !check {
+                refuse(&read_only)?;
+            }
             // Standard input is read before the write lock is taken.
             let content = text_or_stdin(content, "the model")?;
             let edits = match from.as_deref() {
@@ -1256,7 +1292,8 @@ fn command_elsewhere(args: &[String]) -> String {
             "--project" | "-C" => {
                 it.next();
             }
-            _ if a.starts_with("--project=") || (a.starts_with("-C") && a != "-C") => {}
+            // `-CDIR` is left as it is: a value such as `--title -Cold` would look the same.
+            _ if a.starts_with("--project=") => {}
             "--" => {
                 out.push(a.clone());
                 out.extend(it.by_ref().map(|w| shell_word(w)));
@@ -1653,6 +1690,10 @@ fn run_project(
             }
         }
         Command::Edit(EditCli { item }) => {
+            // Not in an external this project's model marks `readonly: true`.
+            if let Some(why) = ws.read_only_why() {
+                Err(tyr_core::err!(ReadOnly, "{why}"))?;
+            }
             // An external item can be opened too; it is changed in its own project.
             let r = ws.resolve_any(&item)?;
             let (path, line, col) = {
@@ -2198,20 +2239,17 @@ mod tests {
             "set A-1 --title 'It'\\''s new'"
         );
         assert_eq!(
-            command_elsewhere(&args(&[
-                "-C",
-                "d",
-                "tui",
-                "--project=x",
-                "-Cd",
-                "-f",
-                "key=K-#"
-            ])),
+            command_elsewhere(&args(&["-C", "d", "tui", "--project=x", "-f", "key=K-#"])),
             "tui -f 'key=K-#'"
         );
         assert_eq!(
             command_elsewhere(&args(&["list", "--", "a b"])),
             "list -- 'a b'"
+        );
+        // A value that looks like `-CDIR` is kept.
+        assert_eq!(
+            command_elsewhere(&args(&["set", "A", "--title", "-Cold"])),
+            "set A --title -Cold"
         );
     }
 

@@ -12682,7 +12682,7 @@ fn pin_and_unpin_items() {
 /// <tyr-item id="1b85acf9-9e2a-4373-abf0-2941c459023f" type="integrationtest">
 /// An external the model marks `readonly: true` is shown so by `projects`, `info` and
 /// `model`; `tyr --project ID` reads it but refuses a write with the same command in its
-/// own directory, which then writes it.
+/// own directory, which then writes it; `model --replace`, `init` and `edit` refuse too.
 /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -12744,6 +12744,34 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
         ) && r.stderr.contains(&format!("(`{again}`)")),
         "{}",
         r.stderr
+    );
+    // The commands that write without an operation refuse it too; `tyr edit` does not open
+    // its files.
+    let model_before = std::fs::read_to_string(ext.join("tyr-model.yaml")).unwrap();
+    for args in [
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "model",
+            "--replace",
+            "version: 1",
+            "--with",
+            "version: 2",
+        ][..],
+        &["--project", "brake-customer-reqs", "init", "--force"][..],
+        &["--project", "brake-customer-reqs", "edit", "CUS-BRK-1"][..],
+    ] {
+        let r = tyr_env(p, args, &[("EDITOR", "false"), ("VISUAL", "false")]);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(
+            r.stderr.contains("is read-only from this one"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(ext.join("tyr-model.yaml")).unwrap(),
+        model_before
     );
     let before = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
     assert!(!before.contains("Braking, now"));

@@ -172,12 +172,24 @@ impl Served {
 }
 
 /// `tyr -C DIR COMMAND`: `command` (the words after `tyr`; none for `tyr -C DIR` alone) run
-/// in the project at `dir`, as its own project, the directory quoted when it holds a space.
+/// in the project at `dir`, as its own project, the directory in double quotes (which a
+/// POSIX shell and Windows take alike) when it holds a character a shell reads otherwise,
+/// `"`, `$` and `` ` `` escaped.
 pub fn in_own_directory(dir: &Path, command: &str) -> String {
     let d = dir.display().to_string();
-    let d = match d.contains(char::is_whitespace) || d.is_empty() {
-        true => format!("\"{d}\""),
-        false => d,
+    let plain =
+        !d.is_empty() && (d.chars()).all(|c| c.is_alphanumeric() || "-_./:\\+,=@%~".contains(c));
+    let d = match plain {
+        true => d,
+        false => {
+            let escaped: String = (d.chars())
+                .flat_map(|c| match c {
+                    '"' | '$' | '`' => vec!['\\', c],
+                    c => vec![c],
+                })
+                .collect();
+            format!("\"{escaped}\"")
+        }
     };
     match command.trim() {
         "" => format!("tyr -C {d}"),
@@ -553,6 +565,10 @@ mod tests {
             "tyr -C \"/x y/b\""
         );
         assert_eq!(in_own_directory(Path::new("/b"), "tui"), "tyr -C /b tui");
+        assert_eq!(
+            in_own_directory(Path::new("/it's/$b"), ""),
+            "tyr -C \"/it's/\\$b\""
+        );
     }
 
     const U1: &str = "aaaaaaa1-0000-4000-8000-000000000001";
