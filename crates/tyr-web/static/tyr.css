@@ -38,8 +38,9 @@
   --h: 30px; --h-sm: 26px;
   /* Document: its bar's height, and the room a part scrolled to keeps below the bar. */
   --doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));
-  /* Loading: shown after a wait, turning at a steady pace; the big loader's size. */
-  --spin-delay: 200ms; --spin-time: .9s; --spin-ease: linear; --spin-lg: 32px;
+  /* Loading: shown after a wait; a turn in --spin-time, eased, then a rest of
+     --spin-pause (tyr-yaw turns in its first 50 %: change it with them); the big loader's size. */
+  --spin-delay: 200ms; --spin-time: .7s; --spin-pause: .7s; --spin-ease: cubic-bezier(.65, 0, .35, 1); --spin-lg: 32px;
   color-scheme: light;
 }
 
@@ -208,13 +209,14 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .empty p { margin: 0; max-width: 320px; }
 .empty .empty-what { color: var(--text); font-weight: 600; }
 
-/* Loading: nothing for --spin-delay, so that a quick read does not flash; then the
-   loader-circle turns, or pulses under reduced motion. */
+/* Loading: nothing for --spin-delay, so that a quick read does not flash; then tyr's
+   mark turns about its stem and rests, starting with a turn, or pulses under reduced
+   motion. The perspective is in the transform, 4 times the size: a coin, not a card. */
 @keyframes tyr-appear { from { opacity: 0; } to { opacity: 1; } }
-@keyframes tyr-spin { to { transform: rotate(360deg); } }
+@keyframes tyr-yaw { 0% { transform: perspective(4em) rotateY(0deg); } 50%, 100% { transform: perspective(4em) rotateY(360deg); } }
 @keyframes tyr-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .loading { display: inline-flex; align-items: center; gap: 6px; animation: tyr-appear .15s ease-out var(--spin-delay) both; }
-svg.spin { width: 1em; height: 1em; vertical-align: -.125em; animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-spin var(--spin-time) var(--spin-ease) infinite; }
+svg.spin { width: 1em; height: 1em; vertical-align: -.125em; stroke-width: 3; animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-yaw calc(var(--spin-time) + var(--spin-pause)) var(--spin-ease) var(--spin-delay) infinite; }
 button svg.spin { width: 16px; height: 16px; }
 button[aria-busy="true"] { cursor: progress; }
 /* The page's own loader (index.html), from the first paint until the server has answered. */

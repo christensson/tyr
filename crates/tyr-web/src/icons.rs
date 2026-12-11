@@ -83,7 +83,6 @@ pub enum Icon {
     Unpin,
     Crosshair,
     LocateFixed,
-    Loading,
 }
 
 impl Icon {
@@ -162,7 +161,6 @@ impl Icon {
         Icon::Unpin,
         Icon::Crosshair,
         Icon::LocateFixed,
-        Icon::Loading,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -333,8 +331,6 @@ impl Icon {
             Icon::LocateFixed => {
                 r#"<line x1="2" x2="5" y1="12" y2="12"/> <line x1="19" x2="22" y1="12" y2="12"/> <line x1="12" x2="12" y1="2" y2="5"/> <line x1="12" x2="12" y1="19" y2="22"/> <circle cx="12" cy="12" r="7"/> <circle cx="12" cy="12" r="3"/>"#
             }
-            // loader-circle: turned by the CSS (`.spin`)
-            Icon::Loading => r#"<path d="M21 12a9 9 0 1 1-6.219-8.56"/>"#,
             Icon::SideBySide => {
                 r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M12 3v18"/>"#
             }
@@ -480,20 +476,21 @@ pub fn mark() -> impl IntoView {
     }
 }
 
-/// The loading icon, turning (a pulse under reduced motion) once a short wait has passed.
+/// The loading icon: the mark, turning about its stem and resting (a pulse under reduced
+/// motion) once a short wait has passed.
 pub fn spinner() -> impl IntoView {
     view! {
         <svg
             class="i spin"
-            viewBox="0 0 24 24"
+            viewBox="0 0 32 32"
             fill="none"
             stroke="currentColor"
-            stroke-width="2"
+            stroke-width="3"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
             focusable="false"
-            inner_html=Icon::Loading.body()
+            inner_html=MARK
         ></svg>
     }
 }

@@ -3053,16 +3053,18 @@ mod tests {
     }
 
     /// <tyr-item id="cd9a91a3-e17b-4c5c-8359-d92baf591d0a" type="unittest">
-    /// The loading icon shows only after a delay and turns at the chosen pace; under
-    /// reduced motion it pulses and does not turn; the views say what they read in the
-    /// TUI's words, as a status.
+    /// The loading icon is tyr's mark: it shows only after a delay, then turns about its
+    /// stem, eased, and rests, starting with the turn; under reduced motion it pulses and
+    /// does not turn; the views say what they read in the TUI's words, as a status.
     /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn loading_waits_and_spins_still_when_asked() {
         let css = include_str!("../static/tyr.css");
-        assert!(css.contains("--spin-delay: 200ms; --spin-time: .9s; --spin-ease: linear;"));
-        for k in ["tyr-appear", "tyr-spin", "tyr-pulse"] {
+        assert!(css.contains(
+            "--spin-delay: 200ms; --spin-time: .7s; --spin-pause: .7s; --spin-ease: cubic-bezier(.65, 0, .35, 1);"
+        ));
+        for k in ["tyr-appear", "tyr-yaw", "tyr-pulse"] {
             assert!(css.contains(&format!("@keyframes {k} ")), "{k}");
         }
         let rule = |sel: &str| {
@@ -3072,9 +3074,14 @@ mod tests {
         };
         assert!(rule(".loading").contains("var(--spin-delay) both"));
         let spin = rule("svg.spin");
-        assert!(
-            spin.contains("var(--spin-delay) both") && spin.contains("tyr-spin var(--spin-time)")
-        );
+        assert!(spin.contains("tyr-appear .15s ease-out var(--spin-delay) both"));
+        // The turn starts after the same delay, with the turn and not the rest.
+        assert!(spin.contains(
+            "tyr-yaw calc(var(--spin-time) + var(--spin-pause)) var(--spin-ease) var(--spin-delay) infinite"
+        ));
+        let yaw = rule("@keyframes tyr-yaw");
+        assert!(yaw.contains("0% { transform: perspective(4em) rotateY(0deg); }"));
+        assert!(yaw.contains("50%, 100% { transform: perspective(4em) rotateY(360deg); }"));
         let still = css
             .split("@media (prefers-reduced-motion: reduce) {")
             .nth(1)
@@ -3082,14 +3089,16 @@ mod tests {
             .expect("a block for reduced motion");
         assert!(still.contains("svg.spin") && still.contains("tyr-pulse"));
         assert!(
-            !still.contains("tyr-spin"),
+            !still.contains("tyr-yaw") && !still.contains("rotate"),
             "it still turns under reduced motion"
         );
         let shell = include_str!("shell.rs");
         assert!(shell.contains(
             r#"<span class="loading" role="status">{crate::icons::spinner()}{what}</span>"#
         ));
-        assert!(include_str!("icons.rs").contains("inner_html=Icon::Loading.body()"));
+        let icons = include_str!("icons.rs");
+        let spinner = &icons[icons.find("pub fn spinner()").unwrap()..];
+        assert!(spinner[..spinner.find("</svg>").unwrap()].contains("inner_html=MARK"));
         let views = include_str!("views.rs");
         for words in ["Comparing…", "Reading links to review…", "Reading history…"] {
             assert!(
@@ -3112,7 +3121,7 @@ mod tests {
             body.contains(r#"<div id="boot" class="boot" role="status""#),
             "{page}"
         );
-        assert!(body.contains(Icon::Loading.body()) && body.contains("Loading tyr…"));
+        assert!(body.contains(crate::icons::MARK) && body.contains("Loading tyr…"));
         assert!(!page.contains("<script>") && page.matches("<script").count() == 1);
         let boot = include_str!("../static/boot.js");
         assert!(boot.contains(".catch(") && boot.contains("tyr could not start: "));

@@ -52,8 +52,8 @@ SVG shapes in `src/icons.rs` (`Icon`, `icon()`), drawn at 16 px (14 in small con
 a 1.75 stroke in the colour of the text. An icon is decoration (`aria-hidden`): its control
 is named by its text, or by `aria-label` and `title` when the icon stands alone. Glyphs are
 not used as icons. To add one: copy its shape from the release's `icons/NAME.svg` into
-`icons.rs` with a name for what it means here. The one icon that moves is `loader-circle`
-(`Icon::Loading`, `spinner()`), the loading icon.
+`icons.rs` with a name for what it means here. The one icon that moves is tyr's own mark
+(`spinner()`, below), the loading icon.
 
 ## Icon
 
@@ -68,6 +68,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   in `currentColor`, the apex in the accent (`.mark-apex`, `var(--accent)`), so it follows
   the theme. On hover only the name takes the accent: the mark keeps its two colours, so the
   apex stays apart from the items below.
+- Loading icon (`spinner()`, `svg.spin`): the mark at the text's size (16 px in a button),
+  stroke 3 as drawn, turning about its stem (yaw, a coin spun on a table seen from the
+  front) in `--spin-time` .7 s, eased in and out, then resting `--spin-pause` .7 s, starting
+  with the turn so that a wait just shown moves at once. The mark is symmetric about its
+  stem: its back is the same picture.
 - Favicon (`static/favicon.svg`): the same shapes in white, scaled by .75 into a 32-unit
   tile with a 7-unit radius, stroke 3.39 (2.54 in the tile's units, heavier than a plain
   scale's 2.25, so that it holds at 16 px). The tile's colour
@@ -373,8 +378,8 @@ changed a note with a Markdown button), framed blocks for
 `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states (`empty_state`: an icon, what is
 empty, what to do), and loading (`loading`, `loading_block`: the loading icon at the text's
 size, then what is read, a `role="status"`; `--spin-*` tokens: shown after `--spin-delay`
-200 ms, a turn in `--spin-time` .9 s, `--spin-ease` linear, `--spin-lg` 32 px for the big
-loader).
+200 ms, a turn in `--spin-time` .7 s with `--spin-ease` `cubic-bezier(.65, 0, .35, 1)`, a
+rest of `--spin-pause` .7 s, `--spin-lg` 32 px for the big loader).
 
 ## Behaviour
 
@@ -493,8 +498,8 @@ loader).
   an answer only when it was read for the row now chosen (`diff_shown`): after another
   row is chosen it says "Comparing…" until that row's diff is read, never the diff of the
   row before. Nothing shows for
-  the first 200 ms, so a quick read does not flash; the icon turns, or pulses under
-  `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the icon at
+  the first 200 ms, so a quick read does not flash; the mark turns and rests, or pulses
+  under `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the icon at
   `--spin-lg` and "Loading tyr…" from the first paint, before the app's code has come;
   the app draws nothing until the server has answered `hello`, then removes it, so it is
   one loader throughout; when the code cannot be loaded, `boot.js` puts why in its place.
