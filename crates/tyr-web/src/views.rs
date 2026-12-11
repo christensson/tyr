@@ -378,9 +378,9 @@ fn browse() -> AnyView {
                             // its title and text, whatever fields follow them.
                             let id = row.id.clone();
                             let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
-                            let edit = crate::edit::writable().then(|| view! {
+                            let edit = Some(if crate::edit::writable() { view! {
                                 <button id="edit-text" class="sm edit-text" on:click=move |_| crate::edit::open_text_editor(&id) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
-                            }.into_any());
+                            }.into_any() } else { crate::edit::read_only_badge() });
                             item_body(&row, edit)
                         }}
                     </article>
@@ -1104,6 +1104,7 @@ fn check() -> AnyView {
                     <button class:active=move || !tab.get() aria-pressed=move || (!tab.get()).to_string() on:click=move |_| tab.set(false)>{icon(Icon::Warning)}"Problems"</button>
                     <button class:active=move || tab.get() aria-pressed=move || tab.get().to_string() on:click=move |_| tab.set(true)>{icon(Icon::Table)}"Coverage"</button>
                 </div>
+                {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
                 {crate::edit::writable().then(|| {
                     let busy = RwSignal::new(false);
                     view! {
@@ -1802,6 +1803,16 @@ pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<
     Some(left)
 }
 
+/// The Review list's intro: how to mark a link reviewed, with its key only where it can
+/// be (a read-only project says why in the card instead).
+pub(crate) fn review_intro(writable: bool) -> &'static str {
+    if writable {
+        "A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (R). Agents' changes to requirements show up here first."
+    } else {
+        "A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed. Agents' changes to requirements show up here first."
+    }
+}
+
 fn review() -> AnyView {
     let s = store();
     // Read with the project, also for the count in the top bar: not again here.
@@ -1970,7 +1981,7 @@ fn review() -> AnyView {
                         }
                         view! {
                             <h2>{if links.len() == 1 { "1 link to review".to_string() } else { format!("{} links to review", links.len()) }}</h2>
-                            <p class="muted">"A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (R). Agents' changes to requirements show up here first."</p>
+                            <p class="muted">{review_intro(crate::edit::writable())}</p>
                             <ul class="queue">{links.into_iter().map(|l| {
                                 let l2 = l.clone();
                                 let l3 = l.clone();
@@ -2037,6 +2048,7 @@ fn review() -> AnyView {
                             <div class="rcard-head">
                                 <h3 class="rcard-what">{review_heading(&l)}</h3>
                                 {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
+                                {(!writable).then(crate::edit::read_only_badge)}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| {
                                         if busy.get_untracked() { return; }
@@ -2049,6 +2061,19 @@ fn review() -> AnyView {
                                     }
                                     title="The link still holds: tyr review ITEM --to TARGET (R)">{move || busy.get().then(crate::icons::spinner)}"Mark reviewed (R)"</button> })}
                             </div>
+                            // Read-only: why, and the command that marks it, in place of the
+                            // button; `R` says the same.
+                            {(!writable).then(|| {
+                                let name = |x: &serde_json::Value| x["key"].as_str().or(x["short_id"].as_str()).unwrap_or("").to_string();
+                                // The target with its project, as `review` there names an item
+                                // of its externals (a key there may name one of its own).
+                                let target = match l["target"]["project"].as_str() {
+                                    Some(p) => format!("{p}:{}", name(&l["target"])),
+                                    None => name(&l["target"]),
+                                };
+                                let item = name(&l["item"]);
+                                crate::edit::read_only_why(Some((&item, &target))).map(|why| crate::edit::read_only_note(why, "mark-reviewed-note"))
+                            })}
                         }
                     })}
                     <div class="rcard-body" tabindex="0">{move || match why.get() {

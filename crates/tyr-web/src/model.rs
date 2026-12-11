@@ -333,6 +333,7 @@ pub fn model() -> AnyView {
                         Some(Ok(v)) => v["path"].as_str().unwrap_or("tyr-model.yaml").to_string(),
                         _ => "tyr-model.yaml".to_string(),
                     }}</h3>
+                    {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
                     {move || (crate::edit::writable() && !editing.get()).then(|| view! {
                         <button class="sm ghost" on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
                     })}

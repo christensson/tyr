@@ -1678,7 +1678,10 @@ diff says so and offers **Markdown**.
   the port; `webui.browser` names the browser.
 - `--readonly` changes no file; `--write-externals` lets it change the external projects,
   and such a write's notice also names this project's links it made suspect or left
-  pointing to an obsolete or deleted item.
+  pointing to an obsolete or deleted item. Where a project is read-only, the web UI says
+  why in place of what would write (Read-only; on Review's card, for an external, the
+  `tyr --project ID review ITEM --to TARGET` command that marks the link there), and `e`
+  and `R` say it too.
 - The app ships its fonts, IBM Plex Sans and Mono and Source Serif 4 (SIL Open Font
   License), and Lucide's icons (ISC licence): their licences are in `crates/tyr-web/static/`.
 

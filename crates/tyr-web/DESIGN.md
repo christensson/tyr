@@ -103,6 +103,14 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   button's write is on its way (Save, Create, Write, Mark reviewed, Fix what tyr can, the
   model's Check and Save), it refuses a second click and is `aria-busy`, and the
   loading icon leads its text, in place of its icon if it has one.
+- The ways in to a write are not left out silently: in a read-only project (`--readonly`,
+  or an external without `--write-externals`) the place of Browse's Edit text, Check's Fix
+  what tyr can and the Model's Edit says Read-only, muted, the reason as its tooltip (`edit::read_only_badge`), or the reason itself where there is room
+  (`edit::read_only_note`: the item pane's actions, under Review's card head with the
+  `tyr --project ID review` command); `e` and `R` show the same in a notice. The item
+  pane's note covers the edits it would offer (fields, links, Edit text); Document's and
+  Search's per-item Edit buttons are left out without a note. One helper,
+  `edit::read_only_why`, words it everywhere.
 - One segmented control, `.seg`, with `.active` (and `aria-pressed` or `aria-selected`).
 - Inputs 30 px high; the focus ring is the accent with a soft halo.
 

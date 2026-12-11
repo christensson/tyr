@@ -270,6 +270,20 @@ The web UI's Review perspective shall show, beside the list of links to review, 
 ```
 
 ```xml tyr
+<tyr-item id="1d0eaa33-09e6-4148-9eb4-6c26a5956964" type="sw-req" status="implemented">
+```
+
+### Say why a read-only project is not written
+
+Where a project is served read-only, the web UI shall say why instead of leaving a write control out: in Review's card, Read-only in the head where Mark reviewed (R) would be and, under it, the reason (for an external, with the `tyr --project ID review ITEM --to TARGET` command that marks that link reviewed there); in the item pane's actions; and Read-only, the reason as its tooltip, in place of Browse's Edit text, Check's Fix what tyr can and the Model's Edit. `e`, and `R` in Review, shall show the reason in a notice instead of doing nothing; Review's intro shall then leave out (R). The reason shall be "Read-only: started with --readonly." for a server started with `--readonly`, and for an external project served without `--write-externals` that it is an external of this one and that `tyr webui --write-externals` changes it here. The server's list of projects shall mark each project served read-only (`readonly`): every one with `--readonly`, an external unless the server was started with `--write-externals`.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-39</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe" type="sw-req" status="implemented">
 ```
 

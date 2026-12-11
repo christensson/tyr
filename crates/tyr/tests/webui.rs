@@ -1124,3 +1124,56 @@ fn mcp_calls_reach_the_external_projects() {
     let r = mcp.call("tyr_show", show);
     assert!(r.to_string().contains("120 ms"), "{r}");
 }
+
+/// <tyr-item id="971219ac-1479-4266-94c8-0931c01adf27" type="integrationtest">
+/// The projects `tyr webui` lists in its `hello` mark an external read-only unless the
+/// server was started with `--write-externals`, and every project with `--readonly`: what
+/// the web UI says its read-only notes from.
+/// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
+/// </tyr-item>
+#[test]
+fn hello_says_which_projects_are_read_only() {
+    let d = example();
+    let readonly = |extra: &[&str]| -> Vec<(String, bool, bool)> {
+        let runtime = tempfile::tempdir().unwrap();
+        let mut args = vec!["webui", "--no-open", "--port", "0"];
+        args.extend_from_slice(extra);
+        let s = start(d.path(), runtime.path(), &args, 2);
+        let port = port_of(&s.lines[0]);
+        let file = std::fs::read_dir(runtime.path().join("tyr"))
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+            .unwrap()
+            .path();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+        let (status, answer) = http(
+            port,
+            "GET",
+            "/api/v1/hello",
+            &[("Authorization", &bearer)],
+            "",
+        );
+        assert_eq!(status, 200, "{answer}");
+        let body = &answer[answer.find("\r\n\r\n").unwrap() + 4..];
+        let hello: serde_json::Value =
+            serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"));
+        (hello["projects"].as_array().unwrap().iter())
+            .map(|p| {
+                let id = p["id"].as_str().unwrap().to_string();
+                (id, p["home"] == true, p["readonly"] == true)
+            })
+            .collect()
+    };
+    let projects = |home: bool, external: bool| {
+        vec![
+            ("tyr/brake-example".to_string(), true, home),
+            ("tyr/brake-customer-reqs".to_string(), false, external),
+        ]
+    };
+    assert_eq!(readonly(&[]), projects(false, true));
+    assert_eq!(readonly(&["--write-externals"]), projects(false, false));
+    assert_eq!(readonly(&["--readonly"]), projects(true, true));
+}

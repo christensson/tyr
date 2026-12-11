@@ -560,9 +560,12 @@ fn keys() {
                     .route
                     .with_untracked(|r| r.item.clone())
                     .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
-                if let Some(id) = focused.filter(|_| crate::edit::writable()) {
+                if let Some(id) = focused {
                     e.prevent_default();
-                    crate::edit::open_text_editor(&id);
+                    // A read-only project says why instead of doing nothing.
+                    if !crate::edit::say_read_only(None) {
+                        crate::edit::open_text_editor(&id);
+                    }
                 }
             }
             "R" => {
@@ -573,6 +576,11 @@ fn keys() {
                 {
                     e.prevent_default();
                     b.click();
+                } else if s.route.with_untracked(|r| matches!(r.persp, Persp::Review))
+                    && crate::edit::say_read_only(Some("mark-reviewed-note"))
+                {
+                    // A read-only project: the card's note, else why, instead of nothing.
+                    e.prevent_default();
                 }
             }
             "f" => {

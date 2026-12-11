@@ -18,6 +18,91 @@ pub fn writable() -> bool {
     store().served().is_some_and(|p| !p.readonly)
 }
 
+/// Why the current project cannot be written, said where a write control would be and by
+/// a key that would write (`e`, `R`); none when it can. `review`: the link's item and
+/// target, for the exact `tyr review` command.
+pub fn read_only_why(review: Option<(&str, &str)>) -> Option<String> {
+    let s = store();
+    let here = s.served()?;
+    let server_readonly = s.hello.with_untracked(|h| {
+        h.as_ref()
+            .is_some_and(|h| h.projects.iter().any(|p| p.home && p.readonly))
+    });
+    read_only_reason(here.home, here.readonly, server_readonly, &here.id, review)
+}
+
+/// [`read_only_why`] for a project served as `home` (the opened one) or an external,
+/// `readonly` or not, by a server started with `--readonly` or not: with `--readonly`
+/// nothing is written; an external is read-only unless the server writes externals
+/// (ADR 0013), and is written there with `tyr --project ID`.
+pub fn read_only_reason(
+    home: bool,
+    readonly: bool,
+    server_readonly: bool,
+    id: &str,
+    review: Option<(&str, &str)>,
+) -> Option<String> {
+    if !readonly {
+        return None;
+    }
+    if home || server_readonly {
+        return Some("Read-only: started with --readonly.".to_string());
+    }
+    let review = review.map_or(String::new(), |(item, target)| {
+        format!("mark the link reviewed with `tyr --project {id} review {item} --to {target}`, or ")
+    });
+    Some(format!(
+        "Read-only here: project '{id}' is an external of this one; {review}start the \
+         server with `tyr webui --write-externals` to change it here."
+    ))
+}
+
+/// A note in a write control's place, saying `why` (from [`read_only_why`]), its
+/// commands as code. `id` names it for `R`, which says the same.
+pub fn read_only_note(why: String, id: &'static str) -> AnyView {
+    let parts = why
+        .split('`')
+        .enumerate()
+        .map(|(i, p)| {
+            let p = p.to_string();
+            if i % 2 == 1 {
+                view! { <code>{p}</code> }.into_any()
+            } else {
+                p.into_any()
+            }
+        })
+        .collect_view();
+    view! { <p class="muted small read-only-note" id=id data-why=why>{parts}</p> }.into_any()
+}
+
+/// Where a write control would be but there is no room for [`read_only_note`]: the word,
+/// with the reason as its tooltip.
+pub fn read_only_badge() -> AnyView {
+    match read_only_why(None) {
+        Some(why) => {
+            view! { <span class="muted small read-only-badge" title=why>"Read-only"</span> }
+                .into_any()
+        }
+        None => ().into_any(),
+    }
+}
+
+/// A key that would write in a read-only project (`e`, `R`): says why in a notice;
+/// whether it did. `note` names a [`read_only_note`] shown, whose words it takes.
+pub fn say_read_only(note: Option<&str>) -> bool {
+    let shown = note
+        .and_then(|id| web_sys::window()?.document()?.get_element_by_id(id))
+        .and_then(|e| e.get_attribute("data-why"));
+    match shown.or_else(|| read_only_why(None)) {
+        Some(why) => {
+            // A warning, as the TUI's status line: nothing was done.
+            store().toast_warn(why);
+            true
+        }
+        None => false,
+    }
+}
+
 /// What a write's answer says, for its notice: the item it wrote and the first line of what
 /// the check now finds about it (`findings`), with how many more, as the TUI's status line.
 fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
@@ -833,8 +918,11 @@ pub fn add_link(v: &Value) -> AnyView {
 
 /// The inspector's actions that write: new items, obsolete, delete.
 pub fn item_actions(v: &Value) -> AnyView {
+    if let Some(why) = read_only_why(None) {
+        return read_only_note(why, "actions-note");
+    }
     if !writable() {
-        return view! { <p class="muted small">"Read-only: started with --readonly, or the item is in another project."</p> }.into_any();
+        return ().into_any();
     }
     let s = store();
     let id = v["id"].as_str().unwrap_or("").to_string();
@@ -1548,6 +1636,70 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="0f4fc61c-deb0-48fc-be5e-0a2b5c520e44" type="unittest">
+    /// A writable project has no read-only reason; an external served without
+    /// `--write-externals` names that flag and, for a link, the exact `tyr --project ID
+    /// review` command; a `--readonly` server names `--readonly`, for an external too.
+    /// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn read_only_says_why_in_each_case() {
+        assert_eq!(read_only_reason(true, false, false, "home", None), None);
+        assert_eq!(
+            read_only_reason(false, false, false, "ext", Some(("A", "B"))),
+            None
+        );
+        let ext = read_only_reason(false, true, false, "lib/ext", Some(("CUS-1", "SYS-1")));
+        assert_eq!(
+            ext.as_deref(),
+            Some(concat!(
+                "Read-only here: project 'lib/ext' is an external of this one; mark the link ",
+                "reviewed with `tyr --project lib/ext review CUS-1 --to SYS-1`, or start the ",
+                "server with `tyr webui --write-externals` to change it here."
+            ))
+        );
+        let ext = read_only_reason(false, true, false, "lib/ext", None).unwrap();
+        assert!(
+            ext.contains("`tyr webui --write-externals`") && !ext.contains("review"),
+            "{ext}"
+        );
+        for (home, server) in [(true, true), (false, true)] {
+            assert_eq!(
+                read_only_reason(home, true, server, "p", Some(("A", "B"))).as_deref(),
+                Some("Read-only: started with --readonly.")
+            );
+        }
+    }
+
+    /// <tyr-item id="8e65d9c4-aede-4aeb-a87b-6267564bff78" type="unittest">
+    /// Review's card, the item pane's actions and the keys `e` and `R` say why through the
+    /// one read-only helper, and Review's intro names (R) only where it can be pressed.
+    /// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn write_controls_say_why_when_read_only() {
+        let views = include_str!("views.rs");
+        let card = &views[views.find("<section class=\"rcard changed-card\"").unwrap()..];
+        let card = &card[..card.find("rcard-body").unwrap()];
+        assert!(card.contains("crate::edit::read_only_why(Some((&item, &target)))"));
+        assert!(card.contains("format!(\"{p}:{}\", name(&l[\"target\"]))"));
+        assert!(card.contains("read_only_note(why, \"mark-reviewed-note\")"));
+        assert!(card.contains("(!writable).then(crate::edit::read_only_badge)"));
+        let shell = include_str!("shell.rs");
+        let keys = &shell[shell.find("\"e\" => {").unwrap()..];
+        let keys = &keys[..keys.find("\"f\" =>").unwrap()];
+        assert!(keys.contains("crate::edit::say_read_only(None)"), "e");
+        assert!(
+            keys.contains("crate::edit::say_read_only(Some(\"mark-reviewed-note\"))"),
+            "R"
+        );
+        let edit = include_str!("edit.rs");
+        let actions = &edit[edit.find("pub fn item_actions(").unwrap()..];
+        assert!(actions[..400].contains("read_only_note(why, \"actions-note\")"));
+        assert!(crate::views::review_intro(true).contains("(R)"));
+        assert!(!crate::views::review_intro(false).contains("(R)"));
+    }
 
     /// <tyr-item id="927ffa73-52bb-42e1-a61b-c4e635240fff" type="unittest">
     /// Edit text in the item pane and `e` open the focused item's text from every
