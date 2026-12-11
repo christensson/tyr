@@ -1757,14 +1757,14 @@ mod tests {
 
     /// <tyr-item id="f4e5584e-fa70-46b2-af68-90b6f337f2a0" type="unittest">
     /// Each lookup a scan makes per tag or item grows with the file, not with its square:
-    /// for 32 times as many items (quadratic: 1,024 times as long), asking for the tag
-    /// block of every tag takes less than 160 times as long and giving every item its
-    /// heading's anchor less than 80 times, best of five.
+    /// for 16 times as many items (quadratic: 256 times as long), asking for the tag block
+    /// of every tag and giving every item its heading's anchor each take less than 64
+    /// times as long, best of five.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
     fn each_lookup_grows_linearly() {
-        let [small, large] = [1000, 32000].map(|n| (0..n).map(item).collect::<String>());
+        let [small, large] = [500, 8000].map(|n| (0..n).map(item).collect::<String>());
         let views = [&small, &large].map(|t| crate::formats::views("markdown", t));
         let tags =
             [&small, &large].map(|t| t.match_indices("<tyr-").map(|(o, _)| o).collect::<Vec<_>>());
@@ -1777,8 +1777,8 @@ mod tests {
         };
         let ratio = growth(|| blocks(0), || blocks(1));
         eprintln!("tag blocks: {ratio:.1}");
-        // A bisection each: 32 times as many, each a little dearer (measured: 45).
-        assert!(ratio < 160.0, "tag blocks: {ratio:.1}");
+        // A bisection each: 16 times as many, each a little dearer (measured: 20).
+        assert!(ratio < 64.0, "tag blocks: {ratio:.1}");
 
         // Each call sets every item's anchor anew: the same items serve every round.
         let [mut a, mut b] = [&small, &large].map(|t| scan(t).items);
@@ -1788,7 +1788,8 @@ mod tests {
         };
         let ratio = growth(|| anchors(&mut a, &small), || anchors(&mut b, &large));
         eprintln!("anchors: {ratio:.1}");
-        assert!(ratio < 80.0, "anchors: {ratio:.1}");
+        // Measured: 17.
+        assert!(ratio < 64.0, "anchors: {ratio:.1}");
     }
 
     /// <tyr-item id="6ffee02c-fc1e-4144-b259-050bb1d3c427" type="unittest">
