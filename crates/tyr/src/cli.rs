@@ -476,7 +476,10 @@ pub enum Command {
     /// lists the links to review and changes nothing. A link the model does not allow, or
     /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be
     /// removed or retargeted. Marking ends with what the write changed in `tyr check`'s
-    /// report about the items reviewed (`findings` in JSON).
+    /// report about the items reviewed (`findings` in JSON). A listing ends with the links
+    /// external projects write to these items that wait for review there, one line per
+    /// project with the command that lists them (`elsewhere` in JSON): they are reviewed
+    /// in their own project.
     #[command(after_help = REVIEW_HELP)]
     Review(ReviewCli),
 

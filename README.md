@@ -711,7 +711,10 @@ another tool where it needed a review, which then shows as unreviewed); after re
 writes the current one, and `tyr review` alone lists what needs review: with version
 control, each suspect link with the commit it was reviewed against, and the `tyr diff
 TARGET --base COMMIT` that shows what changed since (in JSON, `history` says whether the
-target's history can be read at all). The TUI's
+target's history can be read at all). A link an external project writes to an item here
+is reviewed there; the list ends with a line per such project, ``1 link from ID waits for
+review there (`tyr --project ID review --list`)`` (`elsewhere` in JSON), also in a project
+that reviews no link type of its own. The TUI's
 [Review perspective](#terminal-ui) (`5`) goes through them one link at a time, each beside
 that diff. `check --fix` never writes one: a fingerprint says that someone looked. To
 adopt it in a project:
@@ -815,7 +818,7 @@ entry starts with the command's summary from the help.
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
 | `tyr delete ITEM… [--force]` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in, and naming the places while a reference, list or table names one (`--force` deletes anyway, leaving those dangling). |
 | `tyr move ITEM… (--before ITEM\|--after ITEM\|--to FILE)` | Move items next to another item or into a file: next to an item in the same file or another, or at the end of FILE (created if missing). Several keep the order given. Ids, fields, links and text stay, so links to them and review fingerprints stay current; into or out of a source file an item is written in that file's comment style; in a source file it goes after an item or at the end, not before one. Refused where the item type's files or paths forbid the destination; all or nothing; a file left empty is removed. References now out of date are reported (`tyr check --fix` rewrites them). In the TUI: `m` in the actions menu. |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. A link the model does not allow, or one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be removed or retargeted. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. All or nothing: when an item's links cannot be marked after another's were, every file written is put back. |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing, then counts those external projects write to items here, reviewed there. A link the model does not allow, or one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be removed or retargeted. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. All or nothing: when an item's links cannot be marked after another's were, every file written is put back. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
 Every write ends with what it changed in `check`'s report about the items it touched, one
@@ -1056,7 +1059,9 @@ like items; a file with only references is in the outline with their count,
   --link TYPE` does, and moves to the next one. `Enter` goes to the item, `d` opens the
   target's log with the reviewed version marked (for an item of another project, says
   where its log is, or that it has none), and the diff takes the Log's keys. `Space`
-  opens the actions for the item, as everywhere.
+  opens the actions for the item, as everywhere. Links an external project writes to
+  items here are reviewed there: a line below the list (or below "Nothing to review.")
+  counts them, with `tyr --project ID review --list --tui`.
 - **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed since
   a version, then those only reviewed (`b` picks it from a list of commits, or lets you type one; by default the last
   commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
@@ -1667,7 +1672,11 @@ since the review is shown as it is now, saying so; with changes, as it is now un
 diff. When what changed cannot be shown (never reviewed, no version control, the version
 reviewed not in the history), it is shown as it is now under the reason, as in the
 terminal UI; a linked item of another project that is in no repository has no version
-control (`history` false in `tyr review --list --format json`).
+control (`history` false in `tyr review --list --format json`). Links another project
+writes to items here are reviewed there: under the list's intro a line says "1 link from
+PROJECT waits for review there." with **Review there →**, which opens that project's
+Review on the link. In the item pane a link's `suspect` or `unreviewed` goes to its row in
+Review, in the project it is written in.
 
 A diff's text (Log, Impact, Review) reads as **Rich text** at first, as the terminal UI's
 rendered diff: each heading, paragraph, list item, table row and line of code compared as

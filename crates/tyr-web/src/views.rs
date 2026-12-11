@@ -1803,6 +1803,114 @@ pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<
     Some(left)
 }
 
+/// What waits for review in another project, as `review --list` gives it in `elsewhere`:
+/// the line the Review list shows, the command that lists it there (the link's title), and
+/// where the link goes, to that project's Review with the first link chosen; none when the
+/// project is not served.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Elsewhere {
+    pub text: String,
+    pub command: String,
+    pub to: Option<(crate::state::Route, Pick)>,
+}
+
+/// The lines for `elsewhere` of the list `v`, in its order, each project by its name.
+pub fn elsewhere(v: &Value, served: &[ServedProject]) -> Vec<Elsewhere> {
+    let entries = v["elsewhere"].as_array().cloned().unwrap_or_default();
+    entries
+        .iter()
+        .map(|e| {
+            let id = e["project"].as_str().unwrap_or("");
+            let name = e["name"].as_str().unwrap_or(id);
+            let n = e["links"].as_array().map_or(0, Vec::len);
+            let text = format!("{}.", tyr_core::api::review::waiting(n, name));
+            let first = &e["links"][0];
+            let to = served
+                .iter()
+                .any(|p| p.id == id && p.unavailable.is_none())
+                .then(|| {
+                    let pick = Pick::Link {
+                        item: first["item"]["id"].as_str().unwrap_or("").to_string(),
+                        link_type: first["type"].as_str().unwrap_or("").to_string(),
+                        target: first["target"]["id"].as_str().unwrap_or("").to_string(),
+                    };
+                    (review_at(id, name_of(&first["item"])), pick)
+                });
+            Elsewhere {
+                text,
+                command: e["command"].as_str().unwrap_or("").to_string(),
+                to,
+            }
+        })
+        .collect()
+}
+
+/// Review in `project` with `item` focused.
+fn review_at(project: &str, item: String) -> crate::state::Route {
+    crate::state::Route {
+        project: project.to_string(),
+        persp: Persp::Review,
+        item: Some(item),
+        file: None,
+        q: None,
+    }
+}
+
+/// Where link `l` of item `this` (both as `show` gives them, the item shown in project
+/// `here`) is reviewed, when it has a review state: Review in the project the link is
+/// written in, the item it is written in focused and the link chosen. None without a
+/// state, or when that project is not served or not available (`served`: the ids of those that are).
+pub fn review_place(
+    this: &Value,
+    l: &Value,
+    served: &[String],
+    here: &str,
+) -> Option<(crate::state::Route, Pick)> {
+    l["review"].as_str()?;
+    let (project, item, target) = if l["outgoing"] != false {
+        (this["project"].as_str(), this, &l["item"])
+    } else {
+        (l["item"]["project"].as_str(), &l["item"], this)
+    };
+    let project = project.unwrap_or(here);
+    if project != here && !served.iter().any(|p| p == project) {
+        return None;
+    }
+    let pick = Pick::Link {
+        item: item["id"].as_str().unwrap_or("").to_string(),
+        link_type: l["type"].as_str().unwrap_or("").to_string(),
+        target: target["id"].as_str().unwrap_or("").to_string(),
+    };
+    Some((review_at(project, name_of(item)), pick))
+}
+
+/// The Review list's lines for what waits for review in other projects, each with a link
+/// to that project's Review.
+fn elsewhere_view(v: &Value) -> AnyView {
+    let s = store();
+    let served = s
+        .hello
+        .with_untracked(|h| h.as_ref().map(|h| h.projects.clone()).unwrap_or_default());
+    elsewhere(v, &served)
+        .into_iter()
+        .map(|e| {
+            let go = e.to.map(|(to, pick)| {
+                let href = to.url();
+                view! {
+                    <a href=href title=e.command.clone() on:click=move |ev| {
+                        if crate::shell::opens_elsewhere(&ev) { return; }
+                        ev.prevent_default();
+                        s.pick.set(Some(pick.clone()));
+                        s.go(to.clone());
+                    }>"Review there →"</a>
+                }
+            });
+            view! { <p class="review-elsewhere muted">{icon(Icon::External)}<span>{e.text}</span>{go}</p> }
+        })
+        .collect_view()
+        .into_any()
+}
+
 /// The Review list's intro: how to mark a link reviewed, with its key only where it can
 /// be (a read-only project says why in the card instead).
 pub(crate) fn review_intro(writable: bool) -> &'static str {
@@ -1976,12 +2084,17 @@ fn review() -> AnyView {
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(v)) => {
                         let links = v["links"].as_array().cloned().unwrap_or_default();
+                        let others = elsewhere_view(&v);
                         if links.is_empty() {
-                            return empty_state(Icon::Ok, "No links to review", "A link shows here when the item it points to changes.").into_any();
+                            return view! {
+                                {empty_state(Icon::Ok, "No links to review", "A link shows here when the item it points to changes.")}
+                                {others}
+                            }.into_any();
                         }
                         view! {
                             <h2>{if links.len() == 1 { "1 link to review".to_string() } else { format!("{} links to review", links.len()) }}</h2>
                             <p class="muted">{review_intro(crate::edit::writable())}</p>
+                            {others}
                             <ul class="queue">{links.into_iter().map(|l| {
                                 let l2 = l.clone();
                                 let l3 = l.clone();
@@ -2711,6 +2824,88 @@ mod tests {
             json!({"change": "modified", "item": {"id": "c"}}),
         ];
         assert_eq!(impact_order(&changed), ["a", "b", "c", "d"]);
+    }
+
+    /// <tyr-item id="8efbbeea-6ac1-496b-a1d9-4f71a70e478b" type="unittest">
+    /// Review says, per other project, how many of its links to items here wait for review
+    /// there, by the project's name, with a link to its Review choosing the first of them
+    /// when it is served, and none when it is not.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// <tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_points_at_other_projects() {
+        let link = |item: &str| json!({"item": {"id": format!("{item}-id"), "key": item, "project": "a/lib"}, "type": "allocated_to", "target": {"id": "s1", "key": "SYS-1"}, "state": "suspect"});
+        let v = json!({"links": [], "elsewhere": [
+            {"project": "a/lib", "name": "Library", "command": "tyr --project a/lib review --list", "links": [link("CUS-1"), link("CUS-2")]},
+            {"project": "a/gone", "command": "tyr --project a/gone review --list", "links": [link("G-1")]},
+        ]});
+        let p = |id: &str, unavailable: Option<&str>| ServedProject {
+            id: id.into(),
+            name: id.into(),
+            home: false,
+            readonly: false,
+            maintained_in: None,
+            revision: 1,
+            vcs: false,
+            review: true,
+            unavailable: unavailable.map(str::to_string),
+        };
+        let lines = elsewhere(&v, &[p("a/lib", None), p("a/gone", Some("missing"))]);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].text, "2 links from Library wait for review there.");
+        assert_eq!(lines[0].command, "tyr --project a/lib review --list");
+        let (to, pick) = lines[0].to.clone().unwrap();
+        assert_eq!(to.url(), "/p/a/lib/review?item=CUS-1");
+        assert_eq!(
+            pick,
+            Pick::Link {
+                item: "CUS-1-id".into(),
+                link_type: "allocated_to".into(),
+                target: "s1".into()
+            }
+        );
+        assert_eq!(lines[1].text, "1 link from a/gone waits for review there.");
+        assert_eq!(lines[1].to, None);
+        assert!(elsewhere(&json!({"links": []}), &[]).is_empty());
+    }
+
+    /// <tyr-item id="dc7da50a-b47a-457d-90c1-15d834a7be23" type="unittest">
+    /// A link's review state in the item pane goes to its row in Review where the link is
+    /// written: here for an outgoing link or one from an item here, in the other project
+    /// for one written there when it is served; a link without a state, or written in a
+    /// project not served, goes nowhere.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_review_state_goes_to_its_row() {
+        let this = json!({"id": "s1", "key": "SYS-1"});
+        let served = ["a/home".to_string(), "a/lib".to_string()];
+        let at = |l: Value| review_place(&this, &l, &served, "a/home").map(|(r, p)| (r.url(), p));
+        let pick = |item: &str, target: &str| Pick::Link {
+            item: item.into(),
+            link_type: "t".into(),
+            target: target.into(),
+        };
+        let out = json!({"type": "t", "outgoing": true, "item": {"id": "u1", "key": "UP-1"}, "review": "suspect"});
+        assert_eq!(
+            at(out),
+            Some(("/p/a/home/review?item=SYS-1".into(), pick("s1", "u1")))
+        );
+        let here = json!({"type": "t", "outgoing": false, "item": {"id": "d1", "key": "SW-1"}, "review": "unreviewed"});
+        assert_eq!(
+            at(here),
+            Some(("/p/a/home/review?item=SW-1".into(), pick("d1", "s1")))
+        );
+        let lib = json!({"type": "t", "outgoing": false, "item": {"id": "c1", "key": "CUS-1", "project": "a/lib"}, "review": "suspect"});
+        assert_eq!(
+            at(lib),
+            Some(("/p/a/lib/review?item=CUS-1".into(), pick("c1", "s1")))
+        );
+        let gone = json!({"type": "t", "outgoing": false, "item": {"id": "g1", "key": "G-1", "project": "a/gone"}, "review": "suspect"});
+        assert_eq!(at(gone), None);
+        let current = json!({"type": "t", "outgoing": false, "item": {"id": "d1", "key": "SW-1"}});
+        assert_eq!(at(current), None);
     }
 
     /// <tyr-item id="99d2e30d-d441-4dc4-b055-97891ec01d88" type="unittest">

@@ -268,6 +268,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   `--warn`, stands over "The target as it is now:" and the target (another project's read
   with `show`, `target_now`). The
   list and each card scroll on their own, as in the Log and Impact (`.split`).
+  Under the list's intro (or the empty state), `.review-elsewhere` (muted, as the intro, the
+  External icon) says per other project "N links from NAME wait for review there." from
+  `review --list`'s `elsewhere` (`views::elsewhere`), with **Review there →** to that
+  project's Review, the first link picked (`Pick::Link`), its title the CLI command; the
+  tab's count stays this project's. In the item pane a link's state (`.state`) is a link
+  to its Review row in the project the link is written in (`views::review_place`), a
+  plain badge when that project is not served.
 - Search: the search box over the matches over the chosen items, as Review the
   perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the
   Words / CEL chip at its right end that switches how it is read) is followed by Run (a

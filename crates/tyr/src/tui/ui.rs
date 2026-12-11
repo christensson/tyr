@@ -1840,17 +1840,34 @@ fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
         area
     };
     let Some(l) = r.current() else {
-        let text = if r.loading {
-            "reading links to review…"
-        } else {
-            "Nothing to review."
-        };
         let dim = Style::new().fg(Color::DarkGray);
         f.render_widget(
-            Paragraph::new(text).style(dim).block(block("", false)),
+            Paragraph::new(review_empty(r))
+                .style(dim)
+                .wrap(Wrap { trim: false })
+                .block(block("", false)),
             right,
         );
         return;
+    };
+    // The list hidden: what waits for review in other projects goes below the panes.
+    let others = r.elsewhere_lines();
+    let right = if app.tree.visible || others.is_empty() {
+        right
+    } else {
+        let h = (others.iter())
+            .map(|l| wrapped_rows(l, right.width as usize))
+            .sum::<usize>();
+        let h = (h as u16).min(right.height / 4);
+        let [panes, foot] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(right);
+        let lines: Vec<Line> = others.into_iter().map(Line::from).collect();
+        let dim = Style::new().fg(Color::DarkGray);
+        f.render_widget(
+            Paragraph::new(lines).style(dim).wrap(Wrap { trim: false }),
+            foot,
+        );
+        panes
     };
     let [top, bottom] =
         Layout::vertical([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(right);
@@ -1876,6 +1893,45 @@ fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
     }
 }
 
+/// How many rows `text` takes wrapped at word boundaries to `width` columns, as a
+/// wrapped `Paragraph` lays it out.
+fn wrapped_rows(text: &str, width: usize) -> usize {
+    if width == 0 {
+        return 0;
+    }
+    let mut rows = 1;
+    let mut at = 0;
+    for w in text.split(' ') {
+        let n = w.chars().count();
+        let need = if at == 0 { n } else { at + 1 + n };
+        if need <= width {
+            at = need;
+        } else {
+            rows += 1 + (n.saturating_sub(1)) / width;
+            at = if n % width == 0 && n > 0 {
+                width
+            } else {
+                n % width
+            };
+        }
+    }
+    rows
+}
+
+/// Review with no link to show: reading, or nothing to review here, with what waits for
+/// review in other projects below.
+fn review_empty(r: &ReviewView) -> Vec<Line<'static>> {
+    if r.loading {
+        return vec![Line::from("reading links to review…")];
+    }
+    let mut out = vec![Line::from("Nothing to review.")];
+    for l in r.elsewhere_lines() {
+        out.push(Line::from(""));
+        out.push(Line::from(l));
+    }
+    out
+}
+
 /// The links to review, grouped by the target that changed; the unreviewed ones last.
 fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
     let dim = Style::new().fg(Color::DarkGray);
@@ -1888,6 +1944,7 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
     let active = r.pane == RevPane::List && matches!(app.mode, Mode::Browse);
     let b = block(title, active);
     if r.rows.is_empty() {
+        // What waits in other projects is said once, beside it (`review_empty`).
         let text = if r.loading {
             "reading links to review…"
         } else {
@@ -1896,7 +1953,26 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
         f.render_widget(Paragraph::new(text).style(dim).block(b), area);
         return;
     }
-    let width = area.width.saturating_sub(4) as usize;
+    // Below the rows, what waits for review in other projects, wrapped, as long as the
+    // rows keep most of the pane.
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    let others = r.elsewhere_lines();
+    let area = if others.is_empty() {
+        inner
+    } else {
+        let h = (others.iter())
+            .map(|l| wrapped_rows(l, inner.width as usize))
+            .sum::<usize>();
+        let h = (h as u16).min(inner.height / 2);
+        let [list, foot] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(inner);
+        let lines: Vec<Line> = others.into_iter().map(Line::from).collect();
+        let p = Paragraph::new(lines).style(dim).wrap(Wrap { trim: false });
+        f.render_widget(p, foot);
+        list
+    };
+    let width = area.width.saturating_sub(2) as usize;
     let rows: Vec<ListItem> = r
         .rows
         .iter()
@@ -1931,11 +2007,10 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
         } else {
             Style::new().add_modifier(Modifier::BOLD)
         })
-        .highlight_symbol(if active { "▶ " } else { "  " })
-        .block(b);
+        .highlight_symbol(if active { "▶ " } else { "  " });
     let mut state = ListState::default().with_selected(Some(r.sel));
     f.render_stateful_widget(list, area, &mut state);
-    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
+    app.hits.borrow_mut().left = Some((area, state.offset()));
 }
 
 /// The item the selected link is written in, the one that claims to refine, satisfy or
@@ -3159,7 +3234,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  4             the links to review: left, grouped by the target that\n",
             "                changed (unreviewed links last); top right, the item the\n",
             "                selected link is written in; below, what changed in the target\n",
-            "                since the link was reviewed (with vcs: in the model)\n",
+            "                since the link was reviewed (with vcs: in the model); links\n",
+            "                another project writes to items here are counted below the\n",
+            "                list: they are reviewed there\n",
             "  ↑ ↓  k j      in the list: the link; in the other panes: scroll\n",
             "  R             mark the selected link reviewed (as tyr review ITEM --to\n",
             "                TARGET --link TYPE) and go to the next one\n",

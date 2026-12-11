@@ -1356,6 +1356,68 @@ mod tests {
         Some((d, app))
     }
 
+    /// <tyr-item id="e5018e8b-b5eb-4e2a-ab6a-c783dd442612" type="unittest">
+    /// The Review perspective counts a link the external project writes to an item here
+    /// that waits for review there, with the command that opens it there: under "Nothing to
+    /// review." and, once this project has links to review, below its list, or below the
+    /// panes when the list is hidden.
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+    /// <tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_counts_an_externals_links_here() {
+        use super::app::Perspective;
+        let (d, mut app) = example();
+        let ext = d.path().parent().unwrap().join("brake-customer-reqs");
+        let model = ext.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        let more = concat!(
+            "externals:\n  - id: tyr/brake-example\n    path: ../brake\n",
+            "links:\n  - name: allocated_to\n    from: customer_req\n",
+            "    to: tyr/brake-example:sys_req\n    review: true\n",
+        );
+        std::fs::write(&model, text + more).unwrap();
+        // Written without a fingerprint: unreviewed.
+        let cus = ext.join("requirements/customer.md");
+        let text = std::fs::read_to_string(&cus).unwrap();
+        let link = "<tyr-link type=\"allocated_to\" project=\"tyr/brake-example\" \
+                    target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"/>\n</tyr-item>";
+        std::fs::write(&cus, text.replacen("</tyr-item>", link, 1)).unwrap();
+        app.reload().unwrap();
+        press(&mut app, KeyCode::Char('5'));
+        assert_eq!(app.perspective, Perspective::Review);
+        app.load();
+        let flat = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("Nothing to review."), "{s}");
+        let words = "1 link from tyr/brake-customer-reqs waits for review there";
+        assert!(flat(s.replace('│', " ")).contains(words), "{s}");
+        assert!(s.contains("--list --tui`)"), "{s}");
+
+        // With links here: below the list.
+        let sys = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&sys).unwrap();
+        let text = text.replacen("when the driver presses", "once the driver presses", 1);
+        std::fs::write(&sys, text).unwrap();
+        app.reload().unwrap();
+        app.load();
+        let s = screen(&app, 160, 40);
+        assert!(
+            !s.contains("Nothing to review.") && s.contains("2 links to review"),
+            "{s}"
+        );
+        let left: String = (s.lines())
+            .map(|l| l.chars().take(48).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(flat(left.replace('│', " ")).contains(words), "{s}");
+        // The list hidden (under 120 columns at start): below the panes.
+        app.tree.visible = false;
+        let s = screen(&app, 100, 30);
+        assert!(s.contains("SW-BRK-1"), "{s}");
+        assert!(flat(s.clone()).contains(words), "{s}");
+    }
+
     /// <tyr-item id="46aa7904-28c7-454c-a1e3-ea74f5be3f57" type="unittest">
     /// In the Review perspective a suspect link to an item of another project in the same
     /// repository shows what changed in it since the reviewed commit, read through that

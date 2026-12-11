@@ -403,6 +403,14 @@ ul.links > .link.inert:hover { background: none; }
 .state { font: var(--t-xs)/18px var(--sans); border-radius: 9px; padding: 0 7px; flex: none; }
 .state.suspect { color: var(--warn); background: var(--warn-soft); font-weight: 600; }
 .state.unreviewed { color: var(--muted); background: var(--hover); }
+/* A state that goes to the link's Review row (here, or in the project it is written in). */
+a.state:hover { text-decoration: none; box-shadow: inset 0 0 0 1px var(--warn); }
+a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+/* Review: what waits for review in another project, with the link there. */
+.review-elsewhere { margin: var(--s2) 0; }
+.review-elsewhere svg.i { width: 14px; height: 14px; margin-right: 6px; }
+.review-elsewhere a { margin-left: 6px; white-space: nowrap; }
+.empty + .review-elsewhere { text-align: center; }
 .links button.x { margin-left: auto; color: var(--muted); opacity: 0; }
 .links .link:hover button.x, .links button.x:focus-visible { opacity: 1; }
 .links button.x:hover { color: var(--err); background: var(--err-soft); }

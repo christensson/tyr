@@ -6,7 +6,7 @@
 use std::cell::Cell;
 
 use tyr_core::api::Workspace;
-use tyr_core::api::review::{self, ReviewArgs, ReviewLink};
+use tyr_core::api::review::{self, ReviewArgs, ReviewElsewhere, ReviewLink};
 
 use super::diff::{DiffView, Versions};
 
@@ -50,6 +50,8 @@ pub struct ReviewView {
     /// The link to select once the list is read (an agent pointed at it): item, type,
     /// target, by id.
     pub want_link: Option<(String, String, String)>,
+    /// The links other projects write to this one's items that wait for review there.
+    pub elsewhere: Vec<ReviewElsewhere>,
 }
 
 impl Default for ReviewView {
@@ -73,7 +75,16 @@ impl ReviewView {
             loading: true,
             want: None,
             want_link: None,
+            elsewhere: Vec::new(),
         }
+    }
+
+    /// What waits for review in other projects, one line each, as `tyr review` says it,
+    /// with the command that opens it there: `tyr --project ID review --list --tui`.
+    pub fn elsewhere_lines(&self) -> Vec<String> {
+        (self.elsewhere.iter())
+            .map(|e| format!("{} (`{} --tui`)", e.waiting(&e.project), e.command))
+            .collect()
     }
 
     /// Read the links to review, keeping the selection on the same link, else on another
@@ -96,6 +107,7 @@ impl ReviewView {
             },
         )?;
         self.links = r.links;
+        self.elsewhere = r.elsewhere;
         self.rows = rows(&self.links);
         self.sel = before
             .and_then(|k| {

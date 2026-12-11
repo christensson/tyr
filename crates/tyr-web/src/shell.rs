@@ -1630,9 +1630,54 @@ fn link_row(this: &Value, l: &Value) -> AnyView {
                 {project.map(|p| view! { <span class="proj" title=format!("In project {p}")>{icon(Icon::External)}</span> })}
                 {title}
             </span>
-            {review.map(|r| view! { <span class=format!("state {r}")>{r.clone()}</span> })}
+            {review.map(|r| review_badge(r, views::review_place(this, l, &available(), &s.project())))}
             {crate::edit::unlink_button(this, l)}
         </li>
+    }
+    .into_any()
+}
+
+/// The ids of the served projects that are available (loaded).
+fn available() -> Vec<String> {
+    store().hello.with_untracked(|h| {
+        (h.iter().flat_map(|h| &h.projects))
+            .filter(|p| p.unavailable.is_none())
+            .map(|p| p.id.clone())
+            .collect()
+    })
+}
+
+/// A link's review state (`suspect`, `unreviewed`), a link to the Review row where it is
+/// reviewed (`views::review_route`): here, or in the project it is written in.
+fn review_badge(state: String, to: Option<(crate::state::Route, crate::state::Pick)>) -> AnyView {
+    let class = format!("state {state}");
+    let Some((to, pick)) = to else {
+        return view! { <span class=class>{state}</span> }.into_any();
+    };
+    let s = store();
+    let title = if to.project == s.project() {
+        "Open this link in Review (5)".to_string()
+    } else {
+        let name = (s.hello.with_untracked(|h| {
+            h.as_ref().and_then(|h| {
+                h.projects
+                    .iter()
+                    .find(|p| p.id == to.project)
+                    .map(|p| p.name.clone())
+            })
+        }))
+        .unwrap_or_else(|| to.project.clone());
+        format!("Written in {name}: open it in Review there")
+    };
+    let href = to.url();
+    view! {
+        <a class=class href=href title=title on:click=move |ev| {
+            ev.stop_propagation();
+            if opens_elsewhere(&ev) { return; }
+            ev.prevent_default();
+            s.pick.set(Some(pick.clone()));
+            s.go(to.clone());
+        }>{state}</a>
     }
     .into_any()
 }

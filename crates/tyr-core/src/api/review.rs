@@ -126,6 +126,42 @@ pub struct ReviewResult {
     /// each as `check` prints it without the place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+    /// When listed (without `link`): the links other projects write to this project's
+    /// items (those listed, those `to` names) that wait for review there, one entry per
+    /// project. They are reviewed in their own project, not here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<ReviewElsewhere>,
+}
+
+/// The links of another project to this one's items that wait for review there.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ReviewElsewhere {
+    /// The project the links are written in, by its id.
+    pub project: String,
+    /// Its name, when its model has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The command that lists them there: `tyr --project ID review --list` (`tyr -C DIR …`
+    /// for an external this project's model marks `readonly: true`).
+    pub command: String,
+    /// The links, each with its item in that project, as `links` gives them.
+    pub links: Vec<ReviewLink>,
+}
+
+impl ReviewElsewhere {
+    /// What waits there, in the words every front end uses ([`waiting`]).
+    pub fn waiting(&self, name: &str) -> String {
+        waiting(self.links.len(), name)
+    }
+}
+
+/// `n` links of project `name` (its id on the command line, its name in the web UI) that
+/// wait for review there: `1 link from NAME waits for review there` (`N links … wait …`).
+pub fn waiting(n: usize, name: &str) -> String {
+    match n {
+        1 => format!("1 link from {name} waits for review there"),
+        n => format!("{n} links from {name} wait for review there"),
+    }
 }
 
 /// The hint for a model without a reviewed link type.
@@ -146,6 +182,24 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     let items = items(ws, args)?;
     let reviewed = ws.project().model.reviewed_types();
     if reviewed.is_empty() {
+        // Listed: another project's links here are reviewed there, whatever this model.
+        let list = args.list || args.items.is_empty();
+        if list && args.link_type.is_none() {
+            let to = match &args.to {
+                Some(t) => Some(ws.resolve_any(t)?),
+                None => None,
+            };
+            let elsewhere = elsewhere(ws, &items, to);
+            if !elsewhere.is_empty() {
+                return Ok(ReviewResult {
+                    links: Vec::new(),
+                    skipped: Vec::new(),
+                    reviewed: false,
+                    findings: Vec::new(),
+                    elsewhere,
+                });
+            }
+        }
         bail!(NotAllowed, "{OPT_IN}");
     }
     if let Some(t) = &args.link_type
@@ -224,11 +278,18 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         });
     }
     if list || pending.is_empty() {
+        // `--link` names a link type of this model, not of the others.
+        let elsewhere = if list && args.link_type.is_none() {
+            elsewhere(ws, &items, to)
+        } else {
+            Vec::new()
+        };
         return Ok(ReviewResult {
             links,
             skipped,
             reviewed: false,
             findings: Vec::new(),
+            elsewhere,
         });
     }
     // One edit per item, with the fingerprints of all its links.
@@ -286,7 +347,67 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         skipped,
         reviewed: true,
         findings,
+        elsewhere: Vec::new(),
     })
+}
+
+/// The links other projects write to `items` (to `to` only, when given) that wait for
+/// review there, as `show` marks them, by project in the order of the projects.
+fn elsewhere(ws: &Workspace, items: &[usize], to: Option<ItemRef>) -> Vec<ReviewElsewhere> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let mut by: Vec<(usize, Vec<ReviewLink>)> = Vec::new();
+    if w.cross.incoming.is_empty() {
+        return Vec::new();
+    }
+    let mut add = |i: usize| {
+        let me = ItemRef::local(i);
+        for &(other, link) in w.cross.incoming.get(&me).into_iter().flatten() {
+            if other.is_local() {
+                continue;
+            }
+            let e = crate::graph::WorldEdge {
+                other,
+                source: other,
+                link,
+                outgoing: false,
+            };
+            let Some(state @ ("suspect" | "unreviewed")) = crate::review::edge_word(&w, me, &e)
+            else {
+                continue;
+            };
+            let link = ReviewLink {
+                item: ws.summary_ref(other),
+                link_type: w.item(other).links[link].link_type.clone(),
+                target: ws.summary(i),
+                state: state.to_string(),
+                was: None,
+                reviewed_version: None,
+                history: None,
+            };
+            match by.iter_mut().find(|(p, _)| *p == other.project) {
+                Some((_, v)) => v.push(link),
+                None => by.push((other.project, vec![link])),
+            }
+        }
+    };
+    match to {
+        Some(t) if t.is_local() && items.contains(&t.item) => add(t.item),
+        Some(_) => {}
+        None => items.iter().for_each(|&i| add(i)),
+    }
+    by.sort_by_key(|(p, _)| *p);
+    by.into_iter()
+        .filter_map(|(p, links)| {
+            let id = w.ids[p]?;
+            Some(ReviewElsewhere {
+                project: id.to_string(),
+                name: w.member(p)?.project.model.name.clone(),
+                command: format!("tyr {}review --list", ws.tyr_in(id)),
+                links,
+            })
+        })
+        .collect()
 }
 
 /// The local items the arguments name, each once, in project order; every item without
@@ -789,5 +910,129 @@ mod tests {
                 .ends_with(&format!("(`{own} review E-1 --to home:R-1`)")),
             "{e}"
         );
+    }
+
+    /// <tyr-item id="45625371-b479-4b62-b38d-3b0dd8909243" type="unittest">
+    /// Listing the links to review counts, per external project, the suspect and
+    /// unreviewed links it writes to this project's items, with the command that lists
+    /// them there, apart from this project's links; an obsolete source is left out, `--to`
+    /// narrows them, `--link` and marking leave them out; a model that reviews no link type
+    /// of its own still lists them.
+    /// <tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_externals_links_here_are_counted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, ext) = (tmp.path().join("home"), tmp.path().join("ext"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ext).unwrap();
+        let model = format!("id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n");
+        std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(
+            ext.join("tyr-model.yaml"),
+            "id: ext\nname: Outer\nitems:\n  - name: creq\n    fields:\n      - {name: key, type: string, unique: true}\n\
+             links:\n  - name: satisfies\n    from: creq\n    to: home:req\n    review: true\n\
+             externals:\n  - id: home\n    path: ../home\n",
+        )
+        .unwrap();
+        std::fs::write(
+            home.join("a.md"),
+            item(1, "First.", &[]) + &item(2, "Two.", &[1]),
+        )
+        .unwrap();
+        let creq = |n: usize, key: &str, target: usize, extra: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"creq\" key=\"{key}\"{extra}>\n\nOuter.\n\n\
+                 <tyr-link type=\"satisfies\" project=\"home\" target=\"{}\"/>\n</tyr-item>\n\n",
+                id(n),
+                id(target)
+            )
+        };
+        let reviewed = creq(9, "E-1", 1, "") + &creq(7, "E-3", 1, " obsolete=\"true\"");
+        std::fs::write(ext.join("e.md"), &reviewed).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        run(&mut Workspace::open(&ext, Access::ReadWrite).unwrap(), &all).unwrap();
+        // E-2's link is unreviewed; R-1 changes, so E-1's is suspect.
+        let marked = std::fs::read_to_string(ext.join("e.md")).unwrap();
+        std::fs::write(ext.join("e.md"), marked + &creq(8, "E-2", 2, "")).unwrap();
+        std::fs::write(
+            home.join("a.md"),
+            item(1, "Changed.", &[]) + &item(2, "Two.", &[1]),
+        )
+        .unwrap();
+
+        let mut ws = Workspace::open(&home, Access::ReadWrite).unwrap();
+        let list = ReviewArgs {
+            list: true,
+            ..Default::default()
+        };
+        let r = run(&mut ws, &list).unwrap();
+        let here: Vec<_> = r
+            .links
+            .iter()
+            .map(|l| l.item.key.clone().unwrap())
+            .collect();
+        assert_eq!(here, ["R-2"], "{r:?}");
+        let [e] = r.elsewhere.as_slice() else {
+            panic!("{r:?}")
+        };
+        assert_eq!(
+            (e.project.as_str(), e.name.as_deref(), e.command.as_str()),
+            ("ext", Some("Outer"), "tyr --project ext review --list")
+        );
+        let links: Vec<_> = (e.links.iter())
+            .map(|l| {
+                let item = l.item.key.clone().unwrap();
+                let target = l.target.key.clone().unwrap();
+                (item, l.link_type.as_str(), target, l.state.as_str())
+            })
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("E-1".to_string(), "satisfies", "R-1".to_string(), "suspect"),
+                (
+                    "E-2".to_string(),
+                    "satisfies",
+                    "R-2".to_string(),
+                    "unreviewed"
+                ),
+            ]
+        );
+        assert_eq!(e.links[0].item.project.as_deref(), Some("ext"));
+        assert_eq!(e.waiting("ext"), "2 links from ext wait for review there");
+        let to = ReviewArgs {
+            to: Some("R-1".into()),
+            ..list.clone()
+        };
+        let r = run(&mut ws, &to).unwrap();
+        assert_eq!(r.elsewhere[0].links.len(), 1, "{r:?}");
+        assert_eq!(
+            r.elsewhere[0].waiting("ext"),
+            "1 link from ext waits for review there"
+        );
+        let typed = ReviewArgs {
+            link_type: Some("refines".into()),
+            ..list.clone()
+        };
+        assert!(run(&mut ws, &typed).unwrap().elsewhere.is_empty());
+        let r = run(&mut ws, &all).unwrap();
+        assert!(r.reviewed && r.elsewhere.is_empty(), "{r:?}");
+
+        // A model that reviews no link type of its own lists them still; marking refuses.
+        let model = format!("id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n");
+        let model = model.replace("review: true", "review: false");
+        std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
+        let mut ws = Workspace::open(&home, Access::ReadWrite).unwrap();
+        let r = run(&mut ws, &list).unwrap();
+        assert!(
+            r.links.is_empty() && r.elsewhere[0].links.len() == 2,
+            "{r:?}"
+        );
+        let e = run(&mut ws, &all).unwrap_err();
+        assert_eq!(e.message, OPT_IN);
     }
 }

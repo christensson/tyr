@@ -1290,8 +1290,10 @@ fn the_web_ui_writes_an_external_project() {
 /// A link written in the external project into this one, reviewed and then made suspect by
 /// a change here, is marked reviewed through the web API in the external, as in the
 /// external's own `tyr review`: none is left to review there; with and without version
-/// control.
+/// control. Before, the opened project's `review --list` (text, and over the web API in
+/// `elsewhere`) counts it with the command that lists it there; after, no more.
 /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+/// <tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"></tyr-link>
 /// </tyr-item>
 #[test]
 fn the_web_ui_reviews_in_an_external_project() {
@@ -1349,6 +1351,14 @@ fn the_web_ui_reviews_in_an_external_project() {
                 .map_or(0, Vec::len)
         };
         assert_eq!(listed(&ext), 1, "vcs {vcs}");
+        let text = run(&home, &["review", "--list"]).stdout;
+        assert!(
+            text.contains(
+                "1 link from tyr/brake-customer-reqs waits for review there \
+                 (`tyr --project tyr/brake-customer-reqs review --list`)"
+            ),
+            "{text}"
+        );
 
         let runtime = tempfile::tempdir().unwrap();
         let s = start(
@@ -1363,6 +1373,25 @@ fn the_web_ui_reviews_in_an_external_project() {
             ("Authorization", bearer.as_str()),
             ("Content-Type", "application/json"),
         ];
+        // The opened project's list counts it, with where it is reviewed.
+        let home_list = || {
+            let (status, answer) = http(
+                port,
+                "POST",
+                "/api/v1/projects/brake-example/ops/review",
+                &headers,
+                r#"{"list":true}"#,
+            );
+            assert_eq!(status, 200, "vcs {vcs}: {answer}");
+            let body = answer.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+            serde_json::from_str::<serde_json::Value>(body).expect(&answer)["result"].take()
+        };
+        let v = home_list();
+        let e = &v["elsewhere"][0];
+        assert_eq!(e["project"], "tyr/brake-customer-reqs", "{v}");
+        assert_eq!(e["name"], "Brake system, customer requirements", "{v}");
+        assert_eq!(e["links"][0]["item"]["key"], "CUS-BRK-1", "{v}");
+        assert_eq!(e["links"][0]["target"]["key"], "SYS-BRK-1", "{v}");
         let (status, answer) = http(
             port,
             "POST",
@@ -1372,5 +1401,15 @@ fn the_web_ui_reviews_in_an_external_project() {
         );
         assert_eq!(status, 200, "vcs {vcs}: {answer}");
         assert_eq!(listed(&ext), 0, "vcs {vcs}");
+        // The hub's opened project sees the external's write: nothing left to count.
+        let mut left = home_list();
+        for _ in 0..50 {
+            if left.get("elsewhere").is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            left = home_list();
+        }
+        assert!(left.get("elsewhere").is_none(), "vcs {vcs}: {left}");
     }
 }

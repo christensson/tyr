@@ -193,7 +193,10 @@ The tool descriptions are short; what they leave out is here.
 
 Link types with `review: true` record their target's fingerprint. When the target's text
 or fields change, `tyr_check` reports the link as suspect. Read both items, adjust the
-source if needed, then confirm with `tyr_review {items: [source], to: target}`. Turning
+source if needed, then confirm with `tyr_review {items: [source], to: target}`. A link
+another project writes to an item here is reviewed in that project: `tyr_review {list:
+true}` counts them in `elsewhere`, by project (`project`), with the command that lists them there
+(`command`). Turning
 `review: true` on for a link type that has links makes each of them `unreviewed`: record
 their targets as they are now once with `tyr_review {items: ["."]}` (`tyr_edit_model`'s
 hint says how many). When

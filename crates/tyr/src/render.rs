@@ -1240,6 +1240,14 @@ impl Text for ReviewResult {
                 parts.join(", ")
             ));
         }
+        // Another project's links to items here: counted and pointed at, reviewed there.
+        for e in &self.elsewhere {
+            out.push_str(&format!(
+                "{} {}\n",
+                e.waiting(&e.project),
+                s.cmd(&format!("(`{}`)", e.command))
+            ));
+        }
         out.push_str(&findings_text(s, &self.findings));
         out
     }

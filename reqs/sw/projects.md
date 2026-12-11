@@ -112,3 +112,18 @@ An entry under `externals` may say `readonly: true`. In the project whose model 
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6920683f-4a67-45a0-84ab-0a04200c5a83" type="sw-req" status="implemented">
+```
+
+### Links from other projects to review
+
+Listing the links to review (`review --list`, `tyr review` without arguments, MCP `tyr_review {}`) shall also count, for each external project, the links of reviewed types it writes to this project's items that are suspect or unreviewed as `show` marks them, limited to the items, paths and `--to` given and left out with `--link`; they are reviewed in their own project and are neither listed as this project's links nor counted in its total. A model without a reviewed link type of its own shall list them too instead of refusing (marking still refuses). The text shall add one line per project after the count, `N links from ID wait for review there` with the command that lists them there (`tyr --project ID review --list`, or `tyr -C DIR review --list` for an external this model marks `readonly: true`, SW-PROJ-8); JSON gives them as `elsewhere`, with the project, its name, that command and the links (item with its project, type, target, state). The terminal UI's Review shall say the same line with `tyr --project ID review --list --tui` (SW-TUI-31), the web UI's Review the line with a link to the project's Review (SW-WEB-18).
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-9</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
