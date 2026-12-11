@@ -602,6 +602,16 @@ fn point_asks_the_running_web_ui() {
 /// The text frames a server sends on a WebSocket until `until`, read by hand (a server's
 /// frames are not masked); pings and other control frames are skipped.
 fn text_frames(s: &mut std::net::TcpStream, until: std::time::Instant) -> Vec<String> {
+    text_frames_until(s, until, |_| false)
+}
+
+/// The text frames a server sends on a WebSocket until `until`, or until those read are
+/// `enough` (between frames: a frame begun is read whole).
+fn text_frames_until(
+    s: &mut std::net::TcpStream,
+    until: std::time::Instant,
+    enough: impl Fn(&[String]) -> bool,
+) -> Vec<String> {
     let mut frames = Vec::new();
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -642,12 +652,16 @@ fn text_frames(s: &mut std::net::TcpStream, until: std::time::Instant) -> Vec<St
             }
             buf.drain(..at + len);
         }
+        if buf.is_empty() && enough(&frames) {
+            return frames;
+        }
     }
 }
 
 /// <tyr-item id="c29f72a9-b953-4584-bc83-708161277d76" type="integrationtest">
 /// Marking a link reviewed in `tyr webui` sends one `changed` event, for the served
-/// project at its next revision, and no echo of it from the rescans that follow.
+/// project at its next revision, and no echo of it from the watcher's rescan that
+/// follows.
 /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -688,14 +702,9 @@ fn a_review_sends_one_change() {
     );
     assert_eq!(status, 200, "{answer}");
     assert!(answer.contains(r#""state":"reviewed""#), "{answer}");
-    // Long enough for the watcher (150 ms) and a poll (2 s) to look at the files.
-    let later = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let changed: Vec<String> = text_frames(&mut ws, later)
-        .into_iter()
-        .filter(|f| f.contains(r#""type":"changed""#))
-        .collect();
+    let changed = changes(&mut ws);
     assert_eq!(changed.len(), 1, "{changed:?}");
-    let ev: serde_json::Value = serde_json::from_str(&changed[0]).unwrap();
+    let ev = &changed[0];
     assert_eq!(ev["project"], "tyr/brake-example", "{ev}");
     assert_eq!(ev["revision"], 2, "{ev}");
 }
@@ -786,8 +795,9 @@ fn pins_shown_in_every_project() {
     };
     // The projects each `pins` event of the next moment is for.
     let sent = |ws: &mut std::net::TcpStream| {
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(800);
-        let mut p: Vec<String> = text_frames(ws, until)
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let two = |f: &[String]| (f.iter().filter(|f| f.contains(r#""type":"pins""#))).count() >= 2;
+        let mut p: Vec<String> = text_frames_until(ws, until, two)
             .iter()
             .filter_map(|f| serde_json::from_str::<serde_json::Value>(f).ok())
             .filter(|v| v["type"] == "pins")
@@ -883,14 +893,24 @@ fn events(port: u16, bearer: &str) -> std::net::TcpStream {
     ws
 }
 
-/// The `changed` events the server sends for the next `secs` seconds.
-fn changes(ws: &mut std::net::TcpStream, secs: u64) -> Vec<serde_json::Value> {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-    text_frames(ws, until)
-        .iter()
-        .filter_map(|f| serde_json::from_str::<serde_json::Value>(f).ok())
-        .filter(|v| v["type"] == "changed")
-        .collect()
+/// How long [`changes`] waits for an echo after the first `changed` event.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The `changed` events of one write: the first, which must come within 10 s, and any in
+/// the second after it. A watcher's event rescans 150 ms after the write's files changed,
+/// so an echo of the write would come in that second; the 2 s look and the walk are
+/// checked in tyr-server's `a_write_is_not_read_again`.
+fn changes(ws: &mut std::net::TcpStream) -> Vec<serde_json::Value> {
+    let changed = |frames: &[String]| -> Vec<serde_json::Value> {
+        (frames.iter())
+            .filter_map(|f| serde_json::from_str::<serde_json::Value>(f).ok())
+            .filter(|v| v["type"] == "changed")
+            .collect()
+    };
+    let first = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut frames = text_frames_until(ws, first, |f| !changed(f).is_empty());
+    frames.extend(text_frames(ws, std::time::Instant::now() + QUIET));
+    changed(&frames)
 }
 
 /// An MCP session over HTTP.
@@ -984,7 +1004,7 @@ fn mcp_writes_are_published_once_as_the_agents() {
     );
     let took = t.elapsed();
     assert_ne!(r["isError"], true, "{r}");
-    let changed = changes(&mut ws, 3);
+    let changed = changes(&mut ws);
     assert_eq!(changed.len(), 1, "write took {took:?}: {changed:?}");
     let ev = &changed[0];
     assert_eq!(ev["source"], "mcp", "{ev}");
@@ -1055,7 +1075,7 @@ fn mcp_calls_reach_the_external_projects() {
     assert!(r.to_string().contains("150 ms"), "{r}");
     let r = mcp.call("tyr_set", set);
     assert_ne!(r["isError"], true, "{r}");
-    let changed: Vec<serde_json::Value> = changes(&mut ws, 3)
+    let changed: Vec<serde_json::Value> = changes(&mut ws)
         .into_iter()
         .filter(|v| v["project"] == "tyr/brake-customer-reqs")
         .collect();
@@ -1134,9 +1154,10 @@ fn mark_readonly(home: &Path) {
 
 /// <tyr-item id="641998a9-7d1f-4512-b448-7761714e11e2" type="integrationtest">
 /// `tyr webui`, without any flag, writes an external project through the web API with the
-/// item's hash, the change sent as the web's to its windows; with `--readonly`, or for an
-/// external the model marks `readonly: true`, the write is refused as read-only and the
-/// file is left as it was. `--write-externals` without `--mcp` is refused.
+/// item's hash, the change sent as the web's to its windows; with `--readonly` the write
+/// is refused as read-only and the file is left as it was (an external the model marks
+/// `readonly: true`: tyr-server's `a_readonly_external_is_served_read_only`).
+/// `--write-externals` without `--mcp` is refused.
 /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1174,7 +1195,7 @@ fn the_web_ui_writes_an_external_project() {
             ),
         );
         let changed = match status {
-            200 => changes(&mut ws, 3),
+            200 => changes(&mut ws),
             _ => Vec::new(),
         };
         (status, answer, changed)
@@ -1192,14 +1213,6 @@ fn the_web_ui_writes_an_external_project() {
         .collect();
     assert_eq!(ext.len(), 1, "{changed:?}");
     assert_eq!(ext[0]["source"], "web", "{changed:?}");
-
-    mark_readonly(d.path());
-    let before = std::fs::read_to_string(&file).unwrap();
-    let (status, answer, _) = write(&[]);
-    assert_eq!(status, 403, "{answer}");
-    assert!(answer.contains("readonly: true"), "{answer}");
-    assert!(answer.contains(" webui`)"), "{answer}");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
 
     let r = tyr(d.path(), &["webui", "--no-open", "--write-externals"]);
     assert_eq!(r.code, 2, "{}", r.stderr);
