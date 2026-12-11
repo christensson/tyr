@@ -863,11 +863,13 @@ mod tests {
         assert!(rule(".tree").contains("min-height: max(156px, 30%)"));
         assert!(rule(".current").contains("flex: 0 100 auto"));
         assert!(rule(".pins").contains("flex: 0 1 auto"));
-        assert!(rule(".current.folded, .current.empty").contains("height: auto"));
+        assert!(rule(".current.folded, .current.untraced").contains("height: auto"));
+        // `.empty` is the empty states' class (centred, 48 px of padding): not Current's.
+        assert!(rule(".empty").contains("padding: 48px"));
         let shell = include_str!("shell.rs");
         assert!(shell.contains("crate::panes::section_shares("));
         let current = include_str!("current.rs");
-        assert!(current.contains("class:empty=move || root.with(Option::is_none)"));
+        assert!(current.contains("class:untraced=move || root.with(Option::is_none)"));
     }
 
     /// <tyr-item id="1feae5af-17d2-4d8f-9a8f-af00f745c5d2" type="unittest">

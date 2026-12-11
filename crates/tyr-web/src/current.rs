@@ -687,7 +687,7 @@ pub fn CurrentSection() -> impl IntoView {
         // With nothing to trace it is one line: the tree below moves once, when the first
         // item is chosen, never again with the focus.
         <section class="current" id="current" aria-label="Current: the focused item's trace" class:folded=move || !open.get()
-            class:empty=move || root.with(Option::is_none)>
+            class:untraced=move || root.with(Option::is_none)>
             <div class="cur-head">
                 <button class="cur-toggle" aria-expanded=move || open.get().to_string() aria-controls="current-list"
                     title=move || if open.get() { "Fold the current trace" } else { "Unfold the current trace" }

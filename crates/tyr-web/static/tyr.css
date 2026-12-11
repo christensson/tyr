@@ -311,7 +311,10 @@ span.twisty { visibility: hidden; }
    it gives way first when the navigator is short. Its rows are placed as the tree's. */
 /* Current gives way first in a short navigator (its shrink weighs more than the pins'). */
 .current { flex: 0 100 auto; height: var(--current-share, 25%); min-height: 56px; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
-.current.folded, .current.empty { height: auto; min-height: 0; flex: none; }
+/* Folded, or with nothing to trace (`untraced`, not `.empty`, the empty states' class): its
+   header, and then one line. */
+.current.folded, .current.untraced { height: auto; min-height: 0; flex: none; }
+.current.untraced .cur-note { padding: var(--s1) var(--s3); }
 .cur-head { height: 28px; flex: none; display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s1); }
 .cur-toggle { flex: 1; min-width: 0; height: 26px; justify-content: flex-start; gap: var(--s1); padding: 0 var(--s1); border-color: transparent; background: transparent; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
 .cur-toggle:hover { color: var(--text); background: var(--hover); }
