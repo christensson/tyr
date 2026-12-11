@@ -1,0 +1,132 @@
+use super::*;
+
+pub(super) fn check() -> AnyView {
+    let s = store();
+    // Not the route: a row chosen does not draw the list again.
+    let wait = Memo::new(move |_| s.check_wait());
+    let tab = RwSignal::new(false);
+    // Only the problems in an item (by id) or a file, as an agent pointed at them.
+    let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
+    Effect::new(move |_| {
+        if let Some(Pick::Problems { item, file, label }) = s.pick.get() {
+            s.pick.set(None);
+            tab.set(false);
+            only.set(Some((item, file, label)));
+        }
+    });
+    let coverage = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let _ = s.rev.get();
+        let on = tab.get();
+        async move {
+            if on {
+                Some(api::read(&p, "coverage", json!({})).await)
+            } else {
+                None
+            }
+        }
+    });
+    view! {
+        <div class="pad check-view">
+            <div class="toolbar">
+                <div class="seg" role="group" aria-label="Check">
+                    <button class:active=move || !tab.get() aria-pressed=move || (!tab.get()).to_string() on:click=move |_| tab.set(false)>{icon(Icon::Warning)}"Problems"</button>
+                    <button class:active=move || tab.get() aria-pressed=move || tab.get().to_string() on:click=move |_| tab.set(true)>{icon(Icon::Table)}"Coverage"</button>
+                </div>
+                {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
+                {crate::edit::writable().then(|| {
+                    let busy = RwSignal::new(false);
+                    view! {
+                        <button aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
+                            on:click=move |_| { if busy.get_untracked() { return; } busy.set(true); crate::edit::write("assign_ids", json!({}), "Fixed what tyr can fix", move |_| { busy.try_set(false); }) }
+                            title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">
+                            {move || if busy.get() { crate::icons::spinner().into_any() } else { icon(Icon::Tick).into_any() }}"Fix what tyr can"</button>
+                    }
+                })}
+            </div>
+            {move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
+                <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
+                    title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
+                    {format!("In {label}")}{icon(Icon::X)}</button></div>
+            })}
+            {move || if tab.get() {
+                match coverage.get() {
+                    Some(Some(Ok(v))) => coverage_view(v),
+                    Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    _ => crate::shell::loading_block("Loading…"),
+                }
+            } else {
+                if let Some(n) = crate::shell::check_note(&wait.get()) {
+                    return view! { <p class="muted">{crate::shell::note_view(n)}</p> }.into_any();
+                }
+                let mut d = s.diags.get();
+                if let Some((item, file, label)) = only.get() {
+                    d.retain(|x| match (&item, &file) {
+                        // By id, or by key for a project whose index is not at hand.
+                        (Some(i), _) => x.item_name().as_deref() == Some(i.as_str()) || x.item.as_ref().is_some_and(|o| o["key"] == i.as_str()),
+                        (None, Some(f)) => x.file == *f,
+                        (None, None) => true,
+                    });
+                    if d.is_empty() {
+                        return empty_state(Icon::Ok, "No problems there now", format!("The check finds nothing in {label}.")).into_any();
+                    }
+                }
+                if d.is_empty() {
+                    return empty_state(Icon::Ok, "No problems", "The check finds nothing to fix.").into_any();
+                }
+                let groups = [("error", "Errors"), ("warning", "Warnings")];
+                groups.into_iter().map(|(sev, label)| {
+                    let list: Vec<_> = d.iter().filter(|x| (x.severity == "error") == (sev == "error")).cloned().collect();
+                    (!list.is_empty()).then(|| view! {
+                        <section>
+                            <h2>{label}<span class="count">{list.len()}</span></h2>
+                            <ul class="diags">{list.into_iter().map(|x| {
+                                let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
+                                let target = item.as_ref().map(|r| r.name());
+                                let file = x.file.clone();
+                                let at = format!("{}:{}", x.file, x.line);
+                                // The row goes to its item, else to its file.
+                                view! {
+                                    <li class=format!("diag {}", x.severity) on:click=move |_| {
+                                        if !selecting() { return; }
+                                        match &target {
+                                            Some(n) => s.focus_row(n),
+                                            None => { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(file.clone()); r.item = None; s.go(r); }
+                                        }
+                                    }>
+                                        <span class="sev">{icon(if x.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
+                                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{x.message.clone()}</span>
+                                        <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
+                                    </li>
+                                }
+                            }).collect_view()}</ul>
+                        </section>
+                    })
+                }).collect_view().into_any()
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+fn coverage_view(v: Value) -> AnyView {
+    let rules = v["rules"].as_array().cloned().unwrap_or_default();
+    view! {
+        <table class="coverage">
+            <thead><tr><th>"Rule"</th><th>"Covered"</th><th></th><th>"Not covered"</th></tr></thead>
+            <tbody>{rules.into_iter().map(|r| {
+                let pct = r["percent"].as_f64().unwrap_or(100.0);
+                let missing = r["uncovered"].as_array().cloned().unwrap_or_default();
+                view! {
+                    <tr>
+                        <td>{r["rule"].as_str().unwrap_or("").to_string()}</td>
+                        <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
+                        <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
+                        <td>{missing.iter().map(|m| item_chip(name_of(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}</td>
+                    </tr>
+                }
+            }).collect_view()}</tbody>
+        </table>
+    }
+    .into_any()
+}

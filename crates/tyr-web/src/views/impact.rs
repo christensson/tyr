@@ -1,0 +1,184 @@
+use super::*;
+
+/// Impact's changed items in groups, as the TUI shows them: added, modified, removed, then
+/// those whose links' review fingerprints alone changed; each with its heading and count.
+pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
+    [
+        ("added", "Added"),
+        ("modified", "Modified"),
+        ("removed", "Removed"),
+        ("reviewed", "Reviewed"),
+    ]
+    .into_iter()
+    .map(|(g, title)| {
+        let list: Vec<Value> = changed
+            .iter()
+            .filter(|c| c["change"] == g)
+            .cloned()
+            .collect();
+        (format!("{title} ({})", list.len()), list)
+    })
+    .collect()
+}
+
+/// Impact's changed items' ids in the order its list shows them (`impact_groups`).
+pub fn impact_order(changed: &[Value]) -> Vec<String> {
+    (impact_groups(changed).into_iter())
+        .flat_map(|(_, list)| list)
+        .map(|c| c["item"]["id"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+pub(super) fn impact() -> AnyView {
+    let s = store();
+    let base = RwSignal::new(String::new());
+    let typed = RwSignal::new(String::new());
+    let res = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let b = base.get();
+        let _ = (s.rev.get(), s.vcs_rev.get());
+        async move {
+            let args = if b.is_empty() {
+                json!({})
+            } else {
+                json!({"base": b})
+            };
+            // With its project: the answer kept while another is read may be another's.
+            let r = api::read(&p, "impact", args).await;
+            (p, r)
+        }
+    });
+    // The answer for the project shown.
+    let shown = Memo::new(move |_| s.route.with(|r| r.project.clone()));
+    let here = move || {
+        (res.get())
+            .filter(|(p, _)| shown.with(|s| s == p))
+            .map(|(_, r)| r)
+    };
+    let chosen = RwSignal::new(None::<String>);
+    // An item's changes an agent pointed at: that item, since that base.
+    Effect::new(move |_| {
+        if let Some(Pick::Change { item, base: b }) = s.pick.get() {
+            s.pick.set(None);
+            let b = b.unwrap_or_default();
+            typed.set(b.clone());
+            base.set(b);
+            s.focus_row(&item);
+            // Rows are chosen by id.
+            chosen.set(Some(id_here(&item)));
+        }
+    });
+    // The changed item focused, else the first, chosen (`row_for`).
+    Effect::new(move |_| {
+        let Some(Ok(v)) = here() else { return };
+        let changed = v["changed"].as_array().cloned().unwrap_or_default();
+        let ids: Vec<String> = changed
+            .iter()
+            .map(|c| {
+                let id = c["item"]["id"].as_str().unwrap_or("");
+                s.index
+                    .with_untracked(|i| i.find(id).map_or(id.to_string(), |r| r.id.clone()))
+            })
+            .collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let focus = focus();
+        // The row chosen, by id: an agent may have pointed at an item by its name before
+        // the project's items were read.
+        let pointed = chosen.with_untracked(|c| c.as_deref().map(id_here));
+        if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus) {
+            if chosen.with_untracked(|c| c.as_deref() != Some(ids[k])) {
+                chosen.set(Some(ids[k].to_string()));
+            }
+            if take {
+                s.follow_row(ids[k]);
+            }
+        }
+    });
+    // j k ↑ ↓ choose the next changed item or the one before, in the order shown, as a
+    // click on its row does.
+    steps_list(Persp::Impact, move |down| {
+        let ids: Vec<String> = res
+            .try_with_untracked(|r| match r {
+                Some((p, Ok(v))) if shown.with_untracked(|s| s == p) => {
+                    impact_order(v["changed"].as_array().map_or(&[][..], Vec::as_slice))
+                }
+                _ => Vec::new(),
+            })
+            .unwrap_or_default();
+        // By id: an agent may have pointed at an item by its key before the items were read.
+        let at = chosen
+            .try_get_untracked()
+            .flatten()
+            .map(|c| id_here(&c))
+            .and_then(|c| ids.iter().position(|i| *i == c));
+        let Some(k) = stepped(ids.len(), at, down) else {
+            return false;
+        };
+        s.focus_row(&ids[k]);
+        chosen.set(Some(ids[k].clone()));
+        scroll_active("impact-list");
+        true
+    });
+    // No row chosen yet as the address's item waits for the project's items.
+    let waiting = Signal::derive(move || {
+        chosen.with(Option::is_none) && matches!(focus(), Focus::Pending(_))
+    });
+    let args = Signal::derive(move || {
+        chosen.get().map(|id| {
+            let b = base.get();
+            if b.is_empty() {
+                json!({"item": id})
+            } else {
+                json!({"item": id, "base": b})
+            }
+        })
+    });
+    view! {
+        <div class="split" style=crate::panes::Share::Impact.style()>
+            <div class="pad list-pane" id="impact-list" tabindex="0" role="region" aria-label="Changes">
+                <form class="base" on:submit=move |ev| { ev.prevent_default(); base.set(typed.get_untracked().trim().to_string()); }>
+                    <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
+                    <button type="submit" class="sm">"Compare"</button>
+                </form>
+                {move || match here() {
+                    None => crate::shell::loading_block("Loading…"),
+                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Ok(v)) => {
+                        let changed = v["changed"].as_array().cloned().unwrap_or_default();
+                        let affected = v["affected"].as_array().cloned().unwrap_or_default();
+                        let notes = v["notes"].as_array().cloned().unwrap_or_default();
+                        view! {
+                            <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
+                            {changed.is_empty().then(|| view! { <p class="muted">"No item changed."</p> })}
+                            {impact_groups(&changed).into_iter().map(|(title, list)| {
+                                (!list.is_empty()).then(|| view! {
+                                    <h3>{title}</h3>
+                                    <ul class="queue">{list.into_iter().map(|c| {
+                                        let id = c["item"]["id"].as_str().unwrap_or("").to_string();
+                                        let id2 = id.clone();
+                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); }>
+                                            {item_chip(name_of(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
+                                            <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
+                                        </li> }
+                                    }).collect_view()}</ul>
+                                })
+                            }).collect_view()}
+                            {(!affected.is_empty()).then(|| view! {
+                                <h3>{format!("Affected downstream ({})", affected.len())}</h3>
+                                <ul class="queue">{affected.into_iter().map(|a| {
+                                    let via = format!("via {} ({})", a["via"].as_str().map_or_else(|| name_of(&a["via"]), str::to_string), a["link"].as_str().unwrap_or(""));
+                                    let n = name_of(&a["item"]);
+                                    view! { <li on:click=move |_| if selecting() { s.focus_row(&n) }>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
+                                }).collect_view()}</ul>
+                            })}
+                            {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
+                        }.into_any()
+                    }
+                }}
+            </div>
+            <crate::panes::ShareSplitter which=crate::panes::Share::Impact/>
+            <div class="pad diff-pane" tabindex="0" role="region" aria-label="Diff">{diff_panel_with(args, by_revision(), waiting, |_, _| None)}</div>
+        </div>
+    }
+    .into_any()
+}

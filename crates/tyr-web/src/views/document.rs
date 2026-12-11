@@ -1,0 +1,1058 @@
+use super::*;
+
+pub(super) fn document() -> AnyView {
+    let s = store();
+    let items_only = RwSignal::new(false);
+    let ed = DocEdit {
+        editing: RwSignal::new(None),
+        referring: RwSignal::new(false),
+        draft: RwSignal::new(String::new()),
+    };
+    // The document shown: another item focused in it reads nothing again and keeps an
+    // editor open.
+    let place = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.file.clone())));
+    // Raised when a change concerns the document (its file, or items it lists): read
+    // again then, not on every change of the project.
+    let version = Memo::new(move |_| {
+        let (p, f) = place.get();
+        let key = crate::state::doc_key(&p, f.as_deref().unwrap_or(""));
+        s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0))
+    });
+    // While the user edits prose or builds a reference, the document is not read again:
+    // a redraw would take the editor away. Changes made meanwhile show when they finish;
+    // a save based on stale text is refused (`expected`).
+    let shown_rev = Memo::new(move |prev: Option<&u64>| match prev {
+        Some(p) if ed.busy() => *p,
+        _ => version.get(),
+    });
+    // Another document, or another project: nothing stays open.
+    Effect::new(move |_| {
+        place.track();
+        // Leaving for another perspective (an editor opened in Browse) closes nothing.
+        if store().route.with_untracked(|r| r.persp != Persp::Document) {
+            return;
+        }
+        ed.editing.set(None);
+        store().text_edit.set(None);
+        store().field_edit.set(None);
+        ed.referring.set(false);
+    });
+    // Whether the project may be written, and whether its model declares fields for
+    // documents: known once the server's hello and the model have come, which may be after
+    // the document. Read below, so that the body is built again then; Memos, so that only
+    // a change of them does that, not every revision.
+    let can_write = Memo::new(move |_| crate::edit::writable());
+    let doc_declared = Memo::new(move |_| {
+        s.model
+            .with(|m| !crate::edit::type_fields_in(m, crate::edit::DOC_TYPE).is_empty())
+    });
+    // A document shown before and not changed since is not read again.
+    let doc = LocalResource::new(move || {
+        let (p, file) = place.get();
+        let asked = shown_rev.get();
+        async move {
+            let f = file?;
+            if let Some(v) = s.doc_cached(&p, &f) {
+                return Some(Ok(v));
+            }
+            let r = api::op(&p, "doc", json!({"file": f, "item_text": true})).await;
+            // Kept unless a change came meanwhile (it is read again for that). One the
+            // read missed, followed before its answer came, is read again too.
+            if let Ok((v, rev)) = &r
+                && version.get_untracked() == asked
+            {
+                if *rev >= s.rev.get_untracked() {
+                    s.doc_keep(&p, &f, v.clone(), *rev);
+                } else {
+                    s.doc_versions
+                        .update(|d| *d.entry(crate::state::doc_key(&p, &f)).or_default() += 1);
+                }
+            }
+            Some(r.map(|(v, _)| v))
+        }
+    });
+    // Scroll to the focused item once the document is shown, when the file or the focused
+    // item changes; never for the same document read again (a change on disk or by an
+    // agent): the view stays where the reader is. The first document shown after the
+    // page opened at a line (`#l12`) goes to that line instead.
+    let scrolled: StoredValue<Option<DocPlace>> = StoredValue::new(None);
+    Effect::new(move |_| {
+        let shown = doc.get();
+        // By its id, as the document marks it focused: known once the items are read, and
+        // nothing is scrolled to before.
+        let named = s.route.with(|r| r.item.clone());
+        let (item, unread) = s.index.with(|x| {
+            let id = named.as_ref().and_then(|i| x.find(i).map(|r| r.id.clone()));
+            (id, x.rows.is_empty())
+        });
+        let Some(Some(Ok(v))) = shown else {
+            return;
+        };
+        if named.is_some() && item.is_none() && unread {
+            return;
+        }
+        let now = DocPlace {
+            project: place.get_untracked().0,
+            file: v["file"].as_str().unwrap_or("").to_string(),
+            // One the items read do not hold (another project's): by its name.
+            item: item.or(named),
+        };
+        if !should_scroll(scrolled.get_value().as_ref(), &now) {
+            return;
+        }
+        scrolled.set_value(Some(now));
+        if hash_pending() {
+            let outline = Rc::new(doc_outline(&v));
+            let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+                scroll_to_hash(outline, items_only);
+            });
+            if let Some(w) = web_sys::window() {
+                use wasm_bindgen::JsCast;
+                let _ = w.request_animation_frame(cb.unchecked_ref());
+            }
+            return;
+        }
+        crate::shell::scroll_to_focus();
+    });
+    view! {
+        <div class="document">
+            {move || match doc.get() {
+                None => view! { <p class="muted pad">{crate::shell::loading("Loading…")}</p> }.into_any(),
+                Some(None) => {
+                    let files: Vec<String> = s.index.with(|i| i.files());
+                    view! {
+                        <div class="pad">
+                            <h2>"Documents"</h2>
+                            <ul class="files">{files.into_iter().map(|f| {
+                                let f2 = f.clone();
+                                let mut r = s.route.get_untracked();
+                                r.file = Some(f2);
+                                let href = r.url();
+                                view! { <li><a href=href on:click=move |ev| {
+                                    if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
+                                    ev.prevent_default();
+                                    s.go(r.clone());
+                                }>{icon(Icon::File)}<span>{f}</span></a></li> }
+                            }).collect_view()}</ul>
+                        </div>
+                    }.into_any()
+                }
+                Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
+                Some(Some(Ok(v))) => {
+                    let t0 = api::perf::now();
+                    // Built untracked: only a document read again, or the project becoming
+                    // writable or its model coming, builds it again. Its parts read what
+                    // they show in their own closures; a signal read here, such as the
+                    // project's revision behind `writable`, would take an open editor away
+                    // on every change.
+                    let (writable, declared) = (can_write.get(), doc_declared.get());
+                    let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev, writable, declared));
+                    api::perf::painted("document built and drawn", t0);
+                    body
+                }
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+/// An item's values where the document's layout places them (`doc`'s `placed`), each with
+/// its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Laid {
+    pub left: Vec<(String, Value)>,
+    pub right: Vec<(String, Value)>,
+    /// With the kind of a value of several lines (`text`, `markdown`): a block.
+    pub before: Vec<(String, Value, Option<String>)>,
+    pub after: Vec<(String, Value, Option<String>)>,
+}
+
+impl From<&Value> for Laid {
+    fn from(v: &Value) -> Self {
+        let place = |p: &str| -> Vec<(String, Value)> {
+            v[p].as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            (
+                                x["name"].as_str().unwrap_or("").to_string(),
+                                x["value"].clone(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let blocks = |p: &str| -> Vec<(String, Value, Option<String>)> {
+            (v[p].as_array().into_iter().flatten())
+                .map(|x| {
+                    (
+                        x["name"].as_str().unwrap_or("").to_string(),
+                        x["value"].clone(),
+                        x["kind"].as_str().map(str::to_string),
+                    )
+                })
+                .collect()
+        };
+        Laid {
+            left: place("left"),
+            right: place("right"),
+            before: blocks("before"),
+            after: blocks("after"),
+        }
+    }
+}
+
+/// A value at an item's right edge: a status as its pill, a web link as its title, anything
+/// else as text.
+fn laid_value(name: &str, v: &Value) -> AnyView {
+    match v.as_str() {
+        Some(st) if name == "status" => {
+            let c = format!("status s-{st}");
+            view! { <span class=c title=format!("status {st}")>{st.to_string()}</span> }.into_any()
+        }
+        _ => view! { <span class="laid-value" title=name.to_string()>{crate::edit::field_view(v)}</span> }.into_any(),
+    }
+}
+
+/// A line of values by name before or after an item's text: `asil D · latency_ms 10`;
+/// values of several lines below it, as blocks ([`field_blocks`]). `place` is its class:
+/// `before` or `after`; `id` the item's, for the blocks' Edit.
+pub(crate) fn laid_line(
+    values: &[(String, Value, Option<String>)],
+    place: &'static str,
+    id: &str,
+) -> Option<AnyView> {
+    let (blocks, line): (Vec<_>, Vec<_>) =
+        values.iter().cloned().partition(|(_, _, k)| k.is_some());
+    (!values.is_empty()).then(|| {
+        view! {
+            {(!line.is_empty()).then(|| view! {
+                <div class=format!("laid-line {place}")>
+                    {line.iter().map(|(n, v, _)| view! {
+                        <span class="laid-pair"><span class="laid-name">{n.clone()}</span>" "{crate::edit::field_view(v)}</span>
+                    }).collect_view()}
+                </div>
+            })}
+            {(!blocks.is_empty()).then(|| view! {
+                <div class=format!("laid-blocks {place}")>{field_blocks(&blocks, id)}</div>
+            })}
+        }
+        .into_any()
+    })
+}
+
+/// An item's body in a document (and in Search): the values placed at its right edge, its
+/// text and the line of values after it.
+pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool, id: &str) -> AnyView {
+    let right = (!laid.right.is_empty() || obsolete).then(|| {
+        view! {
+            <div class="laid-right">
+                {laid.right.iter().map(|(n, v)| laid_value(n, v)).collect_view()}
+                {obsolete.then(|| view! { <span class="laid-value">"obsolete"</span> })}
+            </div>
+        }
+    });
+    view! {
+        <div class="doc-item-body">
+            {right}
+            {if html.trim().is_empty() {
+                view! { <p class="muted">"(no text)"</p> }.into_any()
+            } else {
+                view! { <div class="md" inner_html=html></div> }.into_any()
+            }}
+            {laid_line(&laid.after, "after", id)}
+        </div>
+    }
+    .into_any()
+}
+
+/// The document's own id, layout and fields, below its bar: the fields editable as an
+/// item's when the model declares fields for documents. Nothing when it has none of them.
+/// The document's id, layout and fields; `declared`: the model declares fields for
+/// documents.
+fn doc_fields(v: &Value, file: &str, declared: bool) -> AnyView {
+    let id = v["id"].as_str().map(str::to_string);
+    let layout = v["layout"].as_str().map(str::to_string);
+    // Fields the model does not declare are reported by check, not shown here.
+    if !declared && id.is_none() && layout.is_none() {
+        return ().into_any();
+    }
+    let me = json!({"id": file, "type": crate::edit::DOC_TYPE, "fields": v["fields"]});
+    view! {
+        <div class="doc-about">
+            {(id.is_some() || layout.is_some()).then(|| view! {
+                <dl class="fields">
+                    {id.map(|i| view! { <dt>"id"</dt><dd><code>{i}</code></dd> })}
+                    {layout.map(|l| view! { <dt>"tyr-layout"</dt><dd>{l}</dd> })}
+                </dl>
+            })}
+            {declared.then(|| crate::edit::fields_editor(&me))}
+        </div>
+    }
+    .into_any()
+}
+
+/// What is open in the Document perspective; it outlives a redraw of the document.
+#[derive(Clone, Copy)]
+struct DocEdit {
+    /// The prose part being edited, by its line.
+    editing: RwSignal<Option<u64>>,
+    /// The builder is open.
+    referring: RwSignal<bool>,
+    /// What is typed in the prose editor.
+    draft: RwSignal<String>,
+}
+
+impl DocEdit {
+    fn busy(&self) -> bool {
+        self.editing.with(Option::is_some)
+            || self.referring.get()
+            || store().text_edit.with(Option::is_some)
+            || store().field_edit.with(Option::is_some)
+    }
+}
+
+/// The document shown and the item focused in it, by id (`None` until the items are
+/// read): the view is scrolled to the item when this changes, not when the document is
+/// read again.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DocPlace {
+    pub project: String,
+    pub file: String,
+    pub item: Option<String>,
+}
+
+/// Whether Document scrolls to the focused item: another file or item than the one
+/// scrolled to last (`was`), never the same one read again.
+pub(crate) fn should_scroll(was: Option<&DocPlace>, now: &DocPlace) -> bool {
+    was != Some(now)
+}
+
+/// Where the selected item is, seen from the document's reading band (below its bar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Spot {
+    /// Not in this document, or nothing selected.
+    Absent,
+    InView,
+    Above,
+    Below,
+}
+
+/// Where an item drawn from `top` to `bottom` is, for a reading band from `band.0` to
+/// `band.1` (window coordinates): in view while a line of it (24 px, or all of a shorter
+/// one) shows there.
+pub(crate) fn spot_of(item: Option<(f64, f64)>, band: (f64, f64)) -> Spot {
+    let Some((top, bottom)) = item else {
+        return Spot::Absent;
+    };
+    let shown = bottom.min(band.1) - top.max(band.0);
+    if shown >= 24f64.min(bottom - top) && shown > 0.0 {
+        Spot::InView
+    } else if top < band.0 {
+        Spot::Above
+    } else {
+        Spot::Below
+    }
+}
+
+/// How far to scroll for an item drawn from `top` to `bottom` to stand a third down the
+/// reading band `band`, with what is above it in view; one taller than two thirds of the
+/// band, its top 12 px below the bar.
+pub(crate) fn landing(item: (f64, f64), band: (f64, f64)) -> f64 {
+    let (top, bottom) = item;
+    let room = band.1 - band.0;
+    let to = if bottom - top <= room * 2.0 / 3.0 {
+        band.0 + room / 3.0
+    } else {
+        band.0 + 12.0
+    };
+    top - to
+}
+
+/// The selected item drawn in the document shown, at its first place.
+fn focused_in_doc(d: &web_sys::Document) -> Vec<web_sys::Element> {
+    use wasm_bindgen::JsCast;
+    let Ok(list) = d.query_selector_all(".doc .doc-item.focused") else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| {
+            list.item(i)
+                .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+        })
+        .collect()
+}
+
+/// Where the selected item is now ([`spot_of`]); in view if any place of it is.
+fn spot_now() -> Spot {
+    let Some(d) = web_sys::window().and_then(|w| w.document()) else {
+        return Spot::Absent;
+    };
+    let band = reading_band(&d);
+    let spots: Vec<Spot> = (focused_in_doc(&d).iter())
+        .map(|e| {
+            let r = e.get_bounding_client_rect();
+            spot_of(Some((r.top(), r.bottom())), band)
+        })
+        .collect();
+    if spots.contains(&Spot::InView) {
+        Spot::InView
+    } else {
+        spots.first().copied().unwrap_or(Spot::Absent)
+    }
+}
+
+/// `L`, the document bar's button: scroll the selected item into view, a third down
+/// ([`landing`]), leaving the selection and the address as they are. Whether the item is
+/// in the document shown.
+pub fn show_selected() -> bool {
+    let Some(w) = web_sys::window() else {
+        return false;
+    };
+    let Some(d) = w.document() else {
+        return false;
+    };
+    let Some(el) = focused_in_doc(&d).into_iter().next() else {
+        return false;
+    };
+    let r = el.get_bounding_client_rect();
+    // `#main` scrolls; under 760 px the page does, and the bar may be lower than where it
+    // sticks (at the window's top) until the page has scrolled to it: the band is measured
+    // from where it will stand.
+    let main = d.get_element_by_id("main");
+    let window_h = (w.inner_height().ok().and_then(|h| h.as_f64())).unwrap_or(0.0);
+    let bar_h = (d.query_selector(".doc-bar").ok().flatten())
+        .map_or(0.0, |b| b.get_bounding_client_rect().height());
+    let band = match &main {
+        Some(m) if m.scroll_height() > m.client_height() + 1 => {
+            let mr = m.get_bounding_client_rect();
+            (mr.top() + bar_h, mr.bottom().min(window_h))
+        }
+        _ => (bar_h, window_h),
+    };
+    let by = landing((r.top(), r.bottom()), band).round();
+    let before = main.as_ref().map_or(0, web_sys::Element::scroll_top);
+    if let Some(m) = &main {
+        m.set_scroll_top(before + by as i32);
+    }
+    if main.as_ref().map_or(0, web_sys::Element::scroll_top) == before {
+        w.scroll_by_with_x_and_y(0.0, by);
+    }
+    true
+}
+
+/// A heading of the Document outline (levels 1–3), as `tyr_core::markdown::headings`
+/// reads the document's prose: underlined headings too, never a line in a code block.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OutlineEntry {
+    pub level: usize,
+    /// As written.
+    pub text: String,
+    /// Its line in the file.
+    pub line: usize,
+    /// The line of the prose part it stands in (the part's element is `l{part}`)…
+    pub part: usize,
+    /// …and its place among that part's headings, of any level (`.md-h` as drawn).
+    pub nth: usize,
+    /// The line of the first part after it that Items only leaves shown (an item or a
+    /// table): where it goes while prose is hidden.
+    pub after: Option<usize>,
+}
+
+/// The outline of `doc`'s parts: the headings of its prose, levels 1–3. None for a file
+/// of code: its prose is code.
+pub(crate) fn outline_of(parts: &[Value], markdown: bool) -> Vec<OutlineEntry> {
+    if !markdown {
+        return Vec::new();
+    }
+    let line_of = |p: &Value| p["line"].as_u64().unwrap_or(0) as usize;
+    let mut out = Vec::new();
+    for p in parts {
+        let Some(t) = p["text"].as_str() else {
+            continue;
+        };
+        let part = line_of(p);
+        for (nth, (k, level, text)) in tyr_core::markdown::headings(t).into_iter().enumerate() {
+            if level > 3 {
+                continue;
+            }
+            let line = part + k;
+            let after = (parts.iter())
+                .find(|q| q.get("text").is_none() && line_of(q) > line)
+                .map(line_of);
+            out.push(OutlineEntry {
+                level,
+                text,
+                line,
+                part,
+                nth,
+                after,
+            });
+        }
+    }
+    out
+}
+
+/// The outline of document `v` as `doc` gives it.
+fn doc_outline(v: &Value) -> Vec<OutlineEntry> {
+    let file = v["file"].as_str().unwrap_or("");
+    let parts = v["parts"].as_array().map_or(&[][..], Vec::as_slice);
+    outline_of(parts, file.ends_with(".md") || file.ends_with(".markdown"))
+}
+
+/// Whether a heading drawn as `rendered` (its text content) is the one written as
+/// `written`: their letters and digits alike, the written one's Markdown (emphasis, code,
+/// a link's address after its label) left aside.
+pub(crate) fn heading_matches(rendered: &str, written: &str) -> bool {
+    let alnum = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).collect() };
+    let r = alnum(rendered);
+    !r.is_empty() && alnum(written).starts_with(&r)
+}
+
+/// The element of outline heading `e` in the document drawn: its part's `nth` heading,
+/// else the part's heading with its text, else the part.
+fn heading_element(d: &web_sys::Document, e: &OutlineEntry) -> Option<web_sys::Element> {
+    use wasm_bindgen::JsCast;
+    let part = d.get_element_by_id(&format!("l{}", e.part))?;
+    let md = if part.class_list().contains("md") {
+        Some(part.clone())
+    } else {
+        part.query_selector(":scope > .md").ok().flatten()
+    };
+    let Some(hs) = md.and_then(|m| m.query_selector_all(":scope > .md-h").ok()) else {
+        return Some(part);
+    };
+    let get = |i: u32| {
+        hs.item(i)
+            .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+    };
+    let text = |h: &web_sys::Element| h.text_content().unwrap_or_default();
+    let nth = get(e.nth as u32);
+    (nth.clone().filter(|h| heading_matches(&text(h), &e.text)))
+        .or_else(|| {
+            (0..hs.length())
+                .filter_map(get)
+                .find(|h| heading_matches(&text(h), &e.text))
+        })
+        .or(nth)
+        .or(Some(part))
+}
+
+/// Where outline heading `e` goes: its heading, or with Items only the first part shown
+/// after it.
+fn heading_target(
+    d: &web_sys::Document,
+    e: &OutlineEntry,
+    items_only: bool,
+) -> Option<web_sys::Element> {
+    if items_only {
+        e.after.and_then(|l| d.get_element_by_id(&format!("l{l}")))
+    } else {
+        heading_element(d, e)
+    }
+}
+
+/// The band of the window the document is read in: from the document bar's bottom edge
+/// to the bottom of the window (or of `#main`, when it ends higher).
+fn reading_band(d: &web_sys::Document) -> (f64, f64) {
+    let top = (d.query_selector(".doc-bar").ok().flatten())
+        .map_or(0.0, |b| b.get_bounding_client_rect().bottom());
+    let window = web_sys::window()
+        .and_then(|w| w.inner_height().ok())
+        .and_then(|h| h.as_f64())
+        .unwrap_or(0.0);
+    let main =
+        (d.get_element_by_id("main")).map_or(window, |m| m.get_bounding_client_rect().bottom());
+    (top, window.min(main))
+}
+
+/// Whether element `el` shows in the reading band.
+fn in_band(d: &web_sys::Document, el: &web_sys::Element) -> bool {
+    let (top, bottom) = reading_band(d);
+    let r = el.get_bounding_client_rect();
+    r.bottom() > top && r.top() < bottom
+}
+
+thread_local! {
+    /// The listener [`on_doc_scroll`] added last, with its number.
+    static DOC_SCROLL: RefCell<Option<(u64, js_sys::Function)>> = const { RefCell::new(None) };
+    static DOC_SCROLL_N: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Run `f` once a frame while anything scrolls (the document in `#main`, or the page
+/// under 760 px) or the window's size changes, until its owner is gone. One at a time:
+/// the document drawn again takes the place of the one before.
+fn on_doc_scroll(f: impl Fn() + 'static) {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    let Some(w) = web_sys::window() else {
+        return;
+    };
+    let pending = Rc::new(std::cell::Cell::new(false));
+    let f = Rc::new(f);
+    let cb: js_sys::Function = Closure::<dyn FnMut()>::new(move || {
+        if pending.replace(true) {
+            return;
+        }
+        let (p, f) = (pending.clone(), f.clone());
+        let frame = Closure::once_into_js(move || {
+            p.set(false);
+            f();
+        });
+        if let Some(w) = web_sys::window() {
+            let _ = w.request_animation_frame(frame.unchecked_ref());
+        }
+    })
+    .into_js_value()
+    .unchecked_into();
+    let _ = w.add_event_listener_with_callback_and_bool("scroll", &cb, true);
+    let _ = w.add_event_listener_with_callback("resize", &cb);
+    let remove = |cb: &js_sys::Function| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.remove_event_listener_with_callback_and_bool("scroll", cb, true);
+            let _ = w.remove_event_listener_with_callback("resize", cb);
+        }
+    };
+    let n = DOC_SCROLL_N.with(|c| {
+        c.set(c.get() + 1);
+        c.get()
+    });
+    if let Some((_, old)) = DOC_SCROLL.with(|d| d.borrow_mut().replace((n, cb))) {
+        remove(&old);
+    }
+    on_cleanup(move || {
+        let mine = DOC_SCROLL.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.as_ref().is_some_and(|(m, _)| *m == n) {
+                d.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, cb)) = mine {
+            remove(&cb);
+        }
+    });
+}
+
+/// Scroll the document to outline heading `e`: the heading at the top, below the document
+/// bar (its `scroll-margin-top`); with Items only, the first part shown after it. The
+/// selection and the address stay. Whether there was a place to go to.
+fn scroll_to_heading(e: &OutlineEntry, items_only: bool) -> bool {
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| heading_target(&d, e, items_only))
+    else {
+        return false;
+    };
+    let o = web_sys::ScrollIntoViewOptions::new();
+    o.set_block(web_sys::ScrollLogicalPosition::Start);
+    el.scroll_into_view_with_scroll_into_view_options(&o);
+    true
+}
+
+/// The line an address's fragment names (`#l12`), if any.
+pub(crate) fn line_of_hash(hash: &str) -> Option<usize> {
+    hash.strip_prefix("#l")?.parse().ok()
+}
+
+thread_local! {
+    /// The address's `#lN` was scrolled to (once, when the page opened on it).
+    static HASH_DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The address names a line (`#l12`) not scrolled to yet.
+fn hash_pending() -> bool {
+    !HASH_DONE.with(std::cell::Cell::get)
+        && web_sys::window()
+            .and_then(|w| w.location().hash().ok())
+            .and_then(|h| line_of_hash(&h))
+            .is_some()
+}
+
+/// Scroll to line `line` (an outline heading's, else the part starting there); whether
+/// it is in the document.
+fn scroll_to_line(outline: &[OutlineEntry], line: usize, items_only: bool) -> bool {
+    if let Some(e) = outline.iter().find(|e| e.line == line) {
+        return scroll_to_heading(e, items_only);
+    }
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(&format!("l{line}")))
+    else {
+        return false;
+    };
+    let o = web_sys::ScrollIntoViewOptions::new();
+    o.set_block(web_sys::ScrollLogicalPosition::Start);
+    el.scroll_into_view_with_scroll_into_view_options(&o);
+    true
+}
+
+/// Where the reader is: `#main`'s scroll and the page's (under 760 px the page scrolls).
+fn scrolled_to() -> (i32, i32) {
+    let w = web_sys::window();
+    let main = (w.as_ref().and_then(|w| w.document()))
+        .and_then(|d| d.get_element_by_id("main"))
+        .map_or(0, |m| m.scroll_top());
+    let page = (w.as_ref().and_then(|w| w.scroll_y().ok())).unwrap_or(0.0) as i32;
+    (main, page)
+}
+
+/// Scroll to the line the address names (`#l12`, a copied outline link), the first time
+/// a document is shown after the page opened. What is drawn above it may still grow as
+/// the project's model and items come in (moving it down without a scroll), so it is
+/// scrolled to again for two seconds, until the reader scrolls.
+fn scroll_to_hash(outline: Rc<Vec<OutlineEntry>>, items_only: RwSignal<bool>) {
+    if HASH_DONE.with(|h| h.replace(true)) {
+        return;
+    }
+    let Some(line) = web_sys::window()
+        .and_then(|w| w.location().hash().ok())
+        .and_then(|h| line_of_hash(&h))
+    else {
+        return;
+    };
+    fn again(
+        outline: Rc<Vec<OutlineEntry>>,
+        items_only: RwSignal<bool>,
+        line: usize,
+        round: u32,
+        was: Option<(i32, i32)>,
+    ) {
+        if was.is_some_and(|w| w != scrolled_to()) {
+            return;
+        }
+        let only = items_only.try_get_untracked().unwrap_or(false);
+        if !scroll_to_line(&outline, line, only) || round >= 8 {
+            return;
+        }
+        let at = scrolled_to();
+        set_timeout(
+            move || again(outline, items_only, line, round + 1, Some(at)),
+            std::time::Duration::from_millis(250),
+        );
+    }
+    again(outline, items_only, line, 0, None);
+}
+
+fn doc_body(
+    v: Value,
+    items_only: RwSignal<bool>,
+    ed: DocEdit,
+    version: Memo<u64>,
+    shown_rev: Memo<u64>,
+    can_write: bool,
+    declared: bool,
+) -> AnyView {
+    let s = store();
+    let file = v["file"].as_str().unwrap_or("").to_string();
+    let parts = v["parts"].as_array().cloned().unwrap_or_default();
+    let outline = doc_outline(&v);
+    let focus = move || {
+        s.route
+            .with(|r| r.item.clone())
+            .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
+    };
+    let code_file = !file.ends_with(".md") && !file.ends_with(".markdown");
+    let editable = !code_file && can_write;
+    let DocEdit {
+        editing,
+        referring,
+        draft,
+    } = ed;
+    let file2 = file.clone();
+    // The headings a new list or table may end the section of.
+    let headings: Vec<String> = outline.iter().map(|e| e.text.clone()).collect();
+    let written = written_by_line(&parts);
+    // The outline's heading scrolled to last, `aria-current` until it is out of view.
+    let at_heading = RwSignal::new(None::<usize>);
+    // Where the selected item is: the bar offers to show it while it is out of view.
+    let spot = RwSignal::new(Spot::Absent);
+    let measure = move || {
+        let now = spot_now();
+        if spot.try_get_untracked().is_some_and(|was| was != now) {
+            spot.try_set(now);
+        }
+    };
+    Effect::new(move |_| {
+        let _ = focus();
+        let _ = items_only.get();
+        request_animation_frame(measure);
+    });
+    {
+        let outline = outline.clone();
+        on_doc_scroll(move || {
+            measure();
+            let Some(Some(line)) = at_heading.try_get_untracked() else {
+                return;
+            };
+            let Some(d) = web_sys::window().and_then(|w| w.document()) else {
+                return;
+            };
+            let items_only = items_only.try_get_untracked().unwrap_or(false);
+            let shown = (outline.iter().find(|e| e.line == line))
+                .and_then(|e| heading_target(&d, e, items_only))
+                .is_some_and(|h| in_band(&d, &h));
+            if !shown {
+                at_heading.try_set(None);
+            }
+        });
+    }
+    view! {
+        <div class="doc-wrap">
+            <div class="doc-bar">
+                <span class="path" title=file.clone()>{icon(Icon::File)}<bdi>{file.clone()}</bdi></span>
+                <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"Items only"</label>
+                {move || (ed.busy() && version.get() != shown_rev.get()).then(|| view! {
+                    <span class="notice" role="status">"Changed meanwhile: shown when you finish"</span>
+                })}
+                {(editable).then(|| view! {
+                    <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
+                        title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
+                })}
+                {move || {
+                    // Shown only while the selected item is out of view; hidden, it keeps
+                    // the bar's layout and is out of the tab order.
+                    let sp = spot.get();
+                    let away = matches!(sp, Spot::Above | Spot::Below);
+                    let name = focus().and_then(|id| s.index.with(|x| x.find(&id).map(Row::name))).unwrap_or_default();
+                    let (arrow, side) = if sp == Spot::Above { ("↑", "above") } else { ("↓", "below") };
+                    let label = format!("Show the selected item {name}, {side} (L)");
+                    view! {
+                        <button class="sm ghost to-focus" style:visibility=if away { "visible" } else { "hidden" }
+                            title=label.clone() aria-label=label on:click=move |_| { show_selected(); }>
+                            {icon(Icon::LocateFixed)}<bdi class="to-focus-name">{name}</bdi><span class="to-focus-dir" aria-hidden="true">{arrow}</span>
+                        </button>
+                    }
+                }}
+            </div>
+            {doc_fields(&v, &file, declared)}
+            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), None, crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
+            <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
+                <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
+                    class:drawer=move || crate::panes::is_drawer(Pane::Outline)>
+                    {crate::panes::rail(Pane::Outline)}
+                    <div class="outline-head"><span>"Outline"</span>{crate::panes::close_button(Pane::Outline)}</div>
+                    // A heading scrolls the document to it and changes nothing else: not
+                    // the selection, the address or the history. Its address (`#lN`) is
+                    // for a new tab or a copied link, which scrolls there when opened.
+                    {outline.into_iter().map(|e| {
+                        let (line, after, text) = (e.line, e.after, e.text.clone());
+                        let tip = text.clone();
+                        let hidden = move || items_only.get() && after.is_none();
+                        view! {
+                            <a href=format!("#l{line}") class=format!("o{}", e.level)
+                                class:dim=hidden
+                                title=move || if hidden() { format!("{tip} (hidden by Items only)") } else { tip.clone() }
+                                aria-current=move || (at_heading.get() == Some(line)).then_some("location")
+                                on:click=move |ev| {
+                                    if ev.ctrl_key() || ev.meta_key() || ev.shift_key() || ev.button() != 0 { return; }
+                                    ev.prevent_default();
+                                    if scroll_to_heading(&e, items_only.get_untracked()) {
+                                        at_heading.set(Some(line));
+                                    }
+                                }>{text}</a>
+                        }
+                    }).collect_view()}
+                </nav>
+                <Splitter pane=Pane::Outline/>
+                <div class="doc" on:click=follow_refs>
+                    {parts.into_iter().map(|p| {
+                        let line = p["line"].as_u64().unwrap_or(0);
+                        if let Some(t) = p["text"].as_str() {
+                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { markdown_read(t, false, Read::Prose) };
+                            if !editable {
+                                return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
+                            }
+                            let (f, t, hash) = (file.clone(), t.to_string(), p["hash"].as_str().map(str::to_string));
+                            return view! {
+                                <div class="prose editable" id=format!("l{line}") class:hidden=move || items_only.get()>
+                                    {move || if editing.get() == Some(line) {
+                                        crate::build::prose_editor(f.clone(), line, hash.clone(), t.clone(), draft, move || editing.set(None))
+                                    } else {
+                                        let (html, t) = (html.clone(), t.clone());
+                                        view! {
+                                            <button class="sm ghost edit-prose" title="Edit this text (tyr doc FILE --replace)"
+                                                on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
+                                            <div class="md" inner_html=html></div>
+                                        }.into_any()
+                                    }}
+                                </div>
+                            }.into_any();
+                        }
+                        if let Some(t) = p.get("table") {
+                            // A `<tyr-table>`: its rows as they are now, as the TUI shows them;
+                            // a row a reference names can be taken out alone (Unlist).
+                            let named = named_rows(t);
+                            let remove = editable.then(|| remove_block(file.clone(), line, "table", t["written"].as_u64().unwrap_or(0) as usize));
+                            let unlist = (editable && named.iter().any(|(id, _)| !id.is_empty())).then(|| {
+                                let rows = named.iter().filter(|(id, _)| !id.is_empty()).map(|(id, name)| view! {
+                                    <span class="named-row"><bdi>{name.clone()}</bdi>{remove_entry(file.clone(), line, id.clone(), name.clone())}</span>
+                                }).collect_view();
+                                view! { <div class="named-rows" title="Rows a reference names: take one out of the table alone">{rows}</div> }
+                            });
+                            return view! { <div class="doc-table" id=format!("l{line}")>
+                                {remove}
+                                <div class="md" inner_html=table_html(t)></div>
+                                {unlist}
+                            </div> }.into_any();
+                        }
+                        let it = &p["item"];
+                        let name = it["item"].as_str().unwrap_or("").to_string();
+                        let ty = it["type"].as_str().unwrap_or("").to_string();
+                        let obsolete = it["obsolete"].as_bool().unwrap_or(false);
+                        let listed = p["listed"].as_bool().unwrap_or(false);
+                        // The text with its own heading, at its level, as the TUI shows it.
+                        // Its id as `doc` gives it, so that its buttons do not wait for the
+                        // index; none for another project's item.
+                        let id = doc_item_id(it);
+                        let what = if id.is_empty() { Read::Other } else { Read::Item(&id) };
+                        let html = markdown_read(it["text"].as_str().unwrap_or(""), false, what);
+                        // The values the document's layout places, as `doc` gives them.
+                        // The margin is empty, as in the TUI, when the layout places the id
+                        // elsewhere and nothing on the left; the key when `doc` gives none.
+                        let laid = Laid::from(&it["placed"]);
+                        let label = if it.get("placed").is_some() {
+                            laid.left.iter().map(|(_, v)| crate::edit::value_text(v)).collect::<Vec<_>>().join(" · ")
+                        } else {
+                            name.clone()
+                        };
+                        let tip = format!("{name} · {ty}");
+                        // A row of its own above the margin and the text, so that the key
+                        // stands beside the item's first line, as in the TUI.
+                        let before = laid.before.clone();
+                        let id2 = id.clone();
+                        let n2 = name.clone();
+                        // Its text, or a field, edited in place (ADR 0027): only its own body
+                        // is built again when an editor opens or closes.
+                        let ed_here = crate::edit::InPlace::new(&id, !listed);
+                        let id7 = id.clone();
+                        // The text is edited in place, as in Browse (`text_editor`); the
+                        // fields and links beside it, in the inspector. An item listed here
+                        // (also written elsewhere) is edited where it is written.
+                        let writable = can_write && !id.is_empty() && !listed;
+                        // A listed item: out of this list (`tyr ref FILE ITEM --remove --line N`), or,
+                        // found by its query, the list whole (`--remove --line N`).
+                        let unlist = (editable && listed && !id.is_empty()).then(|| {
+                            if p["found"].as_bool() == Some(true) {
+                                remove_block(file.clone(), line, "list", written.get(&line).copied().unwrap_or(0))
+                            } else {
+                                remove_entry(file.clone(), line, id.clone(), name.clone())
+                            }
+                        });
+                        let edit_button = writable.then(|| {
+                            let id6 = id.clone();
+                            ed_here.button(name.clone(), Signal::derive(move || focus().as_deref() == Some(id6.as_str())))
+                        });
+                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(html.clone(), &laid, obsolete, &id7));
+                        // Anywhere on the item selects it; references in its text follow
+                        // their target instead (`follow_refs` above).
+                        view! {
+                            <div class="doc-item" class:focused=move || focus().as_deref() == Some(id2.as_str()) class:listed=listed id=format!("l{line}")
+                                class:obsolete=obsolete
+                                on:click=move |ev| {
+                                    let on_link = ev.target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
+                                        .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
+                                    if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
+                                }>
+                                {laid_line(&before, "before", &id)}
+                                <div class="margin">
+                                    <span class="key" title=tip>{label}</span>
+                                    {(!id.is_empty()).then(|| marks(&id))}
+                                    {edit_button}
+                                    {unlist}
+                                </div>
+                                {body}
+                            </div>
+                        }.into_any()
+                    }).collect_view()}
+                </div>
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+/// A button that removes the list or table on `line` of the document `file`, whole (`tyr
+/// ref FILE --remove --line N`), after a second click.
+fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> AnyView {
+    let armed = RwSignal::new(false);
+    let confirm = capitalized(&tyr_core::refs::removal(what, written));
+    view! {
+        <span class="remove-ref">
+            {move || if armed.get() {
+                let f = file.clone();
+                view! {
+                    <button class="sm danger" on:click=move |ev| {
+                        ev.stop_propagation();
+                        armed.set(false);
+                        crate::edit::write("ref", json!({"from": f, "remove": true, "line": line}), "Removed", |_| {});
+                    }>{confirm.clone()}</button>
+                    <button class="sm" on:click=move |ev| { ev.stop_propagation(); armed.set(false) }>"Keep"</button>
+                }.into_any()
+            } else {
+                view! {
+                    <button class="sm ghost" title=format!("Remove this {what} from the document, its rows with it (tyr ref FILE --remove --line {line})")
+                        on:click=move |ev| { ev.stop_propagation(); armed.set(true) }>{icon(Icon::Trash)}{format!("Remove {what}…")}</button>
+                }.into_any()
+            }}
+        </span>
+    }
+    .into_any()
+}
+
+/// The words with their first letter in capitals.
+pub(super) fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The rows of a table (as `doc` gives it) that a reference names: each item's id (empty
+/// for an item of another project or none) and name.
+pub fn named_rows(t: &Value) -> Vec<(String, String)> {
+    (t["rows"].as_array().into_iter().flatten())
+        .filter(|r| r["named"] == true)
+        .map(|r| {
+            let it = &r["item"];
+            let name = (it["item"].as_str().or(r["text"].as_str())).unwrap_or("");
+            (doc_item_id(it), name.to_string())
+        })
+        .collect()
+}
+
+/// For each list's line, how many of its entries a reference names (`listed`, not
+/// `found`): the written references removing the list takes along.
+pub fn written_by_line(parts: &[Value]) -> std::collections::HashMap<u64, usize> {
+    let mut m = std::collections::HashMap::new();
+    for p in parts {
+        if p["listed"] == true && p["found"] != true && p.get("table").is_none() {
+            *m.entry(p["line"].as_u64().unwrap_or(0)).or_insert(0) += 1;
+        }
+    }
+    m
+}
+
+/// A button that takes the item `id` out of the document's list on `line` (`tyr ref FILE
+/// ITEM --remove --line N`), not out of its other lists or tables; the list goes too when
+/// it was its last entry.
+fn remove_entry(file: String, line: u64, id: String, name: String) -> AnyView {
+    view! {
+        <button class="sm ghost edit-item" title=format!("Take {name} out of this list (tyr ref FILE {name} --remove --line {line})")
+            on:click=move |ev| {
+                ev.stop_propagation();
+                crate::edit::write("ref", json!({"from": file, "to": [id], "remove": true, "line": line}), "Removed", |_| {});
+            }>{icon(Icon::X)}"Unlist"</button>
+    }
+    .into_any()
+}
+
+/// The id of an item of `doc`'s answer (`item_text` gives it), or empty for an item of
+/// another project: this project's operations do not write it.
+pub(super) fn doc_item_id(it: &Value) -> String {
+    match (it.get("project"), it["id"].as_str()) {
+        (None, Some(id)) => id.to_string(),
+        _ => String::new(),
+    }
+}

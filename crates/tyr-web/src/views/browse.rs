@@ -1,0 +1,167 @@
+use super::*;
+
+pub(super) fn browse() -> AnyView {
+    let s = store();
+    // An editor on another item than the focused one closes (its draft is kept): it does
+    // not open again on its own when that item is focused again. Not while leaving Browse.
+    let focused = Memo::new(move |_| {
+        let item = s.route.with(|r| r.item.clone());
+        item.and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())))
+    });
+    Effect::new(move |_| {
+        let f = focused.get();
+        if s.route.with_untracked(|r| r.persp != Persp::Browse) {
+            return;
+        }
+        if s.text_edit.with_untracked(|e| e.is_some() && *e != f) {
+            s.text_edit.set(None);
+        }
+        if s.field_edit
+            .with_untracked(|e| e.as_ref().is_some_and(|(i, _)| Some(i) != f.as_ref()))
+        {
+            s.field_edit.set(None);
+        }
+    });
+    view! {
+        {move || {
+            let item = s.route.with(|r| r.item.clone());
+            let focused_id = item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone())));
+            // A Markdown field edited with the text editor, as the text is (ADR 0027).
+            if let Some((fid, field)) = s.field_edit.get()
+                && focused_id.as_deref() == Some(fid.as_str())
+                && let Some(row) = s.index.with_untracked(|x| x.find(&fid).cloned())
+            {
+                return view! {
+                    <div class="browse">
+                        <article class="item-page">
+                            <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">{format!("Editing {field}")}</span></div>
+                            {crate::edit::text_editor_read(&row, Some(field.clone()), move || s.field_edit.set(None))}
+                        </article>
+                    </div>
+                }.into_any();
+            }
+            // The editor is built once: changes to the project reach it through its own
+            // signals (the conflict banner), not by building it again.
+            if let Some(eid) = s.text_edit.get()
+                && item.is_some()
+                && let Some(row) = s.index.with_untracked(|x| x.find(&eid).cloned())
+                && item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone()))) == Some(eid)
+            {
+                return view! {
+                    <div class="browse">
+                        <article class="item-page">
+                            <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">"Editing the text as written"</span></div>
+                            {crate::edit::text_editor_read(&row, None, move || s.text_edit.set(None))}
+                        </article>
+                    </div>
+                }.into_any();
+            }
+            let Some(row) = item.and_then(|i| s.index.with(|x| x.find(&i).cloned())) else {
+                return overview();
+            };
+            let (up, down) = s.index.with(|idx| {
+                let up: Vec<(Row, String)> = row.links.iter().filter(|l| !idx.down_types.contains(&l.ty))
+                    .filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone())))
+                    .chain(idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone()))))
+                    .collect();
+                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none() && !idx.down_types.contains(&l.ty)).map(|l| {
+                    // Named by project and short id until the item pane gives its key.
+                    let short = &l.target[..8.min(l.target.len())];
+                    (l.project.as_ref().map_or_else(|| short.to_string(), |p| format!("{p}:{short}")), l.ty.clone())
+                }).collect();
+                let down: Vec<(Row, String)> = idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && !idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone())))
+                    .chain(row.links.iter().filter(|l| idx.down_types.contains(&l.ty)).filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone()))))
+                    .collect();
+                ((up, ext), down)
+            });
+            let ((up, ext), down) = (up, down);
+            // Links to items not in this project, as the item pane read them (`show`
+            // names their project); until it has, as the links are written. Read in their
+            // own closures: the answer redraws the lanes' cards, not the item.
+            let id = row.id.clone();
+            // None: waiting; Some(None): the item pane could not read it.
+            let others = Memo::new(move |_| {
+                let served = s.hello.with(|h| h.as_ref().map(|h| h.projects.iter().map(|p| p.id.clone()).collect::<Vec<_>>()).unwrap_or_default());
+                let home = s.project();
+                s.shown.with(|v| {
+                    v.as_ref().filter(|v| v["id"] == id.as_str()).map(|v| {
+                        if v.get("error").is_some() {
+                            return None;
+                        }
+                        let all: Vec<Value> = (v["links_out"].as_array().into_iter())
+                            .chain(v["links_in"].as_array())
+                            .flatten()
+                            .filter(|l| link_place(l, &served, &home) != Place::Here)
+                            .cloned()
+                            .collect();
+                        Some(all.into_iter().partition::<Vec<Value>, _>(|l| l["direction"] == "up"))
+                    })
+                })
+            });
+            let failed = move || others.with(|o| matches!(o, Some(None)));
+            let lane = move |up: bool| {
+                move || others.with(|o| o.clone().flatten().map(|(u, d)| if up { u } else { d }))
+            };
+            let (n_up, n_down) = (up.len(), down.len());
+            let (up_none, down_none) = (up.is_empty(), down.is_empty());
+            let (ext_up, ext_down) = (lane(true), lane(false));
+            let (ext_up2, ext_down2) = (lane(true), lane(false));
+            let n_ext = ext.len();
+            view! {
+                <div class="browse">
+                    <section class="lane up" aria-label="Upstream">
+                        <h3>{icon(Icon::Up)}"Upstream"<span class="count">{move || n_up + ext_up2().map_or(n_ext, |e| e.len())}</span></h3>
+                        {up.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
+                        {move || match ext_up() {
+                            Some(e) => {
+                                let served = s.served_ids();
+                                let none = up_none && e.is_empty();
+                                view! {
+                                    {e.iter().map(|l| other_card(l, &served)).collect_view()}
+                                    {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                                }.into_any()
+                            }
+                            None => {
+                                let none = up_none && ext.is_empty();
+                                view! {
+                                    {ext.iter().map(|(k, l)| {
+                                        // Where it is comes with the item pane's answer.
+                                        let what = if failed() { "In another project, or missing" } else { "Loading…" };
+                                        view! { <div class="card ext inert" title=what><div class="card-head"><span class="key">{k.clone()}</span><span class="ltype">{l.clone()}</span>{icon(Icon::External)}</div><div class="card-title muted">{(!failed()).then(crate::icons::spinner)}{what}</div></div> }
+                                    }).collect_view()}
+                                    {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                                }.into_any()
+                            }
+                        }}
+                    </section>
+                    <article class="item-page" class:obsolete=row.obsolete>
+                        {{
+                            // Edit text at the right end of the item's first line, above
+                            // its title and text, whatever fields follow them.
+                            let id = row.id.clone();
+                            let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
+                            let edit = Some(if crate::edit::writable() { view! {
+                                <button id="edit-text" class="sm edit-text" on:click=move |_| crate::edit::open_text_editor(&id) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                            }.into_any() } else { crate::edit::read_only_badge() });
+                            item_body(&row, edit)
+                        }}
+                    </article>
+                    <section class="lane down" aria-label="Downstream">
+                        <h3>{icon(Icon::Down)}"Downstream"<span class="count">{move || n_down + ext_down2().map_or(0, |e| e.len())}</span></h3>
+                        {down.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
+                        {move || {
+                            let e = ext_down().unwrap_or_default();
+                            let served = s.served_ids();
+                            let none = down_none && e.is_empty();
+                            view! {
+                                {e.iter().map(|l| other_card(l, &served)).collect_view()}
+                                {none.then(|| view! { <p class="muted">"Nothing below it."</p> })}
+                            }
+                        }}
+                    </section>
+                </div>
+            }.into_any()
+        }}
+    }
+    .into_any()
+}
