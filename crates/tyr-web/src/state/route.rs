@@ -1,0 +1,312 @@
+use super::*;
+
+/// The perspectives, in the order of the header and keys 1–8.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Persp {
+    #[default]
+    Browse,
+    Document,
+    Search,
+    Check,
+    Review,
+    Impact,
+    Log,
+    Model,
+}
+
+impl Persp {
+    pub const ALL: [Persp; 8] = [
+        Persp::Browse,
+        Persp::Document,
+        Persp::Search,
+        Persp::Check,
+        Persp::Review,
+        Persp::Impact,
+        Persp::Log,
+        Persp::Model,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Persp::Browse => "Browse",
+            Persp::Document => "Document",
+            Persp::Search => "Search",
+            Persp::Check => "Check",
+            Persp::Review => "Review",
+            Persp::Impact => "Impact",
+            Persp::Log => "Log",
+            Persp::Model => "Model",
+        }
+    }
+    pub fn slug(self) -> &'static str {
+        match self {
+            Persp::Browse => "browse",
+            Persp::Document => "doc",
+            Persp::Search => "search",
+            Persp::Check => "check",
+            Persp::Review => "review",
+            Persp::Impact => "impact",
+            Persp::Log => "log",
+            Persp::Model => "model",
+        }
+    }
+    pub fn from_slug(s: &str) -> Option<Persp> {
+        Persp::ALL.into_iter().find(|p| p.slug() == s)
+    }
+}
+
+/// What a view chooses once it has loaded, for a place an agent pointed at.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pick {
+    /// Review: this link, as written in `item`.
+    Link {
+        item: String,
+        link_type: String,
+        target: String,
+    },
+    /// Impact: this item's changes since `base`.
+    Change { item: String, base: Option<String> },
+    /// Check: only the problems in this item (by id) or file.
+    Problems {
+        item: Option<String>,
+        file: Option<String>,
+        label: String,
+    },
+}
+
+/// Where a place is shown, what the view then picks, and why it is shown elsewhere when
+/// this project cannot show it (no version control, no reviewed links).
+pub fn place_route(
+    place: &Place,
+    project: &str,
+    index: &Index,
+    vcs: bool,
+    review: bool,
+) -> (Route, Option<Pick>, Option<String>) {
+    let mut r = Route {
+        project: project.to_string(),
+        persp: Persp::Browse,
+        item: None,
+        file: None,
+        q: None,
+    };
+    let name = |i: &str| index.find(i).map_or_else(|| i.to_string(), Row::name);
+    let in_doc = |r: &mut Route, item: &str| {
+        r.persp = Persp::Document;
+        r.file = index.find(item).map(|row| row.file.clone());
+    };
+    match place {
+        Place::Item { item, perspective } => {
+            r.item = Some(name(item));
+            match perspective.as_deref().and_then(Persp::from_slug) {
+                Some(Persp::Document) => in_doc(&mut r, item),
+                Some(p) => r.persp = p,
+                None => {}
+            }
+            (r, None, None)
+        }
+        Place::Document { file, line } => {
+            r.persp = Persp::Document;
+            r.file = Some(file.clone());
+            // The item at the line, else the last before it: the document opens there.
+            r.item = line.and_then(|l| {
+                index
+                    .rows
+                    .iter()
+                    .filter(|x| x.file == *file && x.line <= l)
+                    .max_by_key(|x| x.line)
+                    .map(Row::name)
+            });
+            (r, None, None)
+        }
+        Place::Perspective { perspective } => {
+            r.persp = Persp::from_slug(perspective).unwrap_or(Persp::Browse);
+            (r, None, None)
+        }
+        Place::Link {
+            item,
+            link_type,
+            target,
+        } => {
+            r.item = Some(name(item));
+            if !review {
+                let why = format!(
+                    "{}: this project reviews no links (no link type has `review: true`)",
+                    place.label()
+                );
+                return (r, None, Some(why));
+            }
+            r.persp = Persp::Review;
+            let pick = Pick::Link {
+                item: item.clone(),
+                link_type: link_type.clone(),
+                target: target.clone(),
+            };
+            (r, Some(pick), None)
+        }
+        Place::Change { item, base } => {
+            r.item = Some(name(item));
+            if !vcs {
+                let why = format!(
+                    "{}: Impact needs version control (`vcs: git` in tyr-model.yaml)",
+                    place.label()
+                );
+                return (r, None, Some(why));
+            }
+            r.persp = Persp::Impact;
+            let id = index
+                .find(item)
+                .map_or_else(|| item.clone(), |x| x.id.clone());
+            (
+                r,
+                Some(Pick::Change {
+                    item: id,
+                    base: base.clone(),
+                }),
+                None,
+            )
+        }
+        Place::Problems { item, file } => {
+            r.persp = Persp::Check;
+            r.item = item.as_deref().map(name);
+            let id = item.as_deref().map(|i| {
+                index
+                    .find(i)
+                    .map_or_else(|| i.to_string(), |x| x.id.clone())
+            });
+            let label = match (&r.item, file) {
+                (Some(n), _) => n.clone(),
+                (None, Some(f)) => f.clone(),
+                (None, None) => String::new(),
+            };
+            let pick = (id.is_some() || file.is_some()).then(|| Pick::Problems {
+                item: id,
+                file: file.clone(),
+                label,
+            });
+            (r, pick, None)
+        }
+        Place::Unknown => (
+            r,
+            None,
+            Some("a place this version of tyr cannot show".into()),
+        ),
+    }
+}
+
+/// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
+/// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
+/// adds what was searched, `&q=…`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Route {
+    pub project: String,
+    pub persp: Persp,
+    pub item: Option<String>,
+    pub file: Option<String>,
+    /// What Search searches for (only in Search).
+    pub q: Option<String>,
+}
+
+impl Route {
+    pub fn url(&self) -> String {
+        let path = |p: &str| p.split('/').map(encode).collect::<Vec<_>>().join("/");
+        let mut u = format!("/p/{}/{}", path(&self.project), self.persp.slug());
+        if let Some(f) = &self.file {
+            u.push('/');
+            u.push_str(&path(f));
+        }
+        let mut sep = '?';
+        if let Some(i) = &self.item {
+            u.push(sep);
+            u.push_str("item=");
+            u.push_str(&encode(i));
+            sep = '&';
+        }
+        if let Some(q) = self.q.as_ref().filter(|_| self.persp == Persp::Search) {
+            u.push(sep);
+            u.push_str("q=");
+            u.push_str(&encode(q));
+        }
+        u
+    }
+
+    /// Read the browser's address; `ids` are the served projects' ids (they hold `/`).
+    pub fn parse(path: &str, search: &str, ids: &[String], home: &str) -> Route {
+        let mut r = Route {
+            project: home.to_string(),
+            persp: Persp::Browse,
+            item: None,
+            file: None,
+            q: None,
+        };
+        let param = |name: &str| {
+            search
+                .trim_start_matches('?')
+                .split('&')
+                .find_map(|kv| kv.strip_prefix(name))
+                .map(decode)
+                .filter(|i| !i.is_empty())
+        };
+        r.item = param("item=");
+        r.q = param("q=");
+        let Some(rest) = path.strip_prefix("/p/") else {
+            return r;
+        };
+        let rest = decode(rest);
+        let mut ids: Vec<&String> = ids.iter().collect();
+        ids.sort_by_key(|i| std::cmp::Reverse(i.len()));
+        let Some(id) = ids
+            .into_iter()
+            .find(|id| rest == **id || rest.starts_with(&format!("{id}/")))
+        else {
+            return r;
+        };
+        r.project = id.clone();
+        let tail = rest[id.len()..].trim_start_matches('/');
+        let (head, more) = tail.split_once('/').unwrap_or((tail, ""));
+        if head == "item" && !more.is_empty() {
+            r.item = Some(more.to_string());
+        } else if let Some(p) = Persp::from_slug(head) {
+            r.persp = p;
+            if p != Persp::Search {
+                r.q = None;
+            }
+            if !more.is_empty() {
+                r.file = Some(more.to_string());
+            }
+        }
+        r
+    }
+}
+
+/// Percent-decode a part of an address (`+` stays: paths and keys do not use it).
+pub fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Percent-encode a query value.
+pub fn encode(s: &str) -> String {
+    let mut o = String::new();
+    for &c in s.as_bytes() {
+        if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
+            o.push(c as char);
+        } else {
+            o.push_str(&format!("%{c:02X}"));
+        }
+    }
+    o
+}
