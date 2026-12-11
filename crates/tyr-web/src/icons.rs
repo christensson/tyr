@@ -580,6 +580,6 @@ mod tests {
         let size = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
         assert_eq!((size(16), size(20)), (180, 180));
         let shell = include_str!("shell.rs");
-        assert!(shell.contains(r#"{crate::icons::mark()}"tyr"</a>"#));
+        assert!(shell.contains(r#"{crate::icons::mark()}<span class="vh">"tyr"</span>"#));
     }
 }

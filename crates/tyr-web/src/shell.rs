@@ -708,6 +708,66 @@ pub fn scroll_to_focus() {
     }
 }
 
+/// The brand's turn (`.yaw.busy`): one cycle of the mark and the name, the part of it
+/// that turns (the last letter ends at 66.265 %), and the delay before it shows, in ms
+/// (`--spin-name`, `tyr-yaw-3`, `--spin-delay` in tyr.css).
+const NAME_CYCLE: f64 = 2075.0;
+const NAME_TURNING: f64 = 1375.0;
+const SPIN_DELAY: f64 = 200.0;
+
+/// How much longer the brand turns once the reads have ended, `ms` after it began: to the
+/// end of the turn in progress, so that it stops at rest and never jumps back mid-turn;
+/// nothing while it has not shown yet or rests. `SLACK` covers the frame or two the
+/// animation starts after the class: a turn just begun is still at rest, one about to
+/// end is let end.
+pub fn brand_finish_in(ms: f64) -> f64 {
+    const SLACK: f64 = 50.0;
+    if ms <= SPIN_DELAY {
+        return 0.0;
+    }
+    let at = (ms - SPIN_DELAY) % NAME_CYCLE;
+    if at < SLACK || at >= NAME_TURNING + SLACK {
+        0.0
+    } else {
+        NAME_TURNING + SLACK - at
+    }
+}
+
+/// Whether the brand turns: while a request is on its way ([`api::in_flight`]), after the
+/// loading icon's delay (CSS), and on to the end of its turn ([`brand_finish_in`]).
+fn brand_turning() -> RwSignal<bool> {
+    let turning = RwSignal::new(false);
+    let since = StoredValue::new(0.0);
+    let stop = StoredValue::new(None::<TimeoutHandle>);
+    Effect::new(move |_| {
+        let reading = api::in_flight() > 0;
+        if let Some(h) = stop.get_value() {
+            h.clear();
+            stop.set_value(None);
+        }
+        if reading {
+            if !turning.get_untracked() {
+                since.set_value(js_sys::Date::now());
+                turning.set(true);
+            }
+        } else if turning.get_untracked() {
+            let left = brand_finish_in(js_sys::Date::now() - since.get_value());
+            if left <= 0.0 {
+                turning.set(false);
+            } else {
+                let h = set_timeout_with_handle(
+                    move || {
+                        turning.try_set(false);
+                    },
+                    std::time::Duration::from_millis(left as u64),
+                );
+                stop.set_value(h.ok());
+            }
+        }
+    });
+    turning
+}
+
 #[component]
 fn TopBar() -> impl IntoView {
     let s = store();
@@ -715,6 +775,7 @@ fn TopBar() -> impl IntoView {
     let wait = Memo::new(move |_| s.check_wait());
     let top: NodeRef<leptos::html::Header> = NodeRef::new();
     crate::topbar::watched(top);
+    let turning = brand_turning();
     let projects = move || {
         s.hello
             .with(|h| h.as_ref().map(|h| h.projects.clone()).unwrap_or_default())
@@ -757,11 +818,11 @@ fn TopBar() -> impl IntoView {
     };
     view! {
         <header class="top" node_ref=top>
-            <a class="brand" href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
+            <a class="brand yaw" class:busy=move || turning.get() href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
                 ev.prevent_default();
                 let project = s.route.with_untracked(|r| r.project.clone());
                 s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None });
-            }>{crate::icons::mark()}"tyr"</a>
+            }>{crate::icons::mark()}<span class="vh">"tyr"</span><span class="word" aria-hidden="true"><span>"t"</span><span>"y"</span><span>"r"</span></span></a>
             <span class="select-wrap">
             <select class="project" aria-label="Project" title=move || {
                 // Whose project the chosen one is, and what a change there does.
@@ -3190,6 +3251,55 @@ mod tests {
             .and_then(|b| b.split("\n}").next())
             .expect("a block for reduced motion");
         assert!(!still.contains("tyr-yaw") && !still.contains("rotate"));
+    }
+
+    /// <tyr-item id="f118b344-82e3-46d2-9d8e-7e974712707e" type="unittest">
+    /// The top bar's mark and name turn while any request is on its way, after the
+    /// loading icon's delay; when the requests end they finish the turn in progress and
+    /// stop at rest, at once if they have not shown yet or rest; screen readers hear the
+    /// name once.
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_brand_turns_while_reading_and_stops_at_rest() {
+        // Not shown yet, a turn not yet begun, at rest: it stops at once.
+        for ms in [
+            0.0,
+            150.0,
+            200.0,
+            230.0,
+            200.0 + 1500.0,
+            200.0 + 2075.0 + 1440.0,
+        ] {
+            assert_eq!(brand_finish_in(ms), 0.0, "{ms}");
+        }
+        // Mid-turn, in the first cycle and a later one: to the end of the last letter's turn.
+        assert_eq!(brand_finish_in(200.0 + 700.0), 725.0);
+        assert_eq!(brand_finish_in(200.0 + 2.0 * 2075.0 + 1000.0), 425.0);
+        assert_eq!(brand_finish_in(200.0 + 1390.0), 35.0);
+        // The numbers are the stylesheet's.
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains("--spin-delay: 200ms;") && css.contains("--spin-name: 2.075s;"));
+        assert_eq!(SPIN_DELAY, 200.0);
+        assert!(css.contains("66.265%, 100% { transform: perspective(4em) rotateY(360deg); }"));
+        assert_eq!((NAME_CYCLE * 0.66265_f64).round(), NAME_TURNING);
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains(r#"<a class="brand yaw" class:busy=move || turning.get() "#));
+        assert!(shell.contains(concat!(
+            r#"{crate::icons::mark()}<span class="vh">"tyr"</span><span class="word" aria-hidden="true">"#,
+            r#"<span>"t"</span><span>"y"</span><span>"r"</span></span></a>"#
+        )));
+        // Every request counts, from when it is sent until it is answered, fails or is dropped.
+        let api = include_str!("api.rs");
+        let fetch = &api[api.find("async fn fetch(").unwrap()..];
+        assert!(
+            fetch
+                .lines()
+                .nth(1)
+                .unwrap()
+                .contains("let _counted = InFlight::start();")
+        );
+        assert!(api.contains("impl Drop for InFlight {"));
     }
 
     /// <tyr-item id="ad0014a6-0085-4b6b-a7c6-f60fa1b204c6" type="unittest">

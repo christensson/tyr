@@ -64,7 +64,8 @@ long, near the plain rune's proportions: the parent's node r 3.8 at (16, 6), the
 children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16, 27).
 
 - Mark (`icons::MARK`, `mark()`): beside the brand in the top bar, 20 px, before "tyr"
-  with a 6 px gap, `aria-hidden` (the link is named by its text). Strokes and children
+  with a 6 px gap, `aria-hidden` (the link is named by a hidden "tyr", `.vh`: the letters
+  are spans of their own for the turn below, `aria-hidden`). Strokes and children
   in `currentColor`, the apex in the accent (`.mark-apex`, `var(--accent)`), so it follows
   the theme. On hover only the name takes the accent: the mark keeps its two colours, so the
   apex stays apart from the items below.
@@ -73,13 +74,18 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   front) in `--spin-time` .7 s, eased in and out, then resting `--spin-pause` .7 s, starting
   with the turn so that a wait just shown moves at once. The mark is symmetric about its
   stem: its back is the same picture.
-- The name turning (`.yaw.busy`, in the page loader): the mark, then t, y and r, each
+- The name turning (`.yaw.busy`: the page loader, and the top bar's brand while a request
+  is on its way): the mark, then t, y and r, each
   about its own vertical axis with a perspective of 4 times its size, one after another
   (the mark .7 s, each letter .4 s, starting when the one before is 65 % through), then a
   rest of .7 s: `--spin-name` 2.075 s, `tyr-yaw-0`…`3`. The letters show their true,
   mirrored back for a moment, as a coin would. Under reduced motion each part fades to
   .3 and back in its turn (`tyr-calm-0`…`3`). The parts are `aria-hidden`: the words
-  beside them say what is read.
+  beside them say what is read. The brand turns while `api::in_flight` counts a request
+  (every `fetch`, from sent to answered, failed or dropped), after the same `--spin-delay`
+  (CSS); when the count falls to 0 it turns on to the end of the turn in progress and stops
+  at rest, never jumping back (`shell::brand_finish_in`, timed from when it began), at once
+  when it has not shown yet or rests. The content is never held back for it.
 - Favicon (`static/favicon.svg`): the same shapes in white, scaled by .75 into a 32-unit
   tile with a 7-unit radius, stroke 3.39 (2.54 in the tile's units, heavier than a plain
   scale's 2.25, so that it holds at 16 px). The tile's colour
@@ -511,6 +517,8 @@ the page loader).
   name turning at `--spin-lg` 40 px above "Loading tyr…" from the first paint, before the app's code has come;
   the app draws nothing until the server has answered `hello`, then removes it, so it is
   one loader throughout; when the code cannot be loaded, `boot.js` puts why in its place.
+  While anything is read or written, the top bar's mark and name turn the same way (Icon,
+  above), so a wait shows even where its view is closed.
   Nothing is said to be absent before it is read: the empty tree says "Reading items…"
   while the project is read (`Store::reading`), and Check and the check chip say
   "Checking" until the check is read for the project (`Store::checked`), not "No

@@ -27,7 +27,38 @@ fn err(kind: &str, message: impl Into<String>) -> ApiError {
     }
 }
 
+thread_local! {
+    /// The requests on their way. Reference-counted, so no owner disposes of it.
+    static IN_FLIGHT: leptos::prelude::ArcRwSignal<u32> = leptos::prelude::ArcRwSignal::new(0);
+}
+
+/// How many requests to the server are on their way (tracked): the top bar's brand turns
+/// while there are any.
+pub fn in_flight() -> u32 {
+    use leptos::prelude::Get;
+    IN_FLIGHT.with(|n| n.get())
+}
+
+/// Counts a request from when it is sent until it is answered, fails or is dropped.
+struct InFlight;
+
+impl InFlight {
+    fn start() -> InFlight {
+        use leptos::prelude::Update;
+        IN_FLIGHT.with(|n| n.update(|n| *n += 1));
+        InFlight
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        use leptos::prelude::Update;
+        let _ = IN_FLIGHT.try_with(|n| n.update(|n| *n = n.saturating_sub(1)));
+    }
+}
+
 async fn fetch(method: &str, url: &str, body: Option<String>) -> Result<(u16, String), ApiError> {
+    let _counted = InFlight::start();
     let init = web_sys::RequestInit::new();
     init.set_method(method);
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
