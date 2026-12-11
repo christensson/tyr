@@ -76,17 +76,17 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, keys and point
-  requests, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests, `builder.rs`
-  (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs`
-  (`A`), `pins.rs` (`p` pin, `'` go to), one file per view: tree, document (`lay_one`
-  draws an item, also for Search), search, check, review, impact, log, diff; `view.rs`
-  plain or rendered text, `markdown.rs` Markdown in the terminal, `mddiff.rs`
+  requests, `ui.rs` drawing and help, `mod.rs` the loop, `tests.rs` most TUI tests,
+  `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to),
+  `activity.rs` (`A`), `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
+  (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff;
+  `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal, `mddiff.rs`
   `worddiff.rs` the Log's diffs).
   Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
-- Tests: `#[cfg(test)]` at the end of each file (the server's are in `tyr-server/src/tests.rs`);
-  `crates/tyr/tests/{cli,mcp,webui}.rs` (webui: servers started as the user starts them) with
-  `tests/common` (`example()`, `tyr()`). `examples/`: brake (+ brake-customer-reqs),
-  tractor (+ tractor-regulations), markdown.
+- Tests: `#[cfg(test)]` at the end of each file (the server's are in `tyr-server/src/tests.rs`,
+  most of the TUI's in `tui/tests.rs`); `crates/tyr/tests/{cli,mcp,webui}.rs` (webui:
+  servers started as the user starts them) with `tests/common` (`example()`, `tyr()`).
+  `examples/`: brake (+ brake-customer-reqs), tractor (+ tractor-regulations), markdown.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `.github/workflows/`: `ci.yml`; `dev-release.yml` builds the binaries after CI passes on
   main (or by hand) and replaces the `dev` pre-release (README "Development builds").
