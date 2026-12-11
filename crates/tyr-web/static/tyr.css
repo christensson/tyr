@@ -229,15 +229,18 @@ button[aria-busy="true"] { cursor: progress; }
 .nav-head .seg button { flex: 1; }
 .filter { width: 100%; }
 .filter-error { color: var(--err); font-size: var(--t-sm); }
-.quick { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; min-width: 0; }
-.quick button .n { margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .8; }
+/* The ready-made filters inside the filter box, at its right end (`--quick-w` their width). */
+.quick { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: flex; gap: 1px; align-items: center; }
+.field-icon > input.filter { padding-right: calc(var(--quick-w, 0px) + 6px); }
+.quick button .n { margin-left: 3px; font-variant-numeric: tabular-nums; opacity: .8; }
 .quick button.active { background: var(--accent-soft); color: var(--accent); }
 /* A ready-made filter in the filter box: a chip before what is typed. */
-.filter-chip { position: absolute; left: 28px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 2px; max-width: calc(100% - 36px); height: 22px; padding: 0 2px 0 var(--s2); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); font-size: var(--t-sm); white-space: nowrap; }
+.filter-chip { position: absolute; left: 28px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 2px; max-width: calc(100% - 36px - var(--quick-w, 0px)); height: 22px; padding: 0 2px 0 var(--s2); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); font-size: var(--t-sm); white-space: nowrap; }
 .filter-chip button.x { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: inherit; display: inline-grid; place-items: center; }
 .filter-chip button.x svg.i { width: 12px; height: 12px; }
 .filter-chip button.x:hover { background: var(--hover); }
-.quick button { height: var(--h-sm); padding: 0 var(--s2); font-size: var(--t-sm); border-color: transparent; background: none; color: var(--muted); }
+.quick button { height: 22px; padding: 0 5px; gap: 0; font-size: var(--t-xs); border-color: transparent; background: none; color: var(--muted); }
+.quick button svg.i { width: 13px; height: 13px; }
 .quick button:hover { background: var(--hover); color: var(--text); }
 .quick button.toggle.active { background: var(--accent-soft); color: var(--accent); }
 .tree { overflow: auto; overflow-x: hidden; flex: 1; padding: 4px 0 20px; overflow-anchor: none; min-height: max(156px, 30%); }

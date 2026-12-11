@@ -1004,6 +1004,15 @@ fn Navigator() -> impl IntoView {
         let w = chip.get().filter(|_| on).map(|c| c.offset_width());
         chip_w.set(w);
     });
+    // The ready-made filters' width, kept clear at the box's right end.
+    let quick_box: NodeRef<leptos::html::Span> = NodeRef::new();
+    let quick_w = RwSignal::new(0i32);
+    Effect::new(move |_| {
+        let _ = (problems.get(), changed.get());
+        if let Some(q) = quick_box.get() {
+            quick_w.set(q.offset_width());
+        }
+    });
     let pressed = move |which: Quick| {
         s.tree_set
             .with(|t| t.as_ref().is_some_and(|(w, _)| *w == which))
@@ -1276,7 +1285,7 @@ fn Navigator() -> impl IntoView {
                         on:click=move |_| s.show_obsolete.update(|o| *o = !*o)>{icon(Icon::Archive)}</button>
                 </span>
                 </div>
-                <label class="field-icon">
+                <label class="field-icon" style=move || format!("--quick-w: {}px", quick_w.get())>
                     {icon(Icon::Filter)}
                     // A ready-made filter shows as a chip in the box: its name and how many
                     // items it keeps; × or Esc removes it, typing replaces it.
@@ -1288,7 +1297,8 @@ fn Navigator() -> impl IntoView {
                         </span>
                     })}
                     <input id="filter" class="filter" type="search"
-                        placeholder=move || if s.tree_set.with(Option::is_some) { "" } else { "Filter: text or a query (f)" }
+                        placeholder=move || if s.tree_set.with(Option::is_some) { "" } else { "Filter (f)" }
+                        title="Filter the tree: text, or a query as in tyr list (f)"
                         aria-label=move || match s.tree_set.with(|t| t.as_ref().map(|(w, ids)| (w.name(), ids.len()))) {
                             Some((name, n)) => format!("Filter the tree: {name}, {n} items; type to filter by text or a query instead"),
                             None => "Filter the tree: text, or a query as in tyr list".to_string(),
@@ -1307,16 +1317,17 @@ fn Navigator() -> impl IntoView {
                             }
                         }
                         on:input=move |ev| s.filter.set(event_target_value(&ev))/>
+                    // The ready-made filters, at the box's right end: counted toggles; the
+                    // chip's × or Esc lets go of one.
+                    <span class="quick" node_ref=quick_box>
+                        <button on:click=quick(Quick::Problems) aria-pressed=move || pressed(Quick::Problems).to_string() class:active=move || pressed(Quick::Problems)
+                            aria-label=move || format!("Problems: {} items", problems.get())
+                            title=move || format!("Problems: {} items with a problem", problems.get())>{icon(Icon::Warning)}<span class="n">{move || problems.get()}</span></button>
+                        <button on:click=quick(Quick::Changed) aria-pressed=move || pressed(Quick::Changed).to_string() class:active=move || pressed(Quick::Changed)
+                            aria-label=move || format!("Changed: {} items", changed.get())
+                            title=move || format!("Changed: {} items changed by agents or on disk since you looked", changed.get())>{icon(Icon::Changed)}<span class="n">{move || changed.get()}</span></button>
+                    </span>
                 </label>
-                <div class="quick">
-                    <button on:click=move |_| { s.filter.set(String::new()); s.tree_set.set(None); } title="Remove the filter">"All"</button>
-                    <button on:click=quick(Quick::Problems) aria-pressed=move || pressed(Quick::Problems).to_string() class:active=move || pressed(Quick::Problems)
-                        aria-label=move || format!("Problems: {} items", problems.get())
-                        title="Items with a problem">"Problems"<span class="n">{move || problems.get()}</span></button>
-                    <button on:click=quick(Quick::Changed) aria-pressed=move || pressed(Quick::Changed).to_string() class:active=move || pressed(Quick::Changed)
-                        aria-label=move || format!("Changed: {} items", changed.get())
-                        title="Items changed by agents or on disk since you looked">"Changed"<span class="n">{move || changed.get()}</span></button>
-                    </div>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
             </div>
             <div class="tree" role="tree" node_ref=tree tabindex="0" aria-label="Tree"
@@ -2545,7 +2556,8 @@ mod tests {
     /// The tree's close button is in the pane's head at its very top, with the pane's
     /// name, above the pinned items and Current, as the inspector's is at its top; the
     /// buttons that fold, unfold and show obsolete items act on the tree alone and sit in
-    /// the tree's own head, beside By trace | By files.
+    /// the tree's own head, beside By trace | By files; the ready-made filters sit inside
+    /// the filter box, at its right end, with no "All" (the chip's × and Esc let go).
     /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2562,12 +2574,17 @@ mod tests {
         assert_eq!(nav.matches("close_button(Pane::Nav)").count(), 1);
         let head = &nav[at(r#"<div class="nav-head-row">"#)..at("<crate::pins::PinnedSection/>")];
         assert!(!head.contains("Fold the tree around the focused item"));
-        let tree_head = &nav[at(r#"<div class="nav-top">"#)..at(r#"<label class="field-icon">"#)];
+        let tree_head = &nav[at(r#"<div class="nav-top">"#)..at(r#"<label class="field-icon""#)];
         assert!(tree_head.contains(r#"aria-label="Tree layout""#));
         assert!(tree_head.contains("Fold the tree around the focused item"));
         assert!(tree_head.contains("Show obsolete items"));
+        let filter = &nav[at(r#"<label class="field-icon""#)..at("</label>")];
+        assert!(filter.contains(r#"<input id="filter""#));
+        assert!(filter.contains(r#"<span class="quick""#) && filter.contains("Quick::Changed"));
+        assert!(!nav.contains(r#">"All"</button>"#));
         let css = include_str!("../static/tyr.css");
         assert!(css.contains(".nav-head-row { height: 28px; flex: none;"));
+        assert!(css.contains(".quick { position: absolute; right: 3px;"));
     }
 
     #[test]
