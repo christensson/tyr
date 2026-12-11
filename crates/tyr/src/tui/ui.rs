@@ -2554,9 +2554,18 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         )
     } else if app.perspective == Perspective::Document && app.pane == Pane::Doc {
         let u = u_hint(app);
+        // While the selected item is out of view: the way back to it, first.
+        let back = app.selected_away().map(|above| {
+            let name = app
+                .focus
+                .map(|r| app.ws.summary_ref(r).name())
+                .unwrap_or_default();
+            format!("back to {name} {}", if above { "↑" } else { "↓" })
+        });
         with_targets(
             app,
             &[
+                back.as_deref().map_or(("", ""), |b| ("L", b)),
                 ("↑↓", "item"),
                 ("pgup pgdn", "scroll"),
                 u.map_or(("", ""), |w| ("u", w)),
@@ -3205,6 +3214,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  ↑ ↓  k j      in the document: previous / next item, scrolled into view\n",
             "  g G           first / last item (also home end)\n",
             "  pgdn pgup     scroll the document a page (ctrl+e ctrl+y: a line)\n",
+            "  L             the selected item back into view, from any pane (the\n",
+            "                footer names it while it is out of view)\n",
             "  tab           next pane: outline, document, upstream, downstream\n",
             "  ← →  h l      walk to the selected upstream / downstream item; in another\n",
             "                file, that document opens (backspace comes back)\n",

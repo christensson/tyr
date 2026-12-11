@@ -1187,6 +1187,7 @@ window manager takes for itself.
 | `Home` `End` / `g` `G` | first / last row, in every list, outline, document and diff |
 | `Ctrl+D` `Ctrl+U` | page down / up in the active pane |
 | `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
+| `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |

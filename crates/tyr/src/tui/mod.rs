@@ -6438,6 +6438,61 @@ mod tests {
     /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
     /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"></tyr-link>
     /// </tyr-item>
+    /// <tyr-item id="21cc4558-0033-4b48-8ef4-a467b50d09d5" type="unittest">
+    /// In Document, `L` scrolls the selected item back into view without moving the
+    /// selection, also from the outline, and the footer names it with ↑ or ↓ while it is
+    /// out of view.
+    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn l_shows_the_selected_item() {
+        let (_d, mut app) = example();
+        press(&mut app, KeyCode::Char('2'));
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        // Drawn in a short window first: the item may be below what shows.
+        let _ = screen(&app, 130, 12);
+        press(&mut app, KeyCode::Char('L'));
+        let s = screen(&app, 130, 12);
+        assert_eq!(app.selected_away(), None);
+        assert!(!s.contains("back to"), "{s}");
+        // Scrolled away: the footer offers the way back.
+        for _ in 0..20 {
+            if app.selected_away().is_some() {
+                break;
+            }
+            press(&mut app, KeyCode::PageDown);
+            let _ = screen(&app, 130, 12);
+        }
+        assert_eq!(app.selected_away(), Some(true));
+        let s = screen(&app, 130, 12);
+        assert!(s.contains("L back to SYS-BRK-1 ↑"), "{s}");
+        press(&mut app, KeyCode::Char('L'));
+        let s = screen(&app, 130, 12);
+        assert_eq!(app.selected_away(), None);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        assert!(!s.contains("back to"), "{s}");
+        // From the outline too.
+        for _ in 0..20 {
+            if app.selected_away().is_some() {
+                break;
+            }
+            press(&mut app, KeyCode::PageDown);
+            let _ = screen(&app, 130, 12);
+        }
+        assert_eq!(app.selected_away(), Some(true));
+        press(&mut app, KeyCode::BackTab);
+        assert_eq!(app.pane, Pane::Tree);
+        press(&mut app, KeyCode::Char('L'));
+        let _ = screen(&app, 130, 12);
+        assert_eq!(app.selected_away(), None);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        // The help names it.
+        assert!(
+            super::ui::help_text("Document")
+                .contains("L             the selected item back into view")
+        );
+    }
+
     #[test]
     fn document_navigation() {
         use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -6570,6 +6625,9 @@ mod tests {
         while app.pane != Pane::Doc {
             press(&mut app, KeyCode::Tab);
         }
+        // The selected item, scrolled to in a taller window, back in view at this size.
+        let _ = screen(&app, 160, 30);
+        press(&mut app, KeyCode::Char('L'));
         let f = footer(&app, 160, 30);
         for k in ["↑↓ item", "pgup pgdn scroll", "z view", "v plain", "? help"] {
             assert!(f.contains(k), "{k}: {f}");

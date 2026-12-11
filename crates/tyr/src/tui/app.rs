@@ -3720,6 +3720,37 @@ impl App {
         }
     }
 
+    /// `L` in Document: scroll the selected item back into view (as ↑ ↓ do), leaving the
+    /// selection where it is.
+    fn show_selected(&mut self) {
+        let Some(f) = self.focus else {
+            self.status = "no item is selected".into();
+            return;
+        };
+        if !self.doc.as_ref().is_some_and(|d| d.items().contains(&f)) {
+            self.status = "the selected item is not in this document".into();
+            return;
+        }
+        self.scroll_to_item(f);
+        self.scroll_doc(0);
+    }
+
+    /// Where the selected item is while it is out of the document's view, as last drawn:
+    /// `Some(true)` above, `Some(false)` below; `None` in view or not in the document.
+    pub fn selected_away(&self) -> Option<bool> {
+        let f = self.focus?;
+        let hits = self.hits.borrow();
+        let (area, top) = hits.doc?;
+        let &(_, start, end) = hits.doc_items.iter().find(|(r, _, _)| *r == f)?;
+        if end < top {
+            Some(true)
+        } else if start >= top + area.height as usize {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     /// Scroll the document so that item `r` is in view, near the top with some context
     /// above it, unless it is in view already.
     fn scroll_to_item(&mut self, r: ItemRef) {
@@ -3777,6 +3808,8 @@ impl App {
                     self.status = if now { "item beside" } else { "item below" }.into();
                 }
             }
+            // From any pane, as the web UI's `L`: the selected item back into view.
+            KeyCode::Char('L') => self.show_selected(),
             _ if self.pane != Pane::Doc => return false,
             // Ctrl+U Ctrl+D (as PgUp PgDn) in the document pane: a page.
             KeyCode::PageDown => self.scroll_doc(page),
