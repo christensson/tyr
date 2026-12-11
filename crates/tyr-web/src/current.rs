@@ -140,7 +140,8 @@ pub fn CurrentSection() -> impl IntoView {
     let inside = StoredValue::new(None::<(String, Option<String>)>);
     STATE.with(|c| c.set(Some(State { root, open })));
     let shown = RwSignal::new(None::<Shown>);
-    // The 200 ms after the root changed: the rows before stay, then the loading icon.
+    // The 200 ms after the root changed: the rows before stay, then the loading icon, at
+    // once rather than after its own delay.
     let slow = RwSignal::new(false);
     let folds = RwSignal::new(Folds::default());
     let grafts: RwSignal<HashMap<String, (u64, Vec<Node>)>> = RwSignal::new(HashMap::new());
@@ -605,8 +606,10 @@ pub fn CurrentSection() -> impl IntoView {
         if wanted.is_none() {
             return view! { <p class="muted pad cur-note">"Choose an item: its trace shows here"</p> }.into_any();
         }
-        if waiting && (slow.get() || x.is_none()) {
-            return view! { <p class="muted pad cur-note">{crate::shell::loading("Reading the trace…")}</p> }.into_any();
+        let slow = slow.get();
+        if waiting && (slow || x.is_none()) {
+            // After the 200 ms the rows were kept, the icon shows at once (`.waited`).
+            return view! { <p class="muted pad cur-note" class:waited=slow>{crate::shell::loading("Reading the trace…")}</p> }.into_any();
         }
         if let Some(Shown { read: Err(e), .. }) = &x {
             return view! { <p class="muted pad cur-note">{e.clone()}</p> }.into_any();

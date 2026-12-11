@@ -3117,6 +3117,8 @@ mod tests {
     /// The loading icon is tyr's mark: it shows only after a delay, then turns about its
     /// stem, eased, and rests, starting with the turn; under reduced motion it pulses and
     /// does not turn; the views say what they read in the TUI's words, as a status.
+    /// Current, which keeps its rows for the delay first, shows it at once after them, not
+    /// after a second delay.
     /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3160,6 +3162,11 @@ mod tests {
         let icons = include_str!("icons.rs");
         let spinner = &icons[icons.find("pub fn spinner()").unwrap()..];
         assert!(spinner[..spinner.find("</svg>").unwrap()].contains("inner_html=MARK"));
+        assert!(css.contains(".waited { --spin-delay: 0ms; }"));
+        let current = include_str!("current.rs");
+        assert!(current.contains(
+            r#"<p class="muted pad cur-note" class:waited=slow>{crate::shell::loading("Reading the trace…")}</p>"#
+        ));
         let views = include_str!("views.rs");
         for words in ["Comparing…", "Reading links to review…", "Reading history…"] {
             assert!(

@@ -577,7 +577,8 @@ the page loader).
   read with `trace` (all of upstream, two levels down, both at once), one read at a time,
   the latest root winning when it ends, so that stepping through the tree sends no pile of
   reads; kept per root and revision (24 kept), so a step back shows at once. A new root
-  keeps the rows before for 200 ms, then "Reading the trace…"; a revision re-reads and keeps
+  keeps the rows before for 200 ms, then "Reading the trace…" with the icon at once (`.waited`:
+  no second delay); a revision re-reads and keeps
   the rows meanwhile, as do groups read below. Folds are the section's own, reset for a new
   root; nothing scrolls the tree for it, and Current scrolls itself, its item a third down.
   Folded or with the navigator closed, nothing is read.

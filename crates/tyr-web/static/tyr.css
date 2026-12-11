@@ -221,6 +221,8 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 svg.spin { width: 1em; height: 1em; vertical-align: -.125em; stroke-width: 3; animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-yaw calc(var(--spin-time) + var(--spin-pause)) var(--spin-ease) var(--spin-delay) infinite; }
 button svg.spin { width: 16px; height: 16px; }
 button[aria-busy="true"] { cursor: progress; }
+/* A wait already waited for (Current keeps its rows 200 ms first): the icon at once. */
+.waited { --spin-delay: 0ms; }
 /* The mark and the name turning one after another, then resting (.yaw.busy): the mark
    in .7 s, then t, y and r in .4 s each, each starting when the one before is 65 %
    through, then a rest of .7 s: --spin-name 2.075 s in all. Under reduced motion each
