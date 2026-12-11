@@ -793,11 +793,15 @@ fn pins_shown_in_every_project() {
         let (status, answer) = http(port, "POST", &path, &headers, body);
         assert_eq!(status, 200, "{answer}");
     };
-    // The projects each `pins` event of the next moment is for.
+    // The projects each `pins` event of one pin is for: the first two, and any in a short
+    // while after them (a third would be one too many).
     let sent = |ws: &mut std::net::TcpStream| {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let two = |f: &[String]| (f.iter().filter(|f| f.contains(r#""type":"pins""#))).count() >= 2;
-        let mut p: Vec<String> = text_frames_until(ws, until, two)
+        let mut frames = text_frames_until(ws, until, two);
+        let quiet = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        frames.extend(text_frames(ws, quiet));
+        let mut p: Vec<String> = frames
             .iter()
             .filter_map(|f| serde_json::from_str::<serde_json::Value>(f).ok())
             .filter(|v| v["type"] == "pins")
