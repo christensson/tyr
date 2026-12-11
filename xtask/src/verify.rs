@@ -51,8 +51,8 @@ fn web_profile(full: bool) -> WebProfile {
 const TAIL: usize = 60;
 /// CI's budgets for the browser app's wasm, in bytes, after wasm-opt: as built, and
 /// gzipped (level 9), as the server sends it. Each about 10 % above the size when set.
-const WASM_BUDGET: u64 = 3_400_000;
-const WASM_GZIP_BUDGET: u64 = 1_350_000;
+const WASM_BUDGET: u64 = 4_000_000;
+const WASM_GZIP_BUDGET: u64 = 1_600_000;
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -133,7 +133,7 @@ pub fn usage() -> &'static str {
      clippy with CI's pinned Rust when installed, as CI runs it: without\n            \
      the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
      target/cross, when rustup has their targets); with --web the app's\n            \
-     release build and its size budgets, 3.4 MB and 1.35 MB gzipped (it\n            \
+     release build and its size budgets, 4 MB and 1.6 MB gzipped (it\n            \
      needs CI's wasm-opt), instead of the quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \

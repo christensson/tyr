@@ -52,8 +52,8 @@ when rustup has it (`rustup toolchain install 1.93.1 --profile minimal -c clippy
 older clippy flags what a newer one may not), as CI's clippy step runs it: without the web app (`TYR_NO_WEB=1`, so build.rs's placeholder code is
 linted), and for Windows and macOS too (`--target`, in `target/cross`: `cfg` code Linux
 never compiles; it needs `rustup target add --toolchain 1.93.1 x86_64-pc-windows-gnu
-x86_64-apple-darwin`), and with `--web` the app's release build and its budgets (3.4 MB,
-1.35 MB gzipped) instead of the quick build (sizes raw and gzip shown; the budgets need
+x86_64-apple-darwin`), and with `--web` the app's release build and its budgets (4 MB,
+1.6 MB gzipped) instead of the quick build (sizes raw and gzip shown; the budgets need
 wasm-opt of binaryen as CI pins it, AGENTS.md Pitfalls). A failing step shows
 the end of its output; all of it is in `target/verify/`.
 Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several

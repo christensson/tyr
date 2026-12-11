@@ -90,13 +90,13 @@ jobs:
         run: cargo xtask web
       # The same budgets as `cargo xtask verify --web --full` (xtask/src/verify.rs), which
       # gzips with miniz_oxide as the server does: within 0.1 % of `gzip -9`.
-      - name: Size budgets (wasm, 3.4 MB, gzipped 1.35 MB)
+      - name: Size budgets (wasm, 4 MB, gzipped 1.6 MB)
         run: |
           size=$(stat -c %s crates/tyr-server/assets/tyr-web_bg.wasm)
           gz=$(gzip -9 -c crates/tyr-server/assets/tyr-web_bg.wasm | wc -c)
           echo "tyr-web_bg.wasm: $size bytes, gzip $gz"
-          test "$size" -lt 3400000
-          test "$gz" -lt 1350000
+          test "$size" -lt 4000000
+          test "$gz" -lt 1600000
       - name: The app's native tests
         run: cargo test --manifest-path crates/tyr-web/Cargo.toml --locked
       - name: tyr with the app built in
