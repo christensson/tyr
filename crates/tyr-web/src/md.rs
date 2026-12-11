@@ -326,6 +326,20 @@ fn fence(l: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// A setext underline: `=` for level 1, two or more `-` for level 2.
+fn setext(l: &str) -> Option<usize> {
+    let t = l.trim();
+    if l.len() - l.trim_start().len() > 3 || t.is_empty() {
+        None
+    } else if t.chars().all(|c| c == '=') {
+        Some(1)
+    } else if t.len() >= 2 && t.chars().all(|c| c == '-') {
+        Some(2)
+    } else {
+        None
+    }
+}
+
 fn is_rule(l: &str) -> bool {
     let t: String = l.chars().filter(|c| !c.is_whitespace()).collect();
     t.len() >= 3
@@ -573,6 +587,17 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
             out.close();
             out.markup("</div>");
             i = j;
+            continue;
+        }
+        // A setext heading: the paragraph above underlined with `=` or `-`, as
+        // `tyr_core::markdown::headings` reads it (the Document outline points at it).
+        if !para.is_empty()
+            && let Some(n) = setext(l)
+        {
+            let html = inline(&para.join("\n"), r);
+            para.clear();
+            out.block(Block::Heading(n, &html));
+            i += 1;
             continue;
         }
         if is_rule(l) && para.is_empty() {

@@ -595,10 +595,24 @@ fn document() -> AnyView {
             Some(r.map(|(v, _)| v))
         }
     });
-    // Scroll to the focused item when the document or the focus changes.
+    // Scroll to the focused item when the document or the focus changes; the first
+    // document shown after the page opened at a line (`#l12`), to that line instead.
     Effect::new(move |_| {
-        let _ = doc.get();
+        let shown = doc.get();
         let _ = s.route.with(|r| r.item.clone());
+        if let Some(Some(Ok(v))) = shown
+            && hash_pending()
+        {
+            let outline = Rc::new(doc_outline(&v));
+            let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+                scroll_to_hash(outline, items_only);
+            });
+            if let Some(w) = web_sys::window() {
+                use wasm_bindgen::JsCast;
+                let _ = w.request_animation_frame(cb.unchecked_ref());
+            }
+            return;
+        }
         crate::shell::scroll_to_focus();
     });
     view! {
@@ -800,6 +814,300 @@ impl DocEdit {
     }
 }
 
+/// A heading of the Document outline (levels 1–3), as `tyr_core::markdown::headings`
+/// reads the document's prose: underlined headings too, never a line in a code block.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OutlineEntry {
+    pub level: usize,
+    /// As written.
+    pub text: String,
+    /// Its line in the file.
+    pub line: usize,
+    /// The line of the prose part it stands in (the part's element is `l{part}`)…
+    pub part: usize,
+    /// …and its place among that part's headings, of any level (`.md-h` as drawn).
+    pub nth: usize,
+    /// The line of the first part after it that Items only leaves shown (an item or a
+    /// table): where it goes while prose is hidden.
+    pub after: Option<usize>,
+}
+
+/// The outline of `doc`'s parts: the headings of its prose, levels 1–3. None for a file
+/// of code: its prose is code.
+pub(crate) fn outline_of(parts: &[Value], markdown: bool) -> Vec<OutlineEntry> {
+    if !markdown {
+        return Vec::new();
+    }
+    let line_of = |p: &Value| p["line"].as_u64().unwrap_or(0) as usize;
+    let mut out = Vec::new();
+    for p in parts {
+        let Some(t) = p["text"].as_str() else {
+            continue;
+        };
+        let part = line_of(p);
+        for (nth, (k, level, text)) in tyr_core::markdown::headings(t).into_iter().enumerate() {
+            if level > 3 {
+                continue;
+            }
+            let line = part + k;
+            let after = (parts.iter())
+                .find(|q| q.get("text").is_none() && line_of(q) > line)
+                .map(line_of);
+            out.push(OutlineEntry {
+                level,
+                text,
+                line,
+                part,
+                nth,
+                after,
+            });
+        }
+    }
+    out
+}
+
+/// The outline of document `v` as `doc` gives it.
+fn doc_outline(v: &Value) -> Vec<OutlineEntry> {
+    let file = v["file"].as_str().unwrap_or("");
+    let parts = v["parts"].as_array().map_or(&[][..], Vec::as_slice);
+    outline_of(parts, file.ends_with(".md") || file.ends_with(".markdown"))
+}
+
+/// Whether a heading drawn as `rendered` (its text content) is the one written as
+/// `written`: their letters and digits alike, the written one's Markdown (emphasis, code,
+/// a link's address after its label) left aside.
+pub(crate) fn heading_matches(rendered: &str, written: &str) -> bool {
+    let alnum = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).collect() };
+    let r = alnum(rendered);
+    !r.is_empty() && alnum(written).starts_with(&r)
+}
+
+/// The element of outline heading `e` in the document drawn: its part's `nth` heading,
+/// else the part's heading with its text, else the part.
+fn heading_element(d: &web_sys::Document, e: &OutlineEntry) -> Option<web_sys::Element> {
+    use wasm_bindgen::JsCast;
+    let part = d.get_element_by_id(&format!("l{}", e.part))?;
+    let md = if part.class_list().contains("md") {
+        Some(part.clone())
+    } else {
+        part.query_selector(":scope > .md").ok().flatten()
+    };
+    let Some(hs) = md.and_then(|m| m.query_selector_all(":scope > .md-h").ok()) else {
+        return Some(part);
+    };
+    let get = |i: u32| {
+        hs.item(i)
+            .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+    };
+    let text = |h: &web_sys::Element| h.text_content().unwrap_or_default();
+    let nth = get(e.nth as u32);
+    (nth.clone().filter(|h| heading_matches(&text(h), &e.text)))
+        .or_else(|| {
+            (0..hs.length())
+                .filter_map(get)
+                .find(|h| heading_matches(&text(h), &e.text))
+        })
+        .or(nth)
+        .or(Some(part))
+}
+
+/// Where outline heading `e` goes: its heading, or with Items only the first part shown
+/// after it.
+fn heading_target(
+    d: &web_sys::Document,
+    e: &OutlineEntry,
+    items_only: bool,
+) -> Option<web_sys::Element> {
+    if items_only {
+        e.after.and_then(|l| d.get_element_by_id(&format!("l{l}")))
+    } else {
+        heading_element(d, e)
+    }
+}
+
+/// The band of the window the document is read in: from the document bar's bottom edge
+/// to the bottom of the window (or of `#main`, when it ends higher).
+fn reading_band(d: &web_sys::Document) -> (f64, f64) {
+    let top = (d.query_selector(".doc-bar").ok().flatten())
+        .map_or(0.0, |b| b.get_bounding_client_rect().bottom());
+    let window = web_sys::window()
+        .and_then(|w| w.inner_height().ok())
+        .and_then(|h| h.as_f64())
+        .unwrap_or(0.0);
+    let main =
+        (d.get_element_by_id("main")).map_or(window, |m| m.get_bounding_client_rect().bottom());
+    (top, window.min(main))
+}
+
+/// Whether element `el` shows in the reading band.
+fn in_band(d: &web_sys::Document, el: &web_sys::Element) -> bool {
+    let (top, bottom) = reading_band(d);
+    let r = el.get_bounding_client_rect();
+    r.bottom() > top && r.top() < bottom
+}
+
+thread_local! {
+    /// The listener [`on_doc_scroll`] added last, with its number.
+    static DOC_SCROLL: RefCell<Option<(u64, js_sys::Function)>> = const { RefCell::new(None) };
+    static DOC_SCROLL_N: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Run `f` once a frame while anything scrolls (the document in `#main`, or the page
+/// under 760 px) or the window's size changes, until its owner is gone. One at a time:
+/// the document drawn again takes the place of the one before.
+fn on_doc_scroll(f: impl Fn() + 'static) {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    let Some(w) = web_sys::window() else {
+        return;
+    };
+    let pending = Rc::new(std::cell::Cell::new(false));
+    let f = Rc::new(f);
+    let cb: js_sys::Function = Closure::<dyn FnMut()>::new(move || {
+        if pending.replace(true) {
+            return;
+        }
+        let (p, f) = (pending.clone(), f.clone());
+        let frame = Closure::once_into_js(move || {
+            p.set(false);
+            f();
+        });
+        if let Some(w) = web_sys::window() {
+            let _ = w.request_animation_frame(frame.unchecked_ref());
+        }
+    })
+    .into_js_value()
+    .unchecked_into();
+    let _ = w.add_event_listener_with_callback_and_bool("scroll", &cb, true);
+    let _ = w.add_event_listener_with_callback("resize", &cb);
+    let remove = |cb: &js_sys::Function| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.remove_event_listener_with_callback_and_bool("scroll", cb, true);
+            let _ = w.remove_event_listener_with_callback("resize", cb);
+        }
+    };
+    let n = DOC_SCROLL_N.with(|c| {
+        c.set(c.get() + 1);
+        c.get()
+    });
+    if let Some((_, old)) = DOC_SCROLL.with(|d| d.borrow_mut().replace((n, cb))) {
+        remove(&old);
+    }
+    on_cleanup(move || {
+        let mine = DOC_SCROLL.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.as_ref().is_some_and(|(m, _)| *m == n) {
+                d.take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, cb)) = mine {
+            remove(&cb);
+        }
+    });
+}
+
+/// Scroll the document to outline heading `e`: the heading at the top, below the document
+/// bar (its `scroll-margin-top`); with Items only, the first part shown after it. The
+/// selection and the address stay. Whether there was a place to go to.
+fn scroll_to_heading(e: &OutlineEntry, items_only: bool) -> bool {
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| heading_target(&d, e, items_only))
+    else {
+        return false;
+    };
+    let o = web_sys::ScrollIntoViewOptions::new();
+    o.set_block(web_sys::ScrollLogicalPosition::Start);
+    el.scroll_into_view_with_scroll_into_view_options(&o);
+    true
+}
+
+/// The line an address's fragment names (`#l12`), if any.
+pub(crate) fn line_of_hash(hash: &str) -> Option<usize> {
+    hash.strip_prefix("#l")?.parse().ok()
+}
+
+thread_local! {
+    /// The address's `#lN` was scrolled to (once, when the page opened on it).
+    static HASH_DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The address names a line (`#l12`) not scrolled to yet.
+fn hash_pending() -> bool {
+    !HASH_DONE.with(std::cell::Cell::get)
+        && web_sys::window()
+            .and_then(|w| w.location().hash().ok())
+            .and_then(|h| line_of_hash(&h))
+            .is_some()
+}
+
+/// Scroll to line `line` (an outline heading's, else the part starting there); whether
+/// it is in the document.
+fn scroll_to_line(outline: &[OutlineEntry], line: usize, items_only: bool) -> bool {
+    if let Some(e) = outline.iter().find(|e| e.line == line) {
+        return scroll_to_heading(e, items_only);
+    }
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(&format!("l{line}")))
+    else {
+        return false;
+    };
+    let o = web_sys::ScrollIntoViewOptions::new();
+    o.set_block(web_sys::ScrollLogicalPosition::Start);
+    el.scroll_into_view_with_scroll_into_view_options(&o);
+    true
+}
+
+/// Where the reader is: `#main`'s scroll and the page's (under 760 px the page scrolls).
+fn scrolled_to() -> (i32, i32) {
+    let w = web_sys::window();
+    let main = (w.as_ref().and_then(|w| w.document()))
+        .and_then(|d| d.get_element_by_id("main"))
+        .map_or(0, |m| m.scroll_top());
+    let page = (w.as_ref().and_then(|w| w.scroll_y().ok())).unwrap_or(0.0) as i32;
+    (main, page)
+}
+
+/// Scroll to the line the address names (`#l12`, a copied outline link), the first time
+/// a document is shown after the page opened. What is drawn above it may still grow as
+/// the project's model and items come in (moving it down without a scroll), so it is
+/// scrolled to again for two seconds, until the reader scrolls.
+fn scroll_to_hash(outline: Rc<Vec<OutlineEntry>>, items_only: RwSignal<bool>) {
+    if HASH_DONE.with(|h| h.replace(true)) {
+        return;
+    }
+    let Some(line) = web_sys::window()
+        .and_then(|w| w.location().hash().ok())
+        .and_then(|h| line_of_hash(&h))
+    else {
+        return;
+    };
+    fn again(
+        outline: Rc<Vec<OutlineEntry>>,
+        items_only: RwSignal<bool>,
+        line: usize,
+        round: u32,
+        was: Option<(i32, i32)>,
+    ) {
+        if was.is_some_and(|w| w != scrolled_to()) {
+            return;
+        }
+        let only = items_only.try_get_untracked().unwrap_or(false);
+        if !scroll_to_line(&outline, line, only) || round >= 8 {
+            return;
+        }
+        let at = scrolled_to();
+        set_timeout(
+            move || again(outline, items_only, line, round + 1, Some(at)),
+            std::time::Duration::from_millis(250),
+        );
+    }
+    again(outline, items_only, line, 0, None);
+}
+
 fn doc_body(
     v: Value,
     items_only: RwSignal<bool>,
@@ -812,24 +1120,7 @@ fn doc_body(
     let s = store();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let parts = v["parts"].as_array().cloned().unwrap_or_default();
-    let outline: Vec<(usize, String, usize)> = parts
-        .iter()
-        .filter_map(|p| {
-            p["text"]
-                .as_str()
-                .map(|t| (p["line"].as_u64().unwrap_or(0) as usize, t))
-        })
-        .flat_map(|(line, t)| {
-            t.lines()
-                .enumerate()
-                .filter_map(move |(k, l)| {
-                    let h = l.chars().take_while(|&c| c == '#').count();
-                    (h > 0 && h <= 3 && l[h..].starts_with(' '))
-                        .then(|| (h, l[h..].trim().to_string(), line + k))
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let outline = doc_outline(&v);
     let focus = move || {
         s.route
             .with(|r| r.item.clone())
@@ -844,8 +1135,28 @@ fn doc_body(
     } = ed;
     let file2 = file.clone();
     // The headings a new list or table may end the section of.
-    let headings: Vec<String> = outline.iter().map(|(_, t, _)| t.clone()).collect();
+    let headings: Vec<String> = outline.iter().map(|e| e.text.clone()).collect();
     let written = written_by_line(&parts);
+    // The outline's heading scrolled to last, `aria-current` until it is out of view.
+    let at_heading = RwSignal::new(None::<usize>);
+    {
+        let outline = outline.clone();
+        on_doc_scroll(move || {
+            let Some(Some(line)) = at_heading.try_get_untracked() else {
+                return;
+            };
+            let Some(d) = web_sys::window().and_then(|w| w.document()) else {
+                return;
+            };
+            let items_only = items_only.try_get_untracked().unwrap_or(false);
+            let shown = (outline.iter().find(|e| e.line == line))
+                .and_then(|e| heading_target(&d, e, items_only))
+                .is_some_and(|h| in_band(&d, &h));
+            if !shown {
+                at_heading.try_set(None);
+            }
+        });
+    }
     view! {
         <div class="doc-wrap">
             <div class="doc-bar">
@@ -866,8 +1177,26 @@ fn doc_body(
                     class:drawer=move || crate::panes::is_drawer(Pane::Outline)>
                     {crate::panes::rail(Pane::Outline)}
                     <div class="outline-head"><span>"Outline"</span>{crate::panes::close_button(Pane::Outline)}</div>
-                    {outline.into_iter().map(|(h, t, line)| view! {
-                        <a href=format!("#l{line}") class=format!("o{h}") title=t.clone()>{t.clone()}</a>
+                    // A heading scrolls the document to it and changes nothing else: not
+                    // the selection, the address or the history. Its address (`#lN`) is
+                    // for a new tab or a copied link, which scrolls there when opened.
+                    {outline.into_iter().map(|e| {
+                        let (line, after, text) = (e.line, e.after, e.text.clone());
+                        let tip = text.clone();
+                        let hidden = move || items_only.get() && after.is_none();
+                        view! {
+                            <a href=format!("#l{line}") class=format!("o{}", e.level)
+                                class:dim=hidden
+                                title=move || if hidden() { format!("{tip} (hidden by Items only)") } else { tip.clone() }
+                                aria-current=move || (at_heading.get() == Some(line)).then_some("location")
+                                on:click=move |ev| {
+                                    if ev.ctrl_key() || ev.meta_key() || ev.shift_key() || ev.button() != 0 { return; }
+                                    ev.prevent_default();
+                                    if scroll_to_heading(&e, items_only.get_untracked()) {
+                                        at_heading.set(Some(line));
+                                    }
+                                }>{text}</a>
+                        }
                     }).collect_view()}
                 </nav>
                 <Splitter pane=Pane::Outline/>
@@ -3797,5 +4126,151 @@ mod tests {
         assert!(at("<div class=\"item-meta\">") < at("{action}"));
         assert!(at("{action}") < at("<h1 class=\"item-title\">"));
         assert!(at("{action}") < at("field_blocks(&values"));
+    }
+
+    /// The parts of a document as `doc` gives them, for the outline's tests: a heading
+    /// opening a part, two after a paragraph in it, an underlined one, a `#` line in code,
+    /// a level-4 heading, an item, a table and a last section with nothing after it.
+    fn outline_parts() -> Vec<Value> {
+        vec![
+            json!({"line": 1, "text": "# Title\n\nIntro text.\n\n## Section **one**\n\nPara.\n\n### Sub `1.1`\n\nMore.\n"}),
+            json!({"line": 14, "item": {"item": "MD-1"}}),
+            json!({"line": 20, "text": "## Two\n\nSetext title\n------------\n\n```sh\n# not a heading\n```\n\n#### Deep\n\nUnder [it](https://example.com)\n=====\n"}),
+            json!({"line": 40, "table": {"columns": [], "rows": []}}),
+            json!({"line": 50, "text": "## End\n"}),
+        ]
+    }
+
+    /// <tyr-item id="a5ca97b5-2a1c-4505-bf20-268816b18221" type="unittest">
+    /// The outline lists the headings of levels 1–3 as the core reads them, underlined
+    /// ones too and never a line in code, each with its line, its part and its place among
+    /// the part's headings, and the first item or table after it; a file of code has none;
+    /// a drawn heading is matched by its words, and an address's `#l12` names line 12.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn outline_points_at_every_heading() {
+        let got: Vec<_> = outline_of(&outline_parts(), true)
+            .into_iter()
+            .map(|e| (e.level, e.text, e.line, e.part, e.nth, e.after))
+            .collect();
+        let want = [
+            (1, "Title", 1, 1, 0, Some(14)),
+            (2, "Section **one**", 5, 1, 1, Some(14)),
+            (3, "Sub `1.1`", 9, 1, 2, Some(14)),
+            (2, "Two", 20, 20, 0, Some(40)),
+            (2, "Setext title", 22, 20, 1, Some(40)),
+            // `#### Deep` is the part's third heading: not listed, but counted.
+            (1, "Under [it](https://example.com)", 31, 20, 3, Some(40)),
+            (2, "End", 50, 50, 0, None),
+        ];
+        let want: Vec<_> = want
+            .into_iter()
+            .map(|(l, t, line, p, n, a)| (l, t.to_string(), line, p, n, a))
+            .collect();
+        assert_eq!(got, want);
+        assert!(outline_of(&outline_parts(), false).is_empty());
+        assert!(heading_matches("Section one", "Section **one**"));
+        assert!(heading_matches(
+            "Under it",
+            "Under [it](https://example.com)"
+        ));
+        assert!(!heading_matches("Section two", "Section **one**"));
+        assert!(!heading_matches("", "Title"));
+        assert_eq!(line_of_hash("#l12"), Some(12));
+        assert_eq!(line_of_hash("#outline"), None);
+        assert_eq!(line_of_hash(""), None);
+    }
+
+    /// <tyr-item id="7341ab9a-6d8b-4cea-b724-48a9e10c882c" type="unittest">
+    /// The heading an outline entry counts to (its place among its part's headings) is the
+    /// one the web UI's Markdown draws there, with its words: the core's reading of
+    /// headings and the drawing agree, underlined headings included.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn outline_nth_matches_rendered_headings() {
+        let parts = outline_parts();
+        let outline = outline_of(&parts, true);
+        for p in &parts {
+            let Some(t) = p["text"].as_str() else {
+                continue;
+            };
+            let html = crate::md::render(t, &(), false);
+            let drawn: Vec<String> = html
+                .split("class=\"md-h\">")
+                .skip(1)
+                .map(|h| {
+                    let h = &h[..h.find("</h").unwrap_or(h.len())];
+                    let mut text = String::new();
+                    let mut tag = false;
+                    for c in h.chars() {
+                        match c {
+                            '<' => tag = true,
+                            '>' => tag = false,
+                            c if !tag => text.push(c),
+                            _ => {}
+                        }
+                    }
+                    text
+                })
+                .collect();
+            let part = p["line"].as_u64().unwrap_or(0) as usize;
+            let here: Vec<_> = outline.iter().filter(|e| e.part == part).collect();
+            assert!(!here.is_empty());
+            for e in here {
+                let h = drawn
+                    .get(e.nth)
+                    .unwrap_or_else(|| panic!("{} not drawn", e.text));
+                assert!(heading_matches(h, &e.text), "{h:?} for {:?}", e.text);
+            }
+        }
+    }
+
+    /// <tyr-item id="8a33fd3c-df43-4b6a-abdb-6ede18deb6f5" type="unittest">
+    /// A click on an outline heading scrolls to it by itself: it keeps the browser from
+    /// following the link and neither focuses an item nor goes anywhere, so the selection,
+    /// the address and the history stay; a click with a modifier opens the link as usual.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn outline_click_keeps_route() {
+        let views = include_str!("views.rs");
+        let at = views
+            .find("{outline.into_iter().map(|e| {")
+            .expect("the outline");
+        let body = &views[at..at + views[at..].find("</nav>").expect("its end")];
+        assert!(body.contains("ev.prevent_default();"));
+        assert!(body.contains("scroll_to_heading(&e, items_only.get_untracked())"));
+        assert!(body.contains("ev.ctrl_key() || ev.meta_key() || ev.shift_key()"));
+        assert!(body.contains("href=format!(\"#l{line}\")"));
+        for no in ["s.go", "focus", "push_state", "set_hash"] {
+            assert!(!body.contains(no), "{no}");
+        }
+    }
+
+    /// <tyr-item id="e968d423-b3ac-443f-adfc-7286bcee506a" type="unittest">
+    /// What the document scrolls to (an item, a heading, a part of prose or a table)
+    /// keeps the same room below the sticky document bar, more than the bar's height,
+    /// which the outline sticks below too.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn doc_scroll_margin_clears_the_bar() {
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains(
+            "--doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));"
+        ));
+        assert!(css.contains(
+            ".doc-item, .doc .prose, .doc .doc-table, .doc .md-h { scroll-margin-top: var(--doc-scroll-margin); }"
+        ));
+        assert_eq!(css.matches("scroll-margin-top").count(), 1);
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".doc-bar").contains("height: var(--doc-bar-h);"));
+        assert!(rule(".outline").contains("top: var(--doc-bar-h);"));
     }
 }

@@ -1554,7 +1554,10 @@ there as well.
 The Document perspective shows each item as the terminal UI does, by its document's
 [layout](#the-model-tyr-modelyaml): its heading at its level among the document's other
 headings, the layout's values in the margin, at the right edge and on lines before and after
-the text; the key's tooltip names the item's type.
+the text; the key's tooltip names the item's type. Its outline lists the document's headings
+(underlined ones too); a click scrolls the document to the heading, just below the document
+bar, whether or not an item is selected, and changes neither the selected item nor the
+address. A link to a heading opened in a new tab or copied opens the document there.
 
 The tree by files lists every document, also one without items. A document's id, layout
 and fields show below its bar in the Document perspective; when the model declares fields

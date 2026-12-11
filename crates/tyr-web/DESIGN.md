@@ -253,6 +253,20 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   sit in their directories (`tree::files_in`, as the TUI's: subdirectories first, then
   files, by name; a directory row a folder, folded as a whole by a click or Enter, its
   path in its tooltip; a file row its name, its path in its tooltip).
+- Document's outline lists the headings of levels 1–3 as the core reads them
+  (`tyr_core::markdown::headings`: underlined ones too, never a line in code;
+  `views::outline_of`), each with its prose part and its place among the part's headings,
+  so that a heading after a paragraph is found too. A click scrolls by itself
+  (`prevent_default`, `scrollIntoView` start): the heading, else the part, lands
+  `--doc-scroll-margin` (the bar's `--doc-bar-h`, 44 px, + 12 px) below the bar's top,
+  the margin every target shares (`.doc-item`, `.prose`, `.doc-table`, `.md-h`); instant, as
+  everywhere. The selection, the address and the history stay; `href="#lN"` stays for a new
+  tab or a copied link, which scrolls to line N once when the page opens there (the route's
+  canonical address keeps the fragment; scrolled to again for 2 s while the model and items
+  arriving grow what is above it, until the reader scrolls). The heading jumped to is `aria-current` until it
+  leaves the view; with Items only a heading goes to the first item or table after it, and
+  one with none is dimmed. An address read again that gives the same route sets nothing
+  (`main::changed`), so following a fragment re-runs no route effect.
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
   the item being reviewed (as Browse shows it) and the changed target (its word diff, the
   version reviewed, **Mark reviewed (R)** in its header; once marked, the link now in its

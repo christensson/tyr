@@ -36,6 +36,8 @@
   --r-sm: 4px; --r: 6px; --r-lg: 10px;
   /* Controls: default and small height. */
   --h: 30px; --h-sm: 26px;
+  /* Document: its bar's height, and the room a part scrolled to keeps below the bar. */
+  --doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));
   /* Loading: shown after a wait, turning at a steady pace; the big loader's size. */
   --spin-delay: 200ms; --spin-time: .9s; --spin-ease: linear; --spin-lg: 32px;
   color-scheme: light;
@@ -498,7 +500,7 @@ button.stat:hover { border-color: var(--accent); background: var(--panel); }
 .stat .muted { font-size: var(--t-sm); }
 
 /* Document */
-.doc-bar { display: flex; gap: var(--s3); align-items: center; height: 44px; padding: 0 var(--s5); border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 2; white-space: nowrap; }
+.doc-bar { display: flex; gap: var(--s3); align-items: center; height: var(--doc-bar-h); padding: 0 var(--s5); border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 2; white-space: nowrap; }
 /* A long path is cut at its start: the file name stays. */
 .doc-bar .path { font: var(--t-sm) var(--mono); flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .doc-bar .path bdi { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--text); }
@@ -528,11 +530,14 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 .hsplit::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: transparent; transition: background-color .12s; }
 .hsplit:hover::after, .hsplit.dragging::after, .hsplit:focus-visible::after { background: var(--accent); height: 2px; }
 .hsplit:focus-visible { outline: none; }
-.outline { position: sticky; top: 44px; align-self: start; padding: var(--s4) var(--s2) var(--s4) var(--s5); display: grid; gap: 2px; font-size: var(--t-sm); max-height: calc(100vh - 100px); overflow: auto; }
+.outline { position: sticky; top: var(--doc-bar-h); align-self: start; padding: var(--s4) var(--s2) var(--s4) var(--s5); display: grid; gap: 2px; font-size: var(--t-sm); max-height: calc(100vh - 100px); overflow: auto; }
 .outline a { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; border-radius: var(--r-sm); }
 .outline a:hover { color: var(--text); background: var(--hover); text-decoration: none; }
 .outline .o2 { padding-left: 16px; }
 .outline .o3 { padding-left: 26px; }
+/* The heading scrolled to last; one Items only hides with nothing shown after it. */
+.outline a[aria-current] { color: var(--text); background: var(--hover); }
+.outline a.dim { opacity: .5; }
 .doc { padding: var(--s2) 32px 64px var(--s2); max-width: 1040px; display: grid; grid-template-columns: fit-content(min(240px, 30%)) minmax(0, 1fr); column-gap: var(--s4); align-content: start; }
 .doc .md { font: 16px/1.6 var(--serif); }
 /* The margin column is as wide as the document's widest left value, the key by default (at most 240px
@@ -547,8 +552,10 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 .doc-table tr.broken td { color: var(--err); }
 .doc-table .named-rows { display: flex; flex-wrap: wrap; gap: 4px var(--s2); align-items: center; margin: 2px 0 4px; }
 .doc-table .named-row { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
-.doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: first baseline; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
+.doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: first baseline; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); cursor: pointer; transition: background-color .12s; }
 .doc-item:hover { background: var(--hover); }
+/* What is scrolled to (an item, an outline heading, a part) stays clear of the bar. */
+.doc-item, .doc .prose, .doc .doc-table, .doc .md-h { scroll-margin-top: var(--doc-scroll-margin); }
 .doc-item.focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
 .doc-item.listed { opacity: .8; }
 .doc-item.obsolete { opacity: .6; }

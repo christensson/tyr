@@ -73,13 +73,28 @@ fn route_from_location(s: Store) {
         .unwrap_or_else(|| "_".into());
     let (path, search) = location();
     let r = Route::parse(&path, &search, &ids, &home);
-    // Show the canonical address (an item's address becomes Browse's).
+    // Show the canonical address (an item's address becomes Browse's), keeping a line it
+    // names (`#l12`, the Document outline's).
     if r.url() != format!("{path}{search}")
         && let Some(h) = web_sys::window().and_then(|w| w.history().ok())
     {
-        let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
+        let hash = (web_sys::window().and_then(|w| w.location().hash().ok())).unwrap_or_default();
+        let _ = h.replace_state_with_url(
+            &wasm_bindgen::JsValue::NULL,
+            "",
+            Some(&format!("{}{hash}", r.url())),
+        );
     }
-    s.route.set(r);
+    if changed(&s.route.get_untracked(), &r) {
+        s.route.set(r);
+    }
+}
+
+/// Whether the address read gives another route than the one shown. The same one (a
+/// fragment followed, Back to the same view) sets nothing, so that what follows the
+/// route (scrolling to the focus, reading again) does not run for it.
+fn changed(shown: &Route, read: &Route) -> bool {
+    shown != read
 }
 
 fn start(s: Store) {
@@ -129,4 +144,30 @@ fn start(s: Store) {
     });
     let h = window_event_listener(leptos::ev::popstate, move |_| route_from_location(s));
     std::mem::forget(h);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="46cb0595-d32e-4476-916a-9a5508d1aef1" type="unittest">
+    /// An address read again that gives the route shown (an outline link's `#l12`
+    /// followed, Back to the same view) sets no route, so that the Document does not
+    /// scroll back to the selected item; another item or file does.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn route_from_location_skips_same_route() {
+        let ids = vec!["x".to_string()];
+        let shown = Route::parse("/p/x/doc/requirements/long.md", "?item=MD-1", &ids, "x");
+        let same = Route::parse("/p/x/doc/requirements/long.md", "?item=MD-1", &ids, "x");
+        assert!(!changed(&shown, &same));
+        let other = Route::parse("/p/x/doc/requirements/long.md", "?item=MD-2", &ids, "x");
+        assert!(changed(&shown, &other));
+        let main = include_str!("main.rs");
+        assert!(
+            main.contains("if changed(&s.route.get_untracked(), &r) {\n        s.route.set(r);")
+        );
+        assert!(main.contains("Some(&format!(\"{}{hash}\", r.url()))"));
+    }
 }
