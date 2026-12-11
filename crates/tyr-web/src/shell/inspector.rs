@@ -1,0 +1,357 @@
+use super::*;
+
+/// The item inspector: what `tyr show` gives, read as the TUI reads it.
+#[component]
+pub(super) fn Inspector() -> impl IntoView {
+    let s = store();
+    // Fetched again when the item or an item linking to it changed, not on every change
+    // of the project: an open form keeps what the user typed.
+    let signature = Memo::new(move |_| {
+        let item = s.route.with(|r| r.item.clone())?;
+        s.index.with(|i| {
+            let row = i.find(&item)?;
+            let mut sig = row.hash.clone();
+            for r in &i.rows {
+                if r.links.iter().any(|l| l.target == row.id) {
+                    sig.push_str(&r.hash);
+                }
+            }
+            Some(sig)
+        })
+    });
+    let shown = LocalResource::new(move || {
+        let item = s.route.with(|r| r.item.clone());
+        let p = s.route.with(|r| r.project.clone());
+        let _ = signature.get();
+        async move {
+            match item {
+                Some(i) => Some(api::read(&p, "show", json!({"item": i})).await),
+                None => None,
+            }
+        }
+    });
+    // Shared with Browse (its links to other projects); an answer that failed is kept as
+    // such, so that Browse stops waiting for it.
+    Effect::new(move |_| {
+        let v = match shown.get() {
+            Some(Some(Ok(v))) => {
+                s.remember(&v);
+                Some(v)
+            }
+            Some(Some(Err(e))) => s.route.with_untracked(|r| r.item.clone()).map(|i| {
+                let id = s
+                    .index
+                    .with_untracked(|x| x.find(&i).map_or(i, |r| r.id.clone()));
+                json!({"id": id, "error": e.message})
+            }),
+            _ => None,
+        };
+        s.shown.set(v);
+    });
+    view! {
+        <aside class="inspector" id="inspector" aria-label="Item" class:closed=move || !crate::panes::is_open(Pane::Inspector)
+            class:drawer=move || crate::panes::is_drawer(Pane::Inspector)>
+            {crate::panes::rail(Pane::Inspector)}
+            {crate::panes::close_button(Pane::Inspector)}
+            {move || match shown.get() {
+                None => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
+                Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
+                Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{e.message}</p></div> }.into_any(),
+                Some(Some(Ok(v))) => inspector_body(v),
+            }}
+        </aside>
+    }
+}
+
+fn link_row(this: &Value, l: &Value) -> AnyView {
+    let item = &l["item"];
+    // A target that is not loaded (another project not available, or missing) is named
+    // by the start of its id.
+    let name = item["key"]
+        .as_str()
+        .or(item["short_id"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            l["target"]
+                .as_str()
+                .unwrap_or("?")
+                .chars()
+                .take(8)
+                .collect()
+        });
+    let project = l["project"].as_str().map(str::to_string);
+    let title = item["title"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| match &project {
+            Some(p) => format!("in {p}, not available"),
+            None => "missing".into(),
+        });
+    let ty = l["type"].as_str().unwrap_or("").to_string();
+    let review = l["review"].as_str().map(str::to_string);
+    let n = name.clone();
+    let s = store();
+    let ext = project.is_some();
+    // An item of this project, or of another one served here, can be shown; one of a
+    // project not available, or a missing one, not.
+    let place = views::link_place(l, &s.served_ids(), &s.project());
+    let to = match &place {
+        views::Place::Served(p) => Some(other_route(p, &name)),
+        _ => None,
+    };
+    let here = place == views::Place::Here;
+    let goes = here || to.is_some();
+    let tip = title.clone();
+    let chip = match to.clone() {
+        Some(r) => route_chip(name, title.clone(), r),
+        None if here => item_chip(name, title.clone()),
+        // Nowhere to go: named, not a link.
+        None => view! { <span class="chip inert" title=title.clone()>{name}</span> }.into_any(),
+    };
+    // The whole row goes to the linked item; its controls do their own thing.
+    view! {
+        <li class="link" class:ext=ext class:inert=!goes on:click=move |_| if selecting() {
+            match &to { Some(r) => s.go(r.clone()), None if here => s.focus(&n), None => {} }
+        }>
+            <span class="ltype">{ty}</span>
+            {chip}
+            <span class="ltitle" title=tip>
+                {project.map(|p| view! { <span class="proj" title=format!("In project {p}")>{icon(Icon::External)}</span> })}
+                {title}
+            </span>
+            {review.map(|r| review_badge(r, views::review_place(this, l, &available(), &s.project())))}
+            {crate::edit::unlink_button(this, l)}
+        </li>
+    }
+    .into_any()
+}
+
+/// The ids of the served projects that are available (loaded).
+fn available() -> Vec<String> {
+    store().hello.with_untracked(|h| {
+        (h.iter().flat_map(|h| &h.projects))
+            .filter(|p| p.unavailable.is_none())
+            .map(|p| p.id.clone())
+            .collect()
+    })
+}
+
+/// A link's review state (`suspect`, `unreviewed`), a link to the Review row where it is
+/// reviewed (`views::review_route`): here, or in the project it is written in.
+fn review_badge(state: String, to: Option<(crate::state::Route, crate::state::Pick)>) -> AnyView {
+    let class = format!("state {state}");
+    let Some((to, pick)) = to else {
+        return view! { <span class=class>{state}</span> }.into_any();
+    };
+    let s = store();
+    let title = if to.project == s.project() {
+        "Open this link in Review (5)".to_string()
+    } else {
+        let name = (s.hello.with_untracked(|h| {
+            h.as_ref().and_then(|h| {
+                h.projects
+                    .iter()
+                    .find(|p| p.id == to.project)
+                    .map(|p| p.name.clone())
+            })
+        }))
+        .unwrap_or_else(|| to.project.clone());
+        format!("Written in {name}: open it in Review there")
+    };
+    let href = to.url();
+    view! {
+        <a class=class href=href title=title on:click=move |ev| {
+            ev.stop_propagation();
+            if opens_elsewhere(&ev) { return; }
+            ev.prevent_default();
+            s.pick.set(Some(pick.clone()));
+            s.go(to.clone());
+        }>{state}</a>
+    }
+    .into_any()
+}
+
+/// The item's document, by its title with its own fields, as `show` gives it (`doc`);
+/// nothing when the document has no fields.
+fn doc_about(v: &Value) -> Option<AnyView> {
+    let d = &v["doc"];
+    let fields = d["fields"].as_object().filter(|f| !f.is_empty())?;
+    let title = d["title"].as_str().unwrap_or("").to_string();
+    let about = (fields.iter())
+        .map(|(k, v)| format!("{k}={}", crate::edit::value_text(v)))
+        .collect::<Vec<_>>()
+        .join("  ");
+    Some(
+        view! {
+            <div class="insp-doc" title="The document's fields (set them in Document)">
+                {icon(Icon::File)}<span class="dtitle">{title}</span><span class="muted">{about}</span>
+            </div>
+        }
+        .into_any(),
+    )
+}
+
+fn inspector_body(v: Value) -> AnyView {
+    let s = store();
+    let name = v["key"]
+        .as_str()
+        .or(v["short_id"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let id = v["id"].as_str().unwrap_or("").to_string();
+    let title = v["title"].as_str().unwrap_or("").to_string();
+    let ty = v["type"].as_str().unwrap_or("").to_string();
+    let ty_pin = ty.clone();
+    let file = v["file"].as_str().unwrap_or("").to_string();
+    let line = v["line"].as_u64().unwrap_or(0);
+    let all: Vec<Value> = v["links_out"]
+        .as_array()
+        .into_iter()
+        .chain(v["links_in"].as_array())
+        .flatten()
+        .cloned()
+        .collect();
+    let up: Vec<Value> = all
+        .iter()
+        .filter(|l| l["direction"] == "up")
+        .cloned()
+        .collect();
+    let down: Vec<Value> = all
+        .iter()
+        .filter(|l| l["direction"] != "up")
+        .cloned()
+        .collect();
+    let refs = v["refs"].as_array().cloned().unwrap_or_default();
+    let by = v["referenced_by"].as_array().cloned().unwrap_or_default();
+    let listed = v["listed_by"].as_array().cloned().unwrap_or_default();
+    let id_d = id.clone();
+    let diags = move || -> Vec<crate::state::Diag> {
+        // Named by key or short id: matched against the item's row.
+        let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
+            return Vec::new();
+        };
+        s.diags
+            .with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
+    };
+    let (n1, id1) = (name.clone(), id.clone());
+    let where_ = format!("{file}:{line}");
+    let file2 = file.clone();
+    view! {
+        <div class="insp">
+            <div class="insp-head">
+                <div class="insp-key">
+                    <span class="key">{name.clone()}</span>
+                    <span class="type">{ty}</span>
+                    {
+                        // Marked obsolete: said, as the TUI says "(obsolete)".
+                        let id_o = id.clone();
+                        move || s.index.with(|i| i.find(&id_o).is_some_and(|r| r.obsolete)).then(|| view! {
+                            <span class="obsolete-tag" title="Marked obsolete (tyr obsolete); Bring back undoes it">"obsolete"</span>
+                        })
+                    }
+                    {marks(&id)}
+                    {
+                        // Pin or unpin it (p): a document by its path.
+                        let doc = (ty_pin == tyr_core::model::DOC_TYPE).then(|| file.clone());
+                        let (id_p, doc_p) = (id.clone(), doc.clone());
+                        let pinned = Memo::new(move |_| crate::pins::is_pinned(&id_p, doc_p.as_deref()));
+                        let id_t = id.clone();
+                        view! {
+                            <button class="icon sm ghost pin-toggle" class:active=move || pinned.get()
+                                aria-pressed=move || pinned.get().to_string() aria-label="Pinned"
+                                title=move || if pinned.get() { "Unpin (p)" } else { "Pin (p)" }
+                                on:click=move |_| crate::pins::toggle(&id_t, doc.as_deref())>
+                                {move || icon(if pinned.get() { Icon::Unpin } else { Icon::Pin })}
+                            </button>
+                        }
+                    }
+                </div>
+                <h2 class="insp-title">{title}</h2>
+                {
+                    // Its document, with an address of its own (opens in a new tab too).
+                    let to = move || {
+                        let mut r = s.route.get();
+                        r.persp = Persp::Document;
+                        r.file = Some(file2.clone());
+                        r
+                    };
+                    let to2 = to.clone();
+                    view! { <a class="where" href=move || to().url() title="Show it in its document" on:click=move |ev| {
+                        if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
+                        ev.prevent_default();
+                        s.go(to2());
+                    }>{where_}</a> }
+                }
+                {doc_about(&v)}
+            </div>
+            <div class="actions">
+                <button class="sm ghost" on:click=move |_| copy(&n1, "key") title="Copy the key (y)">{icon(Icon::Copy)}"Key"</button>
+                <button class="sm ghost" on:click=move |_| copy(&id1, "id") title="Copy the id (Y)">{icon(Icon::Copy)}"Id"</button>
+                {
+                    // Its text, where the item is shown, else in Browse: an item of this
+                    // project, not a document.
+                    let id_e = id.clone();
+                    let ours = Memo::new(move |_| s.index.with(|i| i.find(&id_e).is_some()));
+                    let id_e = id.clone();
+                    (crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
+                        <Show when=move || ours.get()>
+                            <button class="sm ghost" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
+                                title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
+                                {icon(Icon::Pencil)}"Edit text"
+                            </button>
+                        </Show>
+                    })
+                }
+            </div>
+            {move || { let diags = diags(); (!diags.is_empty()).then(|| view! {
+                <section><h3>"Problems"</h3><ul class="diags">
+                    {diags.into_iter().map(|d| view! {
+                        <li class=format!("diag {}", d.severity)>
+                            <span class="sev">{icon(if d.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
+                            <span class="msg">{d.message}</span>
+                            <span class="code">{d.code}</span>
+                        </li>
+                    }).collect_view()}
+                </ul></section>
+            })}}
+            {crate::edit::fields_editor(&v)}
+            <section>
+                <h3>{icon(Icon::Up)}"Upstream"<span class="count">{up.len()}</span></h3>
+                <ul class="links">{up.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
+                {crate::edit::add_link(&v)}
+            </section>
+            <section>
+                <h3>{icon(Icon::Down)}"Downstream"<span class="count">{down.len()}</span></h3>
+                <ul class="links">{down.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
+            </section>
+            <section><h3>"Actions"</h3>{crate::edit::item_actions(&v)}</section>
+            {(!refs.is_empty() || !by.is_empty() || !listed.is_empty()).then(|| view! {
+                <section>
+                    <h3>"References"</h3>
+                    <ul class="links">
+                        {refs.iter().map(|r| {
+                            let n = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).unwrap_or("?").to_string();
+                            let t = r["item"]["title"].as_str().unwrap_or("").to_string();
+                            let n2 = n.clone();
+                            view! { <li class="link" on:click=move |_| if selecting() { s.focus(&n2) }><span class="ltype">"refers to"</span>{item_chip(n, t.clone())}<span class="ltitle" title=t.clone()>{t.clone()}</span></li> }
+                        }).collect_view()}
+                        {by.iter().map(|r| {
+                            let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
+                            let item = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).map(str::to_string);
+                            let t = r["item"]["title"].as_str().unwrap_or("").to_string();
+                            let n2 = item.clone();
+                            view! { <li class="link" class:inert=n2.is_none() on:click=move |_| if let Some(n) = &n2 && selecting() { s.focus(n) }><span class="ltype">"referred by"</span>{item.map(|n| item_chip(n, t))}<span class="ltitle muted" title=at.clone()>{at.clone()}</span></li> }
+                        }).collect_view()}
+                        {listed.iter().map(|r| {
+                            let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
+                            let q = r["q"].as_str().unwrap_or_default().to_string();
+                            let tip = format!("{at} {q}");
+                            view! { <li class="link inert"><span class="ltype">{if q.is_empty() { "listed in" } else { "queried in" }}</span><span class="ltitle muted" title=tip>{at}" "<code>{q}</code></span></li> }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            })}
+        </div>
+    }
+    .into_any()
+}

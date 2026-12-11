@@ -1,0 +1,219 @@
+use super::*;
+
+/// The brand's turn (`.yaw.busy`): one cycle of the mark and the name, the part of it
+/// that turns (the last letter ends at 66.265 %), and the delay before it shows, in ms
+/// (`--spin-name`, `tyr-yaw-3`, `--spin-delay` in tyr.css).
+pub(super) const NAME_CYCLE: f64 = 2075.0;
+pub(super) const NAME_TURNING: f64 = 1375.0;
+pub(super) const SPIN_DELAY: f64 = 200.0;
+
+/// How much longer the brand turns once the reads have ended, `ms` after it began: to the
+/// end of the turn in progress, so that it stops at rest and never jumps back mid-turn;
+/// nothing while it has not shown yet or rests. `SLACK` covers the frame or two the
+/// animation starts after the class: a turn just begun is still at rest, one about to
+/// end is let end.
+pub fn brand_finish_in(ms: f64) -> f64 {
+    const SLACK: f64 = 50.0;
+    if ms <= SPIN_DELAY {
+        return 0.0;
+    }
+    let at = (ms - SPIN_DELAY) % NAME_CYCLE;
+    if (SLACK..NAME_TURNING + SLACK).contains(&at) {
+        NAME_TURNING + SLACK - at
+    } else {
+        0.0
+    }
+}
+
+/// Whether the brand turns: while a request is on its way ([`api::in_flight`]), after the
+/// loading icon's delay (CSS), and on to the end of its turn ([`brand_finish_in`]).
+fn brand_turning() -> RwSignal<bool> {
+    let turning = RwSignal::new(false);
+    let since = StoredValue::new(0.0);
+    let stop = StoredValue::new(None::<TimeoutHandle>);
+    Effect::new(move |_| {
+        let reading = api::in_flight() > 0;
+        if let Some(h) = stop.get_value() {
+            h.clear();
+            stop.set_value(None);
+        }
+        if reading {
+            if !turning.get_untracked() {
+                since.set_value(js_sys::Date::now());
+                turning.set(true);
+            }
+        } else if turning.get_untracked() {
+            stop_at_rest(turning, since, stop);
+        }
+    });
+    turning
+}
+
+/// Stop the brand once its turn in progress has ended: now if it rests, else look again
+/// then (a busy main thread may fire the timer late, in the next turn).
+fn stop_at_rest(
+    turning: RwSignal<bool>,
+    since: StoredValue<f64>,
+    stop: StoredValue<Option<TimeoutHandle>>,
+) {
+    let Some(start) = since.try_get_value() else {
+        return;
+    };
+    let left = brand_finish_in(js_sys::Date::now() - start);
+    if left <= 0.0 {
+        turning.try_set(false);
+        return;
+    }
+    let h = set_timeout_with_handle(
+        move || {
+            stop.try_set_value(None);
+            stop_at_rest(turning, since, stop);
+        },
+        std::time::Duration::from_millis(left as u64),
+    );
+    stop.try_set_value(h.ok());
+}
+
+#[component]
+pub(super) fn TopBar() -> impl IntoView {
+    let s = store();
+    // Not the route: focusing an item does not draw the chip again.
+    let wait = Memo::new(move |_| s.check_wait());
+    let top: NodeRef<leptos::html::Header> = NodeRef::new();
+    crate::topbar::watched(top);
+    let turning = brand_turning();
+    let projects = move || {
+        s.hello
+            .with(|h| h.as_ref().map(|h| h.projects.clone()).unwrap_or_default())
+    };
+    let tabs = move || {
+        let served = s.served();
+        let cur = s.route.with(|r| r.persp);
+        Persp::ALL
+            .into_iter()
+            .enumerate()
+            .filter(|(_, p)| views::available(*p, served.as_ref()))
+            .map(|(n, p)| {
+                let count = move || match p {
+                    Persp::Check => {
+                        let c = s.counts.get();
+                        (c.errors + c.warnings > 0).then(|| c.errors + c.warnings)
+                    }
+                    Persp::Review => {
+                        let n = s.review_count.get();
+                        (n > 0).then_some(n)
+                    }
+                    _ => None,
+                };
+                view! {
+                    <button class="tab" class:active=cur == p aria-current=move || (cur == p).then_some("page") aria-label=p.name()
+                        on:click=move |_| s.persp(p) title=format!("{} ({})", p.name(), n + 1)>
+                        {icon(persp_icon(p))}
+                        <span class="tab-label">{p.name()}</span>
+                        {move || count().map(|c| view! { <span class="count">{c}</span> })}
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+    // The theme button shows the theme in use and says what a click turns it to.
+    let theme = move || match s.theme.get().as_str() {
+        "light" => (Icon::Sun, "Theme: light. Switch to dark"),
+        "dark" => (Icon::Moon, "Theme: dark. Switch to the system's"),
+        _ => (Icon::SunMoon, "Theme: as the system. Switch to light"),
+    };
+    view! {
+        <header class="top" node_ref=top>
+            <a class="brand yaw" class:busy=move || turning.get() href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
+                ev.prevent_default();
+                let project = s.route.with_untracked(|r| r.project.clone());
+                s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None });
+            }>{crate::icons::mark()}<span class="vh">"tyr"</span><span class="word" aria-hidden="true"><span>"t"</span><span>"y"</span><span>"r"</span></span></a>
+            <span class="select-wrap">
+            <select class="project" aria-label="Project" title=move || {
+                // Whose project the chosen one is, and what a change there does.
+                let all = projects();
+                let cur = s.route.with(|r| r.project.clone());
+                let home = all.iter().find(|p| p.home).map(|p| p.name.clone()).unwrap_or_default();
+                let server_readonly = all.iter().any(|p| p.home && p.readonly);
+                all.iter().find(|p| p.id == cur).map(|p| project_title(p, &home, server_readonly)).unwrap_or_default()
+            } on:change=move |ev| {
+                let id = event_target_value(&ev);
+                s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None });
+            }>
+                {move || {
+                    let cur = s.route.with(|r| r.project.clone());
+                    projects().into_iter().map(|p| {
+                        let label = format!(
+                            "{}{}{}{}",
+                            if p.home { "" } else { "↗ " },
+                            p.name,
+                            // Read-only by the opened project's model; with `--readonly`
+                            // every one is, which the tooltip says.
+                            if p.maintained_in.is_some() { " · read-only" } else { "" },
+                            if p.unavailable.is_some() { " · unavailable" } else { "" },
+                        );
+                        view! { <option value=p.id.clone() selected=p.id == cur>{label}</option> }
+                    }).collect_view()
+                }}
+            </select>
+            {icon(Icon::ChevronDown)}
+            </span>
+            <nav class="tabs" aria-label="Perspectives">{tabs}</nav>
+            <div class="spacer"></div>
+            <button class="search" on:click=move |_| s.palette.set(true) title="Go to an item, a document or a command (Ctrl+K or /)" aria-label="Go to">
+                {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
+            </button>
+            <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
+                title=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }
+                aria-label=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }>
+                {move || {
+                    match wait.get() {
+                        Wait::Reading => return view! { <span class="loading">{crate::icons::spinner()}<span class="chip-label">"Checking"</span></span> }.into_any(),
+                        Wait::Failed(_) => return view! { <span class="err">{icon(Icon::Error)}<span class="chip-label">"Not checked"</span></span> }.into_any(),
+                        Wait::Done => {}
+                    }
+                    let c = s.counts.get();
+                    if c.errors + c.warnings == 0 {
+                        view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span> }.into_any()
+                    } else {
+                        view! {
+                            {(c.errors > 0).then(|| view! { <span class="err">{icon(Icon::Error)}{c.errors}</span> })}
+                            {(c.warnings > 0).then(|| view! { <span class="warn">{icon(Icon::Warning)}{c.warnings}</span> })}
+                        }.into_any()
+                    }
+                }}
+            </button>
+            {move || {
+                // Shown while any request is kept: answered ones stay listed behind it.
+                let n = s.requests.with(|v| v.iter().filter(|r| r.answer.waiting()).count());
+                let any = s.requests.with(|v| !v.is_empty());
+                any.then(|| view! {
+                    <button class="chip-btn req-btn" on:click=move |_| { s.requests_open.update(|o| *o = !*o); s.touring.set(None); }
+                        title="Pointed out by agents: what they ask you to look at" aria-label=requests_label(n)
+                        aria-pressed=move || s.requests_open.get().to_string()>
+                        {icon(Icon::Flag)}{(n > 0).then_some(n)}
+                    </button>
+                })
+            }}
+            <button class="chip-btn feed-btn" class:offline=move || !s.live.get() on:click=move |_| s.feed.update(|f| *f = !*f)
+                aria-label=move || if s.live.get() { "Live. Activity" } else { "Offline. Activity" }
+                title=move || if s.live.get() {
+                    "Live: changes by agents, on disk and here show at once. Activity (A)"
+                } else {
+                    "Offline: trying to reconnect. Activity (A)"
+                }>
+                {move || if s.live.get() { icon(Icon::Live).into_any() } else { icon(Icon::Offline).into_any() }}
+                <span class="chip-label">{move || if s.live.get() { "Live" } else { "Offline" }}</span>
+                {move || {
+                    let n = s.activity.with(|f| f.fresh.len());
+                    (n > 0).then(|| view! { <span class="badge" title=counted(n, "item changed", "items changed") + " since you looked">{n}</span> })
+                }}
+            </button>
+            <button class="icon" title=move || theme().1 aria-label=move || theme().1 on:click=move |_| {
+                s.theme.update(|t| *t = match t.as_str() { "auto" => "light".into(), "light" => "dark".into(), _ => "auto".into() });
+            }>{move || icon(theme().0)}</button>
+            <button class="icon" title="Keys and help (?)" aria-label="Keys and help" on:click=move |_| s.help.update(|h| *h = !*h)>{icon(Icon::Help)}</button>
+        </header>
+    }
+}

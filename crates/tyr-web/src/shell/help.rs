@@ -1,0 +1,104 @@
+use super::*;
+
+/// The app's keys, as the help lists them.
+pub const KEYS: &[(&str, &str)] = &[
+    ("Ctrl+K, /", "go to an item, a document or a command"),
+    (
+        "Ctrl+F",
+        "find in the item or document shown: Enter next, Shift+Enter previous, Esc closes",
+    ),
+    (
+        "1 – 8",
+        "Browse, Document, Search, Check, Review, Impact, Log, Model",
+    ),
+    (
+        "↑ ↓, j k",
+        "the previous or next item in the tree; the list's row in Search, Log, Impact, Review",
+    ),
+    (
+        "f",
+        "filter the tree (text, or a query as in tyr list); in Search, the search box",
+    ),
+    (
+        "Search: ↑ ↓, Space or m, Ctrl+A or *, Esc, b",
+        "the next row alone (Shift: more rows), add or take away a row, every match, let every chosen row go, build a query",
+    ),
+    ("s", "a diff inline or side by side (Log, Impact, Review)"),
+    (
+        "v",
+        "a diff's text as rich text or as Markdown (Log, Impact, Review)",
+    ),
+    (
+        "t, i, o",
+        "open or close the tree, the item pane, the outline (Document)",
+    ),
+    (
+        "L",
+        "show the selected item again (Document): scrolled back into view, a third down, when you read elsewhere",
+    ),
+    ("y, Y", "copy the item's key, its id"),
+    (
+        "p",
+        "pin the focused item (in Document without one, the document), or unpin it: your pinned items, above the tree",
+    ),
+    ("'", "go to a pinned item"),
+    (
+        ".",
+        "trace from the focused item: Current, above the tree, shows its trace (it follows the focus, but not a row chosen in it)",
+    ),
+    (
+        "Tree: ↑ ↓ or j k, Home, End, PgUp PgDn, ← →, Enter, Space",
+        "on the tree: the next or previous row (an item focused), the first or last, a page on, fold or unfold (or the row below, the row above), choose the row, fold or unfold",
+    ),
+    (
+        "Current: ↑ ↓ or j k, Home, End, ← →, Enter, .",
+        "on the trace: the next or previous row, the first or last, fold or unfold (or the row above), focus its item, trace from it",
+    ),
+    (
+        "Pinned: ↑ ↓ or j k, Home, End, Enter, Delete or p, J K",
+        "on a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up",
+    ),
+    (
+        "A, a",
+        "activity: the last 100 changes by you, agents and on disk since the page opened, with how long ago (as in the terminal UI); those by an agent or on disk in bold until opened or marked seen; Clear empties it",
+    ),
+    (
+        "e",
+        "edit the focused item's text (in place in Browse, Document and Search, else in Browse); Ctrl+Enter saves",
+    ),
+    ("R", "mark the link reviewed (Review)"),
+    ("r", "read the project again"),
+    ("Alt+← →", "back and forward (the browser's)"),
+    ("Esc", "close"),
+    ("?", "this help"),
+];
+
+#[component]
+pub(super) fn Help() -> impl IntoView {
+    let s = store();
+    // The dialog takes the focus, so that the keys and screen readers are in it.
+    let help_box: NodeRef<leptos::html::Div> = NodeRef::new();
+    Effect::new(move |_| {
+        if let Some(d) = help_box.get() {
+            let _ = d.focus();
+        }
+    });
+    view! {
+        <Show when=move || s.help.get()>
+            <div class="overlay" on:click=move |_| s.help.set(false)>
+                <div class="dialog" role="dialog" aria-modal="true" aria-label="Keys" tabindex="-1" node_ref=help_box on:click=|ev| ev.stop_propagation()>
+                    <h2>"Keys"</h2>
+                    <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { <dt><kbd>{*k}</kbd></dt><dd>{*d}</dd> }).collect_view()}</dl>
+                    <h3>"Marks"</h3>
+                    <ul class="legend">
+                        <li><span class="mark err">{icon(Icon::Error)}</span>"an error"</li>
+                        <li><span class="mark warn">{icon(Icon::Warning)}</span>"a warning or a missing link"</li>
+                        <li><span class="mark fresh">{icon(Icon::Changed)}</span>"changed by an agent or on disk since you looked"</li>
+                        <li><span class="mark fresh">{icon(Icon::Changed)}</span><b>"Bold"</b>" in Activity: a change by an agent or on disk not opened yet"</li>
+                    </ul>
+                    <p class="muted">"Every view has its own address: copy it to share or bookmark it."</p>
+                </div>
+            </div>
+        </Show>
+    }
+}
