@@ -32,12 +32,30 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      # tyr's own requirements, as `cargo xtask verify` checks them, with the tyr the tests
+      # just built: a duplicate key after a merge, a test without its `verifies` link. No
+      # history is read (the model reviews no links), so the shallow checkout is enough.
+      - name: Own requirements (check --strict, coverage at 100 %)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          target/debug/tyr check --strict
+          target/debug/tyr coverage --summary --format json > "$RUNNER_TEMP/coverage.json"
+          if ! jq -e 'all(.rules[]; .covered == .total)' "$RUNNER_TEMP/coverage.json" > /dev/null; then
+            target/debug/tyr coverage
+            exit 1
+          fi
       - name: Build without optional frontends
+        if: matrix.os != 'ubuntu-latest'
         run: cargo build -p tyr --no-default-features --locked
+      - name: Test without optional frontends
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test -p tyr --no-default-features --locked
       - name: Feature matrix
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
+          cargo clippy -p tyr --all-targets --no-default-features --locked -- -D warnings
           for f in mcp mcp-http tui webui; do
             cargo clippy -p tyr --all-targets --no-default-features --features "$f" --locked -- -D warnings
           done
@@ -67,11 +85,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.93.1
         with:
           targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             .
             crates/tyr-web
+      # The app's fmt and clippy, native and wasm32, as `cargo xtask verify --web` runs them.
+      - name: The app's fmt and clippy
+        working-directory: crates/tyr-web
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --locked -- -D warnings
       - name: wasm-bindgen-cli of the locked version
         run: |
           v=$(grep -A1 'name = "wasm-bindgen"' crates/tyr-web/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')

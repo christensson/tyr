@@ -8,7 +8,8 @@
 //!   `tyr` only, all crates' with `--full`: `tyr-core` and `tyr-server` have no features);
 //! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build:
 //!   the quick build (the app's `quick` profile: release without LTO, seconds after a
-//!   change), with `--full` the release build.
+//!   change), with `--full` the release build and clippy on the Rust CI pins, native and
+//!   wasm32 (in `crates/tyr-web/target/pinned`), when rustup has it.
 //!
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
 //! the wasm's size, raw and gzipped (the budgets checked on the release build, with
@@ -133,8 +134,8 @@ pub fn usage() -> &'static str {
      clippy with CI's pinned Rust when installed, as CI runs it: without\n            \
      the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
      target/cross, when rustup has their targets); with --web the app's\n            \
-     release build and its size budgets, 4 MB and 1.6 MB gzipped (it\n            \
-     needs CI's wasm-opt), instead of the quick build\n  \
+     clippy on that Rust too, its release build and its size budgets, 4 MB\n            \
+     and 1.6 MB gzipped (it needs CI's wasm-opt), instead of the quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -447,12 +448,13 @@ impl Env {
     }
 
     /// The browser app's own checks and its wasm build (which `xtask web` then finds
-    /// done): the quick build, the release one with `full`.
-    fn web_lane(&self, full: bool) -> Vec<Step> {
+    /// done): the quick build, the release one with `full`; with `full` also its clippy
+    /// on CI's Rust `pinned`, native and wasm32, as CI's web job runs it.
+    fn web_lane(&self, full: bool, pinned: Option<&str>) -> Vec<Step> {
         let wasm = "wasm32-unknown-unknown";
         let mut build = vec!["build", "--locked", "--target", wasm];
         build.extend(web_profile(full).cargo_args());
-        vec![
+        let mut steps = vec![
             Env::step(
                 "web: fmt",
                 self.web_cargo(&["fmt", "--check", "--", "--color", "never"]),
@@ -483,7 +485,33 @@ impl Env {
                 },
                 self.web_cargo(&build),
             ),
-        ]
+        ];
+        if let Some(v) = pinned.filter(|_| full) {
+            let pinned_dir = self.root.join("crates/tyr-web/target/pinned");
+            let targets = [("web: clippy", None)].into_iter().chain(
+                installed_targets(v, &[("web: clippy wasm32", wasm)])
+                    .into_iter()
+                    .map(|(name, t)| (name, Some(t))),
+            );
+            for (name, target) in targets {
+                // Through rustup's `cargo` proxy: `+VERSION` picks the toolchain.
+                let mut c = Command::new("cargo");
+                c.current_dir(self.root.join("crates/tyr-web"))
+                    .arg(format!("+{v}"))
+                    .args(["clippy", "--locked"])
+                    .args(match target {
+                        Some(t) => vec!["--target", t],
+                        None => vec!["--all-targets"],
+                    })
+                    .arg("--target-dir")
+                    .arg(&pinned_dir)
+                    .args(["--", "-D", "warnings"])
+                    .env("CARGO_TERM_COLOR", "never")
+                    .env_remove("CARGO_TARGET_DIR");
+                steps.push(Env::step(&format!("{name} (Rust {v})"), c));
+            }
+        }
+        steps
     }
 
     /// `cargo xtask web`, the wasm's size, and tyr built with the app. The size budget
@@ -794,7 +822,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         ),
         limited(env.slim_lane(opts.full, cross_slim), shares[1]),
         if opts.web {
-            limited(env.web_lane(opts.full), shares[2])
+            limited(env.web_lane(opts.full, pinned.as_deref()), shares[2])
         } else {
             Vec::new()
         },

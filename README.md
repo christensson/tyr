@@ -1879,10 +1879,12 @@ parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` 
 `TYR_VERIFY_JOBS`) caps its parallel jobs, by default at 70 % of the cores. `--web` adds
 the browser app's checks and quick build; `--full` adds CI's feature matrix, tyr-core
 built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for Windows and
-macOS when those targets are installed (with `--web`, the app's release build and its size
-budgets). CI runs clippy, the tests and the build without frontends, with `--locked`, on
-Linux, macOS and Windows on Rust 1.93.1, and on Linux also fmt, the feature matrix, tyr-core
-for wasm32 and its dependency rule; a job builds the web app with `wasm-opt` and checks its size budgets, and a
-non-blocking job runs clippy and the tests on the latest stable Rust. tyr's own
-requirements are tyr items under `reqs/`, and every test is an item that verifies one:
-`tyr check` and `tyr coverage` must stay at 100 % coverage.
+macOS when those targets are installed (with `--web`, the app's clippy on that Rust, its
+release build and its size budgets). CI runs clippy, the tests and the build without
+frontends, with `--locked`, on Linux, macOS and Windows on Rust 1.93.1, and on Linux also
+fmt, `tyr check --strict` and `tyr coverage` on the repository, the tests without
+frontends, the feature matrix, tyr-core for wasm32 and its dependency rule; a job checks
+the web app's fmt and clippy, builds it with `wasm-opt` and checks its size budgets, and a
+non-blocking job runs clippy and the tests on the latest stable Rust. tyr's own requirements are tyr items under `reqs/`, and
+every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at 100 %
+coverage.
