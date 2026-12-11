@@ -33,15 +33,17 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
       # tyr's own requirements, as `cargo xtask verify` checks them, with the tyr the tests
-      # just built: a duplicate key after a merge, a test without its `verifies` link. No
-      # history is read (the model reviews no links), so the shallow checkout is enough.
+      # just built (keep this step before the test without frontends, which overwrites
+      # target/debug/tyr): a duplicate key after a merge, a test without its `verifies`
+      # link. No history is read (the model reviews no links), so the shallow checkout is
+      # enough; give checkout `fetch-depth: 0` when a link type gets `review: true`.
       - name: Own requirements (check --strict, coverage at 100 %)
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           target/debug/tyr check --strict
           target/debug/tyr coverage --summary --format json > "$RUNNER_TEMP/coverage.json"
-          if ! jq -e 'all(.rules[]; .covered == .total)' "$RUNNER_TEMP/coverage.json" > /dev/null; then
+          if ! jq -e '(.rules | length) > 0 and all(.rules[]; .covered == .total)' "$RUNNER_TEMP/coverage.json" > /dev/null; then
             target/debug/tyr coverage
             exit 1
           fi
