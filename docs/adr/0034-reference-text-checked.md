@@ -16,15 +16,15 @@ works, how flags nest (`[--mcp [--mcp-readonly|--mcp-files] [--port N]]`). They 
 produced from the source without losing that. Measured on 2026-12-11, the hand-made
 synopses were right: no synopsis named a flag its command lacks; the flags left out were
 `--expected` on nine commands (for agents, named once in "Editing behaviour"),
-`--readonly` and `--no-mouse` on six `--tui` rows, and `doc --line`. The key tables and
-the two helps named the same keys.
+`--readonly` and `--no-mouse` on six `--tui` rows, and `doc --line`. The web keys table
+and its help named the same keys; the terminal UI's table lacked `z t`, `z s` and `z v`.
 
 ## Decision
 
 - **A reference text that repeats a source in its own words is checked by a test against
   that source.** README's Commands rows name every flag of their command and no flag it
   lacks (`readme_names_every_flag`); each README keys table names the keys of its UI's
-  help, and the help no key the table lacks (`readme_tui_keys`, `readme_web_keys`).
+  help, and no key the help lacks (`readme_tui_keys`, `readme_web_keys`).
   Exceptions are listed in the test with their reason.
 - **A reference text that is the source in another form is generated and checked**, as a
   whole file or between markers, refreshed with `TYR_BLESS=1`: `docs/diagnostics.md`
@@ -50,6 +50,7 @@ the two helps named the same keys.
 - The checks see names, not meaning: a key whose README description is wrong still
   passes, and a flag named only in another command's example counts. Review keeps reading
   the words.
-- A key written without backticks in the TUI table is not seen by its check; both tables
-  write keys in backticks.
+- A key written without backticks in the terminal UI's table is not seen by its check;
+  that table writes every key in backticks. A key counts as named when it stands anywhere
+  in the table, also in another key's row.
 - AGENTS.md names the three tests.

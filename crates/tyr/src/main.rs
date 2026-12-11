@@ -2389,17 +2389,19 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn readme_names_every_flag() {
-        // (command or "*", flag, why README leaves it out)
+        // (commands, flag, why README's rows leave it out)
         const EXCEPTIONS: &[(&str, &str, &str)] = &[(
-            "*",
+            "set link unlink ref obsolete delete move model doc",
             "expected",
-            "the hash agents pass; README's Editing behaviour names it for every write",
+            "the hash agents pass; README's Editing behaviour names it for these writes",
         )];
         let readme =
             std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"))
                 .unwrap();
-        let start = readme.find("\n## Commands\n").expect("a Commands section");
-        let end = start + readme[start..].find("\n**Paths.**").expect("its end");
+        let start = readme.find("\n## Commands\n").expect("README: ## Commands");
+        let end = start
+            + (readme[start..].find("\n**Paths.**"))
+                .expect("README: the end of ## Commands (**Paths.**)");
         let section = &readme[start..end];
         // `--name` not followed by more of a name; `-x` before a space, `]`, `\|`, `` ` `` or `)`.
         let names_long = |text: &str, long: &str| {
@@ -2420,6 +2422,10 @@ mod tests {
             .get_arguments()
             .filter(|a| a.is_global_set())
             .filter_map(|a| a.get_long())
+            .collect();
+        let global_shorts: Vec<char> = (cmd.get_arguments())
+            .filter(|a| a.is_global_set())
+            .filter_map(|a| a.get_short())
             .collect();
         let mut misses = Vec::new();
         for sub in cmd.get_subcommands().filter(|s| !s.is_hide_set()) {
@@ -2448,7 +2454,7 @@ mod tests {
                 };
                 let excepted = EXCEPTIONS
                     .iter()
-                    .any(|(c, f, _)| (*c == "*" || *c == name) && *f == long);
+                    .any(|(c, f, _)| c.split(' ').any(|c| c == name) && *f == long);
                 if !excepted
                     && !names_long(row, long)
                     && !a.get_short().is_some_and(|s| names_short(row, s))
@@ -2471,6 +2477,26 @@ mod tests {
                 if !word.is_empty() && !known {
                     misses.push(format!(
                         "tyr {name}: README's synopsis names --{word}, which it does not have \
+                         (## Commands): take it out of the row's command cell, or name the \
+                         flag as `tyr {name} --help` does"
+                    ));
+                }
+            }
+            // And every `-x` of it, a short flag (`[-s WORDS]`, not `key-title` or `|-`).
+            for (i, _) in synopsis.match_indices('-') {
+                let mut after = synopsis[i + 1..].chars();
+                let (Some(x), next) = (after.next(), after.next()) else {
+                    continue;
+                };
+                let alone = !synopsis[..i]
+                    .ends_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+                    && x.is_ascii_alphabetic()
+                    && !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-');
+                let known =
+                    global_shorts.contains(&x) || args.iter().any(|a| a.get_short() == Some(x));
+                if alone && !known {
+                    misses.push(format!(
+                        "tyr {name}: README's synopsis names -{x}, which it does not have \
                          (## Commands): take it out of the row's command cell, or name the \
                          flag as `tyr {name} --help` does"
                     ));

@@ -4869,9 +4869,9 @@ fn renders() {
 }
 
 /// <tyr-item id="36ce50b1-dd39-4741-9316-bf2daaac7ea5" type="unittest">
-/// README's terminal UI keys table names every key of the help's key column, and every key
-/// in the table's first cells is in the help, apart from listed exceptions with their
-/// reason.
+/// README's terminal UI keys table names every key of the help's key column (`z o` one
+/// key), and every key in the table's first cells is in that column or, if longer than
+/// one character, in a description, apart from listed exceptions with their reason.
 /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -4916,25 +4916,52 @@ fn readme_tui_keys() {
             t.to_lowercase()
         }
     };
-    let is_key = |t: &str| t.chars().count() == 1 || t.contains('+') || NAMED.contains(&t);
-    let excepted = |k: &str| EXCEPTIONS.iter().any(|(e, _)| e.eq_ignore_ascii_case(k));
-    // The help's key column: a key line as `renders` reads it, its chars 2 to 14.
+    let is_key = |t: &str| {
+        t.chars().count() == 1 || t.contains('+') || t.starts_with("z ") || NAMED.contains(&t)
+    };
+    // Words as keys: `z` and the key after it are one key (`z o`), as the help writes them.
+    let keys = |words: &mut dyn Iterator<Item = &str>| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut words = words.peekable();
+        while let Some(w) = words.next() {
+            let w = token(w);
+            match words.next_if(|_| w == "z") {
+                Some(next) => out.push(format!("z {}", token(next))),
+                None => out.push(w),
+            }
+        }
+        out.into_iter().filter(|t| is_key(t)).collect()
+    };
+    let excepted = |k: &str| EXCEPTIONS.iter().any(|(e, _)| *e == k);
+    // The help's key column: a key line has its key from column 2 and its description at
+    // column 16, after two spaces, or after one when the keys fill the column
+    // (`ctrl+d ctrl+u`).
     let mut help_keys = std::collections::BTreeSet::new();
-    let mut help_words = std::collections::HashSet::new();
+    // Keys of more than one character the help names in its descriptions (`ctrl+o`).
+    let mut help_named = std::collections::HashSet::new();
     for (_, body) in ui::HELP {
         let body = ranges(body);
         for line in body.lines() {
             let chars: Vec<char> = line.chars().collect();
             if !line.starts_with("                ")
                 && chars.len() > 16
-                && chars[14..16] == [' ', ' ']
+                && chars[2] != ' '
+                && chars[16] != ' '
+                && chars[15] == ' '
             {
-                let column: String = chars[2..14].iter().collect();
-                help_keys.extend(column.split_whitespace().map(token).filter(|t| is_key(t)));
+                let column: String = chars[2..15].iter().collect();
+                let words: Vec<&str> = column.split_whitespace().collect();
+                // A full column is a key line only when each word is a key.
+                if chars[14] == ' ' || words.iter().all(|w| is_key(&token(w))) {
+                    help_keys.extend(keys(&mut words.into_iter()));
+                }
             }
             for w in line.split_whitespace() {
                 let trimmed = w.trim_matches([',', ';', ':', '(', ')']);
-                help_words.insert(token(if trimmed.is_empty() { w } else { trimmed }));
+                let t = token(if trimmed.is_empty() { w } else { trimmed });
+                if t.chars().count() > 1 && is_key(&t) {
+                    help_named.insert(t);
+                }
             }
         }
     }
@@ -4947,15 +4974,19 @@ fn readme_tui_keys() {
     let table = &readme[start + 1..];
     let table = ranges(&table[..table.find("\n\n").unwrap_or(table.len())]);
     let spans = |text: &str| -> Vec<String> {
-        text.split('`')
-            .skip(1)
-            .step_by(2)
-            .flat_map(|s| s.split_whitespace().map(token).collect::<Vec<_>>())
+        (text.split('`').skip(1).step_by(2))
+            .flat_map(|s| keys(&mut s.split_whitespace()))
             .collect()
     };
     let readme_tokens = spans(&table);
     // The rules still find the keys: a layout change would leave nothing to compare.
     assert!(help_keys.len() > 40, "{help_keys:?}");
+    for k in ["1", "7", "ctrl+d", "ctrl+u", "z o", "z W", "?"] {
+        assert!(
+            help_keys.contains(k),
+            "{k} not found in ui::HELP: {help_keys:?}"
+        );
+    }
     let mut misses = Vec::new();
     for k in &help_keys {
         if !readme_tokens.contains(k) && !excepted(k) {
@@ -4972,8 +5003,8 @@ fn readme_tui_keys() {
             .next()
             .unwrap_or_default()
             .trim();
-        for k in spans(first).into_iter().filter(|t| is_key(t)) {
-            if !help_words.contains(&k) && !excepted(&k) {
+        for k in spans(first) {
+            if !help_keys.contains(&k) && !help_named.contains(&k) && !excepted(&k) {
                 misses.push(format!(
                     "README's keys table has `{k}` in the row {first:?}, the help (ui::HELP) \
                      does not: add it to the help, or to EXCEPTIONS in readme_tui_keys with why"

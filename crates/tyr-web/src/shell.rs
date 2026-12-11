@@ -1539,4 +1539,92 @@ mod tests {
         );
         assert!(flat.contains(r#""show-selected" => {"#));
     }
+
+    /// <tyr-item id="b5c9ce4b-995d-4f21-a490-bb31944e4ed1" type="unittest">
+    /// README's web UI keys table names the keys of the help's `KEYS` and no other, and
+    /// README's Web UI section names every key of the editor's (`EDITOR_KEYS`), apart from
+    /// listed exceptions with their reason.
+    /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn readme_web_keys() {
+        // (key, why README or the help leaves it out)
+        const EXCEPTIONS: &[(&str, &str)] = &[];
+        // A cell or a key's tokens: `(or X)` read as X, split on `,`, ` or ` and spaces.
+        fn tokens(text: &str) -> Vec<String> {
+            let text = text.replace('`', "").replace("(or ", "").replace(')', "");
+            (text.split(',').flat_map(|p| p.split(" or ")))
+                .flat_map(|p| p.split_whitespace())
+                // `Ctrl+K` is `ctrl+k`, but `A` is not `a`.
+                .map(|t| {
+                    if t.chars().count() == 1 {
+                        t.to_string()
+                    } else {
+                        t.to_lowercase()
+                    }
+                })
+                .collect()
+        }
+        let excepted = |k: &str| EXCEPTIONS.iter().any(|(e, _)| e.eq_ignore_ascii_case(k));
+        let readme =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"))
+                .unwrap();
+        let start = readme
+            .find("\n| Key | Does |\n")
+            .expect("README: the web UI's keys table");
+        let table = &readme[start + 1..];
+        let table = &table[..table.find("\n\n").unwrap_or(table.len())];
+        let in_readme: std::collections::BTreeSet<String> = (table.lines().skip(2))
+            .flat_map(|row| tokens(row.trim_start_matches('|').split(" | ").next().unwrap()))
+            .collect();
+        let in_help: std::collections::BTreeSet<String> = (KEYS.iter())
+            .flat_map(|(k, _)| {
+                let k = ["Search:", "Tree:", "Current:", "Pinned:"]
+                    .iter()
+                    .find_map(|p| k.strip_prefix(p))
+                    .unwrap_or(k);
+                tokens(k)
+            })
+            .collect();
+        // The rules still find the keys: a change of form would leave nothing to compare.
+        assert!(in_help.len() > 30, "{in_help:?}");
+        let mut misses = Vec::new();
+        for k in in_help.difference(&in_readme).filter(|k| !excepted(k)) {
+            misses.push(format!(
+                "the help (shell/help.rs KEYS) has `{k}`, README's web keys table \
+                 (| Key | Does |) does not: add it to its row in README, or to EXCEPTIONS in \
+                 readme_web_keys with why"
+            ));
+        }
+        for k in in_readme.difference(&in_help).filter(|k| !excepted(k)) {
+            misses.push(format!(
+                "README's web keys table (| Key | Does |) has `{k}`, the help (shell/help.rs \
+                 KEYS) does not: add it to KEYS, or to EXCEPTIONS in readme_web_keys with why"
+            ));
+        }
+        // The editor's keys are told in README's prose, not in the table.
+        let web = &readme[readme.find("\n## Web UI\n").expect("README: ## Web UI")..];
+        let web = &web[..web[1..].find("\n## ").map_or(web.len(), |n| n + 1)];
+        let web = web.to_lowercase();
+        // A key of one character in backticks (`` `# ` ``), a longer one as a word.
+        let spans: std::collections::BTreeSet<&str> =
+            web.split('`').skip(1).step_by(2).map(str::trim).collect();
+        let words: std::collections::BTreeSet<&str> = (web.split_whitespace())
+            .map(|w| w.trim_matches(|c: char| "`.,;:()".contains(c)))
+            .filter(|w| w.chars().count() > 1)
+            .collect();
+        for (k, _) in crate::wysiwyg::EDITOR_KEYS {
+            for t in tokens(k).into_iter().filter(|t| !excepted(t)) {
+                let t = t.to_lowercase();
+                if !spans.contains(t.as_str()) && !words.contains(t.as_str()) {
+                    misses.push(format!(
+                        "the editor's keys (wysiwyg.rs EDITOR_KEYS) have `{t}`, README's \
+                         ## Web UI section does not: tell it there, or add it to EXCEPTIONS \
+                         in readme_web_keys with why"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
+    }
 }
