@@ -198,7 +198,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   refines SYS-1"). Another project's item is PROJECT:KEY; a broken link's target muted and
   italic, "missing". Downstream two levels are unfolded, deeper ones folded; a group past
   the levels read is read when unfolded ("Reading…" under it), a group of more than 20 shows
-  20 and "N more". Under 760 px no separator, the rows scroll after two to five (four
+  20 and "N more", upstream too, and a first level of more than 20 leaves the second
+  folded; an item with more than 20 items directly upstream shows those, nearest it, each
+  folded over its own upstream (`current::Build::up_near`). Under 760 px no separator, the rows scroll after two to five (four
   at most), giving way before the pins.
 - Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
   column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to

@@ -4,7 +4,8 @@
 //! (chains that start alike merged: an item reached on two chains from one root is shown
 //! under it once); then the item; then its downstream items, two levels unfolded, deeper
 //! groups folded and read when unfolded, a wide group cut to its first rows and a row
-//! "N more". Every row but a root and the item names the link between it and the row it
+//! "N more" (upstream too). An item with many items directly upstream shows those instead,
+//! nearest it and folded, and a wide first level downstream leaves the second folded. Every row but a root and the item names the link between it and the row it
 //! hangs under. The UIs read the trace, keep what the user folded ([`Folds`]) and draw
 //! [`Built::rows`]; what the rows are is decided here.
 
@@ -17,7 +18,9 @@ use super::list::{TraceNode, TraceResult};
 /// them. Upstream is read whole (chains are short).
 pub const DOWN_DEPTH: usize = 2;
 
-/// The rows of a downstream group shown before a row "N more".
+/// The rows of a group shown before a row "N more", upstream and downstream; an item with
+/// more items than this directly upstream shows them folded, nearest it, and a first level
+/// downstream of more rows than this leaves the second folded.
 pub const WIDE: usize = 20;
 
 /// A linked item of the trace, its children `None` where the read stopped (below the depth
@@ -322,9 +325,39 @@ impl Build<'_> {
         out
     }
 
+    /// The first [`WIDE`] of `nodes`, unless group `group` is shown whole.
+    fn cut<'n, T>(&self, nodes: &'n [T], group: &str) -> &'n [T] {
+        if nodes.len() > WIDE && !self.folds.whole.contains(group) {
+            &nodes[..WIDE]
+        } else {
+            nodes
+        }
+    }
+
+    /// A row "N more" for the `n` rows of `group` left out, if any.
+    fn more(out: &mut Built, group: &str, depth: usize, part: Part, n: usize) {
+        if n > 0 {
+            out.rows.push(CurRow {
+                place: format!("{group}/more"),
+                depth,
+                part,
+                kind: Kind::More {
+                    group: group.to_string(),
+                    n,
+                },
+            });
+        }
+    }
+
     /// Upstream: each chain from the traced item to a root turned round, the roots at the
-    /// top, chains that start alike merged as the tree shows them.
+    /// top, chains that start alike merged as the tree shows them, a level of more than
+    /// [`WIDE`] rows cut. An item with more than [`WIDE`] items directly upstream shows
+    /// those instead, nearest it, each folded ([`Build::up_near`]).
     fn up(&self, out: &mut Built, root_name: &str) {
+        if self.read.up.len() > WIDE {
+            self.up_near(out, &self.read.up, "u", 0, root_name);
+            return;
+        }
         // The chains, from a root down to an item the traced one links to.
         let mut chains: Vec<Vec<&Node>> = Vec::new();
         fn walk<'n>(n: &'n Node, path: &mut Vec<&'n Node>, chains: &mut Vec<Vec<&'n Node>>) {
@@ -394,23 +427,53 @@ impl Build<'_> {
                 kind: Kind::Item(Box::new(b.entry(t.node, link, open, about))),
             });
             if open == Some(true) {
-                for k in &t.kids {
+                let kids = b.cut(&t.kids, &place);
+                for k in kids {
                     emit(b, k, depth + 1, &place, root, out);
                 }
+                Build::more(out, &place, depth + 1, Part::Up, t.kids.len() - kids.len());
             }
         }
-        for t in &top {
+        let shown = self.cut(&top, "u");
+        for t in shown {
             emit(self, t, 0, "u", root_name, out);
         }
+        Build::more(out, "u", 0, Part::Up, top.len() - shown.len());
+    }
+
+    /// Upstream of an item with many items directly upstream: those items, as `trace --up`
+    /// lists them (nearest the item at the top level), each folded, its own upstream items
+    /// under it once unfolded; a group of more than [`WIDE`] rows cut.
+    fn up_near(&self, out: &mut Built, nodes: &[Node], group: &str, depth: usize, near: &str) {
+        let shown = self.cut(nodes, group);
+        for n in shown {
+            let place = format!("{group}/{}", self.step(n));
+            let name = self.name(n);
+            let kids = n.children.as_deref().filter(|k| !k.is_empty());
+            let open = kids.map(|_| self.folds.is_open(&place, depth > 0));
+            out.rows.push(CurRow {
+                place: place.clone(),
+                depth,
+                part: Part::Up,
+                kind: Kind::Item(Box::new(self.entry(
+                    n,
+                    Some(n.link.clone()),
+                    open,
+                    vec![self.about(near, n, &name)],
+                ))),
+            });
+            if let (Some(k), Some(true)) = (kids, open) {
+                self.up_near(out, k, &place, depth + 1, &name);
+            }
+        }
+        Build::more(out, group, depth, Part::Up, nodes.len() - shown.len());
     }
 
     /// Downstream: the group `nodes` at `place`, each node a row at `depth`.
     fn down(&self, out: &mut Built, nodes: &[Node], group: &str, depth: usize, above: &str) {
-        let shown = if nodes.len() > WIDE && !self.folds.whole.contains(group) {
-            &nodes[..WIDE]
-        } else {
-            nodes
-        };
+        let shown = self.cut(nodes, group);
+        // The second level is unfolded under a first level of at most WIDE rows.
+        let open_first = depth == 1 && nodes.len() <= WIDE;
         for n in shown {
             let place = format!("{group}/{}", self.step(n));
             let name = self.name(n);
@@ -423,7 +486,7 @@ impl Build<'_> {
                     .as_ref()
                     .is_some_and(|it| (self.may_have)(it, &self.project_of(n))),
             };
-            let open = has.then(|| self.folds.is_open(&place, depth == 1));
+            let open = has.then(|| self.folds.is_open(&place, open_first));
             let about = vec![self.about(above, n, &name)];
             out.rows.push(CurRow {
                 place: place.clone(),
@@ -453,17 +516,7 @@ impl Build<'_> {
                 }
             }
         }
-        if shown.len() < nodes.len() {
-            out.rows.push(CurRow {
-                place: format!("{group}/more"),
-                depth,
-                part: Part::Down,
-                kind: Kind::More {
-                    group: group.to_string(),
-                    n: nodes.len() - shown.len(),
-                },
-            });
-        }
+        Build::more(out, group, depth, Part::Down, nodes.len() - shown.len());
     }
 }
 
@@ -736,6 +789,126 @@ mod tests {
                 "↓    > checks CHK-1"
             ]
         );
+    }
+
+    /// `n` items `PREFIX-k` linked by `link`, each with `kids(k)` below it.
+    fn many(
+        n: usize,
+        prefix: &str,
+        link: &str,
+        kids: impl Fn(usize) -> Vec<TraceNode>,
+    ) -> Vec<TraceNode> {
+        (0..n)
+            .map(|k| {
+                let id = format!("{prefix}{k:08}");
+                node(
+                    link,
+                    item(&id, &format!("{prefix}-{k}"), None),
+                    true,
+                    kids(k),
+                )
+            })
+            .collect()
+    }
+
+    /// <tyr-item id="d80de3d6-dfaf-44a0-a2fd-d700c628ca34" type="unittest">
+    /// An item with more than 20 items directly upstream shows those, nearest it and each
+    /// folded, the first 20 and "N more", instead of every chain to the roots (300 parents:
+    /// 21 rows above the item, not thousands); unfolded, a parent shows its own upstream
+    /// under it. A level of more than 20 rows upstream is cut to its first 20 and "N more".
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wide_upstream_is_cut() {
+        let goal = || {
+            vec![node(
+                "refines",
+                item("90000001", "GOAL-1", None),
+                true,
+                vec![],
+            )]
+        };
+        let up = many(300, "SW", "verifies", |_| {
+            vec![node(
+                "refines",
+                item("a0000001", "SYS-1", None),
+                true,
+                goal(),
+            )]
+        });
+        let at = |up: Vec<TraceNode>| TraceResult {
+            item: item("fffffff1", "TEST-1", None),
+            upstream: Some(up),
+            downstream: None,
+        };
+        let empty = TraceResult {
+            item: item("fffffff1", "TEST-1", None),
+            upstream: None,
+            downstream: Some(Vec::new()),
+        };
+        let r = Read::new("here".into(), at(up), empty.clone());
+        let mut folds = Folds::default();
+        let b = build(&r, &folds, &HashMap::new());
+        let n = names(&b);
+        assert_eq!(b.rows.len(), 22);
+        assert_eq!(n[..2], ["↑> verifies SW-0", "↑> verifies SW-1"]);
+        assert_eq!(n[20..], ["↑280 more", "●TEST-1"]);
+        assert_eq!(b.rows[0].entry().unwrap().about, ["TEST-1 verifies SW-0"]);
+        // Unfolded: SW-0's chain under it.
+        folds.toggle(&b.rows[0].place.clone(), false);
+        let b = build(&r, &folds, &HashMap::new());
+        assert_eq!(
+            names(&b)[..4],
+            [
+                "↑v verifies SW-0",
+                "↑  v refines SYS-1",
+                "↑    refines GOAL-1",
+                "↑> verifies SW-1"
+            ]
+        );
+        assert_eq!(parent(&b.rows, 2), Some(1));
+        // "N more" shows them all.
+        folds.whole.insert("u".into());
+        assert_eq!(build(&r, &folds, &HashMap::new()).rows.len(), 300 + 2 + 1);
+        // 10 parents with 3 roots each: the roots' level is cut.
+        let up = many(10, "SYS", "refines", |k| {
+            many(3, &format!("STK{k}"), "refines", |_| vec![])
+        });
+        let r = Read::new("here".into(), at(up), empty);
+        let n = names(&build(&r, &Folds::default(), &HashMap::new()));
+        assert_eq!(n.iter().filter(|r| !r.starts_with("↑ ")).count(), 22);
+        assert!(n.contains(&"↑10 more".to_string()));
+    }
+
+    /// <tyr-item id="fb5aa4b4-e3ac-413c-84ea-bba05d86bb84" type="unittest">
+    /// A first level downstream of more than 20 rows shows them folded (GOAL-1 with 300
+    /// items below it: 20 rows and "280 more", not each with its own below); a narrower one
+    /// unfolds the second level.
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wide_first_level_keeps_second_folded() {
+        let below = |n: usize| {
+            many(n, "STK", "refines", |k| {
+                many(2, &format!("SYS{k}"), "refines", |_| vec![])
+            })
+        };
+        let at = |down: Vec<TraceNode>| {
+            let r = TraceResult {
+                item: item("90000001", "GOAL-1", None),
+                upstream: Some(Vec::new()),
+                downstream: Some(down),
+            };
+            Read::new("here".into(), r.clone(), r)
+        };
+        let b = build(&at(below(300)), &Folds::default(), &HashMap::new());
+        let n = names(&b);
+        assert_eq!(b.rows.len(), 22);
+        assert_eq!(n[1], "↓  > refines STK-0");
+        assert_eq!(n[21], "↓  280 more");
+        let b = build(&at(below(20)), &Folds::default(), &HashMap::new());
+        assert_eq!(b.rows.len(), 1 + 20 * 3);
+        assert_eq!(names(&b)[1], "↓  v refines STK-0");
     }
 
     /// <tyr-item id="f1ffd98e-d8ab-4d49-9df2-439d27b6b30f" type="unittest">

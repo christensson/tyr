@@ -1620,7 +1620,9 @@ replaces it).
 `tyr trace` gives it: its upstream items with the roots at the top and each chain down to
 the item, as the tree shows them, then the item, then what is below it, two levels
 unfolded (deeper groups are read when you unfold them; a group of more than 20 shows its
-first 20 and **N more**). Each row names the link to the row it hangs under, and its
+first 20 and **N more**, upstream too, and a first level of more than 20 leaves the second
+folded). An item with more than 20 items directly upstream shows those instead, nearest it,
+each folded over its own upstream. Each row names the link to the row it hangs under, and its
 tooltip says the link in words ("SW-1 refines SYS-1"); another project's item is
 PROJECT:KEY and opens in that project. Current follows the focus wherever it moves, except
 to a row chosen in Current itself: the rows stay where they are, so you can walk the trace,
