@@ -1,5 +1,6 @@
 //! The navigator's tree, by trace or by files: which rows it shows. Groups (an item with
-//! items below it, a file) start folded, as in the TUI; the focused item's path is
+//! items below it, a file) start folded, as in the TUI, and are folded by place (an item
+//! under two parents is a group in each place); the focused item's path is
 //! unfolded wherever it is, until the focus moves on (what the user unfolded stays); a
 //! filter unfolds what matches unless the user folded it since.
 //! "Fold all" folds everything but the path to the focused item, and on that path shows
@@ -20,6 +21,10 @@ const MAX_DEPTH: usize = 12;
 #[derive(Debug, Clone, PartialEq)]
 pub struct NavRow {
     pub id: String,
+    /// Where the row is: by trace the ids from its root down to it (`a/b/c`), by files its
+    /// file (`file`, an item `file/id`). An item under several parents is a row in each
+    /// place, folded and unfolded in each on its own; a group's place is its row's.
+    pub place: String,
     pub depth: usize,
     pub kind: NavKind,
     /// Shown for what is below it, not matching the filter itself.
@@ -38,23 +43,46 @@ pub enum NavKind {
         /// It holds no item shown: nothing to fold.
         empty: bool,
     },
-    /// The rows of `group` left out after "Fold all".
+    /// The rows of the group at place `group` left out after "Fold all".
     More {
         group: String,
         n: usize,
     },
 }
 
-/// What the user and the focus unfolded in one layout of the tree.
+/// The place of a row under the group at `group` (its parent's place): by trace the ids
+/// from the root, by files the file and the item.
+pub fn place_in(group: &str, id: &str) -> String {
+    if group == TOP {
+        id.to_string()
+    } else {
+        format!("{group}/{id}")
+    }
+}
+
+/// How a group is folded when the user has not said: as the tree starts (folded, a filter
+/// unfolding what matches), after "Unfold all" (unfolded), or after "Fold all" under a
+/// filter (folded).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Start,
+    AllOpen,
+    AllFolded,
+}
+
+/// What the user and the focus unfolded in one layout of the tree, by place (as in the
+/// TUI): an item shown under several parents is folded and unfolded in each place alone.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Folds {
-    /// Unfolded by the user or "Unfold all" (without a filter, a group is folded unless
-    /// here or in `shown`).
+    /// The groups unfolded when nothing else is said.
+    pub mode: Mode,
+    /// Unfolded by the user.
     pub open: HashSet<String>,
     /// Unfolded for the focused item alone: its path, replaced at every focus move, so
     /// that what only the focus unfolded folds again.
     pub shown: HashSet<String>,
-    /// Folded by the user (with a filter, a group is unfolded unless here).
+    /// Folded by the user.
     pub folded: HashSet<String>,
     /// Groups showing only one of their rows (by id or file) after "Fold all".
     pub trimmed: HashMap<String, String>,
@@ -63,10 +91,11 @@ pub struct Folds {
 impl Folds {
     pub fn is_open(&self, group: &str, filtering: bool) -> bool {
         self.shown.contains(group)
-            || if filtering {
-                !self.folded.contains(group)
-            } else {
-                self.open.contains(group)
+            || match self.mode {
+                Mode::AllOpen => !self.folded.contains(group),
+                Mode::AllFolded => self.open.contains(group),
+                Mode::Start if filtering => !self.folded.contains(group),
+                Mode::Start => self.open.contains(group),
             }
     }
 
@@ -77,18 +106,11 @@ impl Folds {
             self.open.remove(group);
             self.shown.remove(group);
             self.folded.insert(group.to_string());
-        } else {
-            self.unfold(group);
-        }
-        self.trimmed.remove(group);
-    }
-
-    /// Unfold `group` (the top level is always unfolded).
-    pub fn unfold(&mut self, group: &str) {
-        if group != TOP {
+        } else if group != TOP {
             self.open.insert(group.to_string());
             self.folded.remove(group);
         }
+        self.trimmed.remove(group);
     }
 
     /// Unfold `group` for the focus alone, until the focus moves (an open document's file).
@@ -117,30 +139,25 @@ impl Folds {
         changed
     }
 
-    /// Every group of `groups` unfolded, all their rows shown.
-    pub fn unfold_all(&mut self, groups: Vec<String>) {
-        self.open = groups.into_iter().collect();
+    /// Every group unfolded, all their rows shown: a mode, not a list of every place.
+    pub fn unfold_all(&mut self) {
+        self.mode = Mode::AllOpen;
+        self.open.clear();
         self.folded.clear();
         self.trimmed.clear();
     }
 
     /// Every group folded but those on `path`, which show only the row leading to the
-    /// focused item; by `files` every file stays listed, folded. Under a filter the groups
-    /// are folded by the user (`folded`), which a filter started later forgets
-    /// ([`Folds::filter_started`]).
-    pub fn fold_all(
-        &mut self,
-        groups: Vec<String>,
-        path: &[(String, String)],
-        filtering: bool,
-        files: bool,
-    ) {
-        self.open.clear();
-        self.folded = if filtering {
-            groups.into_iter().collect()
+    /// focused item; by `files` every file stays listed, folded. Under a filter every group
+    /// is folded until a filter is started anew ([`Folds::filter_started`]).
+    pub fn fold_all(&mut self, path: &[(String, String)], filtering: bool, files: bool) {
+        self.mode = if filtering {
+            Mode::AllFolded
         } else {
-            HashSet::new()
+            Mode::Start
         };
+        self.open.clear();
+        self.folded.clear();
         self.trimmed.clear();
         self.shown.clear();
         for (group, row) in path {
@@ -152,8 +169,11 @@ impl Folds {
     }
 
     /// A filter was typed into an empty filter box: it unfolds what matches, also in
-    /// groups the user folded or "Fold all" trimmed before.
+    /// groups the user folded or "Fold all" folded or trimmed before.
     pub fn filter_started(&mut self) {
+        if self.mode == Mode::AllFolded {
+            self.mode = Mode::Start;
+        }
         self.folded.clear();
         self.trimmed.clear();
     }
@@ -186,18 +206,6 @@ impl Quick {
 pub fn quick_set(idx: &Index, names: impl IntoIterator<Item = String>) -> HashSet<String> {
     (names.into_iter())
         .filter_map(|n| idx.find(&n).map(|r| r.id.clone()))
-        .collect()
-}
-
-/// The groups of a layout: the files, or the items with items below them.
-pub fn groups(idx: &Index, files: bool) -> Vec<String> {
-    if files {
-        return idx.files();
-    }
-    let ch = idx.children();
-    (idx.rows.iter().zip(ch))
-        .filter(|(_, c)| !c.is_empty())
-        .map(|(r, _)| r.id.clone())
         .collect()
 }
 
@@ -246,11 +254,22 @@ pub fn path_to(idx: &Index, files: bool, id: &str) -> Vec<(String, String)> {
     for r in roots(idx) {
         if find(r, target, ch, &mut stack) {
             let ids: Vec<String> = stack.iter().map(|&i| idx.rows[i].id.clone()).collect();
-            let groups = std::iter::once(TOP.to_string()).chain(ids.iter().cloned());
-            return groups.zip(ids.iter().cloned()).collect();
+            return path_of_chain(&ids);
         }
     }
     Vec::new()
+}
+
+/// The groups of a chain of rows from the top down, each with its row on the way:
+/// `(place of the group, row)`, the first group the top level.
+fn path_of_chain(chain: &[String]) -> Vec<(String, String)> {
+    let mut group = TOP.to_string();
+    let mut out = Vec::with_capacity(chain.len());
+    for id in chain {
+        let next = place_in(&group, id);
+        out.push((std::mem::replace(&mut group, next), id.clone()));
+    }
+    out
 }
 
 /// The place of row `at` of `rows`: each group from the top down with its row on the way,
@@ -272,20 +291,21 @@ pub fn path_of_row(rows: &[NavRow], at: usize) -> Vec<(String, String)> {
         }
     }
     chain.reverse();
-    let groups = std::iter::once(TOP.to_string()).chain(chain.iter().cloned());
-    groups.zip(chain.iter().cloned()).collect()
+    path_of_chain(&chain)
 }
 
 /// The row of item `id` the tree keeps: the one at place `kept` (from [`path_of_row`],
 /// the row clicked or stepped to) when it is still shown, else the item's first row.
 pub fn place_of(rows: &[NavRow], kept: Option<&[(String, String)]>, id: &str) -> Option<usize> {
-    let kept = kept.filter(|k| k.last().is_some_and(|(_, x)| x == id));
+    let want = (kept.and_then(<[_]>::last))
+        .filter(|(_, x)| x == id)
+        .map(|(g, x)| place_in(g, x));
     let mut first = None;
     for (i, r) in rows.iter().enumerate() {
         if r.id != id || !matches!(r.kind, NavKind::Item { .. }) {
             continue;
         }
-        if kept.is_some_and(|k| k.len() == r.depth + 1 && path_of_row(rows, i) == k) {
+        if want.as_deref() == Some(r.place.as_str()) {
             return Some(i);
         }
         first = first.or(Some(i));
@@ -295,8 +315,10 @@ pub fn place_of(rows: &[NavRow], kept: Option<&[(String, String)]>, id: &str) ->
 
 /// Whether place `kept` is shown among `rows`.
 pub fn keeps(rows: &[NavRow], kept: &[(String, String)]) -> bool {
-    kept.last().is_some_and(|(_, id)| {
-        place_of(rows, Some(kept), id).is_some_and(|i| path_of_row(rows, i) == kept)
+    kept.last().is_some_and(|(g, id)| {
+        let want = place_in(g, id);
+        rows.iter()
+            .any(|r| r.place == want && matches!(r.kind, NavKind::Item { .. }))
     })
 }
 
@@ -342,6 +364,7 @@ fn more(out: &mut Vec<NavRow>, group: &str, depth: usize, n: usize) {
     if n > 0 {
         out.push(NavRow {
             id: format!("more:{group}"),
+            place: format!("more:{group}"),
             depth,
             kind: NavKind::More {
                 group: group.to_string(),
@@ -386,6 +409,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
             let open = folds.is_open(file, shown.filtering);
             out.push(NavRow {
                 id: file.to_string(),
+                place: file.to_string(),
                 depth: 0,
                 kind: NavKind::File {
                     file: file.to_string(),
@@ -399,6 +423,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
                 for i in items {
                     out.push(NavRow {
                         id: idx.rows[i].id.clone(),
+                        place: place_in(file, &idx.rows[i].id),
                         depth: 1,
                         kind: NavKind::Item {
                             has_children: false,
@@ -453,14 +478,23 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
         folds: &'a Folds,
         filtering: bool,
     }
-    fn emit(w: &Walk, i: usize, depth: usize, path: &mut Vec<usize>, out: &mut Vec<NavRow>) {
+    fn emit(
+        w: &Walk,
+        i: usize,
+        depth: usize,
+        above: &str,
+        path: &mut Vec<usize>,
+        out: &mut Vec<NavRow>,
+    ) {
         let r = &w.idx.rows[i];
         let kids: Vec<usize> = (w.ch[i].iter().copied())
             .filter(|c| w.keep[*c] == Some(true) && *c != i && !path.contains(c))
             .collect();
-        let open = w.folds.is_open(&r.id, w.filtering) && depth < MAX_DEPTH;
+        let place = place_in(above, &r.id);
+        let open = w.folds.is_open(&place, w.filtering) && depth < MAX_DEPTH;
         out.push(NavRow {
             id: r.id.clone(),
+            place: place.clone(),
             depth,
             kind: NavKind::Item {
                 has_children: !kids.is_empty(),
@@ -469,13 +503,13 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
             dim: !(w.m)(r),
         });
         if open {
-            let (kids, n) = trimmed(w.folds, &r.id, kids, |&c| w.idx.rows[c].id.clone());
+            let (kids, n) = trimmed(w.folds, &place, kids, |&c| w.idx.rows[c].id.clone());
             path.push(i);
             for c in kids {
-                emit(w, c, depth + 1, path, out);
+                emit(w, c, depth + 1, &place, path, out);
             }
             path.pop();
-            more(out, &r.id, depth + 1, n);
+            more(out, &place, depth + 1, n);
         }
     }
     let w = Walk {
@@ -493,7 +527,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
     let (roots, hidden) = trimmed(folds, TOP, roots, |&r| idx.rows[r].id.clone());
     let mut path = Vec::new();
     for r in roots {
-        emit(&w, r, 0, &mut path, &mut out);
+        emit(&w, r, 0, TOP, &mut path, &mut out);
     }
     more(&mut out, TOP, 0, hidden);
     out
@@ -601,7 +635,7 @@ mod tests {
         let path = path_to(&idx, false, "SW-2");
         assert_eq!(
             path,
-            [("", "STK-1"), ("STK-1", "SYS-1"), ("SYS-1", "SW-2")]
+            [("", "STK-1"), ("STK-1", "SYS-1"), ("STK-1/SYS-1", "SW-2")]
                 .map(|(a, b)| (a.to_string(), b.to_string()))
         );
         f.reveal(&path);
@@ -623,10 +657,10 @@ mod tests {
             rows(&idx, false, Some("SW-1"), &h),
             ["STK-1", "  SYS-1", "    SW-1"]
         );
-        h.toggle("SYS-1", true);
+        h.toggle("STK-1/SYS-1", true);
         assert_eq!(rows(&idx, false, Some("SW-1"), &h), ["STK-1", "  SYS-1"]);
         // Fold all around SW-2: the path only, with what else is there.
-        f.fold_all(groups(&idx, false), &path, false, false);
+        f.fold_all(&path, false, false);
         assert_eq!(
             rows(&idx, false, None, &f),
             [
@@ -638,12 +672,7 @@ mod tests {
                 "1 more"
             ]
         );
-        g.fold_all(
-            groups(&idx, true),
-            &path_to(&idx, true, "SW-2"),
-            false,
-            true,
-        );
+        g.fold_all(&path_to(&idx, true, "SW-2"), false, true);
         assert_eq!(
             rows(&idx, true, None, &g),
             ["a.md", "b.md", "  SW-2", "  1 more"]
@@ -665,13 +694,13 @@ mod tests {
             ]
         );
         // Without a focus everything folds; unfold all shows everything.
-        f.fold_all(groups(&idx, false), &path, false, false);
+        f.fold_all(&path, false, false);
         f.filter_started();
         assert_eq!(
             rows(&idx, false, Some("SW-1"), &f),
             ["STK-1", "  SYS-1", "    SW-1"]
         );
-        f.fold_all(groups(&idx, false), &[], false, false);
+        f.fold_all(&[], false, false);
         assert_eq!(rows(&idx, false, None, &f), ["STK-1", "STK-2"]);
         // A filter typed after that unfolds what matches; one folded under the filter stays
         // folded until a filter starts anew.
@@ -679,14 +708,14 @@ mod tests {
             rows(&idx, false, Some("SW-1"), &f),
             ["STK-1", "  SYS-1", "    SW-1"]
         );
-        f.fold_all(groups(&idx, false), &[], true, false);
+        f.fold_all(&[], true, false);
         assert_eq!(rows(&idx, false, Some("SW-1"), &f), ["STK-1"]);
         f.filter_started();
         assert_eq!(
             rows(&idx, false, Some("SW-1"), &f),
             ["STK-1", "  SYS-1", "    SW-1"]
         );
-        f.unfold_all(groups(&idx, false));
+        f.unfold_all();
         assert_eq!(
             rows(&idx, false, None, &f),
             [
@@ -725,7 +754,7 @@ mod tests {
         );
         // Folded by the user while only the focus had it unfolded: stays folded.
         f.reveal(&path_to(&idx, false, "SW-1"));
-        f.toggle("SYS-1", false);
+        f.toggle("STK-1/SYS-1", false);
         assert_eq!(
             rows(&idx, false, None, &f),
             ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
@@ -764,7 +793,7 @@ mod tests {
         // SW-1 has the same groups above it.
         assert!(!f.reveal(&path_to(&idx, false, "SW-1")));
         assert!(f.reveal(&path_to(&idx, false, "STK-2")));
-        f.fold_all(groups(&idx, false), &sw2, false, false);
+        f.fold_all(&sw2, false, false);
         assert!(!f.reveal(&sw2));
         // SW-1 was trimmed away under SYS-1: its group shows whole again.
         assert!(f.reveal(&path_to(&idx, false, "SW-1")));
@@ -835,7 +864,7 @@ mod tests {
             visible: &all,
         };
         let mut f = Folds::default();
-        f.unfold_all(groups(&idx, false));
+        f.unfold_all();
         let rows = nav_rows(&idx, &shown, &f);
         assert_eq!(
             names(&rows),
@@ -850,7 +879,7 @@ mod tests {
             [
                 pair("", "STK-1"),
                 pair("STK-1", "SYS-2"),
-                pair("SYS-2", "SW-2")
+                pair("STK-1/SYS-2", "SW-2")
             ]
         );
         assert_eq!(path_of_row(&rows, 3), path_to(&idx, false, "SW-2"));
@@ -865,15 +894,118 @@ mod tests {
         assert_eq!(step_rows(&rows, Some(6), true), Some(6));
         assert_eq!(step_rows(&rows, None, true), Some(0));
         // Folded away: the first place.
-        f.toggle("SYS-2", false);
+        f.toggle("STK-1/SYS-2", false);
         let rows = nav_rows(&idx, &shown, &f);
         assert!(!keeps(&rows, &second));
         assert_eq!(place_of(&rows, Some(&second), "SW-2"), Some(3));
     }
 
+    /// STK-1 ← SYS-1, SYS-2; SW-2 under both SYS-1 and SYS-2, TEST-1 under SW-2.
+    fn two_places() -> Index {
+        let row = |id: &str, line: usize, up: &[&str]| {
+            let links: Vec<(&str, &str)> = up.iter().map(|t| ("refines", *t)).collect();
+            Row::test(id, id, "a.md", line, &links)
+        };
+        Index::new(
+            vec![
+                row("STK-1", 1, &[]),
+                row("SYS-1", 2, &["STK-1"]),
+                row("SYS-2", 3, &["STK-1"]),
+                row("SW-2", 4, &["SYS-1", "SYS-2"]),
+                row("TEST-1", 5, &["SW-2"]),
+            ],
+            Default::default(),
+            1,
+        )
+    }
+
+    /// <tyr-item id="e2a9762a-4daf-40fd-ab58-2142127a5b9a" type="unittest">
+    /// An item under several parents is folded and unfolded in each place alone, as in the
+    /// TUI: SW-2 unfolded under SYS-2 leaves its row under SYS-1 folded, so nothing above
+    /// the row clicked moves; the focus revealed at one place unfolds that place only.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn folds_are_kept_by_place() {
+        let idx = two_places();
+        let mut f = Folds::default();
+        f.toggle("STK-1", false);
+        f.toggle("STK-1/SYS-1", false);
+        f.toggle("STK-1/SYS-2", false);
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            ["STK-1", "  SYS-1", "    SW-2", "  SYS-2", "    SW-2"]
+        );
+        // Unfold SW-2 under SYS-2: the rows above it stay as they are.
+        f.toggle("STK-1/SYS-2/SW-2", false);
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            [
+                "STK-1",
+                "  SYS-1",
+                "    SW-2",
+                "  SYS-2",
+                "    SW-2",
+                "      TEST-1"
+            ]
+        );
+        // The focus on TEST-1 reveals its first place only.
+        let mut g = Folds::default();
+        g.reveal(&path_to(&idx, false, "TEST-1"));
+        assert_eq!(
+            rows(&idx, false, None, &g),
+            ["STK-1", "  SYS-1", "    SW-2", "      TEST-1", "  SYS-2"]
+        );
+        let all = |_: &Row| true;
+        let shown = Shown {
+            files: false,
+            filtering: false,
+            matches: &all,
+            visible: &all,
+        };
+        let built = nav_rows(&idx, &shown, &g);
+        assert_eq!(built[2].place, "STK-1/SYS-1/SW-2");
+        assert_eq!(built[4].place, "STK-1/SYS-2");
+    }
+
+    /// <tyr-item id="28e95cd7-4807-42c8-a99a-e3966a7bde0b" type="unittest">
+    /// "Unfold all" is a mode, not a list of every place: every group is unfolded, one the
+    /// user folds stays folded, "Fold all" ends the mode, and under a filter "Fold all"
+    /// folds every group until a filter is started anew.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unfold_all_is_a_mode() {
+        let idx = two_places();
+        let mut f = Folds::default();
+        f.unfold_all();
+        assert_eq!(f.mode, Mode::AllOpen);
+        assert!(f.open.is_empty());
+        assert_eq!(rows(&idx, false, None, &f).len(), 7);
+        f.toggle("STK-1/SYS-1/SW-2", false);
+        assert_eq!(
+            rows(&idx, false, None, &f),
+            [
+                "STK-1",
+                "  SYS-1",
+                "    SW-2",
+                "  SYS-2",
+                "    SW-2",
+                "      TEST-1"
+            ]
+        );
+        f.fold_all(&[], false, false);
+        assert_eq!(f.mode, Mode::Start);
+        assert_eq!(rows(&idx, false, None, &f), ["STK-1"]);
+        f.fold_all(&[], true, false);
+        assert_eq!(rows(&idx, false, Some("TEST"), &f), ["STK-1"]);
+        f.filter_started();
+        assert_eq!(rows(&idx, false, Some("TEST"), &f).len(), 7);
+    }
+
     /// <tyr-item id="dd16ff29-304a-4d15-a2fe-ea67bed0a9f7" type="unittest">
-    /// The tree by files lists a document without items, with nothing to fold, and so
-    /// does the list of groups; a filter leaves it out.
+    /// The tree by files lists a document without items, with nothing to fold; a filter
+    /// leaves it out.
     /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -882,7 +1014,6 @@ mod tests {
         idx.docs = vec!["a.md".into(), "b.md".into(), "c.md".into()];
         let f = Folds::default();
         assert_eq!(rows(&idx, true, None, &f), ["a.md", "b.md", "c.md"]);
-        assert_eq!(groups(&idx, true), ["a.md", "b.md", "c.md"]);
         let all = |_: &Row| true;
         let shown = Shown {
             files: true,

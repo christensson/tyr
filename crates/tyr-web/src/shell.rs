@@ -835,7 +835,6 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
     let filtering = s.filter.with_untracked(|f| !f.trim().is_empty())
         || s.tree_set.with_untracked(Option::is_some);
     s.index.with_untracked(|idx| {
-        let groups = crate::tree::groups(idx, files);
         // Around the focus's row kept (an item may be under several parents), else its
         // first place.
         let rows = views::ORDER.with(|o| o.borrow().clone());
@@ -849,9 +848,9 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
         folds.update(|fs| {
             let f = &mut fs[usize::from(files)];
             if fold {
-                f.fold_all(groups, &path, filtering, files);
+                f.fold_all(&path, filtering, files);
             } else {
-                f.unfold_all(groups);
+                f.unfold_all();
             }
         });
     });
@@ -1276,7 +1275,6 @@ fn Navigator() -> impl IntoView {
                             NavKind::Item { has_children, open } => {
                                 let Some(r) = s.index.with_untracked(|i| i.find(&row.id).cloned()) else { return ().into_any() };
                                 let is_focus = f.as_deref() == Some(r.id.as_str());
-                                let id = r.id.clone();
                                 let name = r.name();
                                 let n2 = name.clone();
                                 let at = i;
@@ -1287,8 +1285,9 @@ fn Navigator() -> impl IntoView {
                                         tabindex=if is_focus { "0" } else { "-1" }
                                         on:click=move |_| { rows.with_untracked(|r| keep_row(r, at)); s.focus(&n2) }>
                                         {if has_children {
-                                            let id = id.clone();
-                                            view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&id); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
+                                            // Folded in this place alone.
+                                            let place = row.place.clone();
+                                            view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&place); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
                                         } else { view! { <span class="twisty"></span> }.into_any() }}
                                         <span class="key">{name}</span>
                                         <span class="title" title=r.title()>{r.title()}</span>

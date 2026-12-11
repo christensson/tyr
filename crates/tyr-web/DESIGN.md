@@ -334,7 +334,10 @@ loader).
   unfolds or scrolls for it, and ↑ ↓ step from that row, as in the TUI. Fold all keeps
   only the path to the row kept, each group's other rows behind an "N more" row (by
   files every file stays listed, folded: only the focus's file is cut to its row);
-  Unfold all opens every group. Nothing is saved.
+  Unfold all opens every group (a mode, `tree::Mode`, not a list of every group). Folds
+  are kept by place (`NavRow::place`, the ids from the root down), as in the TUI: an item
+  under several parents folds and unfolds in each place alone, so a row unfolded never
+  pushes the one clicked away. Nothing is saved.
 - **Ready-made filters are sets.** Problems and Changed (the TUI's quick filters) keep the
   ids of their items when chosen (`Store::tree_set`, `tree::quick_set`), matched as the
   tree is built: no query is written or run. Problems follows the check as it changes;
