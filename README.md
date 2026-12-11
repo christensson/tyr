@@ -1611,7 +1611,8 @@ items are hidden, an item whose upstream items are all obsolete is a root, as in
 The buttons beside
 **Show obsolete** unfold the whole tree, or fold it around the focused item: only the rows
 leading to it stay, each group's others behind a row **N more** that shows them again; by
-files every document stays listed, folded. **Problems** (⚠) and **Changed** at the right
+files the documents sit in their directories, as in the terminal UI, and every directory
+and document stays listed, folded. **Problems** (⚠) and **Changed** at the right
 end of the filter box filter the tree to the items with a problem or changed since you
 looked, each with how many it keeps; the box shows the one chosen as a chip (× or **Esc**
 removes it, typing replaces it).

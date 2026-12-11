@@ -231,7 +231,10 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   The document's own id, `tyr-layout` and fields sit in a strip below the bar
   (`.doc-about`), the fields with an Edit as the inspector's (no title: the file's); the
   tree by files and the list of documents take the documents from `doc` (`Index::docs`),
-  so a document without items shows too, its row without a twisty.
+  so a document without items shows too, its row without a twisty. By files the documents
+  sit in their directories (`tree::files_in`, as the TUI's: subdirectories first, then
+  files, by name; a directory row a folder, folded as a whole by a click or Enter, its
+  path in its tooltip; a file row its name, its path in its tooltip).
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
   the item being reviewed (as Browse shows it) and the changed target (its word diff, the
   version reviewed, **Mark reviewed (R)** in its header; once marked, the link now in its
@@ -339,7 +342,8 @@ loader).
   `tree::path_of_row`): an item under several parents stays where it was chosen, nothing
   unfolds or scrolls for it, and ↑ ↓ step from that row, as in the TUI. Fold all keeps
   only the path to the row kept, each group's other rows behind an "N more" row (by
-  files every file stays listed, folded: only the focus's file is cut to its row);
+  files every directory and file stays listed, folded: only the focus's file is cut to
+  its row);
   Unfold all opens every group (a mode, `tree::Mode`, not a list of every group). Folds
   are kept by place (`NavRow::place`, the ids from the root down), as in the TUI: an item
   under several parents folds and unfolds in each place alone, so a row unfolded never

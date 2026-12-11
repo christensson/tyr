@@ -37,6 +37,11 @@ pub enum NavKind {
         has_children: bool,
         open: bool,
     },
+    /// A directory by files, `path` ending in `/` (its place and id).
+    Dir {
+        path: String,
+        open: bool,
+    },
     File {
         file: String,
         open: bool,
@@ -148,7 +153,8 @@ impl Folds {
     }
 
     /// Every group folded but those on `path`, which show only the row leading to the
-    /// focused item; by `files` every file stays listed, folded. Under a filter every group
+    /// focused item; by `files` every directory and file stays listed, folded, only the
+    /// focused item's file cut to its row. Under a filter every group
     /// is folded until a filter is started anew ([`Folds::filter_started`]).
     pub fn fold_all(&mut self, path: &[(String, String)], filtering: bool, files: bool) {
         self.mode = if filtering {
@@ -160,9 +166,10 @@ impl Folds {
         self.folded.clear();
         self.trimmed.clear();
         self.shown.clear();
-        for (group, row) in path {
+        for (k, (group, row)) in path.iter().enumerate() {
             self.show(group);
-            if !(files && group == TOP) {
+            // By files every directory and file stays listed: only the file's items are cut.
+            if !files || k + 1 == path.len() {
                 self.trimmed.insert(group.clone(), row.clone());
             }
         }
@@ -246,10 +253,14 @@ pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(Strin
         return Vec::new();
     };
     if files {
-        return vec![
-            (TOP.to_string(), row.file.clone()),
-            (row.file.clone(), row.id.clone()),
-        ];
+        // Its directories, its file, the item.
+        let mut group = TOP.to_string();
+        let mut out = Vec::new();
+        for d in dirs_of(&row.file).chain([row.file.as_str()]) {
+            out.push((std::mem::replace(&mut group, d.to_string()), d.to_string()));
+        }
+        out.push((group, row.id.clone()));
+        return out;
     }
     let Some(&target) = idx.by_id.get(&row.id) else {
         return Vec::new();
@@ -302,19 +313,22 @@ pub fn path_of_row(rows: &[NavRow], at: usize) -> Vec<(String, String)> {
     let Some(row) = rows.get(at) else {
         return Vec::new();
     };
-    let mut chain = vec![row.id.clone()];
+    let mut chain = vec![row];
     let mut depth = row.depth;
     for r in rows[..at].iter().rev() {
         if depth == 0 {
             break;
         }
         if r.depth < depth {
-            chain.push(r.id.clone());
+            chain.push(r);
             depth = r.depth;
         }
     }
     chain.reverse();
-    path_of_chain(&chain)
+    // Each row's group is the place of the row above it (by files a directory's or a
+    // file's path).
+    let groups = std::iter::once(TOP.to_string()).chain(chain.iter().map(|r| r.place.clone()));
+    groups.zip(chain.iter().map(|r| r.id.clone())).collect()
 }
 
 /// The row of item `id` the tree keeps: the one at place `kept` (from [`path_of_row`],
@@ -379,6 +393,7 @@ pub fn key_step(rows: &[NavRow], at: Option<usize>, key: &str, page: usize) -> O
     let group = |a: usize| match &rows[a].kind {
         NavKind::Item { has_children, open } => has_children.then_some(*open),
         NavKind::File { open, empty, .. } => (!empty).then_some(*open),
+        NavKind::Dir { open, .. } => Some(*open),
         NavKind::More { .. } => None,
     };
     let to = |n: usize| Some(Step::To(n));
@@ -401,6 +416,8 @@ pub fn key_step(rows: &[NavRow], at: Option<usize>, key: &str, page: usize) -> O
                 .find(|&p| rows[p].depth < rows[a].depth)
                 .map(Step::To),
         },
+        // A directory has nothing to choose: Enter folds or unfolds it too.
+        ("Enter", Some(a)) if matches!(rows[a].kind, NavKind::Dir { .. }) => Some(Step::Toggle(a)),
         ("Enter", Some(a)) => Some(Step::Choose(a)),
         (" ", Some(a)) => Some(if group(a).is_some() {
             Step::Toggle(a)
@@ -454,6 +471,88 @@ fn more(out: &mut Vec<NavRow>, group: &str, depth: usize, n: usize) {
     }
 }
 
+/// The rows by files of directory `dir` (`""` the top, else ending in `/`), as the TUI
+/// shows them: its subdirectories first, then its files, each by name; `files` are the
+/// files below it with their items, sorted by path. Every directory and file stays listed;
+/// only a file's items may be cut after "Fold all".
+fn files_in(
+    idx: &Index,
+    folds: &Folds,
+    filtering: bool,
+    dir: &str,
+    files: &[(&str, Vec<usize>)],
+    depth: usize,
+    out: &mut Vec<NavRow>,
+) {
+    let mut subdirs: Vec<(&str, usize, usize)> = Vec::new();
+    let mut here = Vec::new();
+    for (k, (f, _)) in files.iter().enumerate() {
+        let rest = &f[dir.len()..];
+        match rest.find('/') {
+            Some(p) => {
+                let d = &f[..dir.len() + p + 1];
+                match subdirs.last_mut() {
+                    Some((last, _, end)) if *last == d => *end = k + 1,
+                    _ => subdirs.push((d, k, k + 1)),
+                }
+            }
+            None => here.push(k),
+        }
+    }
+    for (d, from, to) in subdirs {
+        let open = folds.is_open(d, filtering);
+        out.push(NavRow {
+            id: d.to_string(),
+            place: d.to_string(),
+            depth,
+            kind: NavKind::Dir {
+                path: d.to_string(),
+                open,
+            },
+            dim: false,
+        });
+        if open {
+            files_in(idx, folds, filtering, d, &files[from..to], depth + 1, out);
+        }
+    }
+    for k in here {
+        let (file, items) = &files[k];
+        let open = folds.is_open(file, filtering);
+        out.push(NavRow {
+            id: file.to_string(),
+            place: file.to_string(),
+            depth,
+            kind: NavKind::File {
+                file: file.to_string(),
+                open,
+                empty: items.is_empty(),
+            },
+            dim: false,
+        });
+        if open {
+            let (items, n) = trimmed(folds, file, items.clone(), |&i| idx.rows[i].id.clone());
+            for i in items {
+                out.push(NavRow {
+                    id: idx.rows[i].id.clone(),
+                    place: place_in(file, &idx.rows[i].id),
+                    depth: depth + 1,
+                    kind: NavKind::Item {
+                        has_children: false,
+                        open: false,
+                    },
+                    dim: false,
+                });
+            }
+            more(out, file, depth + 1, n);
+        }
+    }
+}
+
+/// The directories file `file` is in, from the top down, each ending in `/`.
+pub fn dirs_of(file: &str) -> impl Iterator<Item = &str> {
+    file.match_indices('/').map(|(i, _)| &file[..=i])
+}
+
 /// The rows of the tree.
 pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
     let m = |r: &Row| (shown.obsolete || !r.obsolete) && (shown.matches)(r);
@@ -483,38 +582,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
                 }
             }
         }
-        let (by_file, hidden) = trimmed(folds, TOP, by_file, |(f, _)| f.to_string());
-        for (file, items) in by_file {
-            let open = folds.is_open(file, shown.filtering);
-            out.push(NavRow {
-                id: file.to_string(),
-                place: file.to_string(),
-                depth: 0,
-                kind: NavKind::File {
-                    file: file.to_string(),
-                    open,
-                    empty: items.is_empty(),
-                },
-                dim: false,
-            });
-            if open {
-                let (items, n) = trimmed(folds, file, items, |&i| idx.rows[i].id.clone());
-                for i in items {
-                    out.push(NavRow {
-                        id: idx.rows[i].id.clone(),
-                        place: place_in(file, &idx.rows[i].id),
-                        depth: 1,
-                        kind: NavKind::Item {
-                            has_children: false,
-                            open: false,
-                        },
-                        dim: false,
-                    });
-                }
-                more(&mut out, file, 1, n);
-            }
-        }
-        more(&mut out, TOP, 0, hidden);
+        files_in(idx, folds, shown.filtering, TOP, &by_file, 0, &mut out);
         return out;
     }
     let children = idx.children();
@@ -1102,6 +1170,125 @@ mod tests {
             Some(Step::Toggle(1))
         );
         assert_eq!(key_step(&[], None, "j", 3), None);
+    }
+
+    /// SW-1 in docs/a.md, SW-2 and SW-3 in docs/sub/b.md, SW-4 in top.md, SW-5 in
+    /// docs/z.md.
+    fn in_dirs() -> Index {
+        let row = |id: &str, file: &str, line: usize| Row::test(id, id, file, line, &[]);
+        Index::new(
+            vec![
+                row("SW-1", "docs/a.md", 1),
+                row("SW-2", "docs/sub/b.md", 1),
+                row("SW-3", "docs/sub/b.md", 2),
+                row("SW-4", "top.md", 1),
+                row("SW-5", "docs/z.md", 1),
+            ],
+            Default::default(),
+            1,
+        )
+    }
+
+    /// <tyr-item id="3058ddde-9673-4282-beb2-ed2a23719ef1" type="unittest">
+    /// By files the documents sit in their directories, as the TUI shows them: a
+    /// directory's subdirectories first, then its files, each by name, all folded at
+    /// first; the focus revealed unfolds its directories and file, and ← from a file goes
+    /// to its directory.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn files_by_directory() {
+        let idx = in_dirs();
+        let mut f = Folds::default();
+        assert_eq!(rows(&idx, true, None, &f), ["docs/", "top.md"]);
+        f.unfold_all();
+        assert_eq!(
+            rows(&idx, true, None, &f),
+            [
+                "docs/",
+                "  docs/sub/",
+                "    docs/sub/b.md",
+                "      SW-2",
+                "      SW-3",
+                "  docs/a.md",
+                "    SW-1",
+                "  docs/z.md",
+                "    SW-5",
+                "top.md",
+                "  SW-4"
+            ]
+        );
+        let path = path_to(&idx, true, true, "SW-3");
+        assert_eq!(
+            path,
+            [
+                ("", "docs/"),
+                ("docs/", "docs/sub/"),
+                ("docs/sub/", "docs/sub/b.md"),
+                ("docs/sub/b.md", "SW-3")
+            ]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+        );
+        let mut g = Folds::default();
+        g.reveal(&path);
+        assert_eq!(
+            rows(&idx, true, None, &g),
+            [
+                "docs/",
+                "  docs/sub/",
+                "    docs/sub/b.md",
+                "      SW-2",
+                "      SW-3",
+                "  docs/a.md",
+                "  docs/z.md",
+                "top.md"
+            ]
+        );
+        let all = |_: &Row| true;
+        let shown = Shown {
+            files: true,
+            filtering: false,
+            matches: &all,
+            obsolete: true,
+        };
+        let built = nav_rows(&idx, &shown, &g);
+        assert_eq!(path_of_row(&built, 4), path);
+        assert_eq!(
+            key_step(&built, Some(2), "ArrowLeft", 5),
+            Some(Step::Toggle(2))
+        );
+        assert_eq!(key_step(&built, Some(5), "ArrowLeft", 5), Some(Step::To(0)));
+        assert_eq!(key_step(&built, Some(0), "Enter", 5), Some(Step::Toggle(0)));
+        // A filter: only what matches, its directories unfolded.
+        assert_eq!(
+            rows(&idx, true, Some("SW-5"), &Folds::default()),
+            ["docs/", "  docs/z.md", "    SW-5"]
+        );
+    }
+
+    /// <tyr-item id="4d4e2abc-97d5-4dba-a746-3e3716f94cd3" type="unittest">
+    /// "Fold all" by files keeps every directory and file listed, folded, and cuts only
+    /// the focused item's file to its row and "N more".
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn fold_all_keeps_directories() {
+        let idx = in_dirs();
+        let mut f = Folds::default();
+        f.fold_all(&path_to(&idx, true, true, "SW-3"), false, true);
+        assert_eq!(
+            rows(&idx, true, None, &f),
+            [
+                "docs/",
+                "  docs/sub/",
+                "    docs/sub/b.md",
+                "      SW-3",
+                "      1 more",
+                "  docs/a.md",
+                "  docs/z.md",
+                "top.md"
+            ]
+        );
     }
 
     /// <tyr-item id="cfae9714-1c7f-4cb1-85f0-22344f4ae4d3" type="unittest">

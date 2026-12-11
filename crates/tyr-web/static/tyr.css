@@ -271,6 +271,9 @@ button[aria-busy="true"] { cursor: progress; }
 .twisty:hover { background: var(--border); color: var(--text); }
 .twisty svg.i { width: 14px; height: 14px; }
 span.twisty { visibility: hidden; }
+/* A directory's row folds as a whole: its twisty is a mark, not a button. */
+.row.dir span.twisty { visibility: visible; display: inline-grid; place-items: center; color: var(--muted); }
+.row.dir > svg.i { color: var(--muted); }
 .mark { display: inline-grid; place-items: center; flex: none; }
 .mark svg.i { width: 14px; height: 14px; stroke-width: 2; }
 .mark.err { color: var(--err); }

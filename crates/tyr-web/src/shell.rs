@@ -1132,6 +1132,9 @@ fn Navigator() -> impl IntoView {
             }
             // An open document's file is unfolded in the tree by files.
             if files && let Some(d) = &doc {
+                for dir in crate::tree::dirs_of(d) {
+                    changed |= f.show(dir);
+                }
                 changed |= f.show(d);
             }
             changed
@@ -1242,6 +1245,7 @@ fn Navigator() -> impl IntoView {
                     r.file = Some(file.clone());
                     s.go(r);
                 }
+                NavKind::Dir { path, .. } => toggle(path),
                 NavKind::More { group, .. } => {
                     // The cursor stays on the place: the first row shown in its stead.
                     cursor.set(None);
@@ -1355,6 +1359,20 @@ fn Navigator() -> impl IntoView {
                         let row_id = format!("nav-{i}");
                         let is_cursor = cur == Some(i);
                         match row.kind {
+                            // A directory by files: the whole row folds or unfolds it.
+                            NavKind::Dir { path, open } => {
+                                let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or(&path).to_string();
+                                let (p1, p2) = (path.clone(), path.clone());
+                                view! {
+                                    <div class="row dir" id=row_id class:cursor=is_cursor role="treeitem" style={pad}
+                                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())} aria-expanded=open.to_string()
+                                        title=p2 on:click=move |_| toggle(&p1)>
+                                        <span class="twisty">{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</span>
+                                        {icon(Icon::Folder)}
+                                        <span class="title">{name}</span>
+                                    </div>
+                                }.into_any()
+                            }
                             NavKind::File { file, open, empty } => {
                                 let f1 = file.clone();
                                 let f2 = file.clone();
@@ -1370,7 +1388,8 @@ fn Navigator() -> impl IntoView {
                                             <button class="twisty" tabindex="-1" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&f1); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
                                         }.into_any() }}
                                         {icon(Icon::File)}
-                                        <a class="title" href="#" tabindex="-1" on:click=|ev| ev.prevent_default()>{file}</a>
+                                        // In its directory: the file's name.
+                                        <a class="title" href="#" tabindex="-1" on:click=|ev| ev.prevent_default()>{file.rsplit('/').next().unwrap_or(&file).to_string()}</a>
                                     </div>
                                 }.into_any()
                             }
