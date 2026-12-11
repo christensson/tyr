@@ -54,6 +54,11 @@ lto = "thin"
 [profile.dev]
 debug = "line-tables-only"
 
+# Dependencies without debug info (only their backtrace frames lose the line): test
+# builds take about 15 % less CPU, target 12 % smaller; workspace crates keep lines.
+[profile.dev.package."*"]
+debug = false
+
 # tyr-server's build script gzips the 3.6 MB wasm: unoptimised (as build scripts and
 # their dependencies are built by default, in release builds too), that takes seconds.
 [profile.dev.package.miniz_oxide]
