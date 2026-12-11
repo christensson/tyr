@@ -225,11 +225,13 @@ impl<'a> Owner<'a> {
                 let opened = h.project().model.id.clone();
                 bail!(
                     InvalidInput,
-                    "{} is in project {p}, which {} does not use: pin it with `tyr -C {} pin {}`",
+                    "{} is in project {p}, which {} does not use: pin it with `{}`",
                     pin.name(),
                     opened.as_deref().unwrap_or("the project opened"),
-                    self.here.project().model.root.display(),
-                    pin.name()
+                    super::projects::in_own_directory(
+                        &self.here.project().model.root,
+                        &format!("pin {}", pin.name())
+                    )
                 )
             }
         };

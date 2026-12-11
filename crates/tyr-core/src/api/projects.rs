@@ -174,9 +174,10 @@ impl Served {
 /// `tyr -C DIR COMMAND`: `command` (the words after `tyr`; none for `tyr -C DIR` alone) run
 /// in the project at `dir`, as its own project, the directory in double quotes (which a
 /// POSIX shell and Windows take alike) when it holds a character a shell reads otherwise,
-/// `"`, `$` and `` ` `` escaped.
+/// `"`, `$` and `` ` `` escaped. A Windows directory is named without its verbatim `\\?\`
+/// prefix where it means the same without ([`shown_dir`]).
 pub fn in_own_directory(dir: &Path, command: &str) -> String {
-    let d = dir.display().to_string();
+    let d = shown_dir(dir);
     let plain =
         !d.is_empty() && (d.chars()).all(|c| c.is_alphanumeric() || "-_./:\\+,=@%~".contains(c));
     let d = match plain {
@@ -194,6 +195,44 @@ pub fn in_own_directory(dir: &Path, command: &str) -> String {
     match command.trim() {
         "" => format!("tyr -C {d}"),
         c => format!("tyr -C {d} {c}"),
+    }
+}
+
+/// `dir` as a person types it: a verbatim Windows path (`\\?\C:\…`, as `canonicalize`
+/// gives) without `\\?\` when the rest is a drive path Windows reads the same way (shorter
+/// than 260 characters, no `/`, no name it would change: `.`, `..`, one ending in a dot or
+/// a space, or a device such as `NUL`); any other path as it is. On text only, so that it
+/// works the same on every platform.
+fn shown_dir(dir: &Path) -> String {
+    let d = dir.display().to_string();
+    let Some(rest) = d.strip_prefix(r"\\?\") else {
+        return d;
+    };
+    let device = |name: &str| {
+        let stem = name.split('.').next().unwrap_or(name).trim_end();
+        let stem = stem.to_ascii_uppercase();
+        ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit())
+    };
+    let b = rest.as_bytes();
+    let plain = b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1..3] == *b":\\"
+        && rest.len() < 260
+        && !rest.contains('/')
+        && (rest.len() == 3
+            || (rest[3..].split('\\')).all(|name| {
+                !(name.is_empty()
+                    || name == "."
+                    || name == ".."
+                    || name.ends_with(['.', ' '])
+                    || device(name))
+            }));
+    match plain {
+        true => rest.to_string(),
+        false => d,
     }
 }
 
@@ -467,7 +506,8 @@ mod tests {
     /// An external the opened project's model marks `readonly: true` is listed so, served
     /// read-only, and a write there is refused with the exact command in its own directory;
     /// run there it is written, and an external of an external is written from the opened
-    /// project, whatever its own model says of it.
+    /// project, whatever its own model says of it. The command names a Windows directory
+    /// without a verbatim `\\?\` prefix where it means the same without.
     /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -569,6 +609,33 @@ mod tests {
             in_own_directory(Path::new("/it's/$b"), ""),
             "tyr -C \"/it's/\\$b\""
         );
+        // Windows: a verbatim directory without `\\?\`, quoted for a space as any other.
+        let dir = |d: &str| in_own_directory(Path::new(d), "webui");
+        assert_eq!(dir(r"\\?\C:\Users\me\b"), r"tyr -C C:\Users\me\b webui");
+        assert_eq!(dir(r"\\?\d:\"), r"tyr -C d:\ webui");
+        assert_eq!(dir(r"\\?\C:\My reqs\b"), r#"tyr -C "C:\My reqs\b" webui"#);
+        assert_eq!(
+            dir(r"C:\Users\RUNNER~1\b"),
+            r"tyr -C C:\Users\RUNNER~1\b webui"
+        );
+        // Kept where Windows would read it otherwise without, quoted for its `?`.
+        for d in [
+            r"\\?\UNC\server\share\b",
+            r"\\?\Volume{0b1c}\b",
+            r"\\?\C:\a\nul\b",
+            r"\\?\C:\a\com1.txt",
+            r"\\?\C:\a\b.",
+            r"\\?\C:\a\b ",
+            r"\\?\C:\a\..\b",
+            r"\\?\C:\a/b",
+            r"\\?\C:\a\",
+            r"\\?\C:",
+        ] {
+            assert_eq!(dir(d), format!("tyr -C \"{d}\" webui"));
+        }
+        let long = format!(r"\\?\C:\{}", "a".repeat(260));
+        assert_eq!(dir(&long), format!("tyr -C \"{long}\" webui"));
+        assert_eq!(shown_dir(Path::new(r"\\?\C:\a\console")), r"C:\a\console");
     }
 
     const U1: &str = "aaaaaaa1-0000-4000-8000-000000000001";
