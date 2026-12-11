@@ -325,3 +325,41 @@ impl ShowText for ShowResult {
         out
     }
 }
+
+#[cfg(all(test, feature = "tui"))]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="8a6c97ca-532b-47ef-8369-c55c34ca2b3d" type="unittest">
+    /// Rendered text: emphasis becomes terminal styles and a link a clickable OSC 8
+    /// hyperlink around its underlined label, also when wrapped over two lines; without
+    /// styles the same text and layout remain, with no escape codes.
+    /// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rendered_text_and_links() {
+        let md = "### Title\n\nSee **bold** and [the long link label](https://a.org/x) or <https://b.org>.";
+        let on = Styles {
+            color: true,
+            tools: false,
+        };
+        let lines = rendered_markdown(md, 30, &on).join("\n");
+        assert!(lines.contains("\x1b[1m"), "{lines:?}");
+        assert!(lines.contains("\x1b]8;;https://a.org/x\x1b\\"), "{lines:?}");
+        assert!(lines.contains("\x1b]8;;https://b.org\x1b\\"), "{lines:?}");
+        // The label wraps over two lines: both parts link to the same address.
+        assert_eq!(
+            lines.matches("\x1b]8;;https://a.org/x").count(),
+            2,
+            "{lines:?}"
+        );
+        let off = rendered_markdown(md, 30, &Styles::PLAIN).join("\n");
+        assert!(!off.contains('\x1b'), "{off:?}");
+        assert!(
+            off.starts_with("Title\n\nSee bold and the long link"),
+            "{off:?}"
+        );
+        assert!(!off.contains("**") && !off.contains("]("), "{off:?}");
+        assert_eq!(hyperlink(&Styles::PLAIN, "https://x", "x"), "x");
+    }
+}

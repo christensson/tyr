@@ -7,7 +7,7 @@ pub(super) fn review_suffix(s: &Styles, review: Option<&str>) -> String {
 
 /// A link's review state as every view marks it: `(suspect)` in the warning colour,
 /// `(unreviewed)` dim.
-pub fn review_mark(s: &Styles, state: &str) -> String {
+fn review_mark(s: &Styles, state: &str) -> String {
     let mark = format!("({state})");
     if state == "suspect" {
         s.warn(&mark)

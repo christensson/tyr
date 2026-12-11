@@ -28,26 +28,30 @@ use tyr_core::vcs::Commit;
 mod check;
 mod coverage;
 mod create;
-mod doc;
+mod delete;
+mod document;
+mod edit_model;
 mod history;
 mod info;
 mod init;
 mod link;
 mod list;
+mod moving;
+mod obsolete;
 mod pins;
 mod projects;
-mod refs;
+mod reference;
 mod review;
 mod set;
 mod show;
 mod tools;
 mod trace;
-mod writes;
 
-pub use doc::{DocList, LayoutItem, doc_about, layout_text};
+use coverage::coverage_lines;
+#[cfg(feature = "tui")]
+pub use coverage::coverage_verdict;
+pub use document::{DocList, LayoutItem, doc_about, layout_text};
 pub use history::{commit_log_text, log_empty_text, log_end_text, log_start_text, model_lines};
-use info::coverage_lines;
-pub use info::coverage_verdict;
 pub use pins::pin_text;
 use review::review_suffix;
 #[cfg(feature = "tui")]
@@ -81,33 +85,6 @@ fn tilde(path: &str) -> String {
         Some(rest) if !home.is_empty() && rest.starts_with(['/', '\\']) => format!("~{rest}"),
         _ => path.to_string(),
     }
-}
-
-/// The heading of a section of `info`, padded so that the values line up.
-fn heading(s: &Styles, h: &str) -> String {
-    format!(
-        "{}{}",
-        s.bold(h),
-        " ".repeat(12usize.saturating_sub(h.chars().count()))
-    )
-}
-
-/// Rows `  name  n`, the numbers right-aligned after the longest name.
-fn count_rows(rows: &[(String, usize)], name: impl Fn(&str) -> String) -> String {
-    let w = rows
-        .iter()
-        .map(|(k, _)| k.chars().count())
-        .max()
-        .unwrap_or(0);
-    rows.iter()
-        .map(|(k, n)| {
-            format!(
-                "  {}{} {n:>5}\n",
-                name(k),
-                " ".repeat(w - k.chars().count())
-            )
-        })
-        .collect()
 }
 
 pub fn plural(n: usize) -> &'static str {
@@ -283,63 +260,15 @@ impl OneLine for ItemSummary {
     }
 }
 
-/// Milliseconds with a precision that suits their size.
-fn ms(v: f64) -> String {
-    if v >= 100.0 {
-        format!("{v:.0}")
-    } else if v >= 10.0 {
-        format!("{v:.1}")
-    } else {
-        format!("{v:.2}")
-    }
-}
-
-/// A byte count in B, kB or MB.
-fn bytes(n: u64) -> String {
-    match n {
-        0..1_000 => format!("{n} B"),
-        1_000..1_000_000 => format!("{:.1} kB", n as f64 / 1e3),
-        _ => format!("{:.1} MB", n as f64 / 1e6),
-    }
+/// `1 item`, `2 items`.
+fn count_of(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 // The renderer comes with the TUI.
 #[cfg(all(test, feature = "tui"))]
 mod tests {
     use super::*;
-
-    /// <tyr-item id="8a6c97ca-532b-47ef-8369-c55c34ca2b3d" type="unittest">
-    /// Rendered text: emphasis becomes terminal styles and a link a clickable OSC 8
-    /// hyperlink around its underlined label, also when wrapped over two lines; without
-    /// styles the same text and layout remain, with no escape codes.
-    /// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn rendered_text_and_links() {
-        let md = "### Title\n\nSee **bold** and [the long link label](https://a.org/x) or <https://b.org>.";
-        let on = Styles {
-            color: true,
-            tools: false,
-        };
-        let lines = rendered_markdown(md, 30, &on).join("\n");
-        assert!(lines.contains("\x1b[1m"), "{lines:?}");
-        assert!(lines.contains("\x1b]8;;https://a.org/x\x1b\\"), "{lines:?}");
-        assert!(lines.contains("\x1b]8;;https://b.org\x1b\\"), "{lines:?}");
-        // The label wraps over two lines: both parts link to the same address.
-        assert_eq!(
-            lines.matches("\x1b]8;;https://a.org/x").count(),
-            2,
-            "{lines:?}"
-        );
-        let off = rendered_markdown(md, 30, &Styles::PLAIN).join("\n");
-        assert!(!off.contains('\x1b'), "{off:?}");
-        assert!(
-            off.starts_with("Title\n\nSee bold and the long link"),
-            "{off:?}"
-        );
-        assert!(!off.contains("**") && !off.contains("]("), "{off:?}");
-        assert_eq!(hyperlink(&Styles::PLAIN, "https://x", "x"), "x");
-    }
 
     /// <tyr-item id="0f040550-4073-4044-a629-21209300d1f5" type="unittest">
     /// A link whose address holds a control character (an escape, a bell, a line break) is
@@ -365,9 +294,4 @@ mod tests {
             assert_eq!(hyperlink(&on, url, "text"), "text", "{url:?}");
         }
     }
-}
-
-/// `1 item`, `2 items`.
-fn count_of(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }

@@ -80,8 +80,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   too): `web`, `verify`, `bench locks` (`bench.rs`).
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
   `cli.rs` `main.rs` (clap), `render.rs` (text output: traits, `Styles`, shared helpers)
-  with `render/<op>.rs` per result (`history` log and impact, `writes` delete, move,
-  obsolete, edit_model, `tools` MCP's `for_tools`), `mcp.rs`, `complete.rs`
+  with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
+  `for_tools`), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, loading, key
   dispatch, focus, writes, with `impl App` per concern in `app/`: a perspective's keys in
