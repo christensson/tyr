@@ -1557,7 +1557,9 @@ headings, the layout's values in the margin, at the right edge and on lines befo
 the text; the key's tooltip names the item's type. Its outline lists the document's headings
 (underlined ones too); a click scrolls the document to the heading, just below the document
 bar, whether or not an item is selected, and changes neither the selected item nor the
-address. A link to a heading opened in a new tab or copied opens the document there.
+address. A link to a heading opened in a new tab or copied opens the document there. A
+change read while you read (on disk, by an agent, in another window) leaves the view where
+it is.
 
 The tree by files lists every document, also one without items. A document's id, layout
 and fields show below its bar in the Document perspective; when the model declares fields

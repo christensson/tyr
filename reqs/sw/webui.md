@@ -577,7 +577,7 @@ The web UI's navigator shall show, between the pinned items and the tree, a sect
 
 ### The Document outline
 
-The web UI's Document perspective shall show an outline of the document's headings (levels 1–3, as `tyr doc` reads them: also underlined headings, never lines in code), each of which scrolls the document to put its heading at the top, below the document bar, whether or not an item is selected, keeping the selected item and the address as they are; an address naming a line (`#l12`) shall be scrolled to when opened. With Items only, a heading shall scroll to the first part shown after it, and one with none after it shall be dimmed.
+The web UI's Document perspective shall show an outline of the document's headings (levels 1–3, as `tyr doc` reads them: also underlined headings, never lines in code), each of which scrolls the document to put its heading at the top, below the document bar, whether or not an item is selected, keeping the selected item and the address as they are; an address naming a line (`#l12`) shall be scrolled to when opened. With Items only, a heading shall scroll to the first part shown after it, and one with none after it shall be dimmed. The document read again after a change (on disk, by an agent, in another window) shall not move the view; it shall scroll to the selected item only when another file or another item is shown.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-41</tyr-field>

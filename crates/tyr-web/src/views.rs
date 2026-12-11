@@ -595,14 +595,36 @@ fn document() -> AnyView {
             Some(r.map(|(v, _)| v))
         }
     });
-    // Scroll to the focused item when the document or the focus changes; the first
-    // document shown after the page opened at a line (`#l12`), to that line instead.
+    // Scroll to the focused item once the document is shown, when the file or the focused
+    // item changes; never for the same document read again (a change on disk or by an
+    // agent): the view stays where the reader is. The first document shown after the
+    // page opened at a line (`#l12`) goes to that line instead.
+    let scrolled: StoredValue<Option<DocPlace>> = StoredValue::new(None);
     Effect::new(move |_| {
         let shown = doc.get();
-        let _ = s.route.with(|r| r.item.clone());
-        if let Some(Some(Ok(v))) = shown
-            && hash_pending()
-        {
+        // By its id, as the document marks it focused: known once the items are read, and
+        // nothing is scrolled to before.
+        let named = s.route.with(|r| r.item.clone());
+        let (item, unread) = s.index.with(|x| {
+            let id = named.as_ref().and_then(|i| x.find(i).map(|r| r.id.clone()));
+            (id, x.rows.is_empty())
+        });
+        let Some(Some(Ok(v))) = shown else {
+            return;
+        };
+        if named.is_some() && item.is_none() && unread {
+            return;
+        }
+        let now = DocPlace {
+            project: place.get_untracked().0,
+            file: v["file"].as_str().unwrap_or("").to_string(),
+            item,
+        };
+        if !should_scroll(scrolled.get_value().as_ref(), &now) {
+            return;
+        }
+        scrolled.set_value(Some(now));
+        if hash_pending() {
             let outline = Rc::new(doc_outline(&v));
             let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
                 scroll_to_hash(outline, items_only);
@@ -812,6 +834,22 @@ impl DocEdit {
             || store().text_edit.with(Option::is_some)
             || store().field_edit.with(Option::is_some)
     }
+}
+
+/// The document shown and the item focused in it, by id (`None` until the items are
+/// read): the view is scrolled to the item when this changes, not when the document is
+/// read again.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DocPlace {
+    pub project: String,
+    pub file: String,
+    pub item: Option<String>,
+}
+
+/// Whether Document scrolls to the focused item: another file or item than the one
+/// scrolled to last (`was`), never the same one read again.
+pub(crate) fn should_scroll(was: Option<&DocPlace>, now: &DocPlace) -> bool {
+    was != Some(now)
 }
 
 /// A heading of the Document outline (levels 1–3), as `tyr_core::markdown::headings`
@@ -4272,5 +4310,39 @@ mod tests {
         };
         assert!(rule(".doc-bar").contains("height: var(--doc-bar-h);"));
         assert!(rule(".outline").contains("top: var(--doc-bar-h);"));
+    }
+
+    /// <tyr-item id="0dc112f5-7e48-464a-8375-76cd5addb10f" type="unittest">
+    /// Document scrolls to the focused item when another file or another item is shown,
+    /// once the items are read, and not when the same document is read again after a
+    /// change: the view stays where the reader is.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rereading_does_not_scroll_to_the_focus() {
+        let at = |file: &str, item: Option<&str>| DocPlace {
+            project: "p".into(),
+            file: file.into(),
+            item: item.map(str::to_string),
+        };
+        let a1 = at("a.md", Some("A-1"));
+        assert!(should_scroll(None, &a1));
+        assert!(!should_scroll(Some(&a1), &a1));
+        assert!(should_scroll(Some(&a1), &at("a.md", Some("A-2"))));
+        assert!(should_scroll(Some(&a1), &at("b.md", Some("A-1"))));
+        assert!(should_scroll(Some(&at("a.md", None)), &a1));
+        // The effect remembers what it scrolled to, and waits for the items to know the
+        // focused one (so that an address's line, `#l12`, is not undone when they come).
+        let views = include_str!("views.rs");
+        let at = views
+            .find("let scrolled: StoredValue<Option<DocPlace>>")
+            .expect("the effect");
+        let body = &views[at..at
+            + views[at..]
+                .find("crate::shell::scroll_to_focus();")
+                .expect("its end")];
+        assert!(body.contains("if !should_scroll(scrolled.get_value().as_ref(), &now) {"));
+        assert!(body.contains("scrolled.set_value(Some(now));"));
+        assert!(body.contains("if named.is_some() && item.is_none() && unread {"));
     }
 }

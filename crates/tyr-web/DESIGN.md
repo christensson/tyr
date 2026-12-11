@@ -453,6 +453,10 @@ loader).
   so it never opens again on its own), so a change elsewhere (the project's revision in `hello`)
   leaves an open editor and its unsaved text alone. A restored draft is never replaced by
   the item's text: it differs from what is on disk, and the banner asks.
+- **A change read does not move the view.** Document scrolls to the focused item when
+  another file or item is shown (`views::should_scroll` on the `DocPlace` scrolled to
+  last), never when the same document is read again after a change on disk, by an agent or
+  in another window: the reader stays where they are.
 - **Find marks, it does not change the page.** Ctrl+F in Browse and Document opens a bar
   over the view's top right (`find.rs`); matches are painted with the CSS Custom
   Highlight API (`::highlight(tyr-find)` in `--warn-soft`, the current one in the accent),
