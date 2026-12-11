@@ -374,27 +374,4 @@ impl App {
         self.status = line;
         action
     }
-
-    /// One line about this project and its external ones.
-    pub(super) fn projects_line(&self) -> String {
-        let snap = self.ws.snapshot();
-        if snap.externals.is_empty() {
-            return match &snap.project.model.id {
-                Some(id) => format!("project {id}; no external projects"),
-                None => "no external projects".into(),
-            };
-        }
-        let parts: Vec<String> = snap
-            .externals
-            .iter()
-            .map(|e| match e.loaded() {
-                Some(l) => {
-                    let n = l.project.items.len();
-                    format!("{} ({n} item{})", e.id, crate::render::plural(n))
-                }
-                None => format!("{} (not available)", e.id),
-            })
-            .collect();
-        format!("external projects: {}", parts.join(", "))
-    }
 }

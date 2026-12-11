@@ -78,13 +78,13 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, loading, key
-  dispatch, focus, writes, with `impl App` per concern in `app/`: a view's keys in the
-  view's name (`app/log.rs` …; `#[path]`, as `super::log` names the view), `wizard.rs`
-  `fields.rs` (wizards, long values), `requests.rs` (point requests), `mouse.rs`,
-  `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs` drawing and help, `mod.rs` the
-  loop, `tests.rs` most TUI tests,
-  `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to),
-  `activity.rs` (`A`), `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
+  dispatch, focus, writes, with `impl App` per concern in `app/`: a perspective's keys in
+  a file of its name (`app/log.rs` …; `#[path]`, since `super::log` names the view),
+  `wizard.rs` `fields.rs` (wizards, long values), `requests.rs` (point requests),
+  `mouse.rs`, `find.rs` (Ctrl+F), `actions.rs` (space), `view_menu.rs` (`z`); `ui.rs`
+  drawing and help, `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
+  query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`),
+  `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
   (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff;
   `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal, `mddiff.rs`
   `worddiff.rs` the Log's diffs).

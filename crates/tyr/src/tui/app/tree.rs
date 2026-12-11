@@ -431,4 +431,39 @@ impl App {
             None => line,
         }
     }
+
+    /// The document of the tree's selected file row (its project and path), while the
+    /// tree has the keys: the item pane then shows it, and the actions are its.
+    pub fn tree_doc(&self) -> Option<(usize, String)> {
+        // Only in Browse: elsewhere the left pane is not the tree of files.
+        if self.perspective != Perspective::Browse || self.pane != Pane::Tree || !self.tree.visible
+        {
+            return None;
+        }
+        let (k, path) = self.tree.selected()?.document()?;
+        Some((k, path.to_string()))
+    }
+
+    /// One line about this project and its external ones.
+    fn projects_line(&self) -> String {
+        let snap = self.ws.snapshot();
+        if snap.externals.is_empty() {
+            return match &snap.project.model.id {
+                Some(id) => format!("project {id}; no external projects"),
+                None => "no external projects".into(),
+            };
+        }
+        let parts: Vec<String> = snap
+            .externals
+            .iter()
+            .map(|e| match e.loaded() {
+                Some(l) => {
+                    let n = l.project.items.len();
+                    format!("{} ({n} item{})", e.id, crate::render::plural(n))
+                }
+                None => format!("{} (not available)", e.id),
+            })
+            .collect();
+        format!("external projects: {}", parts.join(", "))
+    }
 }

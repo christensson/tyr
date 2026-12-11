@@ -1,6 +1,9 @@
 use super::*;
 
 impl App {
+    // -----------------------------------------------------------------------------------------
+    // Wizards
+
     pub(super) fn start(&mut self, kind: WizardKind) {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
             self.status = self.read_only();
@@ -37,18 +40,6 @@ impl App {
             }),
         };
         self.advance(w);
-    }
-
-    /// The document of the tree's selected file row (its project and path), while the
-    /// tree has the keys: the item pane then shows it, and the actions are its.
-    pub fn tree_doc(&self) -> Option<(usize, String)> {
-        // Only in Browse: elsewhere the left pane is not the tree of files.
-        if self.perspective != Perspective::Browse || self.pane != Pane::Tree || !self.tree.visible
-        {
-            return None;
-        }
-        let (k, path) = self.tree.selected()?.document()?;
-        Some((k, path.to_string()))
     }
 
     pub(super) fn origin(&self, w: &Wizard) -> Option<usize> {

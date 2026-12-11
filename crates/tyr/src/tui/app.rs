@@ -38,7 +38,8 @@ mod mouse;
 mod requests;
 mod view_menu;
 mod wizard;
-// Module names apart from the views' (`tui::log` …): the parts reach those as `super::log`.
+// Named `app_*`, not `log`, `tree` …: the parts call the views `super::log` and the like,
+// through the imports above, with which a `mod log` here would clash.
 #[path = "app/check.rs"]
 mod app_check;
 #[path = "app/document.rs"]
@@ -856,6 +857,21 @@ impl App {
                 "belongs to project {id}, read-only from this one: change it in its own directory (`tyr {words}tui`)"
             ),
             false => format!("belongs to project {id}: change it there (`tyr {words}tui`)"),
+        }
+    }
+
+    /// Why the focused item cannot be changed from here, if it cannot.
+    fn write_blocked(&self) -> Option<String> {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            return Some(self.read_only());
+        }
+        match self.focus {
+            None => Some("no item in focus".into()),
+            Some(r) if !r.is_local() => {
+                let s = self.ws.summary_ref(r);
+                Some(self.change_elsewhere(s.project.as_deref().unwrap_or_default()))
+            }
+            Some(_) => None,
         }
     }
 
@@ -2401,21 +2417,6 @@ impl App {
                     Mode::LinkPicker(Picker::new("Open a link or go to a reference", options));
                 Action::None
             }
-        }
-    }
-
-    /// Why the focused item cannot be changed from here, if it cannot.
-    fn write_blocked(&self) -> Option<String> {
-        if self.ws.access() == tyr_core::api::Access::ReadOnly {
-            return Some(self.read_only());
-        }
-        match self.focus {
-            None => Some("no item in focus".into()),
-            Some(r) if !r.is_local() => {
-                let s = self.ws.summary_ref(r);
-                Some(self.change_elsewhere(s.project.as_deref().unwrap_or_default()))
-            }
-            Some(_) => None,
         }
     }
 

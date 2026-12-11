@@ -1,9 +1,6 @@
 use super::*;
 
 impl App {
-    // -----------------------------------------------------------------------------------------
-    // Wizards
-
     /// The focused item's fields of several lines that have a value, as a reader sees them.
     pub fn long_values(&self, i: tyr_core::graph::ItemRef) -> Vec<LongValue> {
         let it = self.ws.item_ref(i);
