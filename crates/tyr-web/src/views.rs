@@ -618,7 +618,8 @@ fn document() -> AnyView {
         let now = DocPlace {
             project: place.get_untracked().0,
             file: v["file"].as_str().unwrap_or("").to_string(),
-            item,
+            // One the items read do not hold (another project's): by its name.
+            item: item.or(named),
         };
         if !should_scroll(scrolled.get_value().as_ref(), &now) {
             return;
@@ -4310,7 +4311,8 @@ mod tests {
 
     /// The parts of a document as `doc` gives them, for the outline's tests: a heading
     /// opening a part, two after a paragraph in it, an underlined one, a `#` line in code,
-    /// a level-4 heading, an item, a table and a last section with nothing after it.
+    /// a level-4 heading, an item, a table, a section with nothing after it, and lines
+    /// above a rule that are no heading.
     fn outline_parts() -> Vec<Value> {
         vec![
             json!({"line": 1, "text": "# Title\n\nIntro text.\n\n## Section **one**\n\nPara.\n\n### Sub `1.1`\n\nMore.\n"}),
@@ -4318,6 +4320,9 @@ mod tests {
             json!({"line": 20, "text": "## Two\n\nSetext title\n------------\n\n```sh\n# not a heading\n```\n\n#### Deep\n\nUnder [it](https://example.com)\n=====\n"}),
             json!({"line": 40, "table": {"columns": [], "rows": []}}),
             json!({"line": 50, "text": "## End\n"}),
+            // Underlined: only a paragraph's plain text, all its lines; never a quote, a
+            // table row or a list item above a rule.
+            json!({"line": 60, "text": "> quote\n---\n\n| 1 | 2 |\n---\n\n- two\n---\n\nFirst line\nsecond line\n===\n"}),
         ]
     }
 
@@ -4343,6 +4348,7 @@ mod tests {
             // `#### Deep` is the part's third heading: not listed, but counted.
             (1, "Under [it](https://example.com)", 31, 20, 3, Some(40)),
             (2, "End", 50, 50, 0, None),
+            (1, "First line second line", 69, 60, 0, None),
         ];
         let want: Vec<_> = want
             .into_iter()
@@ -4395,6 +4401,12 @@ mod tests {
                     text
                 })
                 .collect();
+            // As many headings drawn as the core reads.
+            assert_eq!(
+                drawn.len(),
+                tyr_core::markdown::headings(t).len(),
+                "{t}: {html}"
+            );
             let part = p["line"].as_u64().unwrap_or(0) as usize;
             let here: Vec<_> = outline.iter().filter(|e| e.part == part).collect();
             assert!(!here.is_empty());
@@ -4516,7 +4528,9 @@ mod tests {
         assert_eq!(landing((-500.0, -400.0), band), -800.0);
         // Taller than two thirds of the band: its top 12 px below the bar.
         assert_eq!(landing((1000.0, 1500.0), band), 888.0);
+        // In the code, not this test.
         let views = include_str!("views.rs");
+        let views = &views[..views.find("#[cfg(test)]").expect("the tests")];
         assert!(views.contains(r#"style:visibility=if away { "visible" } else { "hidden" }"#));
         assert!(views.contains(r#"format!("Show the selected item {name}, {side} (L)")"#));
     }

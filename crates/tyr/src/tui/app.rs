@@ -3736,18 +3736,21 @@ impl App {
     }
 
     /// Where the selected item is while it is out of the document's view, as last drawn:
-    /// `Some(true)` above, `Some(false)` below; `None` in view or not in the document.
+    /// `Some(true)` above, `Some(false)` below (by its first place); `None` in view or not
+    /// in the document.
     pub fn selected_away(&self) -> Option<bool> {
         let f = self.focus?;
         let hits = self.hits.borrow();
         let (area, top) = hits.doc?;
-        let &(_, start, end) = hits.doc_items.iter().find(|(r, _, _)| *r == f)?;
-        if end < top {
-            Some(true)
-        } else if start >= top + area.height as usize {
-            Some(false)
-        } else {
+        let bottom = top + area.height as usize;
+        // An item shown twice (held and listed) is in view if either place is; else its
+        // first place says where.
+        let mut places = hits.doc_items.iter().filter(|(r, _, _)| *r == f).peekable();
+        let &(_, _, first_end) = *places.peek()?;
+        if places.any(|&(_, start, end)| end >= top && start < bottom) {
             None
+        } else {
+            Some(first_end < top)
         }
     }
 

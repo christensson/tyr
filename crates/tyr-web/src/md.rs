@@ -326,20 +326,6 @@ fn fence(l: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// A setext underline: `=` for level 1, two or more `-` for level 2.
-fn setext(l: &str) -> Option<usize> {
-    let t = l.trim();
-    if l.len() - l.trim_start().len() > 3 || t.is_empty() {
-        None
-    } else if t.chars().all(|c| c == '=') {
-        Some(1)
-    } else if t.len() >= 2 && t.chars().all(|c| c == '-') {
-        Some(2)
-    } else {
-        None
-    }
-}
-
 fn is_rule(l: &str) -> bool {
     let t: String = l.chars().filter(|c| !c.is_whitespace()).collect();
     t.len() >= 3
@@ -592,7 +578,8 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
         // A setext heading: the paragraph above underlined with `=` or `-`, as
         // `tyr_core::markdown::headings` reads it (the Document outline points at it).
         if !para.is_empty()
-            && let Some(n) = setext(l)
+            && let Some(n) = tyr_core::markdown::setext_underline(l)
+            && para.iter().all(|p| tyr_core::markdown::paragraph_text(p))
         {
             let html = inline(&para.join("\n"), r);
             para.clear();
@@ -754,6 +741,19 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut dyn Sink) -> us
                 break;
             }
             if lind <= indent && list_marker(l).is_none() && lind < 2 {
+                // A rule ends the list; a line that would underline a heading is text
+                // here, as CommonMark reads a lazy line.
+                if is_rule(l) {
+                    break;
+                }
+                if tyr_core::markdown::setext_underline(l).is_some()
+                    && let Some(last) = body.last_mut()
+                {
+                    last.push(' ');
+                    last.push_str(l.trim());
+                    i += 1;
+                    continue;
+                }
                 // A lazy continuation line of the paragraph.
                 body.push(l.trim().to_string());
                 i += 1;

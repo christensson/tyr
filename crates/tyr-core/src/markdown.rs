@@ -89,21 +89,23 @@ pub(crate) static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock
 });
 
 /// The headings of a Markdown text, ATX and setext, outside code blocks: (0-based line,
-/// level, text).
+/// level, text). An underlined (setext) heading is the paragraph above its underline: its
+/// first line, its lines joined.
 pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
     heading_lines(text)
         .into_iter()
-        .map(|(k, level, t)| (k, level, t.to_string()))
+        .map(|(k, level, t)| (k, level, t.into_owned()))
         .collect()
 }
 
-/// [`headings`], their text borrowed from `text`.
-pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, &str)> {
+/// [`headings`], their text borrowed from `text` where it is one line.
+pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'_, str>)> {
+    let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     let mut in_fence: Option<(char, usize)> = None;
-    let mut prev = "";
-    for (k, line) in text.lines().enumerate() {
-        let last = std::mem::replace(&mut prev, line);
+    // The first line of the paragraph of plain text open above, if any.
+    let mut para: Option<usize> = None;
+    for (k, line) in lines.iter().enumerate() {
         if let Some((c, n)) = in_fence {
             if let Some((c2, n2, rest)) = fence(line)
                 && c2 == c
@@ -116,31 +118,71 @@ pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, &str)> {
         }
         if let Some((c, n, _)) = fence(line) {
             in_fence = Some((c, n));
+            para = None;
             continue;
         }
         if let Some((level, t)) = heading(line) {
-            out.push((k, level, t));
+            out.push((k, level, t.into()));
+            para = None;
             continue;
         }
-        // Setext: a paragraph line underlined with = or -.
-        let t = line.trim();
-        let under = if !t.is_empty() && t.chars().all(|c| c == '=') {
-            Some(1)
-        } else if t.len() >= 2 && t.chars().all(|c| c == '-') {
-            Some(2)
-        } else {
-            None
-        };
-        if let Some(level) = under
-            && k > 0
-            && !last.trim().is_empty()
-            && heading(last).is_none()
-            && fence(last).is_none()
+        if let Some(level) = setext_underline(line)
+            && let Some(start) = para.take()
         {
-            out.push((k - 1, level, last.trim()));
+            let t = if start + 1 == k {
+                lines[start].trim().into()
+            } else {
+                let joined: Vec<&str> = lines[start..k].iter().map(|l| l.trim()).collect();
+                joined.join(" ").into()
+            };
+            out.push((start, level, t));
+            continue;
+        }
+        if paragraph_text(line) {
+            para.get_or_insert(k);
+        } else {
+            para = None;
         }
     }
     out
+}
+
+/// A setext underline: `=` for level 1, two or more `-` for level 2, indented at most 3.
+pub fn setext_underline(line: &str) -> Option<usize> {
+    let t = line.trim();
+    if line.len() - line.trim_start().len() > 3 || t.is_empty() {
+        None
+    } else if t.chars().all(|c| c == '=') {
+        Some(1)
+    } else if t.len() >= 2 && t.chars().all(|c| c == '-') {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+/// A line of a paragraph's plain text, which an underline makes a heading: not blank,
+/// a quote, a table row, a tag, a list item or a rule, nor indented as code.
+pub fn paragraph_text(line: &str) -> bool {
+    let t = line.trim_start();
+    if t.is_empty() || line.len() - t.len() > 3 || t.starts_with(['>', '|', '<']) {
+        return false;
+    }
+    let bullet = t.starts_with(['-', '*', '+'])
+        && t[1..].chars().next().is_none_or(|c| c == ' ' || c == '\t');
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+    let numbered = (1..=9).contains(&digits)
+        && t[digits..].starts_with(['.', ')'])
+        && t[digits + 1..]
+            .chars()
+            .next()
+            .is_none_or(|c| c == ' ' || c == '\t');
+    let compact: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    let rule = compact.len() >= 3
+        && (compact.chars().all(|c| c == '-')
+            || compact.chars().all(|c| c == '*')
+            || compact.chars().all(|c| c == '_'));
+    !(bullet || numbered || rule)
 }
 
 #[cfg(test)]
@@ -172,5 +214,51 @@ mod tests {
         assert!(w.contains("A quote that must stay."));
         assert!(w.contains("```\n> [!NOTE]\n```"));
         assert!(w.contains("After."));
+    }
+
+    /// <tyr-item id="f3efeb70-92f8-482e-91e9-3afb3d29bf86" type="unittest">
+    /// Headings are read outside code blocks, ATX and underlined; an underlined heading
+    /// is a paragraph's plain text, named by its first line with its lines joined, never a
+    /// quote, a table row, a tag or a list item above a rule.
+    /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
+    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn headings_atx_and_underlined() {
+        let text = concat!(
+            "# Title\n",
+            "\n",
+            "```sh\n",
+            "# not a heading\n",
+            "```\n",
+            "Setext\n",
+            "------\n",
+            "\n",
+            "First line\n",
+            "second line\n",
+            "===\n",
+            "\n",
+            "> quote\n",
+            "---\n",
+            "\n",
+            "| 1 | 2 |\n",
+            "---\n",
+            "\n",
+            "- two\n",
+            "---\n",
+            "\n",
+            "</tyr-list>\n",
+            "---\n",
+            "\n",
+            "---\n",
+            "    ## indented code\n",
+        );
+        let got = headings(text);
+        let want = [
+            (0, 1, "Title"),
+            (5, 2, "Setext"),
+            (8, 1, "First line second line"),
+        ];
+        assert_eq!(got, want.map(|(k, l, t)| (k, l, t.to_string())).to_vec());
     }
 }

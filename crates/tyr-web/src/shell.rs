@@ -3318,13 +3318,16 @@ mod tests {
             KEYS.iter()
                 .any(|(k, d)| *k == "L" && d.starts_with("show the selected item"))
         );
+        // In the code, not this test.
         let shell = include_str!("shell.rs");
+        let code = &shell[..shell.find("#[cfg(test)]").expect("the tests")];
+        let flat: String = code.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(
-            shell.contains(r#"("show-selected", "Show the selected item in the document (L)"),"#)
+            flat.contains(r#"( "show-selected", "Show the selected item in the document (L)", ),"#)
         );
         assert!(
-            shell.contains(r#""L" if s.route.with_untracked(|r| r.persp == Persp::Document) => {"#)
+            flat.contains(r#""L" if s.route.with_untracked(|r| r.persp == Persp::Document) => {"#)
         );
-        assert!(shell.contains(r#""show-selected" => {"#));
+        assert!(flat.contains(r#""show-selected" => {"#));
     }
 }

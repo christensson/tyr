@@ -6430,14 +6430,6 @@ mod tests {
         assert!(!s.contains(&format!("{} ▌", it.short_id())), "{s}");
     }
 
-    /// <tyr-item id="2038f0ab-47d2-4e4f-9916-2de983e042e9" type="unittest">
-    /// Moving in a document: ↑↓ by item with a message past the last, PgDn and Ctrl+↓ by
-    /// page and line, Home; ← → walking into other documents and Backspace back; the
-    /// outline selecting a heading's item and opening a file; a click selecting an item
-    /// and a second one going to its links; Tab through the panes; the footer and the help.
-    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
-    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"></tyr-link>
-    /// </tyr-item>
     /// <tyr-item id="21cc4558-0033-4b48-8ef4-a467b50d09d5" type="unittest">
     /// In Document, `L` scrolls the selected item back into view without moving the
     /// selection, also from the outline, and the footer names it with ↑ or ↓ while it is
@@ -6493,6 +6485,14 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="2038f0ab-47d2-4e4f-9916-2de983e042e9" type="unittest">
+    /// Moving in a document: ↑↓ by item with a message past the last, PgDn and Ctrl+↓ by
+    /// page and line, Home; ← → walking into other documents and Backspace back; the
+    /// outline selecting a heading's item and opening a file; a click selecting an item
+    /// and a second one going to its links; Tab through the panes; the footer and the help.
+    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn document_navigation() {
         use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};

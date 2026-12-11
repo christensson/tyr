@@ -193,7 +193,7 @@ pub(crate) fn set_anchors(items: &mut [Item], text: &str, style: AnchorStyle) {
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut anchors: Vec<(usize, String)> = Vec::new();
     for (line, _, heading) in crate::markdown::heading_lines(text) {
-        let mut plain = without_tags(heading);
+        let mut plain = without_tags(&heading);
         if plain.contains('&') {
             plain = crate::parse::decode_entities(&plain).into();
         }

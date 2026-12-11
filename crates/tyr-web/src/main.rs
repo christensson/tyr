@@ -164,7 +164,9 @@ mod tests {
         assert!(!changed(&shown, &same));
         let other = Route::parse("/p/x/doc/requirements/long.md", "?item=MD-2", &ids, "x");
         assert!(changed(&shown, &other));
+        // In the code, not this test.
         let main = include_str!("main.rs");
+        let main = &main[..main.find("#[cfg(test)]").expect("the tests")];
         assert!(
             main.contains("if changed(&s.route.get_untracked(), &r) {\n        s.route.set(r);")
         );
