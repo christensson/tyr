@@ -769,7 +769,11 @@ impl Model {
                 if path.as_deref() == Some("") {
                     bail!(Model, "externals '{eid}': 'path' is empty");
                 }
-                externals.push(ExternalDecl { id: eid, path });
+                externals.push(ExternalDecl {
+                    id: eid,
+                    path,
+                    readonly: e.readonly,
+                });
                 Ok(())
             })();
             if let Err(e) = r {

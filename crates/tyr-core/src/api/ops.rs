@@ -100,7 +100,7 @@ impl Operation {
     pub fn run(&self, ws: &mut Workspace, args: Value) -> Result<Output> {
         let writes = self.writes(&args);
         if writes {
-            self.allowed(ws.access())?;
+            self.allowed(ws.access(), ws.read_only_why())?;
         }
         let root = ws.project().model.root.clone();
         let _lock = if !writes {
@@ -173,7 +173,7 @@ impl Operation {
         if !self.writes(&args) {
             return (self.run(ws, args), disk.clone());
         }
-        if let Err(e) = self.allowed(ws.access()) {
+        if let Err(e) = self.allowed(ws.access(), ws.read_only_why()) {
             return (Err(e), disk.clone());
         }
         let root = ws.project().model.root.clone();
@@ -262,7 +262,16 @@ impl Operation {
         home: Option<super::Home>,
         args: Value,
     ) -> Result<Output> {
-        self.allowed(access)?;
+        // Marked `readonly: true` by the project that opened it: read-only, saying why.
+        let why = (home.as_ref()).and_then(|h| {
+            let command = h.read_only.as_deref()?;
+            Some(super::projects::read_only_here(&h.id, dir, command))
+        });
+        let access = match why {
+            Some(_) => Access::ReadOnly,
+            None => access,
+        };
+        self.allowed(access, why.as_deref())?;
         let lock = if self.kind == Kind::Read || self.personal() {
             None
         } else {
@@ -328,8 +337,13 @@ impl Operation {
         self.kind != Kind::Read && !lists
     }
 
-    fn allowed(&self, access: Access) -> Result<()> {
+    /// Whether the operation may run with `access`; `why`: the reason a project is
+    /// read-only, when it is not `--readonly` ([`Workspace::read_only_why`]).
+    fn allowed(&self, access: Access, why: Option<&str>) -> Result<()> {
         if self.kind != Kind::Read && !self.personal() && access == Access::ReadOnly {
+            if let Some(why) = why {
+                bail!(ReadOnly, "{why}");
+            }
             bail!(
                 ReadOnly,
                 "'{}' changes files, but the workspace is read-only",

@@ -93,11 +93,14 @@ impl Text for ProjectsResult {
             } else {
                 s.warn(&r[3])
             };
-            let note = match p.role {
+            let mut note = match p.role {
                 Role::Indirect => s.dim("  (through another external)"),
                 Role::Registered => s.dim("  (not used here)"),
                 _ => String::new(),
             };
+            if p.readonly {
+                note.push_str(&s.dim("  (read-only from here)"));
+            }
             let line = format!(
                 "{}{}  {place}{}  {}{}  {what}{note}",
                 s.id(&r[0]),
@@ -403,11 +406,16 @@ impl Text for InfoResult {
                     None => s.warn("not available"),
                 };
                 out.push_str(&format!(
-                    "  {}{}  {held}; from here {}, {}\n",
+                    "  {}{}  {held}; from here {}, {}{}\n",
                     s.id(&e.id),
                     " ".repeat(w - e.id.chars().count()),
                     count_of(e.links, "link"),
                     count_of(e.refs, "reference"),
+                    if e.readonly {
+                        s.dim(" (read-only from here)")
+                    } else {
+                        String::new()
+                    },
                 ));
             }
         }

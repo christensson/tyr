@@ -182,7 +182,8 @@ pub struct GlobalArgs {
 
     /// Run in this project instead: the id of one of this project's externals (or the id's
     /// last part), as `tyr projects` lists them, with its own model and paths. Commands
-    /// write there as they would with -C; `list` lists its items as seen from here.
+    /// write there as they would with -C, unless this project's model marks it
+    /// `readonly: true`; `list` lists its items as seen from here.
     #[arg(long, value_name = "ID", global = true)]
     pub project: Option<String>,
 
@@ -1169,7 +1170,8 @@ pub struct McpCli {
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,
     /// Let tools with `project` change the external projects too, each checked against
-    /// its own model; without it they are read-only from here.
+    /// its own model, but not one the model marks `readonly: true`; without it they are
+    /// read-only from here.
     #[arg(long)]
     pub write_externals: bool,
     /// File mode: the assistant edits the items' files with its own tools; text results

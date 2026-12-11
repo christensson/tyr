@@ -296,6 +296,13 @@ opened project keeps using `Project` and `Graph`; `show`, `trace`, `check` and c
 use the `World`. `Workspace::resolve` finds local items, `resolve_any` also external
 ones, and `resolve_own` refuses those for commands that change items.
 
+An external is run in as its own project through `projects::served` (`--project`, MCP's
+`project`, the hub's projects). `Served::readonly` says the opened project's model marks
+it `readonly: true`; `Served::home_project` then hands `Workspace::with_home` the command
+to name, and the workspace is read-only with `read_only_why`, the refusal every write
+gives (`Operation::allowed`, `require_write`). `Workspace::tyr_in` gives the `tyr` words
+that run a command there, for hints ([ADR 0013](adr/0013-one-server-for-several-projects.md)).
+
 ## Long-running frontends
 
 The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, no

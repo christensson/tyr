@@ -57,3 +57,23 @@ is valid in a library.
 - A change in a library is still checked against the library's model only. A delete there
   does not see links from the projects that use it; `check` in each of them reports such a
   link as broken. Refusing that delete is a possible follow-up.
+
+## Addendum (2026-12): read-only externals
+
+- **An entry under `externals` may say `readonly: true`**: the project is maintained
+  elsewhere, and from the opened project tyr changes nothing in it, in every front end:
+  `tyr --project ID`, the terminal UI opened there, MCP (with `--write-externals` too: the
+  most restrictive setting wins, as `--readonly` does) and the web UI. A team decides it
+  once, in the model, where everyone sees it.
+- **Only the opened project's model counts.** The entry is this project's statement about
+  its own reach, not a lock on the other project: run in its own directory (or with
+  `tyr -C DIR`), the external is the opened project and is written as usual; an external of
+  an external is not marked by its own model's entries, only by one in the opened model.
+- **A refusal names the way there**: the exact command in the external's own directory,
+  `tyr -C DIR COMMAND`, the directory as `tyr projects` shows it; hints that would run a
+  command there (reviewing a link written there) give that command instead of
+  `tyr --project ID`. The flag guards against a change by mistake; it is not access
+  control.
+- Alternatives: marking it in the external's own model (a library would then decide for
+  every project using it, and its own maintainers would need a way round); inheriting the
+  mark through externals of externals (a rule nobody sees in the opened model).

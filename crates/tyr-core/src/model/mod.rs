@@ -672,6 +672,16 @@ pub struct ExternalDecl {
     pub id: String,
     /// Its directory relative to this model's, when the model gives one.
     pub path: Option<String>,
+    /// `readonly: true`: not changed from this project, only in its own directory.
+    pub readonly: bool,
+}
+
+impl Model {
+    /// Whether this model's `externals` entry for `id` says `readonly: true`: tyr does not
+    /// change that project from this one (only this model's entries count).
+    pub fn readonly_external(&self, id: &str) -> bool {
+        self.externals.iter().any(|e| e.id == id && e.readonly)
+    }
 }
 
 /// Whether `s` is a project id: segments of lower-case letters, digits, `.`, `_` and `-`
@@ -1692,17 +1702,18 @@ items:
     }
 
     /// <tyr-item id="b274ea28-7e81-4368-87e3-c3da071f4078" type="unittest">
-    /// `id` and `externals`: read and shown; invalid or repeated ids, the project itself
-    /// as an external, and externals without an own id are rejected; the starter model
-    /// proposes the directory's name.
+    /// `id` and `externals`: read and shown, `readonly` too; invalid or repeated ids, the
+    /// project itself as an external, externals without an own id and a `readonly` that is
+    /// no boolean are rejected; the starter model proposes the directory's name.
     /// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"></tyr-link>
+    /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn project_id_and_externals() {
         let m = load("items:\n  - name: a\n").unwrap();
         assert_eq!((m.id.as_deref(), m.externals.len()), (None, 0));
         let m = load(
-            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n  - {id: other.one}\nitems:\n  - name: a\n",
+            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n  - {id: other.one, readonly: true}\nitems:\n  - name: a\n",
         )
         .unwrap();
         assert_eq!(m.id.as_deref(), Some("org/prod"));
@@ -1711,21 +1722,32 @@ items:
             [
                 ExternalDecl {
                     id: "org/cust-reqs".into(),
-                    path: Some("../cust".into())
+                    path: Some("../cust".into()),
+                    readonly: false,
                 },
                 ExternalDecl {
                     id: "other.one".into(),
-                    path: None
+                    path: None,
+                    readonly: true,
                 },
             ]
         );
         assert_eq!(m.to_json()["id"], "org/prod");
         assert_eq!(m.to_json()["externals"][0]["path"], "../cust");
+        assert_eq!(m.to_json()["externals"][0]["readonly"], false);
+        assert_eq!(m.to_json()["externals"][1]["readonly"], true);
+        assert!(m.readonly_external("other.one") && !m.readonly_external("org/cust-reqs"));
         let d = m.describe();
         assert!(
-            d.contains("id: org/prod") && d.contains("org/cust-reqs  at ../cust"),
+            d.contains("id: org/prod")
+                && d.contains("org/cust-reqs  at ../cust\n")
+                && d.contains("other.one  read-only from here\n"),
             "{d}"
         );
+        let e = load("id: a\nexternals:\n  - {id: b, readonly: yes}\nitems:\n  - name: a\n")
+            .err()
+            .unwrap();
+        assert!(e.message.contains("readonly"), "{}", e.message);
 
         let bad = |text: &str, want: &str| {
             let e = load(text).unwrap_err().to_string();

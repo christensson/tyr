@@ -12678,3 +12678,81 @@ fn pin_and_unpin_items() {
     );
     assert_eq!(read(d, "requirements/software/brake-sw.md"), before);
 }
+
+/// <tyr-item id="1b85acf9-9e2a-4373-abf0-2941c459023f" type="integrationtest">
+/// An external the model marks `readonly: true` is shown so by `projects`, `info` and
+/// `model`; `tyr --project ID` reads it but refuses a write with the same command in its
+/// own directory, which then writes it.
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_readonly_external_is_written_only_in_its_own_directory() {
+    let e = example();
+    let p = e.path();
+    let model = p.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap().replace(
+        "    path: ../brake-customer-reqs\n",
+        "    path: ../brake-customer-reqs\n    readonly: true\n",
+    );
+    std::fs::write(&model, text).unwrap();
+    let ext = e.top().join("brake-customer-reqs");
+
+    let r = tyr(p, &["projects"]);
+    assert!(r.stdout.contains("(read-only from here)"), "{}", r.stdout);
+    let j = tyr(p, &["projects", "--format", "json"]).json();
+    assert_eq!(j["projects"][1]["readonly"], true);
+    let r = tyr(p, &["info"]);
+    assert!(
+        r.stdout.contains("1 reference (read-only from here)"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["model"]);
+    assert!(
+        r.stdout
+            .contains("at ../brake-customer-reqs  read-only from here"),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(
+        p,
+        &["--project", "brake-customer-reqs", "show", "CUS-BRK-1"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "set",
+            "CUS-BRK-1",
+            "--title",
+            "Braking, now",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    let again = format!(
+        "tyr -C {} set CUS-BRK-1 --title 'Braking, now'",
+        ext.display()
+    );
+    assert!(
+        r.stderr.contains(
+            "project 'tyr/brake-customer-reqs' is read-only from this one: its entry under \
+             `externals` in this project's model says `readonly: true`; change it in its \
+             own directory"
+        ) && r.stderr.contains(&format!("(`{again}`)")),
+        "{}",
+        r.stderr
+    );
+    let before = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
+    assert!(!before.contains("Braking, now"));
+    let ext_s = ext.display().to_string();
+    let r = tyr(
+        p,
+        &["-C", &ext_s, "set", "CUS-BRK-1", "--title", "Braking, now"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let after = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
+    assert!(after.contains("Braking, now"));
+}

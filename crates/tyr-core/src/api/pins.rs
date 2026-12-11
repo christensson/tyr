@@ -803,6 +803,7 @@ mod tests {
                 dir: d.path().join("brake"),
                 vcs: None,
                 id: EXT.into(),
+                read_only: None,
             }))
     }
 
@@ -887,6 +888,7 @@ mod tests {
             dir: d.path().join("nowhere"),
             vcs: None,
             id: EXT.into(),
+            read_only: None,
         }));
         let r = pins(&lost, &PinsArgs {}).unwrap();
         assert_eq!(names(&r), ["CUS-BRK-1"]);

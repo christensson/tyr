@@ -312,7 +312,10 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<Vec<usize>> {
                 let to = (review.to.as_deref()).map_or(String::new(), |t| {
                     format!(" --to {}", target_there(ws, t, project))
                 });
-                format!("review it there (`tyr --project {project} review {name}{to}`)")
+                format!(
+                    "review it there (`tyr {}review {name}{to}`)",
+                    ws.tyr_in(project)
+                )
             };
             keep[ws.resolve_own_hinted(a, "review the links of", there)?] = true;
         }
@@ -681,8 +684,10 @@ mod tests {
     /// A suspect link written in an external project is reviewed there: a write's findings
     /// in the opened project name it with `tyr --project ID review ITEM --to HOME:TARGET`,
     /// and reviewing it from here is refused with that exact command, its `--to` named as
-    /// the external names it, also when the external has a key of its own alike.
+    /// the external names it, also when the external has a key of its own alike; for an
+    /// external this model marks `readonly: true`, both give `tyr -C DIR review …` instead.
     /// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"></tyr-link>
+    /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn an_externals_link_is_reviewed_there() {
@@ -756,5 +761,33 @@ mod tests {
         there.to = Some("home:R-1".into());
         let r = run(&mut ext_ws, &there).unwrap();
         assert_eq!(r.links.len(), 1, "{r:?}");
+
+        // Marked `readonly: true` here: the hints run it in its own directory, where
+        // `--project` would refuse the review.
+        let model = format!(
+            "id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n    readonly: true\n"
+        );
+        std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(home.join("a.md"), item(1, "Third.", &[])).unwrap();
+        let mut ws = Workspace::open(&home, Access::ReadWrite).unwrap();
+        let dir = (ws.snapshot().external("ext").unwrap().location.clone())
+            .unwrap()
+            .path;
+        let own = crate::api::projects::in_own_directory(&dir, "");
+        assert_eq!(ws.tyr_in("ext"), format!("{} ", &own["tyr ".len()..]));
+        let findings = ws.findings(&[&id(1)], true, false).unwrap();
+        assert!(
+            findings.contains(&format!(
+                "warning[suspect-link]: the link from ext:E-1 to R-1 is suspect now \
+                 (`{own} review E-1 --to home:R-1` once it is checked)"
+            )),
+            "{findings:?}"
+        );
+        let e = run(&mut ws, &here).unwrap_err();
+        assert!(
+            e.message
+                .ends_with(&format!("(`{own} review E-1 --to home:R-1`)")),
+            "{e}"
+        );
     }
 }

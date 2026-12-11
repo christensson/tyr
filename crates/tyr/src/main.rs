@@ -292,7 +292,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             {
                 *id = Some(s.id.clone());
             }
-            home = s.home_project();
+            // Read-only from here (`readonly: true`): a write names this command in the
+            // external's own directory.
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            home = s.home_project(&command_elsewhere(&args));
             s.dir
         }
     };
@@ -1243,6 +1246,38 @@ fn tui_mouse(no_mouse: bool) -> bool {
     !no_mouse && config::load().map_or(true, |(c, _)| c.tui.mouse())
 }
 
+/// The command line `args` (after `tyr`) as words to run in another directory: without
+/// `--project ID` and `-C DIR`, each word quoted for a shell where it needs it.
+fn command_elsewhere(args: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--project" | "-C" => {
+                it.next();
+            }
+            _ if a.starts_with("--project=") || (a.starts_with("-C") && a != "-C") => {}
+            "--" => {
+                out.push(a.clone());
+                out.extend(it.by_ref().map(|w| shell_word(w)));
+            }
+            _ => out.push(shell_word(a)),
+        }
+    }
+    out.join(" ")
+}
+
+/// `w` as one word for a shell: as it is, or in single quotes.
+fn shell_word(w: &str) -> String {
+    let plain = !w.is_empty()
+        && w.chars()
+            .all(|c| c.is_alphanumeric() || "-_./:=,+@%".contains(c));
+    match plain {
+        true => w.to_string(),
+        false => format!("'{}'", w.replace('\'', "'\\''")),
+    }
+}
+
 /// Read-only when asked for, else read-write.
 #[cfg(feature = "tui")]
 fn access(readonly: bool) -> Access {
@@ -2140,7 +2175,45 @@ fn completions(shell: &str) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    use super::command_elsewhere;
     use clap::CommandFactory;
+
+    /// <tyr-item id="248b3d40-409f-40e9-98d0-927ea28e93d7" type="unittest">
+    /// The command a refusal names in an external's own directory is the one given, without
+    /// `--project` and `-C`, its words quoted for a shell where they need it.
+    /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_command_is_named_again_without_project_and_dir() {
+        let args = |a: &[&str]| a.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            command_elsewhere(&args(&[
+                "--project",
+                "x",
+                "set",
+                "A-1",
+                "--title",
+                "It's new"
+            ])),
+            "set A-1 --title 'It'\\''s new'"
+        );
+        assert_eq!(
+            command_elsewhere(&args(&[
+                "-C",
+                "d",
+                "tui",
+                "--project=x",
+                "-Cd",
+                "-f",
+                "key=K-#"
+            ])),
+            "tui -f 'key=K-#'"
+        );
+        assert_eq!(
+            command_elsewhere(&args(&["list", "--", "a b"])),
+            "list -- 'a b'"
+        );
+    }
 
     /// <tyr-item id="808d7e28-c7b4-4360-b069-ecbe7b41c0ef" type="unittest">
     /// Every command is under exactly one heading of the top-level help, and every summary

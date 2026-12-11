@@ -812,6 +812,25 @@ impl App {
         v
     }
 
+    /// Why nothing is written: `--readonly`, or the opening project's model marking this
+    /// one `readonly: true` (`tyr --project ID tui`).
+    fn read_only(&self) -> String {
+        (self.ws.read_only_why()).map_or_else(|| READ_ONLY.to_string(), str::to_string)
+    }
+
+    /// Why an item or document of external project `id` is not changed from here, with the
+    /// command that changes it there: `tyr --project ID tui`, or for one this project's
+    /// model marks `readonly: true`, `tyr -C DIR tui` in its own directory.
+    fn change_elsewhere(&self, id: &str) -> String {
+        let words = self.ws.tyr_in(id);
+        match self.ws.project().model.readonly_external(id) {
+            true => format!(
+                "belongs to project {id}, read-only from this one: change it in its own directory (`tyr {words}tui`)"
+            ),
+            false => format!("belongs to project {id}: change it there (`tyr {words}tui`)"),
+        }
+    }
+
     /// The focused item's index for a command that changes it; for an item of another
     /// project, says why not.
     fn own_focus(&mut self) -> Option<usize> {
@@ -819,9 +838,9 @@ impl App {
             Some(r) if !r.is_local() => {
                 let s = self.ws.summary_ref(r);
                 self.status = format!(
-                    "{} belongs to project {}: read-only here",
+                    "{} {}",
                     s.key.unwrap_or(s.short_id),
-                    s.project.unwrap_or_default()
+                    self.change_elsewhere(s.project.as_deref().unwrap_or_default())
                 );
                 None
             }
@@ -2607,7 +2626,7 @@ impl App {
     /// does, and move to the next one.
     fn review_one(&mut self) -> Action {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
-            self.status = READ_ONLY.into();
+            self.status = self.read_only();
             return Action::None;
         }
         let Some(r) = &self.rev else {
@@ -3989,16 +4008,13 @@ impl App {
     /// Why the focused item cannot be changed from here, if it cannot.
     fn write_blocked(&self) -> Option<String> {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
-            return Some(READ_ONLY.into());
+            return Some(self.read_only());
         }
         match self.focus {
             None => Some("no item in focus".into()),
             Some(r) if !r.is_local() => {
                 let s = self.ws.summary_ref(r);
-                Some(format!(
-                    "belongs to project {}: change it there",
-                    s.project.unwrap_or_default()
-                ))
+                Some(self.change_elsewhere(s.project.as_deref().unwrap_or_default()))
             }
             Some(_) => None,
         }
@@ -4309,9 +4325,10 @@ impl App {
         // In Document, an item the open document lists (not holds): out of its list.
         if let Some(shown) = self.shown_in_doc(f) {
             let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
-                Some(READ_ONLY.to_string())
+                Some(self.read_only())
             } else if shown.project != 0 {
-                Some("the document belongs to another project: change it there".to_string())
+                let id = self.project_id(shown.project).unwrap_or_default();
+                Some(format!("the document {}", self.change_elsewhere(&id)))
             } else {
                 None
             };
@@ -4421,9 +4438,9 @@ impl App {
             _ => format!(" ({}, …)", fields[..3].join(", ")),
         };
         let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
-            Some(READ_ONLY.to_string())
+            Some(self.read_only())
         } else if k != 0 {
-            Some("belongs to another project: change it there".to_string())
+            Some(self.change_elsewhere(&self.project_id(k).unwrap_or_default()))
         } else if fields.is_empty() {
             Some("the model gives documents no fields (documents: fields:)".to_string())
         } else {
@@ -5895,15 +5912,15 @@ impl App {
 
     fn start(&mut self, kind: WizardKind) {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
-            self.status = READ_ONLY.into();
+            self.status = self.read_only();
             return;
         }
         // A document's fields are set from its file row.
         let doc = self.tree_doc().filter(|_| kind == WizardKind::SetField);
         let origin = match doc {
             Some((0, path)) => path,
-            Some(_) => {
-                self.status = "belongs to another project: change it there".into();
+            Some((k, _)) => {
+                self.status = self.change_elsewhere(&self.project_id(k).unwrap_or_default());
                 return;
             }
             // An item of another project is not changed from here.

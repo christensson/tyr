@@ -467,6 +467,40 @@ async fn a_write_into_an_external_names_the_served_projects_links() {
     assert!(!findings.contains("suspect"), "{findings}");
 }
 
+/// <tyr-item id="093c11ed-23f4-451d-869d-57ee76b19d86" type="unittest">
+/// An external the served project's model marks `readonly: true` is served read-only though
+/// the hub writes externals, and a write there is refused naming the model's entry and the
+/// web UI started in its own directory.
+/// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_readonly_external_is_served_read_only() {
+    let (_d, root) = example();
+    let model = root.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap().replace(
+        "    path: ../brake-customer-reqs\n",
+        "    path: ../brake-customer-reqs\n    readonly: true\n",
+    );
+    std::fs::write(&model, text).unwrap();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&root, false, true, Locations::default()).unwrap()).await,
+    );
+    let p = hub.project("brake-customer-reqs").unwrap();
+    assert!(p.readonly_here && p.served().readonly);
+    let set = serde_json::json!({"item": "CUS-BRK-2", "replace": "150 ms", "with": "120 ms"});
+    let (out, _) = hub.run(&p.id, "set", set, Source::Web, "web").await;
+    let e = out.unwrap_err();
+    assert_eq!(e.kind, tyr_core::ErrorKind::ReadOnly);
+    assert!(
+        e.message
+            .starts_with("project 'tyr/brake-customer-reqs' is read-only from this one")
+            && e.message
+                .ends_with(&format!("(`tyr -C {} webui`)", p.dir.display())),
+        "{}",
+        e.message
+    );
+}
+
 /// <tyr-item id="2b03e4b3-f61f-4249-bd49-bd44a8a9fd5f" type="unittest">
 /// A write that changes no item (a document's prose) is sent as
 /// `changed` from the window that wrote it, with its file, and the next rescan sends

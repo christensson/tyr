@@ -88,6 +88,9 @@ pub struct ExternalInfo {
     /// Why it is not available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// This project's model marks it `readonly: true`: not changed from here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readonly: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -268,6 +271,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
                 links,
                 refs,
                 problem: world.problems[k].map(str::to_string),
+                readonly: model.readonly_external(id),
             })
         })
         .collect();

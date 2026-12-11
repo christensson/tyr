@@ -104,7 +104,7 @@ impl TyrServer {
             format!("{base} {NO_PROJECT}")
         } else if self.has_externals() {
             let write = if self.write_externals {
-                "This server was started with --write-externals: it writes there too."
+                "This server was started with --write-externals: it writes there too, but not in an external tyr_projects marks readonly."
             } else {
                 "This server was not started with --write-externals: the externals are read-only here."
             };
@@ -184,7 +184,9 @@ impl TyrServer {
         let op = find(name)?;
         let r = self.route(&op, &mut args, &mut |p| {
             let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), p)?;
-            let home = s.home_project();
+            // Read-only from here (`readonly: true`): a write names the tool on a server
+            // started in its own directory.
+            let home = s.home_project(op.name);
             Ok((s.id, s.home, s.dir, home))
         })?;
         let writes = op.writes(&args);
@@ -216,6 +218,17 @@ impl TyrServer {
             },
             Some(Value::String(p)) => {
                 let (id, is_home, dir, home) = served(&p)?;
+                // Marked `readonly: true` in the opened project's model: not written from
+                // here, `--write-externals` or not.
+                if let Some(command) = home.as_ref().and_then(|h| h.read_only.as_deref())
+                    && op.writes(args)
+                {
+                    return Err(tyr_core::err!(
+                        ReadOnly,
+                        "{}",
+                        tyr_core::api::projects::read_only_here(&id, &dir, command)
+                    ));
+                }
                 let access = if is_home || self.write_externals {
                     self.access
                 } else {
@@ -275,7 +288,9 @@ impl TyrServer {
         // A write the hub serves read-only, though this endpoint may make it (`tyr webui
         // --readonly --mcp`), runs on its own.
         let served = routed.filter(|p| {
-            let writable = p.home || self.write_externals;
+            // One the opened project's model marks `readonly: true` runs on its own too,
+            // where `route` refuses it with the model's reason.
+            let writable = p.home || self.write_externals || p.readonly_here;
             p.workspace().is_ok()
                 && !(writes
                     && p.access == Access::ReadOnly

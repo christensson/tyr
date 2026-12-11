@@ -39,10 +39,14 @@ impl Model {
         if !m.externals.is_empty() {
             s.push_str("externals:\n");
             for e in &m.externals {
-                match &e.path {
-                    Some(p) => s.push_str(&format!("  {}  at {p}\n", e.id)),
-                    None => s.push_str(&format!("  {}\n", e.id)),
+                s.push_str(&format!("  {}", e.id));
+                if let Some(p) = &e.path {
+                    s.push_str(&format!("  at {p}"));
                 }
+                if e.readonly {
+                    s.push_str("  read-only from here");
+                }
+                s.push('\n');
             }
         }
         s.push_str("files:\n");
@@ -299,7 +303,7 @@ impl Model {
         json!({
             "id": self.id,
             "externals": self.externals.iter().map(|e| json!({
-                "id": e.id, "path": e.path,
+                "id": e.id, "path": e.path, "readonly": e.readonly,
             })).collect::<Vec<_>>(),
             "name": self.name,
             "root": self.root.to_string_lossy(),

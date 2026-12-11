@@ -51,6 +51,10 @@ pub struct ProjectInfo {
     /// Why it is not available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// The opened project's model marks it `readonly: true`: tyr does not change it from
+    /// there, only in its own directory.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readonly: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -70,6 +74,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
         source: None,
         items: Some(snap.project.items.len()),
         problem: None,
+        readonly: false,
     }];
     for e in &snap.externals {
         let (loaded, problem) = match &e.state {
@@ -89,6 +94,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
             source: e.location.as_ref().map(|l| l.source.describe()),
             items: loaded.map(|l| l.project.items.len()),
             problem,
+            readonly: model.readonly_external(&e.id),
         });
     }
     if args.all {
@@ -118,6 +124,7 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
                     source: Some(f.display().to_string()),
                     items: None,
                     problem: found.err(),
+                    readonly: false,
                 });
             }
         }
@@ -140,17 +147,53 @@ pub struct Served {
     /// For an external: the directory of the project in `dir`, whose links into this one a
     /// write reports ([`Workspace::home_findings`]).
     pub home_dir: Option<PathBuf>,
+    /// The model of the project in `dir` marks this external `readonly: true`: nothing is
+    /// written here from there.
+    pub readonly: bool,
 }
 
 impl Served {
     /// For an external: the project that opened it, for [`Workspace::with_home`].
-    pub fn home_project(&self) -> Option<super::Home> {
+    /// `command`: what a write here would run, as the words after `tyr` (`set SW-1 …`,
+    /// `tui`), named in its refusal when this external is read-only.
+    pub fn home_project(&self, command: &str) -> Option<super::Home> {
         Some(super::Home {
             dir: self.home_dir.clone()?,
             vcs: self.home_vcs,
             id: self.id.clone(),
+            read_only: self.readonly.then(|| command.to_string()),
         })
     }
+
+    /// Why a write here is refused, when it is: [`read_only_here`] with `command`.
+    pub fn read_only_why(&self, command: &str) -> Option<String> {
+        (self.readonly).then(|| read_only_here(&self.id, &self.dir, command))
+    }
+}
+
+/// `tyr -C DIR COMMAND`: `command` (the words after `tyr`; none for `tyr -C DIR` alone) run
+/// in the project at `dir`, as its own project, the directory quoted when it holds a space.
+pub fn in_own_directory(dir: &Path, command: &str) -> String {
+    let d = dir.display().to_string();
+    let d = match d.contains(char::is_whitespace) || d.is_empty() {
+        true => format!("\"{d}\""),
+        false => d,
+    };
+    match command.trim() {
+        "" => format!("tyr -C {d}"),
+        c => format!("tyr -C {d} {c}"),
+    }
+}
+
+/// The refusal of a write in external project `id`, at `dir`, that the opened project's
+/// model marks `readonly: true`: with the exact command that makes it in that project's own
+/// directory ([`in_own_directory`]), where it is no external (ADR 0013).
+pub fn read_only_here(id: &str, dir: &Path, command: &str) -> String {
+    format!(
+        "project '{id}' is read-only from this one: its entry under `externals` in this \
+         project's model says `readonly: true`; change it in its own directory (`{}`)",
+        in_own_directory(dir, command)
+    )
 }
 
 /// The project `name` names, seen from the project in `dir`: that project, or one of its
@@ -167,6 +210,7 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
         home: true,
         home_vcs: None,
         home_dir: None,
+        readonly: false,
     };
     // An exact id first, then the id's last part, the opened project counted with the rest.
     if home_id == Some(name) {
@@ -214,6 +258,7 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
         home: false,
         home_vcs: model.vcs,
         home_dir: Some(model.root.clone()),
+        readonly: model.readonly_external(&e.id),
     })
 }
 
@@ -404,6 +449,110 @@ mod tests {
         let ws = Workspace::open_with(&t.join("a"), Access::ReadOnly, skip).unwrap();
         assert!(ws.snapshot().externals.iter().all(|e| e.loaded().is_none()));
         assert_eq!(ws.snapshot().externals.len(), 3);
+    }
+
+    /// <tyr-item id="9a328d0d-4b15-4f43-98c4-c872a0c31b4b" type="unittest">
+    /// An external the opened project's model marks `readonly: true` is listed so, served
+    /// read-only, and a write there is refused with the exact command in its own directory;
+    /// run there it is written, and an external of an external is written from the opened
+    /// project, whatever its own model says of it.
+    /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn readonly_externals_are_written_only_in_their_own_directory() {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path();
+        let items = "items:\n  - name: req\n";
+        project(
+            &t.join("a"),
+            &format!("id: a\nexternals:\n  - {{id: b, path: ../b, readonly: true}}\n{items}"),
+        );
+        project(
+            &t.join("b"),
+            &format!("id: b\nexternals:\n  - {{id: c, path: ../c, readonly: true}}\n{items}"),
+        );
+        project(&t.join("c"), &format!("id: c\n{items}"));
+
+        let ws = Workspace::open(&t.join("a"), Access::ReadOnly).unwrap();
+        let r = run(&ws, &ProjectsArgs::default()).unwrap();
+        let rows: Vec<(&str, bool)> = (r.projects.iter())
+            .map(|p| (p.id.as_deref().unwrap(), p.readonly))
+            .collect();
+        assert_eq!(rows, [("a", false), ("b", true), ("c", false)]);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["projects"][1]["readonly"], true);
+        assert!(json["projects"][2].get("readonly").is_none());
+
+        let loc = Locations::default;
+        let b = served(&t.join("a"), loc(), "b").unwrap();
+        assert!(b.readonly);
+        assert!(!served(&t.join("a"), loc(), "c").unwrap().readonly);
+        assert!(served(&t.join("b"), loc(), "c").unwrap().readonly);
+
+        let set = crate::api::ops::find("set").unwrap();
+        let first = |dir: &Path| {
+            let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+            ws.project().items[0].id.clone()
+        };
+        let (ib, ic) = (first(&t.join("b")), first(&t.join("c")));
+        let args = |id: &str| serde_json::json!({"item": id, "title": "Changed"});
+        let e = set
+            .run_external(
+                &b.dir,
+                Access::ReadWrite,
+                loc(),
+                b.home_project("set X --title Changed"),
+                args(&ib),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(e.kind, crate::ErrorKind::ReadOnly);
+        assert_eq!(
+            e.message,
+            format!(
+                "project 'b' is read-only from this one: its entry under `externals` in this \
+                 project's model says `readonly: true`; change it in its own directory \
+                 (`{}`)",
+                in_own_directory(&b.dir, "set X --title Changed")
+            )
+        );
+        assert_eq!(
+            b.read_only_why("tui").unwrap(),
+            read_only_here("b", &b.dir, "tui")
+        );
+        // Opened with it as its home: read-only, saying why, before any operation.
+        let opened = Workspace::open(&b.dir, Access::ReadWrite)
+            .unwrap()
+            .with_home(b.home_project("tui"));
+        assert_eq!(opened.access(), Access::ReadOnly);
+        let why = read_only_here("b", &opened.project().model.root, "tui");
+        assert_eq!(opened.read_only_why(), Some(why.as_str()));
+        assert!(
+            opened
+                .require_write("set")
+                .unwrap_err()
+                .message
+                .starts_with("cannot set: project 'b'")
+        );
+        // In its own directory it is the opened project; c, b's own read-only external, is
+        // written from a.
+        set.run_in(&t.join("b"), Access::ReadWrite, loc(), args(&ib))
+            .unwrap();
+        let c = served(&t.join("a"), loc(), "c").unwrap();
+        (set.run_external(
+            &c.dir,
+            Access::ReadWrite,
+            loc(),
+            c.home_project("set"),
+            args(&ic),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            in_own_directory(Path::new("/x y/b"), ""),
+            "tyr -C \"/x y/b\""
+        );
+        assert_eq!(in_own_directory(Path::new("/b"), "tui"), "tyr -C /b tui");
     }
 
     const U1: &str = "aaaaaaa1-0000-4000-8000-000000000001";

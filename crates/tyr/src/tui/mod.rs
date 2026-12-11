@@ -1064,6 +1064,7 @@ mod tests {
             dir: d.path().to_path_buf(),
             vcs: None,
             id: ext.into(),
+            read_only: None,
         };
         let there = d.path().parent().unwrap().join("brake-customer-reqs");
         let open = || Workspace::open(&there, tyr_core::api::Access::ReadOnly).unwrap();
@@ -4851,6 +4852,70 @@ mod tests {
         assert_eq!(app.check_sel, sel, "the problem stays selected");
     }
 
+    /// <tyr-item id="c0bae874-cb77-45a7-96e6-c290cd1baf06" type="unittest">
+    /// An external the model marks `readonly: true`: its items say so with the command in
+    /// its own directory, and opened with `--project` the TUI is read-only, refusing with the
+    /// reason.
+    /// <tyr-link type="verifies" target="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_readonly_external_in_the_tui() {
+        let (d, _) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap().replace(
+            "    path: ../brake-customer-reqs\n",
+            "    path: ../brake-customer-reqs\n    readonly: true\n",
+        );
+        std::fs::write(&model, text).unwrap();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let ext = (ws
+            .snapshot()
+            .external("tyr/brake-customer-reqs")
+            .unwrap()
+            .location)
+            .clone()
+            .unwrap()
+            .path;
+        let mut app = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+        app.handle_key(key(KeyCode::Char('a')));
+        assert_eq!(
+            app.status,
+            format!(
+                "CUS-BRK-1 belongs to project tyr/brake-customer-reqs, read-only from this \
+                 one: change it in its own directory (`tyr -C {} tui`)",
+                ext.display()
+            )
+        );
+
+        // `tyr --project tyr/brake-customer-reqs tui`: read-only, saying why.
+        let home = tyr_core::api::Home {
+            dir: d.path().to_path_buf(),
+            vcs: None,
+            id: "tyr/brake-customer-reqs".into(),
+            read_only: Some("tui".into()),
+        };
+        let ws = (Workspace::open(&ext, tyr_core::api::Access::ReadWrite).unwrap())
+            .with_home(Some(home));
+        let why = ws.read_only_why().unwrap().to_string();
+        assert!(
+            why.ends_with(&format!("(`tyr -C {} tui`)", ext.display())),
+            "{why}"
+        );
+        let mut app = App::new(ws, Some("CUS-BRK-1")).unwrap();
+        assert!(
+            screen(&app, 120, 30)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("read-only")
+        );
+        app.handle_key(key(KeyCode::Char('a')));
+        assert_eq!(app.status, why);
+        assert!(matches!(app.mode, Mode::Browse));
+    }
+
     /// <tyr-item id="e161c5ba-7ffa-4bc0-8f03-9e511454f025" type="unittest">
     /// Items of an external project: listed upstream with their project id, walked to and
     /// back, found by the search, offered as link targets where the rules allow, shown as
@@ -4899,11 +4964,11 @@ mod tests {
         for c in ['a', 'c', 'n'] {
             app.handle_key(key(KeyCode::Char(c)));
             assert!(matches!(app.mode, Mode::Browse), "{c}");
-            assert!(
-                app.status
-                    .contains("CUS-BRK-1 belongs to project tyr/brake-customer-reqs"),
-                "{}",
-                app.status
+            assert_eq!(
+                app.status,
+                "CUS-BRK-1 belongs to project tyr/brake-customer-reqs: change it there \
+                 (`tyr --project tyr/brake-customer-reqs tui`)",
+                "{c}"
             );
         }
         // The editor opens its file in the other project.
@@ -7186,7 +7251,11 @@ mod tests {
             focused_key(&app)
         );
         app.handle_key(key(KeyCode::Char('a')));
-        assert!(app.status.contains("read-only here"), "{}", app.status);
+        assert!(
+            app.status.contains(": change it there (`tyr --project"),
+            "{}",
+            app.status
+        );
 
         // A filter runs in every project; where a field is unknown, the row says so.
         app.apply_filter(r#"key == "CUS-BRK-1" || key == "SYS-BRK-1""#)

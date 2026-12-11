@@ -105,7 +105,7 @@ impl App {
     }
 
     /// The id of project `k` (0 this one: none), as pins name it.
-    fn project_id(&self, k: usize) -> Option<String> {
+    pub(super) fn project_id(&self, k: usize) -> Option<String> {
         let w = self.ws.snapshot().world();
         (k != 0).then(|| w.ids[k].unwrap_or("_").to_string())
     }

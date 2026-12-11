@@ -91,10 +91,24 @@ A `require_incoming` rule that names an external item type shall count each such
 
 ### External projects are read-only
 
-Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project; `review` shall add the `tyr --project ID review ITEM` command that reviews its links there, with `--to` when given. A write's findings that name a suspect link written in an external project shall name its source as `ID:KEY` and give its `tyr --project ID review ITEM --to THIS:TARGET` command (several: `tyr --project ID review --list`, beside `tyr review --list` for this project's), since a review here refuses it; the refusal names its `--to` as that project names it, and comes before a refusal for this model reviewing no link type. Such a change is made in that project, with `project` (`tyr --project ID`), against its own model (SW-MCP-7).
+Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project; `review` shall add the `tyr --project ID review ITEM` command that reviews its links there, with `--to` when given. A write's findings that name a suspect link written in an external project shall name its source as `ID:KEY` and give its `tyr --project ID review ITEM --to THIS:TARGET` command (several: `tyr --project ID review --list`, beside `tyr review --list` for this project's), since a review here refuses it; the refusal names its `--to` as that project names it, and comes before a refusal for this model reviewing no link type. Such a change is made in that project, with `project` (`tyr --project ID`), against its own model (SW-MCP-7); for an external this model marks `readonly: true` the commands are `tyr -C DIR …` in its own directory (SW-PROJ-8).
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-7</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b78d0fa4-5bf4-4bb5-b475-0cff43992c9e" type="sw-req" status="implemented">
+```
+
+### Read-only externals
+
+An entry under `externals` may say `readonly: true`. In the project whose model says it, tyr shall change nothing in that external, in any front end: a write there (`tyr --project ID`, the terminal UI opened with `--project`, `project` over MCP even with `--write-externals`, the web UI) shall be refused with a read-only error naming the model's entry and the exact command that makes the change in the external's own directory (`tyr -C DIR COMMAND`, the directory as `tyr projects` shows it), and the hints that would run a command there (reviewing a link written there) shall give that command instead of `tyr --project ID`. Only the opened project's model counts: run in the external's own directory, or reached as an external of an external, the project is written as before. `tyr projects`, `tyr info` and `tyr model` shall say which externals are read-only.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-8</tyr-field>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```

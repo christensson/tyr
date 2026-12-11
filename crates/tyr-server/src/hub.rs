@@ -44,6 +44,9 @@ pub struct Project {
     pub home: bool,
     pub dir: PathBuf,
     pub access: Access,
+    /// An external the opened project's model marks `readonly: true`: read-only whatever
+    /// the server's flags, and changed only in its own directory.
+    pub readonly_here: bool,
     state: Mutex<State>,
     /// What the server knows of the user's pins file (ADR 0032), looked at with the
     /// files: the opened project's, whose list every served project shows; `None` for an
@@ -266,7 +269,8 @@ impl Hub {
             None,
         )));
         for (id, path, why) in externals {
-            let access = if readonly || !write_externals {
+            let readonly_here = model.readonly_external(&id);
+            let access = if readonly || !write_externals || readonly_here {
                 Access::ReadOnly
             } else {
                 Access::ReadWrite
@@ -283,7 +287,7 @@ impl Hub {
                 .as_ref()
                 .and_then(|w| w.project().model.name.clone())
                 .unwrap_or_else(|| id.clone());
-            projects.push(Arc::new(Project::new(
+            let mut project = Project::new(
                 id,
                 name,
                 false,
@@ -291,7 +295,9 @@ impl Hub {
                 access,
                 ws,
                 unavailable,
-            )));
+            );
+            project.readonly_here = readonly_here;
+            projects.push(Arc::new(project));
         }
         let (events, _) = broadcast::channel(256);
         Ok(Hub {
@@ -488,6 +494,8 @@ impl Hub {
             dir: home.dir.clone(),
             vcs,
             id: p.id.clone(),
+            // A write's refusal names the web UI started in its own directory.
+            read_only: p.readonly_here.then(|| "webui".to_string()),
         }))
         .with_home_workspace(opened)
     }
@@ -854,6 +862,7 @@ impl Project {
             home,
             dir,
             access,
+            readonly_here: false,
             pins: Mutex::new(pins),
             state: Mutex::new(State {
                 ws,

@@ -862,7 +862,8 @@ the project), `--format text|json` (every read
 command and every change can print JSON), `--color auto|always|never` (`NO_COLOR` is
 honoured), `--project-path ID=PATH` (where an external project is, for this run),
 `--no-externals` (do not load external projects) and `--project ID` (run in that external
-project, as if tyr had been started there, writing included, as `-C` would; a write there
+project, as if tyr had been started there, writing included, as `-C` would, unless this
+project's model marks it `readonly: true`; a write there
 also reports what this project's links to the items it changed now give: suspect, to an
 obsolete item, or to one that is gone; over MCP writing there needs `tyr mcp
 --write-externals`: `tyr --project regs init` starts a library
@@ -1294,6 +1295,7 @@ externals:
   - id: acme/customer-reqs
     path: ../customer-reqs       # optional: a project in the same repository
   - id: acme/hw-reqs             # in another repository: found as described below
+    readonly: true               # maintained elsewhere: not changed from here
 ```
 
 An id is lower-case parts joined by `/`. The model never says where another repository is
@@ -1318,6 +1320,15 @@ tyr projects add --local ../hw-reqs   # in ./tyr-projects.yml: this checkout onl
 
 The directory must hold a model with the expected id. A project that is not found is
 listed as unavailable, and everything else still works.
+
+`readonly: true` on an entry says the project is maintained elsewhere: from this project
+tyr changes nothing in it, in any front end (`tyr --project ID`, the terminal and web UIs,
+MCP even with `--write-externals`), and a write there is refused with the command that
+makes it in the project's own directory, `tyr -C DIR COMMAND`. Only the opened project's
+model counts: run in its own directory, or reached as an external of an external, the
+project is written as usual. `tyr projects`, `tyr info` and `tyr model` mark such an
+external "read-only from here". It guards against a change by mistake; it is not access
+control.
 
 ### Links into another project
 
@@ -1399,7 +1410,7 @@ coverage queries, is a skill: copy `skills/tyr-requirements` into a project's
 `project`, an external's id (or the id's last part), and runs in that project with its own
 model (ADR 0013). An external is read-only from here unless the server is started with
 `--write-externals`; then `tyr_init {project}` starts a library where its location says,
-and the write tools change it. `tyr_list {project}` keeps its own meaning: that project's
+and the write tools change it, but not an external the model marks `readonly: true`. `tyr_list {project}` keeps its own meaning: that project's
 items seen from here, so its queries see the links this project writes into them.
 
 **File mode.** For an assistant with its own file tools, `tyr mcp --files` recommends

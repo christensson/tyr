@@ -83,7 +83,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `tyr_list {project}` reads its items as seen from here. Every other tool takes `project`
   too and runs in that project with its own model: `tyr_init {project}` starts it,
   `tyr_create {project, ...}` writes into it, when the server was started with
-  `--write-externals` (on the command line: `tyr --project ID ...`).
+  `--write-externals` (on the command line: `tyr --project ID ...`). An entry with
+  `readonly: true` is maintained elsewhere: nothing writes it from here.
 
 ## Writing a requirement
 

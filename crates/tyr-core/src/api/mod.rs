@@ -307,6 +307,9 @@ pub struct Workspace {
     /// open (a server, the terminal UI): the pins are kept in its list
     /// ([`Workspace::with_home_workspace`]).
     home_ws: Option<Arc<Workspace>>,
+    /// Why the workspace is read-only, when the project that opened it as its external
+    /// marks it `readonly: true` ([`Home::read_only`]): the refusal of a write.
+    read_only_why: Option<String>,
     /// What each scan keeps of the files' parses, for a rescan and the edits to reuse
     /// ([`Workspace::watched`], [`Workspace::open_for_write`]).
     keep: Keep,
@@ -326,6 +329,11 @@ pub struct Home {
     pub vcs: Option<crate::vcs::VcsKind>,
     /// The id it gives the project it opened.
     pub id: String,
+    /// Set when its model marks the project it opened `readonly: true`: the words of the
+    /// command that makes the change in that project's own directory, after `tyr -C DIR`
+    /// (`set SW-1 --title T`, `tui`). The project is then opened read-only, and a write
+    /// is refused naming that command ([`projects::read_only_here`]).
+    pub read_only: Option<String>,
 }
 
 impl Workspace {
@@ -377,6 +385,7 @@ impl Workspace {
             home_dir: None,
             home_id: None,
             home_ws: None,
+            read_only_why: None,
             keep,
             leak: false,
             wrote,
@@ -437,6 +446,15 @@ impl Workspace {
     /// project reads it, its writes report what they changed in that project's links, and
     /// its pins are that project's list (ADR 0032).
     pub fn with_home(mut self, home: Option<Home>) -> Workspace {
+        if let Some(command) = home.as_ref().and_then(|h| h.read_only.as_deref()) {
+            let id = home.as_ref().map_or("", |h| h.id.as_str());
+            self.access = Access::ReadOnly;
+            self.read_only_why = Some(projects::read_only_here(
+                id,
+                &self.project().model.root,
+                command,
+            ));
+        }
         self.home_vcs = home.as_ref().and_then(|h| h.vcs);
         self.home_id = home.as_ref().map(|h| h.id.clone());
         self.home_dir = home.map(|h| h.dir);
@@ -690,11 +708,9 @@ impl Workspace {
                         let name = crate::graph::key_or_short(m.project, w.item(e.other));
                         Some(match (e.other.project, w.ids[e.other.project]) {
                             (0, _) | (_, None) => (String::new(), name.clone(), name),
-                            (_, Some(id)) => (
-                                format!("--project {id} "),
-                                name.clone(),
-                                format!("{id}:{name}"),
-                            ),
+                            (_, Some(id)) => {
+                                (self.tyr_in(id), name.clone(), format!("{id}:{name}"))
+                            }
                         })
                     })
                     .collect();
@@ -1072,8 +1088,33 @@ impl Workspace {
         self.access
     }
 
+    /// The words after `tyr` that run a command in external project `id` from this one:
+    /// `--project ID `, or `-C DIR ` (its own directory) for one this project's model marks
+    /// `readonly: true`, where `--project` would refuse a write.
+    pub fn tyr_in(&self, id: &str) -> String {
+        let own = (self.project().model.readonly_external(id))
+            .then(|| self.snapshot().external(id)?.location.as_ref())
+            .flatten();
+        match own {
+            Some(l) => {
+                let words = projects::in_own_directory(&l.path, "");
+                format!("{} ", words.strip_prefix("tyr ").unwrap_or(&words))
+            }
+            None => format!("--project {id} "),
+        }
+    }
+
+    /// Why the workspace is read-only, when the project that opened it marks it
+    /// `readonly: true` (none for `--readonly`): the message a write is refused with.
+    pub fn read_only_why(&self) -> Option<&str> {
+        self.read_only_why.as_deref()
+    }
+
     /// Fail with [`crate::ErrorKind::ReadOnly`] unless files may be changed.
     pub fn require_write(&self, what: &str) -> Result<()> {
+        if let Some(why) = &self.read_only_why {
+            bail!(ReadOnly, "cannot {what}: {why}");
+        }
         if self.access == Access::ReadOnly {
             bail!(ReadOnly, "cannot {what}: the workspace is read-only");
         }

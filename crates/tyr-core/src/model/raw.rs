@@ -121,6 +121,11 @@ pub(super) struct RawExternal {
     pub(super) id: String,
     /// Where the project is, relative to this model's directory (a mono repo, a submodule).
     pub(super) path: Option<String>,
+    /// tyr does not change the project from here, in any front end: it is maintained
+    /// elsewhere and changed in its own directory (`tyr -C DIR …`). Counts only in the
+    /// opened project's model.
+    #[serde(default)]
+    pub(super) readonly: bool,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

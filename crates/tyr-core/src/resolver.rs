@@ -328,6 +328,7 @@ mod tests {
         ExternalDecl {
             id: id.into(),
             path: path.map(str::to_string),
+            readonly: false,
         }
     }
 
