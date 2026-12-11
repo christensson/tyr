@@ -243,6 +243,9 @@ button[aria-busy="true"] { cursor: progress; }
 .tree { overflow: auto; overflow-x: hidden; flex: 1; padding: 4px 0 20px; overflow-anchor: none; min-height: max(156px, 30%); }
 /* The rows are placed in a box as tall as all of them: nothing above a row changes size as
    the tree scrolls, and the browser never moves the scroll position to follow one. */
+.tree:focus { outline: none; }
+.tree:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.tree:focus-visible .row.cursor { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .tree-rows { position: relative; }
 .row { display: flex; gap: 6px; align-items: center; padding: 0 var(--s2); cursor: pointer; white-space: nowrap; border-left: 2px solid transparent; min-width: 0; }
 .row:hover { background: var(--hover); }

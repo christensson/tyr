@@ -356,6 +356,61 @@ pub fn step_rows(rows: &[NavRow], at: Option<usize>, down: bool) -> Option<usize
     crate::views::stepped(items.len(), pos, down).map(|k| items[k])
 }
 
+/// What a key does in the tree, from [`key_step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Go to row `n` (an item row focuses its item, as ↑ ↓ do everywhere).
+    To(usize),
+    /// Fold or unfold row `n`'s group.
+    Toggle(usize),
+    /// Choose row `n`: focus its item, open its file, or show the rows "N more" hides.
+    Choose(usize),
+}
+
+/// The step key `key` makes from row `at` of `rows` (`page` rows to a page), as the TUI's
+/// tree and Current: ↑ ↓ (j k) and Home End, PageUp PageDown; → unfolds a folded group or
+/// goes to its first row, ← folds an unfolded one or goes to the row above it; Enter
+/// chooses the row, Space folds or unfolds a group (chooses any other row). `None`: the
+/// key is not the tree's.
+pub fn key_step(rows: &[NavRow], at: Option<usize>, key: &str, page: usize) -> Option<Step> {
+    let last = rows.len().checked_sub(1)?;
+    let at = at.filter(|&a| a <= last);
+    // Whether row `a` is a group, and whether it is open.
+    let group = |a: usize| match &rows[a].kind {
+        NavKind::Item { has_children, open } => has_children.then_some(*open),
+        NavKind::File { open, empty, .. } => (!empty).then_some(*open),
+        NavKind::More { .. } => None,
+    };
+    let to = |n: usize| Some(Step::To(n));
+    match (key, at) {
+        ("ArrowDown" | "j", None) | ("Home", _) => to(0),
+        ("ArrowUp" | "k", None) | ("End", _) => to(last),
+        ("ArrowDown" | "j", Some(a)) => to((a + 1).min(last)),
+        ("ArrowUp" | "k", Some(a)) => to(a.saturating_sub(1)),
+        ("PageDown", a) => to(a.map_or(0, |a| (a + page.max(1)).min(last))),
+        ("PageUp", a) => to(a.map_or(0, |a| a.saturating_sub(page.max(1)))),
+        ("ArrowRight", Some(a)) => match group(a) {
+            Some(false) => Some(Step::Toggle(a)),
+            Some(true) if a < last && rows[a + 1].depth > rows[a].depth => to(a + 1),
+            _ => None,
+        },
+        ("ArrowLeft", Some(a)) => match group(a) {
+            Some(true) => Some(Step::Toggle(a)),
+            _ => (0..a)
+                .rev()
+                .find(|&p| rows[p].depth < rows[a].depth)
+                .map(Step::To),
+        },
+        ("Enter", Some(a)) => Some(Step::Choose(a)),
+        (" ", Some(a)) => Some(if group(a).is_some() {
+            Step::Toggle(a)
+        } else {
+            Step::Choose(a)
+        }),
+        _ => None,
+    }
+}
+
 /// What the tree shows of the items: `matches` (a filter, or everything) and whether
 /// obsolete items are shown (hidden, they are not in the tree: an item whose upstream
 /// items are all obsolete is a root); `filtering` when a filter is given.
@@ -989,6 +1044,64 @@ mod tests {
         let built = nav_rows(&idx, &shown, &g);
         assert_eq!(built[2].place, "STK-1/SYS-1/SW-2");
         assert_eq!(built[4].place, "STK-1/SYS-2");
+    }
+
+    /// <tyr-item id="c5d952c8-61d3-4ca5-a24c-b76a42af7da7" type="unittest">
+    /// The tree's keys, as the TUI's tree and Current: ↑ ↓ j k step every row, Home End
+    /// and the page keys jump; → unfolds a folded group or goes to its first row, ←
+    /// folds an unfolded one or goes to the row above it; Enter chooses, Space folds a
+    /// group and chooses any other row; other keys are not the tree's.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn keys_step_fold_and_go_up() {
+        let idx = index();
+        let all = |_: &Row| true;
+        let shown = Shown {
+            files: false,
+            filtering: false,
+            matches: &all,
+            obsolete: true,
+        };
+        let mut f = Folds::default();
+        f.unfold_all();
+        let rows = nav_rows(&idx, &shown, &f);
+        assert_eq!(
+            names(&rows),
+            [
+                "STK-1", "  SYS-1", "    SW-1", "    SW-2", "  SYS-2", "STK-2"
+            ]
+        );
+        let k = |at: Option<usize>, key: &str| key_step(&rows, at, key, 3);
+        assert_eq!(k(None, "j"), Some(Step::To(0)));
+        assert_eq!(k(Some(1), "ArrowDown"), Some(Step::To(2)));
+        assert_eq!(k(Some(5), "j"), Some(Step::To(5)));
+        assert_eq!(k(Some(0), "k"), Some(Step::To(0)));
+        assert_eq!(k(Some(3), "Home"), Some(Step::To(0)));
+        assert_eq!(k(Some(0), "End"), Some(Step::To(5)));
+        assert_eq!(k(Some(1), "PageDown"), Some(Step::To(4)));
+        assert_eq!(k(Some(4), "PageUp"), Some(Step::To(1)));
+        // → on an unfolded group goes in, ← folds it; on a leaf ← goes up.
+        assert_eq!(k(Some(1), "ArrowRight"), Some(Step::To(2)));
+        assert_eq!(k(Some(1), "ArrowLeft"), Some(Step::Toggle(1)));
+        assert_eq!(k(Some(3), "ArrowLeft"), Some(Step::To(1)));
+        assert_eq!(k(Some(3), "ArrowRight"), None);
+        assert_eq!(k(Some(0), "ArrowLeft"), Some(Step::Toggle(0)));
+        assert_eq!(k(Some(5), "ArrowLeft"), None);
+        // SYS-2 has nothing below it.
+        assert_eq!(k(Some(4), "ArrowRight"), None);
+        assert_eq!(k(Some(2), "Enter"), Some(Step::Choose(2)));
+        assert_eq!(k(Some(2), " "), Some(Step::Choose(2)));
+        assert_eq!(k(Some(1), " "), Some(Step::Toggle(1)));
+        assert_eq!(k(Some(1), "x"), None);
+        // A folded group: → unfolds it.
+        f.toggle("STK-1/SYS-1", false);
+        let rows = nav_rows(&idx, &shown, &f);
+        assert_eq!(
+            key_step(&rows, Some(1), "ArrowRight", 3),
+            Some(Step::Toggle(1))
+        );
+        assert_eq!(key_step(&[], None, "j", 3), None);
     }
 
     /// <tyr-item id="cfae9714-1c7f-4cb1-85f0-22344f4ae4d3" type="unittest">

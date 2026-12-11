@@ -339,7 +339,11 @@ loader).
   under several parents folds and unfolds in each place alone, so a row unfolded never
   pushes the one clicked away. Obsolete items hidden are not in the tree (`tree::roots`,
   `path_to`): an item whose upstream items are all obsolete is a root, as in the TUI, its
-  key's tooltip saying why. Nothing is saved.
+  key's tooltip saying why. Nothing is saved. The tree is one tab stop, as Current
+  (`aria-activedescendant`, a dashed outline on the keyboard's row; twisties and file
+  links `tabindex=-1`): `tree::key_step` maps ↑ ↓ (j k), Home, End, PgUp, PgDn, ← →,
+  Enter and Space to a row to go to, fold or choose; an item row reached focuses its
+  item (as j k elsewhere), a file or "N more" row is kept by its place (`cursor`).
 - **Ready-made filters are sets.** Problems and Changed (the TUI's quick filters) keep the
   ids of their items when chosen (`Store::tree_set`, `tree::quick_set`), matched as the
   tree is built: no query is written or run. Problems follows the check as it changes;

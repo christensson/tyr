@@ -1478,6 +1478,7 @@ opening in a new tab; the editors show the text as written.
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |
 | `.` | Trace from the focused item: **Current**, above the tree, shows its trace |
+| ↑ ↓ or `j` `k`, Home, End, PgUp PgDn, ← →, Enter, Space | On the **tree** (one Tab stop): the next or previous row (an item row focuses its item), the first or last, a page on, fold or unfold (or go to the first row below, the row above), focus the item or open the file or show the rows of **N more**, fold or unfold |
 | ↑ ↓ or `j` `k`, Home, End, ← →, Enter, `.` | On **Current**: the next or previous row, the first or last, fold or unfold (or go to the row above), focus its item, trace from it |
 | ↑ ↓ or `j` `k`, Home, End, Enter, Delete or `p`, `J` `K` | On a pinned row: the next or previous row, the first or last, go to it, unpin it, move it down or up |
 | `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |

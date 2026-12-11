@@ -1156,6 +1156,91 @@ fn Navigator() -> impl IntoView {
             || s.filter.with_untracked(|f| !f.trim().is_empty());
         folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].toggle(group, filtering));
     };
+    // The row the keyboard is on: a file or "N more" row by its place (`cursor`), else the
+    // focused item's row kept; one tab stop for the whole tree, as Current.
+    let cursor: RwSignal<Option<String>> = RwSignal::new(None);
+    let active = Memo::new(move |_| {
+        let focus = focus_id.get();
+        let c = cursor.get();
+        rows.with(|r| {
+            (c.and_then(|p| r.iter().position(|x| x.place == p)))
+                .filter(|&i| {
+                    !matches!(r[i].kind, NavKind::Item { .. }) || Some(&r[i].id) == focus.as_ref()
+                })
+                .or_else(|| focus.as_deref().and_then(|id| kept_row(r, id)))
+        })
+    });
+    // Keep row `at` in view, scrolling as little as needed.
+    let show_row = move |at: usize| {
+        if let Some(t) = tree.get_untracked() {
+            let (top, h) = (
+                t.scroll_top().max(0) as usize,
+                t.client_height().max(0) as usize,
+            );
+            let y = TREE_PAD + at * ROW_H;
+            if y < top {
+                t.set_scroll_top(y as i32);
+            } else if y + ROW_H > top + h {
+                t.set_scroll_top((y + ROW_H).saturating_sub(h) as i32);
+            }
+        }
+    };
+    let on_key = move |ev: web_sys::KeyboardEvent| {
+        if ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+            return;
+        }
+        let all = rows.get_untracked();
+        let page = tree
+            .get_untracked()
+            .map_or(10, |t| t.client_height().max(0) as usize / ROW_H);
+        let key = ev.key();
+        let Some(step) = crate::tree::key_step(&all, active.get_untracked(), &key, page) else {
+            return;
+        };
+        ev.prevent_default();
+        ev.stop_propagation();
+        match step {
+            crate::tree::Step::To(at) => {
+                let row = &all[at];
+                cursor.set(Some(row.place.clone()));
+                show_row(at);
+                if matches!(row.kind, NavKind::Item { .. }) {
+                    keep_row(&all, at);
+                    if let Some(n) = s.index.with_untracked(|i| i.find(&row.id).map(Row::name)) {
+                        s.focus(&n);
+                        scroll_to_focus();
+                    }
+                }
+            }
+            crate::tree::Step::Toggle(at) => {
+                cursor.set(Some(all[at].place.clone()));
+                toggle(&all[at].place);
+            }
+            crate::tree::Step::Choose(at) => match &all[at].kind {
+                NavKind::Item { .. } => {
+                    keep_row(&all, at);
+                    if let Some(n) = s
+                        .index
+                        .with_untracked(|i| i.find(&all[at].id).map(Row::name))
+                    {
+                        s.focus(&n);
+                        scroll_to_focus();
+                    }
+                }
+                NavKind::File { file, .. } => {
+                    let mut r = s.route.get_untracked();
+                    r.persp = Persp::Document;
+                    r.file = Some(file.clone());
+                    s.go(r);
+                }
+                NavKind::More { group, .. } => {
+                    // The cursor stays on the place: the first row shown in its stead.
+                    cursor.set(None);
+                    folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(group));
+                }
+            },
+        }
+    };
     view! {
         <aside class="nav" id="nav" aria-label="Items" class:closed=move || !crate::panes::is_open(Pane::Nav)
             class:drawer=move || crate::panes::is_drawer(Pane::Nav)
@@ -1234,7 +1319,9 @@ fn Navigator() -> impl IntoView {
                     </div>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
             </div>
-            <div class="tree" role="tree" node_ref=tree
+            <div class="tree" role="tree" node_ref=tree tabindex="0" aria-label="Tree"
+                aria-activedescendant=move || active.get().map(|i| format!("nav-{i}"))
+                on:keydown=on_key
                 on:scroll=move |ev| {
                     if let Some(t) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
                         scroll.set((t.scroll_top().max(0) as usize, t.client_height().max(0) as usize));
@@ -1242,6 +1329,7 @@ fn Navigator() -> impl IntoView {
                 }>
                 {move || {
                     let f = focused();
+                    let cur = active.get();
                     let cur_file = s.route.with(|r| (r.persp == Persp::Document).then(|| r.file.clone()).flatten());
                     // Only the rows in view (and some around them) are built: a project of
                     // thousands of items would otherwise rebuild them all on every change.
@@ -1253,23 +1341,25 @@ fn Navigator() -> impl IntoView {
                     let body = shown.into_iter().map(|(i, row)| {
                         // Placed by its index: no spacer above it changes as the tree scrolls.
                         let pad = format!("top:{}px;padding-left:{}px", i * ROW_H, 8 + row.depth * 14);
+                        let row_id = format!("nav-{i}");
+                        let is_cursor = cur == Some(i);
                         match row.kind {
                             NavKind::File { file, open, empty } => {
                                 let f1 = file.clone();
                                 let f2 = file.clone();
                                 let f3 = file.clone();
-                                let active = cur_file.as_deref() == Some(file.as_str());
+                                let open_doc = cur_file.as_deref() == Some(file.as_str());
                                 // The whole row opens the file in the Document perspective.
                                 view! {
-                                    <div class="row file" class:focused=active role="treeitem" style={pad}
+                                    <div class="row file" id=row_id class:focused=open_doc class:cursor=is_cursor role="treeitem" style={pad}
                                         {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())} aria-expanded=(!empty).then(|| open.to_string())
                                         title=format!("Open {} as a document", f2)
                                         on:click=move |_| { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f3.clone()); s.go(r); }>
                                         {if empty { view! { <span class="twisty"></span> }.into_any() } else { view! {
-                                            <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&f1); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
+                                            <button class="twisty" tabindex="-1" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&f1); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
                                         }.into_any() }}
                                         {icon(Icon::File)}
-                                        <a class="title" href="#" on:click=|ev| ev.prevent_default()>{file}</a>
+                                        <a class="title" href="#" tabindex="-1" on:click=|ev| ev.prevent_default()>{file}</a>
                                     </div>
                                 }.into_any()
                             }
@@ -1284,15 +1374,14 @@ fn Navigator() -> impl IntoView {
                                 let n2 = name.clone();
                                 let at = i;
                                 view! {
-                                    <div class="row" class:focused=is_focus class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style={pad}
+                                    <div class="row" id=row_id class:focused=is_focus class:cursor=is_cursor class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style={pad}
                                         {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
                                         aria-expanded=has_children.then(|| open.to_string())
-                                        tabindex=if is_focus { "0" } else { "-1" }
-                                        on:click=move |_| { rows.with_untracked(|r| keep_row(r, at)); s.focus(&n2) }>
+                                        on:click=move |_| { cursor.set(None); rows.with_untracked(|r| keep_row(r, at)); s.focus(&n2) }>
                                         {if has_children {
                                             // Folded in this place alone.
                                             let place = row.place.clone();
-                                            view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&place); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
+                                            view! { <button class="twisty" tabindex="-1" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&place); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
                                         } else { view! { <span class="twisty"></span> }.into_any() }}
                                         <span class="key" title=orphan.then_some("Its upstream items are obsolete: shown as a root while obsolete items are hidden")>{name}</span>
                                         <span class="title" title=r.title()>{r.title()}</span>
@@ -1302,7 +1391,7 @@ fn Navigator() -> impl IntoView {
                             }
                             // After "Fold all": the rows of a group left out.
                             NavKind::More { group, n } => view! {
-                                <div class="row more" role="treeitem" style={pad}
+                                <div class="row more" id=row_id class:cursor=is_cursor role="treeitem" style={pad}
                                     {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
                                     title="Show the other rows" on:click=move |_| folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(&group))>
                                     <span class="twisty"></span>
@@ -2014,6 +2103,10 @@ pub const KEYS: &[(&str, &str)] = &[
         "trace from the focused item: Current, above the tree, shows its trace (it follows the focus, but not a row chosen in it)",
     ),
     (
+        "Tree: ↑ ↓ or j k, Home, End, PgUp PgDn, ← →, Enter, Space",
+        "on the tree: the next or previous row (an item focused), the first or last, a page on, fold or unfold (or the row below, the row above), choose the row, fold or unfold",
+    ),
+    (
         "Current: ↑ ↓ or j k, Home, End, ← →, Enter, .",
         "on the trace: the next or previous row, the first or last, fold or unfold (or the row above), focus its item, trace from it",
     ),
@@ -2422,6 +2515,30 @@ mod tests {
         let f = &shell[shell.find("pub fn scroll_to_focus").unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
         assert!(f.contains(r#"closest(".tree, .cur-list")"#) && f.contains("continue"));
+    }
+
+    /// <tyr-item id="1bfc2d1b-7ac6-4ba9-bdd4-163befc8fa52" type="unittest">
+    /// The tree is one tab stop, as Current: the tree itself takes the keyboard and names
+    /// its row in `aria-activedescendant`; no row, twisty or file link is a tab stop.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_is_one_tab_stop() {
+        let shell = include_str!("shell.rs");
+        let nav = &shell[shell.find("fn Navigator()").unwrap()..];
+        let nav = &nav[..nav.find("\n}\n").unwrap()];
+        let tree = &nav[nav.find(r#"<div class="tree" role="tree""#).unwrap()..];
+        let head = &tree[..tree.find("on:scroll").unwrap()];
+        assert!(head.contains(r#"tabindex="0""#) && head.contains("aria-activedescendant"));
+        assert!(head.contains("on:keydown=on_key"));
+        let body = &tree[tree.find("on:scroll").unwrap()..];
+        assert!(!body.contains(r#"tabindex="0""#) && !body.contains("tabindex=if"));
+        assert_eq!(
+            body.matches(r#"<button class="twisty" tabindex="-1""#)
+                .count(),
+            body.matches(r#"<button class="twisty""#).count()
+        );
+        assert!(body.contains(r##"<a class="title" href="#" tabindex="-1""##));
     }
 
     /// <tyr-item id="0c014a2e-0d7c-482e-994e-831906bb899b" type="unittest">
