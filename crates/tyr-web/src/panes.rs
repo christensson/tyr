@@ -866,7 +866,7 @@ mod tests {
         assert!(rule(".current.folded, .current.untraced").contains("height: auto"));
         // `.empty` is the empty states' class (centred, 48 px of padding): not Current's.
         assert!(rule(".empty").contains("padding: 48px"));
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains("crate::panes::section_shares("));
         let current = include_str!("current.rs");
         assert!(current.contains("class:untraced=move || root.with(Option::is_none)"));
@@ -1036,7 +1036,7 @@ mod tests {
             assert_eq!(which.spec(), (key, 40, 20, 70));
             assert_eq!(which.label().1, list);
             // In views.rs: the share on the grid, then the list, its separator, the diff.
-            let views = include_str!("views.rs");
+            let views = crate::views::SOURCE;
             let style = format!("class=\"split\" style=crate::panes::Share::{which:?}.style()");
             let at = views.find(&style).unwrap_or_else(|| panic!("no {style}"));
             let next = |from: usize, s: &str| {
@@ -1153,7 +1153,7 @@ mod tests {
         );
         // Log and Impact put their diff in such a part. Each part is a region the
         // keyboard scrolls once it is clicked or tabbed into, its ring for the keyboard.
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let region = "tabindex=\"0\" role=\"region\"";
         let diff = format!("<div class=\"pad diff-pane\" {region} aria-label=\"Diff\">");
         assert_eq!(views.matches(&diff).count(), 2);

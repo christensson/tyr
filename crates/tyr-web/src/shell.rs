@@ -2700,6 +2700,11 @@ pub fn requests_label(waiting: usize) -> String {
     }
 }
 
+/// This file's code, for the tests that read it: once it is split, its parts first, then
+/// this file, so that what comes before the first `#[cfg(test)]` (here) is all the code.
+#[cfg(test)]
+pub(crate) const SOURCE: &str = include_str!("shell.rs");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2746,7 +2751,7 @@ mod tests {
             project_title(&p(false, None), "Home", true)
                 .ends_with("; read-only (started with --readonly)")
         );
-        let top = include_str!("shell.rs");
+        let top = crate::shell::SOURCE;
         let top = &top[top.find("<select class=\"project\"").unwrap()..];
         assert!(top[..2000].contains("if p.maintained_in.is_some() { \" · read-only\" }"));
     }
@@ -2799,7 +2804,7 @@ mod tests {
         assert!(rule(".tree .row").contains("position: absolute"));
         assert!(rule(".tree-rows").contains("position: relative"));
         assert!(!css.contains("scroll-behavior: smooth"));
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         let f = &shell[shell.find("pub fn scroll_to_focus").unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
         assert!(f.contains(r#"closest(".tree, .cur-list")"#) && f.contains("continue"));
@@ -2812,7 +2817,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn tree_is_one_tab_stop() {
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         let nav = &shell[shell.find("fn Navigator()").unwrap()..];
         let nav = &nav[..nav.find("\n}\n").unwrap()];
         let tree = &nav[nav.find(r#"<div class="tree" role="tree""#).unwrap()..];
@@ -2839,7 +2844,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn tree_closes_from_its_top() {
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         let nav = &shell[shell.find("fn Navigator()").unwrap()..];
         let nav = &nav[nav.find("view! {").unwrap()..nav.find("\n}\n").unwrap()];
         let at = |s: &str| nav.find(s).unwrap_or_else(|| panic!("no {s}"));
@@ -3104,7 +3109,7 @@ mod tests {
         assert!(choices(&idx, &[], &cmds, "", true).is_empty());
         assert!(KEYS.iter().any(|(k, _)| *k == "p"));
         assert!(KEYS.iter().any(|(k, _)| *k == "'"));
-        let code = include_str!("shell.rs");
+        let code = crate::shell::SOURCE;
         assert!(code.contains("(\"pin\", \"Pin or unpin the focused item (p)\")"));
         assert!(code.contains("(\"pinned\", \"Pinned items (')\")"));
         assert!(code.contains("\"p\" => crate::pins::toggle_focused(),"));
@@ -3169,7 +3174,7 @@ mod tests {
             !still.contains("tyr-yaw") && !still.contains("rotate"),
             "it still turns under reduced motion"
         );
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains(
             r#"<span class="loading" role="status">{crate::icons::spinner()}{what}</span>"#
         ));
@@ -3181,7 +3186,7 @@ mod tests {
         assert!(current.contains(
             r#"<p class="muted pad cur-note" class:waited=slow>{crate::shell::loading("Reading the trace…")}</p>"#
         ));
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         for words in ["Comparing…", "Reading links to review…", "Reading history…"] {
             assert!(
                 views.contains(&format!("loading_block(\"{words}\")")),
@@ -3217,7 +3222,7 @@ mod tests {
         let boot = include_str!("../static/boot.js");
         assert!(boot.contains(".catch(") && boot.contains("tyr could not start: "));
         assert!(boot.contains("run `tyr webui` again") && body.contains("<noscript>"));
-        assert!(include_str!("shell.rs").contains(r#"get_element_by_id("boot")"#));
+        assert!(crate::shell::SOURCE.contains(r#"get_element_by_id("boot")"#));
     }
 
     /// <tyr-item id="68ca84a4-a87c-4943-a7d8-57fb42c50c31" type="unittest">
@@ -3304,7 +3309,7 @@ mod tests {
         assert_eq!(SPIN_DELAY, 200.0);
         assert!(css.contains("66.265%, 100% { transform: perspective(4em) rotateY(360deg); }"));
         assert_eq!((NAME_CYCLE * 0.66265_f64).round(), NAME_TURNING);
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains(r#"<a class="brand yaw" class:busy=move || turning.get() "#));
         assert!(shell.contains(concat!(
             r#"{crate::icons::mark()}<span class="vh">"tyr"</span><span class="word" aria-hidden="true">"#,
@@ -3371,11 +3376,11 @@ mod tests {
             "The check: 1 error, 2 warnings"
         );
         // Check and the chip ask before they count; the tree asks before it says none.
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let at = |src: &str, s: &str| src.find(s).unwrap_or_else(|| panic!("no {s}"));
         let asks = at(views, "crate::shell::check_note(&wait.get())");
         assert!(asks < at(views, r#""No problems", "The check"#));
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         let chip = &shell[at(shell, r#"class="chip-btn check-chip""#)..];
         assert!(at(chip, "match wait.get()") < at(chip, r#""Checked""#));
         assert!(shell.contains("note_view(tree_note("));
@@ -3399,7 +3404,7 @@ mod tests {
             ("model.rs", include_str!("model.rs"), &["Check", "Save"]),
             (
                 "views.rs",
-                include_str!("views.rs"),
+                crate::views::SOURCE,
                 &["Mark reviewed (R)", "Fix what tyr can"],
             ),
         ];
@@ -3466,7 +3471,7 @@ mod tests {
         assert_eq!(crate::panes::Share::Review.clamp(95), 85);
         assert_eq!(crate::panes::Share::Review.clamp(60), 60);
         assert!(rule(".rcard-body").contains("overflow: auto"));
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let at = |s: &str| views.find(s).unwrap_or_else(|| panic!("no {s}"));
         let split = "class=\"split\" style=crate::panes::Share::ReviewList";
         assert!(at(split) < at("class=\"review-cards\""));
@@ -3484,7 +3489,7 @@ mod tests {
         let css = include_str!("../static/tyr.css");
         assert!(css.contains(".activity li.new .summary { font-weight: 600; }"));
         assert!(css.contains(".activity .mark { width: 14px; }"));
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains("format!(\"New: {}\", summary())"));
         assert!(shell.contains("<span class=\"mark\"></span>"));
     }
@@ -3496,7 +3501,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn activity_clears_and_says_what_it_keeps() {
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains("\"The last {ACTIVITY_KEPT} changes since this page opened\""));
         assert!(shell.contains("title=\"Empty the list (the ● marks stay)\""));
         assert!(shell.contains("the Changed filter lists them."));
@@ -3522,7 +3527,7 @@ mod tests {
                 .any(|(k, d)| *k == "L" && d.starts_with("show the selected item"))
         );
         // In the code, not this test.
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         let code = &shell[..shell.find("#[cfg(test)]").expect("the tests")];
         let flat: String = code.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(

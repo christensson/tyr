@@ -1806,14 +1806,14 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn write_controls_say_why_when_read_only() {
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let card = &views[views.find("<section class=\"rcard changed-card\"").unwrap()..];
         let card = &card[..card.find("rcard-body").unwrap()];
         assert!(card.contains("crate::edit::read_only_why(Some((&item, &target)))"));
         assert!(card.contains("format!(\"{p}:{}\", name(&l[\"target\"]))"));
         assert!(card.contains("read_only_note(why, \"mark-reviewed-note\")"));
         assert!(card.contains("(!writable).then(crate::edit::read_only_badge)"));
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         let keys = &shell[shell.find("\"e\" => {").unwrap()..];
         let keys = &keys[..keys.find("\"f\" =>").unwrap()];
         assert!(keys.contains("crate::edit::say_read_only(None)"), "e");

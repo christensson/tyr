@@ -947,7 +947,7 @@ mod tests {
         assert!(rule(".pins").contains("max-height: var(--pins-share, 30%)"));
         assert!(rule(".pins .row").contains("height: 28px"));
         assert!(rule(".pins-head").contains("height: 28px"));
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains("--pins-share: {pins}%"));
         let code = include_str!("pins.rs");
         assert!(code.contains("<crate::panes::ShareSplitter which=Share::Pins/>"));
@@ -1012,7 +1012,7 @@ mod tests {
             ..r(&[], &[], 3, None)
         };
         assert_eq!(said(&unpinned, "unpin", false), "Unpinned SW-3 (3 pinned)");
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains("aria-pressed=move || pinned.get().to_string()"));
         assert!(shell.contains("if pinned.get() { \"Unpin (p)\" } else { \"Pin (p)\" }"));
         assert!(shell.contains("filter_map(|t| t.place.pin_ref())"));

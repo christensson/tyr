@@ -3285,6 +3285,11 @@ fn table_html(t: &Value) -> String {
     out
 }
 
+/// This file's code, for the tests that read it: once it is split, its parts first, then
+/// this file, so that what comes before the first `#[cfg(test)]` (here) is all the code.
+#[cfg(test)]
+pub(crate) const SOURCE: &str = include_str!("views.rs");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3548,7 +3553,7 @@ mod tests {
         assert!(!back_to_top(Some(Some(&a)), Some(&json!({"item": "a"}))));
         assert!(!back_to_top(Some(None), None));
         // In the one panel all three perspectives draw their diff in, on its own part.
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let panel = views.find("fn diff_panel_with(").expect("the panel");
         let body = &views[panel..panel + views[panel..].find("\n}\n").expect("its end")];
         assert!(body.contains("top_on_another_row(args, panel);"));
@@ -4294,7 +4299,7 @@ mod tests {
             .expect("no rule for Browse's Edit text");
         assert!(rule.contains("margin-left: auto"), "{rule}");
         assert!(rule.contains("flex: none"), "{rule}");
-        let src = include_str!("views.rs");
+        let src = crate::views::SOURCE;
         assert_eq!(
             src.matches("id=\"edit-text\" class=\"sm edit-text\"")
                 .count(),
@@ -4427,7 +4432,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn outline_click_keeps_route() {
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let at = views
             .find("{outline.into_iter().map(|e| {")
             .expect("the outline");
@@ -4487,7 +4492,7 @@ mod tests {
         assert!(should_scroll(Some(&at("a.md", None)), &a1));
         // The effect remembers what it scrolled to, and waits for the items to know the
         // focused one (so that an address's line, `#l12`, is not undone when they come).
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let at = views
             .find("let scrolled: StoredValue<Option<DocPlace>>")
             .expect("the effect");
@@ -4529,7 +4534,7 @@ mod tests {
         // Taller than two thirds of the band: its top 12 px below the bar.
         assert_eq!(landing((1000.0, 1500.0), band), 888.0);
         // In the code, not this test.
-        let views = include_str!("views.rs");
+        let views = crate::views::SOURCE;
         let views = &views[..views.find("#[cfg(test)]").expect("the tests")];
         assert!(views.contains(r#"style:visibility=if away { "visible" } else { "hidden" }"#));
         assert!(views.contains(r#"format!("Show the selected item {name}, {side} (L)")"#));

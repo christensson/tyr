@@ -974,7 +974,7 @@ mod tests {
             ["STK-1", "  SYS-1", "    SW-2"]
         );
         assert_eq!(Quick::Problems.name(), "Problems");
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(!shell.contains("id in ["));
         assert!(shell.contains("Quick::Problems => s.problems"));
     }

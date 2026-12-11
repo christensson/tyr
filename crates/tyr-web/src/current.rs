@@ -793,7 +793,7 @@ mod tests {
             .unwrap()..];
         assert!(follow.find("inside.with_value(").unwrap() < follow.find("root.set(to)").unwrap());
         // `.` (shell's keys) and the palette.
-        let shell = include_str!("shell.rs");
+        let shell = crate::shell::SOURCE;
         assert!(shell.contains("\".\" => crate::current::trace_here(),"));
         assert!(shell.contains("\"trace-here\" => crate::current::trace_here(),"));
         // Between the pins and the tree.
