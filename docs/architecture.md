@@ -188,7 +188,7 @@ workspace's `Access`, so a read-only workspace refuses them whichever frontend a
 2. Register it in `api::ops::operations()` with name, title, description and kind. The MCP
    server and `tyr schema` pick it up automatically; and the web server routes to it.
 3. Add the CLI subcommand in `crates/tyr/src/cli.rs` and its text rendering in
-   `render.rs`. The test `every_operation_has_a_command` fails until you do.
+   `render/<op>.rs`. The test `every_operation_has_a_command` fails until you do.
 4. Add a requirement and tests, as tyr items.
 
 ### Add a frontend

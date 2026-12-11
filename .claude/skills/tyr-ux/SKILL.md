@@ -51,7 +51,7 @@ all of them at once, and do not count it as done until each one has it.
 ## Results
 
 - **One result type per operation**, serialised for JSON and MCP, and one text renderer
-  (`crates/tyr/src/render.rs`) for the CLI and MCP's text content. Do not format a result
+  (`crates/tyr/src/render/<op>.rs`) for the CLI and MCP's text content. Do not format a result
   in `mcp.rs` or `main.rs` beyond choosing the renderer.
 - **Sized to the question.** Reads that can grow take `select`, `count`, `limit` or a
   summary flag, in both front ends, computed in the core.
@@ -63,7 +63,7 @@ all of them at once, and do not count it as done until each one has it.
 - **Errors carry a kind** (`ErrorKind`) and say what to do next.
 - **Hints give the exact command in backticks**, `tyr check --fix` or
   `tyr review SW-1 --to SYS-2`, so that a command-line user can paste it. Over MCP,
-  `for_tools` (`render.rs`, applied by `mcp.rs`) rewrites a backticked `tyr …` command to
+  `for_tools` (`render/tools.rs`, applied by `mcp.rs`) rewrites a backticked `tyr …` command to
   its tool and arguments (`tyr_assign_ids`, `tyr_review (SW-1, to: SYS-2)`). So write
   hints as one command per backtick span, with flags named as in the CLI, and check that
   the rewritten form reads well (a unit test in `mcp.rs` shows the pattern).
