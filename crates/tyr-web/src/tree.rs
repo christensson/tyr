@@ -6,7 +6,7 @@
 //! "Fold all" folds everything but the path to the focused item, and on that path shows
 //! only the row that leads to it, with a row "N more" for the others.
 //!
-//! Pure: the navigator (shell.rs) keeps a [`Folds`] per layout and draws these rows.
+//! Pure: the navigator (`shell/navigator.rs`) keeps a [`Folds`] per layout and draws these rows.
 
 use std::collections::{HashMap, HashSet};
 

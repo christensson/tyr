@@ -1,5 +1,19 @@
 use super::*;
 
+/// The links to review (`list`, as `review --list` answers) without `item`'s link of type
+/// `ty` to `target` (ids), the one just marked reviewed; `None` when it is not listed.
+pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<Value> {
+    let links = list["links"].as_array()?;
+    let same =
+        |l: &Value| l["item"]["id"] == item && l["type"] == ty && l["target"]["id"] == target;
+    if !links.iter().any(same) {
+        return None;
+    }
+    let mut left = list.clone();
+    left["links"] = links.iter().filter(|l| !same(l)).cloned().collect();
+    Some(left)
+}
+
 /// What waits for review in another project, as `review --list` gives it in `elsewhere`:
 /// the line the Review list shows, the command that lists it there (the link's title), and
 /// where the link goes, to that project's Review with the first link chosen; none when the

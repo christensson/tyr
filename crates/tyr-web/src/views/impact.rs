@@ -29,6 +29,33 @@ pub fn impact_order(changed: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// An item's id where the project's items are read, else the name as it is (the index
+/// may still be another project's).
+pub(super) fn id_here(name: &str) -> String {
+    let s = store();
+    if !s.index_here() {
+        return name.to_string();
+    }
+    s.index.with_untracked(|i| {
+        i.find(name)
+            .map_or_else(|| name.to_string(), |r| r.id.clone())
+    })
+}
+
+/// The row Impact chooses, given each row's item (`ids`), the item of the row chosen
+/// (`pointed`, by id where the items are read) and the focus: none while an item an
+/// agent pointed at, focused, waits for its list (another base), else `row_for`.
+pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<(usize, bool)> {
+    let at = pointed.and_then(|c| ids.iter().position(|i| *i == c));
+    if at.is_none()
+        && let Focus::Id(f) | Focus::Pending(f) = focus
+        && pointed == Some(f.as_str())
+    {
+        return None;
+    }
+    row_for(ids, at, focus, None)
+}
+
 pub(super) fn impact() -> AnyView {
     let s = store();
     let base = RwSignal::new(String::new());

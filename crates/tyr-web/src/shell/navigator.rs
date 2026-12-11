@@ -1,5 +1,24 @@
 use super::*;
 
+/// Whether the tree's filter `f` is a query, run as `tyr list --query`, rather than text
+/// matched against keys and titles.
+pub fn is_query(f: &str) -> bool {
+    !f.trim().is_empty() && f.contains(|c| "=<>(\"!&|.".contains(c))
+}
+
+/// What the empty tree says: that it is reading, that it failed, or that there is
+/// nothing (to match), never "No items yet." before the items are read, nor "Nothing
+/// matches" while a query is `asked` and not answered.
+pub fn tree_note(filtered: bool, asked: bool, w: &Wait) -> Note {
+    match (filtered, w) {
+        (true, _) if asked => Note::Loading("Reading…"),
+        (true, _) => Note::Said("Nothing matches the filter."),
+        (false, Wait::Reading) => Note::Loading("Reading items…"),
+        (false, Wait::Failed(e)) => Note::Failed(e.clone()),
+        (false, Wait::Done) => Note::Said("No items yet."),
+    }
+}
+
 /// A row of the navigator.
 /// The height of a row of the tree in pixels (`.tree .row` in tyr.css), and the rows built
 /// beyond those in view on either side.

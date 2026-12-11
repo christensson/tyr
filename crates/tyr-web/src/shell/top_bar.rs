@@ -1,5 +1,34 @@
 use super::*;
 
+/// The project selector's tooltip for project `p` chosen, of the opened project `home` (its
+/// name), served by a server started with `--readonly` or not: whose project it is, and
+/// what a change there does.
+pub fn project_title(
+    p: &tyr_core::api::wire::ServedProject,
+    home: &str,
+    server_readonly: bool,
+) -> String {
+    let ro = if server_readonly {
+        "; read-only (started with --readonly)"
+    } else {
+        ""
+    };
+    if p.home {
+        return format!("{}: the opened project{ro}", p.name);
+    }
+    let of = format!("{} ({}): an external project of {home}", p.name, p.id);
+    match (&p.unavailable, &p.maintained_in) {
+        (Some(why), _) => format!("{of}, not available: {why}"),
+        (None, _) if server_readonly => format!("{of}, with its own model{ro}"),
+        (None, Some(dir)) => format!(
+            "{of}, read-only here: this project's model marks it readonly: true; it is changed in {dir}"
+        ),
+        (None, None) => {
+            format!("{of}, with its own model; changes here are written to its files")
+        }
+    }
+}
+
 /// The brand's turn (`.yaw.busy`): one cycle of the mark and the name, the part of it
 /// that turns (the last letter ends at 66.265 %), and the delay before it shows, in ms
 /// (`--spin-name`, `tyr-yaw-3`, `--spin-delay` in tyr.css).
@@ -215,5 +244,15 @@ pub(super) fn TopBar() -> impl IntoView {
             }>{move || icon(theme().0)}</button>
             <button class="icon" title="Keys and help (?)" aria-label="Keys and help" on:click=move |_| s.help.update(|h| *h = !*h)>{icon(Icon::Help)}</button>
         </header>
+    }
+}
+
+/// The name of the header's ⚑ button: the requests still waiting, "1 request from an
+/// agent", "3 requests from agents"; with none waiting, the answered ones kept behind it.
+pub fn requests_label(waiting: usize) -> String {
+    match waiting {
+        0 => "Requests from agents: none waiting".into(),
+        1 => "1 request from an agent".into(),
+        n => format!("{n} requests from agents"),
     }
 }

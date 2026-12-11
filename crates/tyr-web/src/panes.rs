@@ -1035,7 +1035,7 @@ mod tests {
             assert_eq!(which.least_px(), LIST_LEAST);
             assert_eq!(which.spec(), (key, 40, 20, 70));
             assert_eq!(which.label().1, list);
-            // In views.rs: the share on the grid, then the list, its separator, the diff.
+            // In views/: the share on the grid, then the list, its separator, the diff.
             let views = crate::views::SOURCE;
             let style = format!("class=\"split\" style=crate::panes::Share::{which:?}.style()");
             let at = views.find(&style).unwrap_or_else(|| panic!("no {style}"));

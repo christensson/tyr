@@ -25,13 +25,15 @@ mod palette;
 mod requests;
 mod top_bar;
 
-pub use feed::*;
 pub use help::*;
-pub use inspector::*;
-pub use navigator::*;
-pub use palette::*;
-pub use requests::*;
-pub use top_bar::*;
+pub use palette::fuzzy;
+
+use feed::*;
+use inspector::*;
+use navigator::*;
+use palette::*;
+use requests::*;
+use top_bar::*;
 
 /// Names items for the Markdown renderer.
 pub struct Names<'a>(pub &'a Index);
@@ -227,25 +229,6 @@ pub fn note_view(n: Note) -> AnyView {
     }
 }
 
-/// Whether the tree's filter `f` is a query, run as `tyr list --query`, rather than text
-/// matched against keys and titles.
-pub fn is_query(f: &str) -> bool {
-    !f.trim().is_empty() && f.contains(|c| "=<>(\"!&|.".contains(c))
-}
-
-/// What the empty tree says: that it is reading, that it failed, or that there is
-/// nothing (to match), never "No items yet." before the items are read, nor "Nothing
-/// matches" while a query is `asked` and not answered.
-pub fn tree_note(filtered: bool, asked: bool, w: &Wait) -> Note {
-    match (filtered, w) {
-        (true, _) if asked => Note::Loading("Reading…"),
-        (true, _) => Note::Said("Nothing matches the filter."),
-        (false, Wait::Reading) => Note::Loading("Reading items…"),
-        (false, Wait::Failed(e)) => Note::Failed(e.clone()),
-        (false, Wait::Done) => Note::Said("No items yet."),
-    }
-}
-
 /// What Check says in place of the problems until the check is read; `None` once it
 /// is, when the problems (or "No problems") show.
 pub fn check_note(w: &Wait) -> Option<Note> {
@@ -304,35 +287,6 @@ pub fn other_route(project: &str, name: &str) -> crate::state::Route {
         item: Some(name.to_string()),
         file: None,
         q: None,
-    }
-}
-
-/// The project selector's tooltip for project `p` chosen, of the opened project `home` (its
-/// name), served by a server started with `--readonly` or not: whose project it is, and
-/// what a change there does.
-pub fn project_title(
-    p: &tyr_core::api::wire::ServedProject,
-    home: &str,
-    server_readonly: bool,
-) -> String {
-    let ro = if server_readonly {
-        "; read-only (started with --readonly)"
-    } else {
-        ""
-    };
-    if p.home {
-        return format!("{}: the opened project{ro}", p.name);
-    }
-    let of = format!("{} ({}): an external project of {home}", p.name, p.id);
-    match (&p.unavailable, &p.maintained_in) {
-        (Some(why), _) => format!("{of}, not available: {why}"),
-        (None, _) if server_readonly => format!("{of}, with its own model{ro}"),
-        (None, Some(dir)) => format!(
-            "{of}, read-only here: this project's model marks it readonly: true; it is changed in {dir}"
-        ),
-        (None, None) => {
-            format!("{of}, with its own model; changes here are written to its files")
-        }
     }
 }
 
@@ -736,16 +690,6 @@ pub fn check_title(errors: usize, warnings: usize) -> String {
 /// `n` and the words for it: "1 place", "2 places".
 pub fn counted(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// The name of the header's ⚑ button: the requests still waiting, "1 request from an
-/// agent", "3 requests from agents"; with none waiting, the answered ones kept behind it.
-pub fn requests_label(waiting: usize) -> String {
-    match waiting {
-        0 => "Requests from agents: none waiting".into(),
-        1 => "1 request from an agent".into(),
-        n => format!("{n} requests from agents"),
-    }
 }
 
 /// This file's code, for the tests that read it: once it is split, its parts first, then
@@ -1460,7 +1404,7 @@ mod tests {
             ),
             ("model.rs", include_str!("model.rs"), &["Check", "Save"]),
             (
-                "views.rs",
+                "views",
                 crate::views::SOURCE,
                 &["Mark reviewed (R)", "Fix what tyr can"],
             ),

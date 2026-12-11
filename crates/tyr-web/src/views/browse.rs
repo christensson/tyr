@@ -1,5 +1,49 @@
 use super::*;
 
+/// A Browse card of a linked item that is not in this project.
+fn other_card(l: &Value, served: &[String]) -> AnyView {
+    let s = store();
+    let name = name_of(&l["item"]);
+    let name = if name == "?" {
+        l["target"]
+            .as_str()
+            .unwrap_or("?")
+            .chars()
+            .take(8)
+            .collect()
+    } else {
+        name
+    };
+    let ty = l["type"].as_str().unwrap_or("").to_string();
+    match link_place(l, served, &s.project()) {
+        Place::Served(p) => {
+            let title = l["item"]["title"].as_str().unwrap_or("").to_string();
+            let to = crate::shell::other_route(&p, &name);
+            view! {
+                <button class="card ext" title=format!("In project {p}") on:click=move |_| s.go(to.clone())>
+                    <div class="card-head"><span class="key">{name}</span><span class="ltype">{ty}</span>{icon(Icon::External)}</div>
+                    <div class="card-title">{title}</div>
+                </button>
+            }
+            .into_any()
+        }
+        place => {
+            let why = match place {
+                Place::Unavailable(p) => format!("in {p}, not available"),
+                _ => "missing".to_string(),
+            };
+            let tip = why.clone();
+            view! {
+                <div class="card ext inert" title=tip>
+                    <div class="card-head"><span class="key">{name}</span><span class="ltype">{ty}</span>{icon(Icon::External)}</div>
+                    <div class="card-title muted">{why}</div>
+                </div>
+            }
+            .into_any()
+        }
+    }
+}
+
 pub(super) fn browse() -> AnyView {
     let s = store();
     // An editor on another item than the focused one closes (its draft is kept): it does

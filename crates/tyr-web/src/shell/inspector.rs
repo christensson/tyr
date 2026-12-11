@@ -137,7 +137,7 @@ fn available() -> Vec<String> {
 }
 
 /// A link's review state (`suspect`, `unreviewed`), a link to the Review row where it is
-/// reviewed (`views::review_route`): here, or in the project it is written in.
+/// reviewed (`views::review_place`): here, or in the project it is written in.
 fn review_badge(state: String, to: Option<(crate::state::Route, crate::state::Pick)>) -> AnyView {
     let class = format!("state {state}");
     let Some((to, pick)) = to else {

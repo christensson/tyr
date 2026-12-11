@@ -28,12 +28,12 @@ mod review;
 
 pub use diff::*;
 pub use document::*;
-pub use impact::*;
-pub use log::*;
 pub use review::*;
 
 use browse::*;
 use check::*;
+use impact::*;
+use log::*;
 use overview::*;
 // The perspective, not leptos' `document()`.
 use document::document;
@@ -215,50 +215,6 @@ pub fn link_place(l: &Value, served: &[String], home: &str) -> Place {
     }
 }
 
-/// A Browse card of a linked item that is not in this project.
-fn other_card(l: &Value, served: &[String]) -> AnyView {
-    let s = store();
-    let name = name_of(&l["item"]);
-    let name = if name == "?" {
-        l["target"]
-            .as_str()
-            .unwrap_or("?")
-            .chars()
-            .take(8)
-            .collect()
-    } else {
-        name
-    };
-    let ty = l["type"].as_str().unwrap_or("").to_string();
-    match link_place(l, served, &s.project()) {
-        Place::Served(p) => {
-            let title = l["item"]["title"].as_str().unwrap_or("").to_string();
-            let to = crate::shell::other_route(&p, &name);
-            view! {
-                <button class="card ext" title=format!("In project {p}") on:click=move |_| s.go(to.clone())>
-                    <div class="card-head"><span class="key">{name}</span><span class="ltype">{ty}</span>{icon(Icon::External)}</div>
-                    <div class="card-title">{title}</div>
-                </button>
-            }
-            .into_any()
-        }
-        place => {
-            let why = match place {
-                Place::Unavailable(p) => format!("in {p}, not available"),
-                _ => "missing".to_string(),
-            };
-            let tip = why.clone();
-            view! {
-                <div class="card ext inert" title=tip>
-                    <div class="card-head"><span class="key">{name}</span><span class="ltype">{ty}</span>{icon(Icon::External)}</div>
-                    <div class="card-title muted">{why}</div>
-                </div>
-            }
-            .into_any()
-        }
-    }
-}
-
 /// An item as Browse shows it, and Review's card: its key, type, status and fields, its
 /// title and its text. The fields and the text come once read ([`Store::detail`]).
 /// `action` ends the first line (Browse's Edit text).
@@ -403,105 +359,6 @@ fn focus() -> Focus {
             .with(|(p, w)| *p == s.project() && matches!(w, Wait::Failed(_)));
     s.index
         .with(|i| focus_of(name.as_deref(), i, s.index_here(), failed))
-}
-
-/// An item's id where the project's items are read, else the name as it is (the index
-/// may still be another project's).
-fn id_here(name: &str) -> String {
-    let s = store();
-    if !s.index_here() {
-        return name.to_string();
-    }
-    s.index.with_untracked(|i| {
-        i.find(name)
-            .map_or_else(|| name.to_string(), |r| r.id.clone())
-    })
-}
-
-/// The row Impact chooses, given each row's item (`ids`), the item of the row chosen
-/// (`pointed`, by id where the items are read) and the focus: none while an item an
-/// agent pointed at, focused, waits for its list (another base), else `row_for`.
-pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<(usize, bool)> {
-    let at = pointed.and_then(|c| ids.iter().position(|i| *i == c));
-    if at.is_none()
-        && let Focus::Id(f) | Focus::Pending(f) = focus
-        && pointed == Some(f.as_str())
-    {
-        return None;
-    }
-    row_for(ids, at, focus, None)
-}
-
-/// The links to review (`list`, as `review --list` answers) without `item`'s link of type
-/// `ty` to `target` (ids), the one just marked reviewed; `None` when it is not listed.
-pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<Value> {
-    let links = list["links"].as_array()?;
-    let same =
-        |l: &Value| l["item"]["id"] == item && l["type"] == ty && l["target"]["id"] == target;
-    if !links.iter().any(same) {
-        return None;
-    }
-    let mut left = list.clone();
-    left["links"] = links.iter().filter(|l| !same(l)).cloned().collect();
-    Some(left)
-}
-
-/// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns and rows): a
-/// heading per column, a row per item, its key (or else first) cell a link to the item, a
-/// broken reference's row marked; a note where no item matches or the columns are not
-/// valid, as in the TUI.
-fn table_html(t: &Value) -> String {
-    use crate::md::escape;
-    let columns: Vec<&str> = t["columns"]
-        .as_array()
-        .map(|c| c.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let rows = t["rows"].as_array().cloned().unwrap_or_default();
-    let note = |n: &str| format!("<p class=\"muted\">{}</p>", escape(n));
-    if columns.is_empty() {
-        return note("A table without valid columns (see tyr check)");
-    }
-    if rows.is_empty() {
-        return note("No item matches the table");
-    }
-    let link = columns
-        .iter()
-        .position(|c| *c == "key")
-        .or_else(|| columns.iter().position(|c| *c == "id"))
-        .unwrap_or(0);
-    let mut out = String::from("<div class=\"table-wrap\"><table><thead><tr>");
-    for c in &columns {
-        out.push_str(&format!("<th>{}</th>", escape(&tyr_core::refs::heading(c))));
-    }
-    out.push_str("</tr></thead><tbody>");
-    for r in &rows {
-        let item = r["item"]["item"].as_str();
-        match (item, r["text"].as_str()) {
-            (None, Some(target)) => out.push_str(&format!(
-                "<tr class=\"broken\" title=\"{}\">",
-                escape(&format!("A reference to {target}, which does not exist"))
-            )),
-            _ if r["item"]["obsolete"].as_bool() == Some(true) => {
-                out.push_str("<tr class=\"obsolete\">")
-            }
-            _ => out.push_str("<tr>"),
-        }
-        let cells = r["cells"].as_array().cloned().unwrap_or_default();
-        for k in 0..columns.len() {
-            let c = escape(cells.get(k).and_then(Value::as_str).unwrap_or(""));
-            match item {
-                Some(i) if k == link && r["item"]["project"].is_null() => out.push_str(&format!(
-                    "<td><a class=\"ref\" href=\"?item={}\" data-item=\"{}\">{c}</a></td>",
-                    escape(&crate::state::encode(i)),
-                    escape(i)
-                )),
-                _ => out.push_str(&format!("<td>{c}</td>")),
-            }
-        }
-        out.push_str("</tr>");
-    }
-    out.push_str("</tbody></table></div>");
-    out
 }
 
 /// This file's code, for the tests that read it: once it is split, its parts first, then

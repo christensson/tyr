@@ -539,7 +539,7 @@ button.stat:hover { border-color: var(--accent); background: var(--panel); }
 .doc-bar .to-focus { flex: none; max-width: 200px; gap: 4px; }
 .doc-bar .to-focus-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--accent); }
 .doc-bar .to-focus-dir { color: var(--muted); }
-/* A document's own id, layout and fields (views.rs doc_fields), below its bar. */
+/* A document's own id, layout and fields (views/document.rs doc_fields), below its bar. */
 .doc-about { padding: var(--s2) var(--s5) var(--s3); border-bottom: 1px solid var(--border); background: var(--panel); }
 .doc-about h3 { margin-top: var(--s2); }
 .doc-about h3 .head-action, .insp section > h3 .head-action { margin-left: auto; text-transform: none; letter-spacing: 0; }

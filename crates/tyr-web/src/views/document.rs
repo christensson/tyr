@@ -1056,3 +1056,61 @@ pub(super) fn doc_item_id(it: &Value) -> String {
         _ => String::new(),
     }
 }
+
+/// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns and rows): a
+/// heading per column, a row per item, its key (or else first) cell a link to the item, a
+/// broken reference's row marked; a note where no item matches or the columns are not
+/// valid, as in the TUI.
+pub(super) fn table_html(t: &Value) -> String {
+    use crate::md::escape;
+    let columns: Vec<&str> = t["columns"]
+        .as_array()
+        .map(|c| c.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let rows = t["rows"].as_array().cloned().unwrap_or_default();
+    let note = |n: &str| format!("<p class=\"muted\">{}</p>", escape(n));
+    if columns.is_empty() {
+        return note("A table without valid columns (see tyr check)");
+    }
+    if rows.is_empty() {
+        return note("No item matches the table");
+    }
+    let link = columns
+        .iter()
+        .position(|c| *c == "key")
+        .or_else(|| columns.iter().position(|c| *c == "id"))
+        .unwrap_or(0);
+    let mut out = String::from("<div class=\"table-wrap\"><table><thead><tr>");
+    for c in &columns {
+        out.push_str(&format!("<th>{}</th>", escape(&tyr_core::refs::heading(c))));
+    }
+    out.push_str("</tr></thead><tbody>");
+    for r in &rows {
+        let item = r["item"]["item"].as_str();
+        match (item, r["text"].as_str()) {
+            (None, Some(target)) => out.push_str(&format!(
+                "<tr class=\"broken\" title=\"{}\">",
+                escape(&format!("A reference to {target}, which does not exist"))
+            )),
+            _ if r["item"]["obsolete"].as_bool() == Some(true) => {
+                out.push_str("<tr class=\"obsolete\">")
+            }
+            _ => out.push_str("<tr>"),
+        }
+        let cells = r["cells"].as_array().cloned().unwrap_or_default();
+        for k in 0..columns.len() {
+            let c = escape(cells.get(k).and_then(Value::as_str).unwrap_or(""));
+            match item {
+                Some(i) if k == link && r["item"]["project"].is_null() => out.push_str(&format!(
+                    "<td><a class=\"ref\" href=\"?item={}\" data-item=\"{}\">{c}</a></td>",
+                    escape(&crate::state::encode(i)),
+                    escape(i)
+                )),
+                _ => out.push_str(&format!("<td>{c}</td>")),
+            }
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</tbody></table></div>");
+    out
+}
