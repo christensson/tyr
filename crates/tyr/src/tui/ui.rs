@@ -954,6 +954,8 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
     let guide = Style::new().fg(Color::DarkGray);
     // Inside the block, after the selection mark.
     let width = (b.inner(area).width as usize).saturating_sub(1);
+    // The projects known, for another project's name in the layout current.
+    let known: Vec<String> = world.ids.iter().flatten().map(|s| s.to_string()).collect();
     let rows: Vec<ListItem> = app
         .tree
         .rows
@@ -1025,8 +1027,6 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                             (world.ids[item.project].filter(|_| item.project > 0), &key)
                         {
                             // Named as the web UI names it (`current::project_name`).
-                            let known: Vec<String> =
-                                world.ids.iter().flatten().map(|s| s.to_string()).collect();
                             let name = tyr_core::api::current::project_name(id, &known);
                             key = Some(format!("{name}:{k}"));
                         }

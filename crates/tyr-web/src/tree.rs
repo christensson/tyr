@@ -645,7 +645,8 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
             place: place.clone(),
             depth,
             kind: NavKind::Item {
-                has_children: !kids.is_empty(),
+                // Past the deepest level shown: nothing to unfold.
+                has_children: !kids.is_empty() && depth < MAX_DEPTH,
                 open,
             },
             dim: !(w.m)(r),

@@ -370,6 +370,8 @@ impl Build<'_> {
     /// [`WIDE`] rows cut. An item with more than [`WIDE`] items directly upstream shows
     /// those instead, nearest it, each folded ([`Build::up_near`]).
     fn up(&self, out: &mut Built, root_name: &str) {
+        // Near mode's places (`u/LINK:ITEM/…`) differ from the chains' (`u/ITEM/…`), but
+        // "N more" of the top level is `u/more` in both: an item crossing WIDE keeps it.
         if self.read.up.len() > WIDE {
             self.up_near(out, &self.read.up, "u", 0, root_name);
             return;
@@ -463,7 +465,7 @@ impl Build<'_> {
     fn up_near(&self, out: &mut Built, nodes: &[Node], group: &str, depth: usize, near: &str) {
         let shown = self.cut(nodes, group);
         for n in shown {
-            let place = format!("{group}/{}", self.step(n));
+            let place = format!("{group}/{}:{}", n.link, self.step(n));
             let name = self.name(n);
             let kids = n.children.as_deref().filter(|k| !k.is_empty());
             let open = kids.map(|_| self.folds.is_open(&place, depth > 0));
@@ -564,7 +566,10 @@ pub fn step(rows: &[CurRow], at: Option<usize>, down: bool) -> Option<usize> {
 pub fn parent(rows: &[CurRow], at: usize) -> Option<usize> {
     let r = rows.get(at)?;
     if r.depth == 0 {
-        return None;
+        // An item directly upstream shown nearest the traced one (`up_near`, a link of
+        // its own) hangs under it, below.
+        let near = r.part == Part::Up && r.entry().is_some_and(|e| e.link.is_some());
+        return near.then(|| root_row(rows)).flatten();
     }
     (0..at).rev().find(|&i| {
         let x = &rows[i];
@@ -885,6 +890,7 @@ mod tests {
             ]
         );
         assert_eq!(parent(&b.rows, 2), Some(1));
+        assert_eq!(parent(&b.rows, 0), root_row(&b.rows));
         // "N more" shows them all.
         folds.whole.insert("u".into());
         assert_eq!(build(&r, &folds, &HashMap::new()).rows.len(), 300 + 2 + 1);

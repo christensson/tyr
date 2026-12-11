@@ -188,7 +188,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   height whatever its rows (`height: var(--current-share)`, `Share::Current`: 10–40 %, 25 %
   at first, `tyr-h-current`), so that the tree under it never moves with the focus; it
   gives way first in a short navigator (at least 56 px, its shrink weighing 100 to the
-  pins' 1). With nothing to trace it is one line (`.current.empty`): the tree moves once,
+  pins' 1). With nothing to trace it is one line (`.current.untraced`): the tree moves once,
   when the first item is chosen. The tree keeps at least 30 % of the navigator and six
   rows (`.tree { min-height: max(156px, 30%) }`). Rows as the tree's (26 px, placed
   absolutely, only those in view built): upstream with the roots at depth 0 and each chain

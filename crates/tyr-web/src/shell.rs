@@ -1007,10 +1007,22 @@ fn Navigator() -> impl IntoView {
     // The ready-made filters' width, kept clear at the box's right end.
     let quick_box: NodeRef<leptos::html::Span> = NodeRef::new();
     let quick_w = RwSignal::new(0i32);
+    // Measured whenever its size changes (a count, the navigator opened: closed, it is not
+    // laid out).
     Effect::new(move |_| {
-        let _ = (problems.get(), changed.get());
-        if let Some(q) = quick_box.get() {
-            quick_w.set(q.offset_width());
+        let Some(q) = quick_box.get() else { return };
+        let q2 = q.clone();
+        let m = move || {
+            quick_w.try_set(q2.offset_width());
+        };
+        m();
+        if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(m)
+            .into_js_value()
+            .dyn_into::<js_sys::Function>()
+            && let Ok(o) = web_sys::ResizeObserver::new(&cb)
+        {
+            o.observe(&q);
+            std::mem::forget(o);
         }
     });
     let pressed = move |which: Quick| {
@@ -1182,6 +1194,11 @@ fn Navigator() -> impl IntoView {
                 .or_else(|| focus.as_deref().and_then(|id| kept_row(r, id)))
         })
     });
+    // A focus moved (from the keys too, which keep the item's row): the cursor follows it.
+    Effect::new(move |_| {
+        focus_id.track();
+        cursor.set(None);
+    });
     // Keep row `at` in view, scrolling as little as needed.
     let show_row = move |at: usize| {
         if let Some(t) = tree.get_untracked() {
@@ -1248,8 +1265,8 @@ fn Navigator() -> impl IntoView {
                 NavKind::Dir { path, .. } => toggle(path),
                 NavKind::More { group, .. } => {
                     // The cursor stays on the place: the first row shown in its stead.
-                    cursor.set(None);
                     folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(group));
+                    cursor.set(rows.with_untracked(|r| r.get(at).map(|x| x.place.clone())));
                 }
             },
         }
@@ -1335,7 +1352,12 @@ fn Navigator() -> impl IntoView {
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
             </div>
             <div class="tree" role="tree" node_ref=tree tabindex="0" aria-label="Tree"
-                aria-activedescendant=move || active.get().map(|i| format!("nav-{i}"))
+                // Only a row built (in view, or near): the tree builds no other.
+                aria-activedescendant=move || {
+                    let (top, height) = scroll.get();
+                    let (first, last) = in_view(rows.with(|r| r.len()), top, height);
+                    active.get().filter(|i| (first..last).contains(i)).map(|i| format!("nav-{i}"))
+                }
                 on:keydown=on_key
                 on:scroll=move |ev| {
                     if let Some(t) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
