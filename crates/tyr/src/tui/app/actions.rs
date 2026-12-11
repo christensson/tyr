@@ -1,0 +1,316 @@
+use super::*;
+
+impl App {
+    /// The actions menu for the focused item.
+    pub(super) fn open_actions(&mut self) {
+        if let Some((k, path)) = self.tree_doc() {
+            return self.open_doc_actions(k, &path);
+        }
+        let Some(f) = self.focus else {
+            self.status = "no item in focus: press c to create one".into();
+            return;
+        };
+        let it = self.ws.item_ref(f);
+        let sum = self.ws.summary_ref(f);
+        let name = sum.key.clone().unwrap_or(sum.short_id.clone());
+        let blocked = self.write_blocked();
+        let fields: Vec<String> = self
+            .ws
+            .project()
+            .model
+            .item_type(&it.item_type)
+            .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
+            .unwrap_or_default();
+        let field_list = match fields.len() {
+            0 => String::new(),
+            1..=3 => format!(" ({})", fields.join(", ")),
+            _ => format!(" ({}, …)", fields[..3].join(", ")),
+        };
+        let no_links = it
+            .links
+            .is_empty()
+            .then(|| "it has no links of its own".to_string());
+        let obsolete = if it.obsolete {
+            "bring back (no longer obsolete)"
+        } else {
+            "mark obsolete"
+        };
+        let w = |b: Option<String>| blocked.clone().or(b);
+        // Only for a type with fields of several lines (ADR 0027).
+        let long = (self.ws.project().model.item_type(&it.item_type))
+            .is_some_and(|d| d.fields.iter().any(|f| f.kind.is_long()));
+        let items = vec![
+            MenuItem {
+                on: None,
+                key: 's',
+                label: format!("set a field{field_list}"),
+                blocked: w(fields.is_empty().then(|| "its type has no fields".into())),
+            },
+            MenuItem {
+                on: None,
+                key: 'a',
+                label: "add a link".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 'x',
+                label: "remove a link".into(),
+                blocked: w(no_links),
+            },
+            MenuItem {
+                on: None,
+                key: 'c',
+                label: "new item downstream (child)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 'n',
+                label: "new item after this one (sibling)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 'o',
+                label: obsolete.into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 'm',
+                label: "move it before or after another item".into(),
+                blocked: w((!f.is_local()).then(|| "it is in another project".to_string())),
+            },
+            MenuItem {
+                on: None,
+                key: 'f',
+                label: "refer to an item it mentions".into(),
+                blocked: w(self
+                    .mentioned(f)
+                    .is_empty()
+                    .then(|| "its text mentions no item by key".to_string())),
+            },
+            MenuItem {
+                on: None,
+                key: 'l',
+                label: "list an item in its text (<tyr-list>)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 'w',
+                label: "list the items a query finds (<tyr-query>)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 't',
+                label: "add a table of the items a query finds (<tyr-table>)".into(),
+                blocked: w(None),
+            },
+        ];
+        let mut items = items;
+        // In Document, an item the open document lists (not holds): out of its list.
+        if let Some(shown) = self.shown_in_doc(f) {
+            let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
+                Some(self.read_only())
+            } else if shown.project != 0 {
+                let id = self.project_id(shown.project).unwrap_or_default();
+                Some(format!("the document {}", self.change_elsewhere(&id)))
+            } else {
+                None
+            };
+            items.push(MenuItem {
+                on: None,
+                key: 'd',
+                label: shown.label(),
+                blocked,
+            });
+        }
+        if long {
+            items.insert(
+                1,
+                MenuItem {
+                    on: None,
+                    key: 'v',
+                    label: "read its fields of several lines".into(),
+                    blocked: self
+                        .long_values(f)
+                        .is_empty()
+                        .then(|| "it has no field of several lines with a value".to_string()),
+                },
+            );
+        }
+        // Only when the model reviews links.
+        if self.reviews_links() {
+            let (suspect, unreviewed) = self.link_reviews(f);
+            let mut counts = Vec::new();
+            if suspect > 0 {
+                counts.push(format!("{suspect} suspect"));
+            }
+            if unreviewed > 0 {
+                counts.push(format!("{unreviewed} unreviewed"));
+            }
+            items.push(MenuItem {
+                on: None,
+                key: 'r',
+                label: if counts.is_empty() {
+                    "review links".into()
+                } else {
+                    format!("review links ({})", counts.join(", "))
+                },
+                blocked: w(counts
+                    .is_empty()
+                    .then(|| "its links are reviewed".to_string())),
+            });
+        }
+        items.extend([
+            MenuItem {
+                on: None,
+                key: 'p',
+                label: match self.is_pinned(f) {
+                    true => "unpin it".into(),
+                    false => "pin it".into(),
+                },
+                blocked: None,
+            },
+            MenuItem {
+                on: None,
+                key: 'u',
+                label: "open a web link or go to a reference".into(),
+                blocked: (self.links().is_empty()
+                    && self.autolinks().is_empty()
+                    && self.references().is_empty())
+                .then(|| "it has no web links, autolinks or references".to_string()),
+            },
+            MenuItem {
+                on: None,
+                key: 'e',
+                label: "open in your editor".into(),
+                blocked: None,
+            },
+            MenuItem {
+                on: None,
+                key: 'y',
+                label: format!("copy {name}"),
+                blocked: None,
+            },
+            MenuItem {
+                on: None,
+                key: 'Y',
+                label: "copy its id".into(),
+                blocked: None,
+            },
+        ]);
+        self.mode = Mode::Actions(ActionsMenu {
+            title: format!("Actions for {name}"),
+            items,
+            selected: 0,
+        });
+    }
+
+    /// The actions for the document of a file row: setting its fields.
+    fn open_doc_actions(&mut self, k: usize, path: &str) {
+        // The document's own project's model.
+        let snap = self.ws.snapshot();
+        let fields: Vec<String> = (snap.world().member(k))
+            .map(|m| {
+                (m.project.model.documents.fields.iter())
+                    .map(|f| f.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let field_list = match fields.len() {
+            0 => String::new(),
+            1..=3 => format!(" ({})", fields.join(", ")),
+            _ => format!(" ({}, …)", fields[..3].join(", ")),
+        };
+        let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            Some(self.read_only())
+        } else if k != 0 {
+            Some(self.change_elsewhere(&self.project_id(k).unwrap_or_default()))
+        } else if fields.is_empty() {
+            Some("the model gives documents no fields (documents: fields:)".to_string())
+        } else {
+            None
+        };
+        self.mode = Mode::Actions(ActionsMenu {
+            title: format!("Actions for {path}"),
+            items: vec![
+                MenuItem {
+                    on: None,
+                    key: 's',
+                    label: format!("set a field{field_list}"),
+                    blocked,
+                },
+                MenuItem {
+                    on: None,
+                    key: 'p',
+                    label: match self.doc_pinned(k, path) {
+                        true => "unpin the document".into(),
+                        false => "pin the document".into(),
+                    },
+                    blocked: None,
+                },
+            ],
+            selected: 0,
+        });
+    }
+
+    pub(super) fn actions_key(&mut self, mut m: ActionsMenu, key: KeyEvent) -> Action {
+        self.status.clear();
+        let pick = match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char(' ') => return Action::None,
+            KeyCode::Up | KeyCode::Char('k') => {
+                m.selected = m.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                m.selected = (m.selected + 1).min(m.items.len().saturating_sub(1));
+                None
+            }
+            KeyCode::Enter => m.items.get(m.selected).map(|i| i.key),
+            KeyCode::Char(c) => m.items.iter().find(|i| i.key == c).map(|i| i.key),
+            _ => None,
+        };
+        let Some(c) = pick else {
+            self.mode = Mode::Actions(m);
+            return Action::None;
+        };
+        let item = m.items.iter().find(|i| i.key == c).cloned();
+        if let Some(why) = item.and_then(|i| i.blocked) {
+            self.status = why;
+            self.mode = Mode::Actions(m);
+            return Action::None;
+        }
+        match c {
+            'u' => return self.open_link(),
+            'v' => self.open_reader(),
+            's' => self.start(WizardKind::SetField),
+            'a' => self.start(WizardKind::Link),
+            'x' => self.start(WizardKind::Unlink),
+            'c' => self.start(WizardKind::Child),
+            'n' => self.start(WizardKind::Sibling),
+            'o' => self.start(WizardKind::Obsolete),
+            'f' => self.start(WizardKind::RefMention),
+            'l' => self.start(WizardKind::RefList),
+            'w' => self.start(WizardKind::RefQuery),
+            't' => self.start(WizardKind::RefTable),
+            'm' => self.start(WizardKind::Move),
+            'r' => self.review_links(),
+            'd' => self.remove_from_doc(),
+            'e' => {
+                if let Some(f) = self.focus {
+                    let it = self.ws.item_ref(f);
+                    return Action::Edit(it.path.clone(), it.line, it.col);
+                }
+            }
+            'y' => return self.copy_focused(false),
+            'Y' => return self.copy_focused(true),
+            'p' => self.toggle_pin(),
+            _ => {}
+        }
+        Action::None
+    }
+}
