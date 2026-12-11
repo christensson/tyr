@@ -560,7 +560,8 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 /* Check */
 .check-view { max-width: 1100px; }
 .check-view section { margin-top: var(--s5); }
-.check-view .diag { cursor: pointer; border-radius: 0; }
+/* Only the problems near the view are laid out: a check of thousands steps quickly. */
+.check-view .diag { cursor: pointer; border-radius: 0; content-visibility: auto; contain-intrinsic-size: auto 34px; }
 .check-view .diag:hover { background: var(--hover); }
 .coverage td.num { font-family: var(--mono); text-align: right; }
 .bar { width: 120px; height: 6px; background: var(--err-soft); border-radius: 3px; overflow: hidden; }

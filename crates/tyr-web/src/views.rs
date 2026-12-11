@@ -2641,6 +2641,22 @@ fn table_html(t: &Value) -> String {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="83779edb-2159-4742-adf9-95a027e1a404" type="unittest">
+    /// Check lays out only the problems near the view (`content-visibility: auto`, each
+    /// row's height kept once seen), so that a focus move with thousands of problems does
+    /// not lay out the whole list again.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn problems_are_laid_out_in_view_only() {
+        let css = include_str!("../static/tyr.css");
+        let rule = (css.lines())
+            .find(|l| l.starts_with(".check-view .diag {"))
+            .unwrap_or_default();
+        assert!(rule.contains("content-visibility: auto"));
+        assert!(rule.contains("contain-intrinsic-size: auto 34px"));
+    }
+
     /// <tyr-item id="f003e9be-3145-453e-b0ea-8f4aed1c6505" type="unittest">
     /// ↑ ↓ (j k) step their own list in Log, Impact and Review, not the tree's items: the
     /// next row or the one before, staying at either end, the first when none is chosen,
