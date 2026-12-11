@@ -256,7 +256,7 @@ As a requirements engineer, I need to retire an item while keeping its text, key
 
 ### Links across projects
 
-As a requirements engineer, I need items in one tyr project to link to items governed in another tyr project with its own model, in the same repository or in another one cloned wherever each user or agent keeps it, so that a supplier's requirements trace to the customer's without copying them, and several checkouts can be worked on at once. One session, by command line or through an assistant, shall be able to maintain a project and the projects it links into, each against its own model.
+As a requirements engineer, I need items in one tyr project to link to items governed in another tyr project with its own model, in the same repository or in another one cloned wherever each user or agent keeps it, so that a supplier's requirements trace to the customer's without copying them, and several checkouts can be worked on at once. One session, by command line, in the browser or through an assistant (as far as allowed), shall be able to maintain a project and the projects it links into, each against its own model, except those its model marks as maintained elsewhere.
 
 ```xml tyr
 <tyr-field name="key">STK-20</tyr-field>

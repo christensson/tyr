@@ -291,6 +291,35 @@ pub fn other_route(project: &str, name: &str) -> crate::state::Route {
     }
 }
 
+/// The project selector's tooltip for project `p` chosen, of the opened project `home` (its
+/// name), served by a server started with `--readonly` or not: whose project it is, and
+/// what a change there does.
+pub fn project_title(
+    p: &tyr_core::api::wire::ServedProject,
+    home: &str,
+    server_readonly: bool,
+) -> String {
+    let ro = if server_readonly {
+        "; read-only (started with --readonly)"
+    } else {
+        ""
+    };
+    if p.home {
+        return format!("{}: the opened project{ro}", p.name);
+    }
+    let of = format!("{} ({}): an external project of {home}", p.name, p.id);
+    match (&p.unavailable, &p.maintained_in) {
+        (Some(why), _) => format!("{of}, not available: {why}"),
+        (None, _) if server_readonly => format!("{of}, with its own model{ro}"),
+        (None, Some(dir)) => format!(
+            "{of}, read-only here: this project's model marks it readonly: true; it is changed in {dir}"
+        ),
+        (None, None) => {
+            format!("{of}, with its own model; changes here are written to its files")
+        }
+    }
+}
+
 /// A chip going to a place of its own, such as an item of another project.
 pub fn route_chip(name: String, title: String, to: crate::state::Route) -> AnyView {
     let s = store();
@@ -728,7 +757,14 @@ fn TopBar() -> impl IntoView {
                 s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None });
             }>{crate::icons::mark()}"tyr"</a>
             <span class="select-wrap">
-            <select class="project" aria-label="Project" on:change=move |ev| {
+            <select class="project" aria-label="Project" title=move || {
+                // Whose project the chosen one is, and what a change there does.
+                let all = projects();
+                let cur = s.route.with(|r| r.project.clone());
+                let home = all.iter().find(|p| p.home).map(|p| p.name.clone()).unwrap_or_default();
+                let server_readonly = all.iter().any(|p| p.home && p.readonly);
+                all.iter().find(|p| p.id == cur).map(|p| project_title(p, &home, server_readonly)).unwrap_or_default()
+            } on:change=move |ev| {
                 let id = event_target_value(&ev);
                 s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None });
             }>
@@ -739,7 +775,9 @@ fn TopBar() -> impl IntoView {
                             "{}{}{}{}",
                             if p.home { "" } else { "↗ " },
                             p.name,
-                            if p.readonly { " · read-only" } else { "" },
+                            // Read-only by the opened project's model; with `--readonly`
+                            // every one is, which the tooltip says.
+                            if p.maintained_in.is_some() { " · read-only" } else { "" },
                             if p.unavailable.is_some() { " · unavailable" } else { "" },
                         );
                         view! { <option value=p.id.clone() selected=p.id == cur>{label}</option> }
@@ -2522,6 +2560,53 @@ pub fn requests_label(waiting: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="79c7de1d-8873-49d6-9ca9-fc600f1fc204" type="unittest">
+    /// The project selector's tooltip says whose project the chosen one is: the opened
+    /// one; an external, whose changes are written to its files; one the model marks
+    /// `readonly: true`, where it is changed; with `--readonly`, that nothing is written.
+    /// Only a marked external says read-only in its option.
+    /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_project_selector_says_whose_project_it_is() {
+        let p = |home: bool, dir: Option<&str>| tyr_core::api::wire::ServedProject {
+            id: if home { "a/home" } else { "a/lib" }.into(),
+            name: if home { "Home" } else { "Library" }.into(),
+            home,
+            readonly: dir.is_some(),
+            maintained_in: dir.map(str::to_string),
+            revision: 1,
+            vcs: false,
+            review: false,
+            unavailable: None,
+        };
+        assert_eq!(
+            project_title(&p(true, None), "Home", false),
+            "Home: the opened project"
+        );
+        assert_eq!(
+            project_title(&p(false, None), "Home", false),
+            "Library (a/lib): an external project of Home, with its own model; changes here \
+             are written to its files"
+        );
+        assert_eq!(
+            project_title(&p(false, Some("/src/lib")), "Home", false),
+            "Library (a/lib): an external project of Home, read-only here: this project's \
+             model marks it readonly: true; it is changed in /src/lib"
+        );
+        assert!(
+            project_title(&p(true, None), "Home", true)
+                .ends_with("; read-only (started with --readonly)")
+        );
+        assert!(
+            project_title(&p(false, None), "Home", true)
+                .ends_with("; read-only (started with --readonly)")
+        );
+        let top = include_str!("shell.rs");
+        let top = &top[top.find("<select class=\"project\"").unwrap()..];
+        assert!(top[..2000].contains("if p.maintained_in.is_some() { \" · read-only\" }"));
+    }
 
     /// <tyr-item id="ac04bc32-69a6-4adc-a721-f10135ec4f9c" type="unittest">
     /// The tree builds only the rows in view and some on either side, never past the

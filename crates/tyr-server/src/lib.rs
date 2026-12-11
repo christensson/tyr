@@ -52,7 +52,10 @@ pub fn has_web() -> bool {
 pub struct Options {
     pub dir: PathBuf,
     pub readonly: bool,
-    pub write_externals: bool,
+    /// The externals are served for writing (`tyr webui`; `tyr mcp --port` with
+    /// `--write-externals`); `readonly` wins, and so does an external the opened project's
+    /// model marks `readonly: true`.
+    pub externals_writable: bool,
     pub locations: Locations,
     /// The address to bind; loopback unless told otherwise.
     pub host: IpAddr,
@@ -89,7 +92,7 @@ impl Options {
         Options {
             dir,
             readonly: false,
-            write_externals: false,
+            externals_writable: false,
             locations: Locations::default(),
             host: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 0,
@@ -156,10 +159,13 @@ impl Server {
             ));
         }
         let dir = opts.dir.clone();
-        let (readonly, write_externals, locations) =
-            (opts.readonly, opts.write_externals, opts.locations.clone());
+        let (readonly, externals_writable, locations) = (
+            opts.readonly,
+            opts.externals_writable,
+            opts.locations.clone(),
+        );
         let hub = tokio::task::spawn_blocking(move || {
-            Hub::open(&dir, readonly, write_externals, locations)
+            Hub::open(&dir, readonly, externals_writable, locations)
         })
         .await
         .map_err(|e| e.to_string())?

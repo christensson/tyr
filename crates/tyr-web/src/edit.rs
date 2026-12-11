@@ -28,18 +28,27 @@ pub fn read_only_why(review: Option<(&str, &str)>) -> Option<String> {
         h.as_ref()
             .is_some_and(|h| h.projects.iter().any(|p| p.home && p.readonly))
     });
-    read_only_reason(here.home, here.readonly, server_readonly, &here.id, review)
+    let dir = here.maintained_in.as_deref();
+    read_only_reason(
+        here.home,
+        here.readonly,
+        server_readonly,
+        &here.id,
+        dir,
+        review,
+    )
 }
 
 /// [`read_only_why`] for a project served as `home` (the opened one) or an external,
 /// `readonly` or not, by a server started with `--readonly` or not: with `--readonly`
-/// nothing is written; an external is read-only unless the server writes externals
-/// (ADR 0013), and is written there with `tyr --project ID`.
+/// nothing is written; an external the opened project's model marks `readonly: true` is
+/// changed in its own directory, `maintained_in` (`tyr -C DIR`, ADR 0013).
 pub fn read_only_reason(
     home: bool,
     readonly: bool,
     server_readonly: bool,
     id: &str,
+    maintained_in: Option<&str>,
     review: Option<(&str, &str)>,
 ) -> Option<String> {
     if !readonly {
@@ -48,12 +57,24 @@ pub fn read_only_reason(
     if home || server_readonly {
         return Some("Read-only: started with --readonly.".to_string());
     }
+    let Some(dir) = maintained_in else {
+        return Some(format!(
+            "Read-only here: project '{id}' is served read-only."
+        ));
+    };
+    let own = |command: &str| {
+        tyr_core::api::projects::in_own_directory(std::path::Path::new(dir), command)
+    };
     let review = review.map_or(String::new(), |(item, target)| {
-        format!("mark the link reviewed with `tyr --project {id} review {item} --to {target}`, or ")
+        format!(
+            "mark the link reviewed with `{}`, or ",
+            own(&format!("review {item} --to {target}"))
+        )
     });
     Some(format!(
-        "Read-only here: project '{id}' is an external of this one; {review}start the \
-         server with `tyr webui --write-externals` to change it here."
+        "Read-only here: this project's model marks '{id}' `readonly: true` under externals; \
+         {review}change it in its own directory with `{}`.",
+        own("webui")
     ))
 }
 
@@ -103,9 +124,10 @@ pub fn say_read_only(note: Option<&str>) -> bool {
     }
 }
 
-/// What a write's answer says, for its notice: the item it wrote and the first line of what
-/// the check now finds about it (`findings`), with how many more, as the TUI's status line.
-fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
+/// What a write's answer says, for its notice: the item it wrote, the project it wrote in
+/// when that is not the opened one (`project`, its name), and the first line of what the
+/// check now finds about it (`findings`), with how many more, as the TUI's status line.
+fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
     let item = v["item"]["key"]
         .as_str()
         .or(v["item"]["short_id"].as_str())
@@ -167,12 +189,14 @@ fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
     } else {
         format!("{done}: {item}")
     };
+    if let Some(p) = project {
+        t.push_str(&format!(" in {p}"));
+    }
     match findings.as_slice() {
         [] => {}
         [one] => t.push_str(&format!(" — check: {one}")),
         [one, more @ ..] => t.push_str(&format!(" — check: {one} (+{} more: Check)", more.len())),
     }
-    let _ = name;
     (t, !findings.is_empty())
 }
 
@@ -185,11 +209,12 @@ pub fn write(
 ) {
     let s = store();
     let p = s.project();
+    let elsewhere = elsewhere();
     spawn_local(async move {
         let r = api::read(&p, name, args).await;
         match &r {
             Ok(v) => {
-                let (t, warn) = told(name, v, done);
+                let (t, warn) = told(v, done, elsewhere.as_deref());
                 if warn {
                     s.toast_warn(t);
                 } else {
@@ -201,6 +226,11 @@ pub fn write(
         }
         then(r);
     });
+}
+
+/// The name of the project shown when it is not the opened one: a write there names it.
+pub fn elsewhere() -> Option<String> {
+    store().served().filter(|p| !p.home).map(|p| p.name)
 }
 
 /// What an empty field's input says it takes, in words that do not read as a value.
@@ -625,6 +655,8 @@ pub const DOC_TYPE: &str = "tyr-doc";
 /// The fields of an item, or of a document (`type` [`DOC_TYPE`], `id` its path: no title
 /// to set, it is the file's).
 pub fn fields_editor(v: &Value) -> AnyView {
+    // Another project's item is edited in its project.
+    let ours = v["project"].is_null();
     let item = v["id"].as_str().unwrap_or("").to_string();
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
@@ -707,7 +739,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
     view! {
         <section>
             <h3>"Fields"
-                {move || (writable() && !editing.get()).then(|| view! {
+                {move || (ours && writable() && !editing.get()).then(|| view! {
                     <button class="sm ghost head-action" on:click=move |_| editing.set(true) title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}"Edit"</button>
                 })}
             </h3>
@@ -806,7 +838,8 @@ fn field_row(
 
 /// Remove a link (tyr unlink), from the item that writes it.
 pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
-    if !writable() || !removable(l) {
+    // Another project's item: its links are removed there.
+    if !writable() || !removable(l) || this["project"].is_string() {
         return ().into_any();
     }
     let this_id = this["id"].as_str().unwrap_or("").to_string();
@@ -859,7 +892,7 @@ pub fn removable(l: &Value) -> bool {
 
 /// Add a link from the item: the link types its type may have, then the target by key.
 pub fn add_link(v: &Value) -> AnyView {
-    if !writable() {
+    if !writable() || v["project"].is_string() {
         return ().into_any();
     }
     let s = store();
@@ -923,8 +956,60 @@ pub fn add_link(v: &Value) -> AnyView {
     .into_any()
 }
 
+/// What an item of another project, `project`, shown here offers in place of writes: "KEY
+/// is in PROJECT: edit it there", the link going to it in its project; "read-only from
+/// here" for an external the opened project's model marks `readonly: true`, the link then
+/// to view it.
+fn elsewhere_note(v: &Value, project: &str) -> AnyView {
+    let s = store();
+    let name = v["key"]
+        .as_str()
+        .or(v["short_id"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let served = s.hello.with_untracked(|h| {
+        (h.as_ref()).and_then(|h| h.projects.iter().find(|p| p.id == project).cloned())
+    });
+    let (what, link) = elsewhere_words(
+        &name,
+        served.as_ref().map_or(project, |p| p.name.as_str()),
+        served.as_ref().map(|p| p.maintained_in.is_some()),
+    );
+    let to = (served.is_some()).then(|| crate::shell::other_route(project, &name));
+    view! {
+        <p class="muted small elsewhere-note">
+            {what}
+            {match to {
+                Some(to) => crate::shell::route_chip(link.to_string(), format!("{name} in its project"), to),
+                None => ().into_any(),
+            }}
+        </p>
+    }
+    .into_any()
+}
+
+/// [`elsewhere_note`]'s words: what it says, and its link's text (none when the project is
+/// not served here: `read_only` is then `None`).
+pub fn elsewhere_words(
+    name: &str,
+    project: &str,
+    read_only: Option<bool>,
+) -> (String, &'static str) {
+    match read_only {
+        Some(true) => (
+            format!("{name} is in {project}, read-only from here: "),
+            "view it there",
+        ),
+        Some(false) => (format!("{name} is in {project}: "), "edit it there"),
+        None => (format!("{name} is in {project}, not served here."), ""),
+    }
+}
+
 /// The inspector's actions that write: new items, obsolete, delete.
 pub fn item_actions(v: &Value) -> AnyView {
+    if let Some(p) = v["project"].as_str() {
+        return elsewhere_note(v, p);
+    }
     if let Some(why) = read_only_why(None) {
         return read_only_note(why, "actions-note");
     }
@@ -1666,35 +1751,48 @@ mod tests {
     }
 
     /// <tyr-item id="0f4fc61c-deb0-48fc-be5e-0a2b5c520e44" type="unittest">
-    /// A writable project has no read-only reason; an external served without
-    /// `--write-externals` names that flag and, for a link, the exact `tyr --project ID
-    /// review` command; a `--readonly` server names `--readonly`, for an external too.
+    /// A writable project, an external too, has no read-only reason; an external the model
+    /// marks `readonly: true` says so with the commands in its own directory, for a link
+    /// the exact `tyr -C DIR review` command; a `--readonly` server names `--readonly`, for
+    /// an external too.
     /// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
     /// </tyr-item>
     #[test]
     fn read_only_says_why_in_each_case() {
-        assert_eq!(read_only_reason(true, false, false, "home", None), None);
         assert_eq!(
-            read_only_reason(false, false, false, "ext", Some(("A", "B"))),
+            read_only_reason(true, false, false, "home", None, None),
             None
         );
-        let ext = read_only_reason(false, true, false, "lib/ext", Some(("CUS-1", "SYS-1")));
+        // An external is written like the opened project.
+        assert_eq!(
+            read_only_reason(false, false, false, "ext", None, Some(("A", "B"))),
+            None
+        );
+        let dir = Some("/src/lib");
+        let ext = read_only_reason(
+            false,
+            true,
+            false,
+            "lib/ext",
+            dir,
+            Some(("CUS-1", "home:SYS-1")),
+        );
         assert_eq!(
             ext.as_deref(),
             Some(concat!(
-                "Read-only here: project 'lib/ext' is an external of this one; mark the link ",
-                "reviewed with `tyr --project lib/ext review CUS-1 --to SYS-1`, or start the ",
-                "server with `tyr webui --write-externals` to change it here."
+                "Read-only here: this project's model marks 'lib/ext' `readonly: true` under ",
+                "externals; mark the link reviewed with `tyr -C /src/lib review CUS-1 --to ",
+                "home:SYS-1`, or change it in its own directory with `tyr -C /src/lib webui`."
             ))
         );
-        let ext = read_only_reason(false, true, false, "lib/ext", None).unwrap();
+        let ext = read_only_reason(false, true, false, "lib/ext", dir, None).unwrap();
         assert!(
-            ext.contains("`tyr webui --write-externals`") && !ext.contains("review"),
+            ext.ends_with("with `tyr -C /src/lib webui`.") && !ext.contains("review"),
             "{ext}"
         );
         for (home, server) in [(true, true), (false, true)] {
             assert_eq!(
-                read_only_reason(home, true, server, "p", Some(("A", "B"))).as_deref(),
+                read_only_reason(home, true, server, "p", dir, Some(("A", "B"))).as_deref(),
                 Some("Read-only: started with --readonly.")
             );
         }
@@ -1727,6 +1825,37 @@ mod tests {
         assert!(actions[..400].contains("read_only_note(why, \"actions-note\")"));
         assert!(crate::views::review_intro(true).contains("(R)"));
         assert!(!crate::views::review_intro(false).contains("(R)"));
+    }
+
+    /// <tyr-item id="32dcc139-9bbd-4fed-9b98-e2e78bb0b2ef" type="unittest">
+    /// An item of another project shown in the item pane offers no write: its actions say
+    /// where it is with a link to edit it there (to view it, for an external the model marks
+    /// `readonly: true`), and neither Edit, Add link nor a link's remove are offered.
+    /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn another_projects_item_is_edited_there() {
+        assert_eq!(
+            elsewhere_words("CUS-1", "Customer", Some(false)),
+            ("CUS-1 is in Customer: ".to_string(), "edit it there")
+        );
+        assert_eq!(
+            elsewhere_words("CUS-1", "Customer", Some(true)),
+            (
+                "CUS-1 is in Customer, read-only from here: ".to_string(),
+                "view it there"
+            )
+        );
+        assert_eq!(elsewhere_words("CUS-1", "c/x", None).1, "");
+        let edit = include_str!("edit.rs");
+        let body = |name: &str| {
+            let at = edit.find(name).unwrap();
+            &edit[at..at + 300]
+        };
+        assert!(body("pub fn item_actions(").contains("return elsewhere_note(v, p);"));
+        assert!(body("pub fn add_link(").contains("v[\"project\"].is_string()"));
+        assert!(body("pub fn unlink_button(").contains("this[\"project\"].is_string()"));
+        assert!(edit.contains("(ours && writable() && !editing.get())"));
     }
 
     /// <tyr-item id="927ffa73-52bb-42e1-a61b-c4e635240fff" type="unittest">
@@ -1920,9 +2049,11 @@ mod tests {
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">
     /// "Add link" offers the link types the model allows from the item's type (a link
     /// type without `from` allows every type), and a write's notice names the item, the
-    /// link with its type and target, or where a new item went, and the first line of what the check now finds about it,
-    /// with how many more, for every write.
+    /// link with its type and target, or where a new item went, the project when it is an
+    /// external, and the first line of what the check now finds about it, with how many
+    /// more, for every write.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
     /// </tyr-item>
     #[test]
     fn links_offered_and_writes_told() {
@@ -1939,14 +2070,14 @@ mod tests {
         assert_eq!(link_types_in(&m, "test")[0].1, ["sw_req"]);
         let set = json!({"item": {"key": "SW-1"}, "findings": ["SW-1 lacks a link"]});
         assert_eq!(
-            told("set", &set, "Saved"),
+            told(&set, "Saved", None),
             ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)
         );
         // Every write the same way: the first finding, and how many more.
         let deleted = json!({"deleted": [{"key": "SW-2"}],
             "findings": ["error[dangling-ref]: …", "warning[stale]: …"]});
         assert_eq!(
-            told("delete", &deleted, "Deleted"),
+            told(&deleted, "Deleted", None),
             (
                 "Deleted: SW-2 — check: error[dangling-ref]: … (+1 more: Check)".to_string(),
                 true
@@ -1955,23 +2086,35 @@ mod tests {
         let reviewed = json!({"links": [{"item": {"short_id": "1cb97a70"}, "type": "verifies",
             "target": {"key": "SW-1", "short_id": "8b8e"}}], "reviewed": true});
         assert_eq!(
-            told("review", &reviewed, "Marked reviewed"),
+            told(&reviewed, "Marked reviewed", None),
             ("Marked reviewed: 1cb97a70 verifies SW-1".to_string(), false)
+        );
+        // In an external project: named after what changed, before the findings.
+        let there = json!({"links": [{"item": {"key": "CUS-1"}, "type": "allocated_to",
+            "target": {"key": "SYS-1"}}], "findings": ["warning[suspect-link]: …"]});
+        assert_eq!(
+            told(&there, "Marked reviewed", Some("Customer requirements")),
+            (
+                "Marked reviewed: CUS-1 allocated_to SYS-1 in Customer requirements — check: \
+                 warning[suspect-link]: …"
+                    .to_string(),
+                true
+            )
         );
         let linked = json!({"from": {"key": "TEST-1"}, "link_types": ["verifies"],
             "to": {"key": "SW-1"}, "changed": true});
         assert_eq!(
-            told("link", &linked, "Linked"),
+            told(&linked, "Linked", None),
             ("Linked: TEST-1 verifies SW-1".to_string(), false)
         );
         let created = json!({"id": "7bb0", "file": "src/lib.rs", "line": 12});
         assert_eq!(
-            told("create", &created, "Created"),
+            told(&created, "Created", None),
             ("Created at src/lib.rs:12".to_string(), false)
         );
         let keyed = json!({"id": "7bb0", "key": "SW-3", "file": "a.md", "line": 4});
         assert_eq!(
-            told("create", &keyed, "Created"),
+            told(&keyed, "Created", None),
             ("Created SW-3 at a.md:4".to_string(), false)
         );
     }

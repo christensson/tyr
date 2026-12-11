@@ -1287,8 +1287,9 @@ pub struct WebuiCli {
     /// Browse and review without changing any file.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,
-    /// Let the web UI change the external projects too.
-    #[arg(long)]
+    /// With --mcp: let the agent change the external projects too (the web UI changes
+    /// the project you choose in the top bar, an external one included).
+    #[arg(long, requires = "mcp")]
     pub write_externals: bool,
     /// Also serve MCP over HTTP at /mcp, with a token of its own.
     #[arg(long)]

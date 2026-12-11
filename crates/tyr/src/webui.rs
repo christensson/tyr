@@ -553,7 +553,10 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
     rt.block_on(async {
         let mut opts = tyr_server::Options::new(root.clone());
         opts.readonly = a.readonly;
-        opts.write_externals = a.write_externals;
+        // The web UI writes the project chosen in the top bar, an external one too, unless
+        // `--readonly` or the opened project's model says otherwise (ADR 0013); the MCP
+        // endpoint needs `--write-externals`.
+        opts.externals_writable = true;
         opts.locations = crate::config::locations();
         if let Some(h) = a.host {
             opts.host = h;
@@ -681,7 +684,7 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
     rt.block_on(async {
         let mut opts = tyr_server::Options::new(root.clone());
         opts.readonly = a.readonly;
-        opts.write_externals = a.write_externals;
+        opts.externals_writable = a.write_externals;
         opts.locations = crate::config::locations();
         opts.walk_every = crate::config::walk_every();
         opts.web = false;
@@ -744,7 +747,7 @@ pub fn tui_server(
             let bound = async {
                 let mut opts = tyr_server::Options::new(root.clone());
                 opts.readonly = readonly;
-                opts.write_externals = write_externals;
+                opts.externals_writable = write_externals;
                 opts.locations = crate::config::locations();
                 opts.walk_every = crate::config::walk_every();
                 opts.web = false;

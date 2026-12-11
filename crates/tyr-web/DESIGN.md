@@ -104,10 +104,17 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   model's Check and Save), it refuses a second click and is `aria-busy`, and the
   loading icon leads its text, in place of its icon if it has one.
 - The ways in to a write are not left out silently: in a read-only project (`--readonly`,
-  or an external without `--write-externals`) the place of Browse's Edit text, Check's Fix
+  or an external the opened project's model marks `readonly: true`) the place of Browse's Edit text, Check's Fix
   what tyr can and the Model's Edit says Read-only, muted, the reason as its tooltip (`edit::read_only_badge`), or the reason itself where there is room
   (`edit::read_only_note`: the item pane's actions, under Review's card head with the
-  `tyr --project ID review` command); `e` and `R` show the same in a notice. The item
+  `tyr -C DIR review` command in a marked external's own directory); `e` and `R` show the
+  same in a notice. An item of another project shown in the item pane has, in place of its
+  actions, "KEY is in PROJECT: edit it there" with a chip to it there ("read-only from
+  here: view it there" for a marked external), and no Edit, Add link or remove (×); a
+  link written in another project has no × either.
+- A write in an external project names it in its notice, after what changed and before
+  the check's first line: "Marked reviewed: CUS-1 allocated_to SYS-1 in Customer
+  requirements — check: …". The item
   pane's note covers the edits it would offer (fields, links, Edit text); Document's and
   Search's per-item Edit buttons are left out without a note. One helper,
   `edit::read_only_why`, words it everywhere.
@@ -122,7 +129,10 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   help. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
   fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select
-  narrows with an ellipsis. Words come back only when they fit with 24 px to spare, so
+  narrows with an ellipsis. The select marks an external with ↗ and says " · read-only"
+  only for one the model marks so (" · unavailable" for one not loaded); its tooltip
+  (`shell::project_title`) names the chosen project, whose external it is, and that
+  changes are written to its files, or why it is read-only. Words come back only when they fit with 24 px to spare, so
   nothing flickers at the edge, and no label is ever clipped. Under 760 px the bar wraps
   onto further lines in its own order, the tabs wrapping among themselves; nothing in the
   bar is hidden or scrolled.

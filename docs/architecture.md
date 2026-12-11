@@ -376,7 +376,10 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **Security.** Loopback by default, an exact `Host`, a same-origin `Origin` and a JSON
   content type on every non-GET request, a one-time code exchanged for a session cookie
   (browser) or a bearer token (API, MCP). Access is set per project when the server
-  starts (`--readonly`, `--write-externals`); the `Authenticator` says who asks.
+  starts (`--readonly`; `Options::externals_writable`, set by `tyr webui`, and by
+  `tyr mcp --port` with `--write-externals`; an external the model marks `readonly: true`
+  stays read-only); the MCP endpoint keeps its own `--write-externals`; the
+  `Authenticator` says who asks.
 - **Storage abstraction only when needed.** A `Store` trait (list, read, write) in front
   of `ignore` and `std::fs` is added only when a non-filesystem backend becomes real. The
   core compiles to `wasm32` for its types and pure functions; it never reads files there.

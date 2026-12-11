@@ -84,3 +84,5 @@ The plan is in `docs/plans/web-ui.md`.
 - Four front ends share one registry; a new operation reaches the web without a route.
 - The binary grows by the embedded app (budgeted in CI).
 - Long-running servers need the write lock, hashes and revisions of ADR 0022.
+- The web UI writes the external projects chosen in the top bar too; MCP keeps
+  `--write-externals` (ADR 0013's addendum).

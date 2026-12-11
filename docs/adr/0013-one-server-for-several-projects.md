@@ -58,7 +58,26 @@ is valid in a library.
   does not see links from the projects that use it; `check` in each of them reports such a
   link as broken. Refusing that delete is a possible follow-up.
 
-## Addendum (2026-12): read-only externals
+## Addendum (2026-12): the web UI writes the project it shows; read-only externals
+
+### The web UI
+
+- The web UI is the person's own front end, as the command line is: logged in through the
+  address only the person who started it gets. It changes whichever served project is
+  chosen in the top bar, the externals included, as `tyr --project ID` and
+  `tyr --project ID tui` do, without an opt-in; `--readonly` changes nothing. An agent
+  over the server's MCP endpoint still needs `--write-externals`, which `tyr webui` now
+  takes only with `--mcp`.
+- A web write goes to the project shown, never to another: an item of another project
+  shown in the opened project's item pane offers no write, only "edit it there", one
+  click away. The selector marks an external with ↗ and its tooltip says that changes are
+  written to its files; a write's notice names the project.
+- Alternatives: an "Allow edits in this project" action per project (consent the command
+  line and the terminal UI do not ask for, soon clicked through; server state an agent
+  must not reach); reviews only (a special access level: "why can I mark it reviewed but
+  not fix the typo?").
+
+### Read-only externals
 
 - **An entry under `externals` may say `readonly: true`**: the project is maintained
   elsewhere, and from the opened project tyr changes nothing in it, in every front end:

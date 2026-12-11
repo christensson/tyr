@@ -608,9 +608,10 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .rcard-head #mark-reviewed, .rcard-head .read-only-badge { margin-left: auto; flex: none; }
 /* Read-only: why, in place of Mark reviewed (R), wrapped under the card's head. */
 .rcard > .read-only-note { flex: none; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--border); }
-/* A command stays on one line (a browser breaks after the hyphens of `--project`). */
+/* A command stays on one line (a browser breaks after the hyphens of `--readonly`); one
+   longer than the note (a directory's path) scrolls within it. */
 .muted.read-only-note { overflow-wrap: break-word; }
-.read-only-note code { white-space: nowrap; }
+.read-only-note code { white-space: nowrap; display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: bottom; }
 .rcard-body { overflow: auto; min-height: 0; padding: var(--s3) var(--s4); position: relative; }
 /* The target as it is now, folded under its diff. */
 .target-now { margin-top: var(--s4); border-top: 1px solid var(--border); padding-top: var(--s2); }

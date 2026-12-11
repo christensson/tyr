@@ -785,7 +785,7 @@ entry starts with the command's summary from the help.
 | `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--move HEADING [--before\|--after ITEM\|HEADING] [--to FILE]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every document below it (a file with items, [references, lists](#references-in-text) or a `<tyr-doc>` tag), with how many items each holds (obsolete ones named), its references and lists, and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them, without headings and prose (a last line names `--outline`). `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text (and in JSON their ids and, as `placed`, the values their layout places). `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--move HEADING` moves a section (the heading up to the next heading of the same or a higher level, with its items) `--before`/`--after` an item or heading, in this file or in `--to FILE` (created if missing, the section at its end without `--before`/`--after`); the items keep their ids and fingerprints. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse] [--mcp [--mcp-readonly\|--mcp-files] [--port N]]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. `--mcp` also serves MCP over HTTP for an agent (`P` shows its address and token). Standard input and output must be a terminal. See [Terminal UI](#terminal-ui). |
-| `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--write-externals] [--mcp [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](#web-ui). |
+| `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--mcp [--write-externals] [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](#web-ui). |
 | `tyr point [ITEM] [--file PATH [--line N]] [--perspective NAME] [--targets JSON] [--message TEXT] [--project ID] [--status REQUEST] [--withdraw REQUEST]` | Point the user at places to look at, in every open UI (the web UI and the terminal UI started as `tyr tui --mcp`), with a message in Markdown: for an assistant showing what it did. `--targets` lists several places in order, of the kinds item, document, perspective, link (one to review), change (an item's diff) and problems (`tyr point --help` lists them). The user goes through them, keeps them for later or dismisses them, in any of the UIs: an answer in one counts in all; nothing moves without them. `--status` tells later what the user did with a request, `--withdraw` takes it back from every UI. The MCP tool is `tyr_point`. |
 
 **Your pinned items (not the project's)**
@@ -1687,12 +1687,16 @@ diff says so and offers **Markdown**.
   other.
 - `--port N`, or `webui.port` in [tyr-config.yml](#your-configuration-tyr-configyml), fixes
   the port; `webui.browser` names the browser.
-- `--readonly` changes no file; `--write-externals` lets it change the external projects,
-  and such a write's notice also names this project's links it made suspect or left
-  pointing to an obsolete or deleted item. Where a project is read-only, the web UI says
-  why in place of what would write (Read-only; on Review's card, for an external, the
-  `tyr --project ID review ITEM --to TARGET` command that marks the link there), and `e`
-  and `R` say it too.
+- `--readonly` changes no file. The web UI changes whichever project you choose in the top
+  bar, an external one (↗) included, through that project's model, as `tyr --project ID`
+  does; such a write's notice names the project, and also this project's links it made
+  suspect or left pointing to an obsolete or deleted item. An external this project's
+  model marks `readonly: true` is read-only (" · read-only" in the selector). An item of
+  another project shown here is edited in its project: "edit it there" goes to it.
+  `--write-externals` (with `--mcp`) lets the agent change the external projects too.
+  Where a project is read-only, the web UI says why in place of what would write
+  (Read-only; on Review's card, for a marked external, the `tyr -C DIR review ITEM --to
+  TARGET` command that marks the link in its own directory), and `e` and `R` say it too.
 - The app ships its fonts, IBM Plex Sans and Mono and Source Serif 4 (SIL Open Font
   License), and Lucide's icons (ISC licence): their licences are in `crates/tyr-web/static/`.
 

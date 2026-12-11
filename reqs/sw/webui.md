@@ -8,7 +8,7 @@ The browser front end (`tyr webui`, `crates/tyr-web`, ADR 0020).
 
 ### Start the web UI
 
-`tyr webui [ITEM]` shall serve the project and its externals on loopback (`--port`, else `webui.port` in tyr-config.yml, else a free port), print a one-time login address and open it in the browser (`webui.browser`, else `TYR_BROWSER`, `BROWSER`, the system's) unless `--no-open`, on the item when one is given; `--readonly` and `--write-externals` as elsewhere. It shall register itself (SW-WEB-32), so that a second `tyr webui` for the same project opens the running server with a new login address instead of starting another, and remove its registration when stopped with Ctrl+C or, on Unix, SIGTERM. A runtime directory (`TYR_RUNTIME_DIR`) that others can write shall be refused with the `chmod 700` command that makes it private. A build without the browser app shall serve a page that says how to build it. The app's files shall be checked again on each use (an unchanged one answering 304 by its ETag), so that after an upgrade a browser never runs code of two versions. The app's text files and wasm shall be sent gzipped to a browser that accepts gzip and uncompressed to a client that does not; fonts and images never compressed.
+`tyr webui [ITEM]` shall serve the project and its externals on loopback (`--port`, else `webui.port` in tyr-config.yml, else a free port), print a one-time login address and open it in the browser (`webui.browser`, else `TYR_BROWSER`, `BROWSER`, the system's) unless `--no-open`, on the item when one is given; `--readonly` as elsewhere; `--write-externals`, only with `--mcp`, lets the agent change the external projects too (the web UI changes them without it, SW-WEB-40). It shall register itself (SW-WEB-32), so that a second `tyr webui` for the same project opens the running server with a new login address instead of starting another, and remove its registration when stopped with Ctrl+C or, on Unix, SIGTERM. A runtime directory (`TYR_RUNTIME_DIR`) that others can write shall be refused with the `chmod 700` command that makes it private. A build without the browser app shall serve a page that says how to build it. The app's files shall be checked again on each use (an unchanged one answering 304 by its ETag), so that after an upgrade a browser never runs code of two versions. The app's text files and wasm shall be sent gzipped to a browser that accepts gzip and uncompressed to a client that does not; fonts and images never compressed.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-1</tyr-field>
@@ -275,10 +275,25 @@ The web UI's Review perspective shall show, beside the list of links to review, 
 
 ### Say why a read-only project is not written
 
-Where a project is served read-only, the web UI shall say why instead of leaving a write control out: in Review's card, Read-only in the head where Mark reviewed (R) would be and, under it, the reason (for an external, with the `tyr --project ID review ITEM --to TARGET` command that marks that link reviewed there); in the item pane's actions; and Read-only, the reason as its tooltip, in place of Browse's Edit text, Check's Fix what tyr can and the Model's Edit. `e`, and `R` in Review, shall show the reason in a notice instead of doing nothing; Review's intro shall then leave out (R). The reason shall be "Read-only: started with --readonly." for a server started with `--readonly`, and for an external project served without `--write-externals` that it is an external of this one and that `tyr webui --write-externals` changes it here. The server's list of projects shall mark each project served read-only (`readonly`): every one with `--readonly`, an external unless the server was started with `--write-externals`.
+Where a project is served read-only, the web UI shall say why instead of leaving a write control out: in Review's card, Read-only in the head where Mark reviewed (R) would be and, under it, the reason (for an external marked `readonly: true`, with the command that marks that link reviewed in its own directory); in the item pane's actions; and Read-only, the reason as its tooltip, in place of Browse's Edit text, Check's Fix what tyr can and the Model's Edit. `e`, and `R` in Review, shall show the reason in a notice instead of doing nothing; Review's intro shall then leave out (R). The reason shall be "Read-only: started with --readonly." for a server started with `--readonly`, and for an external the opened project's model marks `readonly: true` that the model marks it so, with the command in its own directory (`tyr -C DIR webui`; for a link in Review, `tyr -C DIR review ITEM --to TARGET`). The server's list of projects shall mark each project served read-only (`readonly`): every one with `--readonly`, and an external so marked, with its directory (`maintained_in`).
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-39</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde" type="sw-req" status="implemented">
+```
+
+### Edit an external project in the browser
+
+Unless served read-only (`--readonly`, or an external the opened project's model marks `readonly: true`), the web UI shall edit an external project chosen in the top bar as it edits the opened one, with that project's model, lock and hashes, without `--write-externals`, which only lets the MCP endpoint write there too. The project selector shall mark an external with ↗, and " · read-only" only one the model marks so, and its tooltip shall say whose project the chosen one is and that changes are written to its files (or why it is read-only). A write in an external project shall name the project in its notice, after what it changed and before the findings, which include the opened project's links it made suspect or left pointing to an obsolete or deleted item. An item of another project shown in the opened project's item pane shall offer no write of its own but a link to it in its project ("KEY is in PROJECT: edit it there"), and a link written in another project no remove control.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-40</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```

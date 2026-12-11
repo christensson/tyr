@@ -10,6 +10,10 @@
 //! watcher, the 2 s look, the walk, a write through MCP) compares the files' times first
 //! and does nothing when they are as published, so tyr's own writes are not reported
 //! twice (ADR 0030).
+//!
+//! The web UI writes every served project, the externals too (`tyr webui`), unless
+//! `--readonly` or the opened project's model marks an external `readonly: true`; MCP
+//! keeps its own `--write-externals` (ADR 0013).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -94,6 +98,7 @@ impl Project {
             name: self.name.clone(),
             home: self.home,
             readonly: self.access == Access::ReadOnly,
+            maintained_in: (self.readonly_here).then(|| self.dir.display().to_string()),
             revision: s.revision,
             vcs: model.as_ref().is_some_and(|m| m.vcs.is_some()),
             review: model
@@ -224,11 +229,13 @@ fn check_counts(ws: &Workspace) -> CheckCounts {
 }
 
 impl Hub {
-    /// Open the project at `dir` and its externals.
+    /// Open the project at `dir` and its externals: those for writing when
+    /// `externals_writable`, unless `readonly` or the opened project's model marks one
+    /// `readonly: true`.
     pub fn open(
         dir: &Path,
         readonly: bool,
-        write_externals: bool,
+        externals_writable: bool,
         locations: Locations,
     ) -> tyr_core::Result<Hub> {
         let access = if readonly {
@@ -270,7 +277,7 @@ impl Hub {
         )));
         for (id, path, why) in externals {
             let readonly_here = model.readonly_external(&id);
-            let access = if readonly || !write_externals || readonly_here {
+            let access = if readonly || !externals_writable || readonly_here {
                 Access::ReadOnly
             } else {
                 Access::ReadWrite

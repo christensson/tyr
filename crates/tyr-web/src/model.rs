@@ -222,14 +222,17 @@ pub fn model() -> AnyView {
                 match r {
                     Ok(v) => {
                         let st = store();
-                        st.toast(
-                            if v["written"] == true {
-                                "Model saved"
-                            } else {
-                                "No change to save"
-                            },
-                            false,
-                        );
+                        let what = if v["written"] == true {
+                            "Model saved"
+                        } else {
+                            "No change to save"
+                        };
+                        // In an external project: named.
+                        let t = match crate::edit::elsewhere() {
+                            Some(p) if v["written"] == true => format!("{what} in {p}"),
+                            _ => what.to_string(),
+                        };
+                        st.toast(t, false);
                         // Types and fields the forms offer come from the model.
                         st.model_changed();
                         let _ = draft.try_set(None);

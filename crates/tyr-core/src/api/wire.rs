@@ -39,6 +39,10 @@ pub struct ServedProject {
     pub home: bool,
     /// Served read-only: writes are refused.
     pub readonly: bool,
+    /// An external the opened project's model marks `readonly: true`: its directory, where
+    /// it is changed (`tyr -C DIR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintained_in: Option<String>,
     pub revision: u64,
     /// The model sets version control (`vcs:`), so Impact and Log can be shown.
     pub vcs: bool,

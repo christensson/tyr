@@ -1126,15 +1126,15 @@ fn mcp_calls_reach_the_external_projects() {
 }
 
 /// <tyr-item id="971219ac-1479-4266-94c8-0931c01adf27" type="integrationtest">
-/// The projects `tyr webui` lists in its `hello` mark an external read-only unless the
-/// server was started with `--write-externals`, and every project with `--readonly`: what
-/// the web UI says its read-only notes from.
+/// The projects `tyr webui` lists in its `hello` are writable, the external too, every one
+/// read-only with `--readonly`, and an external the model marks `readonly: true` read-only
+/// with its directory: what the web UI says its read-only notes from.
 /// <tyr-link type="verifies" target="1d0eaa33-09e6-4148-9eb4-6c26a5956964"></tyr-link>
 /// </tyr-item>
 #[test]
 fn hello_says_which_projects_are_read_only() {
     let d = example();
-    let readonly = |extra: &[&str]| -> Vec<(String, bool, bool)> {
+    let readonly = |extra: &[&str]| -> Vec<(String, bool, bool, bool)> {
         let runtime = tempfile::tempdir().unwrap();
         let mut args = vec!["webui", "--no-open", "--port", "0"];
         args.extend_from_slice(extra);
@@ -1163,17 +1163,214 @@ fn hello_says_which_projects_are_read_only() {
         (hello["projects"].as_array().unwrap().iter())
             .map(|p| {
                 let id = p["id"].as_str().unwrap().to_string();
-                (id, p["home"] == true, p["readonly"] == true)
+                let marked = p["maintained_in"].is_string();
+                (id, p["home"] == true, p["readonly"] == true, marked)
             })
             .collect()
     };
-    let projects = |home: bool, external: bool| {
+    let projects = |home: bool, external: bool, marked: bool| {
         vec![
-            ("tyr/brake-example".to_string(), true, home),
-            ("tyr/brake-customer-reqs".to_string(), false, external),
+            ("tyr/brake-example".to_string(), true, home, false),
+            (
+                "tyr/brake-customer-reqs".to_string(),
+                false,
+                external,
+                marked,
+            ),
         ]
     };
-    assert_eq!(readonly(&[]), projects(false, true));
-    assert_eq!(readonly(&["--write-externals"]), projects(false, false));
-    assert_eq!(readonly(&["--readonly"]), projects(true, true));
+    assert_eq!(readonly(&[]), projects(false, false, false));
+    assert_eq!(
+        readonly(&["--mcp", "--write-externals"]),
+        projects(false, false, false)
+    );
+    assert_eq!(readonly(&["--readonly"]), projects(true, true, false));
+    mark_readonly(d.path());
+    assert_eq!(readonly(&[]), projects(false, true, true));
+}
+
+/// Mark the external of the example at `home` `readonly: true` in its model.
+fn mark_readonly(home: &Path) {
+    let model = home.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap().replace(
+        "    path: ../brake-customer-reqs\n",
+        "    path: ../brake-customer-reqs\n    readonly: true\n",
+    );
+    std::fs::write(&model, text).unwrap();
+}
+
+/// The web API's bearer header of the `tyr webui` whose runtime directory is `runtime`.
+fn web_bearer(runtime: &Path) -> String {
+    let file = std::fs::read_dir(runtime.join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    format!("Bearer {}", v["token"].as_str().unwrap())
+}
+
+/// <tyr-item id="641998a9-7d1f-4512-b448-7761714e11e2" type="integrationtest">
+/// `tyr webui`, without any flag, writes an external project through the web API with the
+/// item's hash, the change sent as the web's to its windows; with `--readonly`, or for an
+/// external the model marks `readonly: true`, the write is refused as read-only and the
+/// file is left as it was. `--write-externals` without `--mcp` is refused.
+/// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_web_ui_writes_an_external_project() {
+    let d = example();
+    let file = d.top().join("brake-customer-reqs/requirements/customer.md");
+    let write = |extra: &[&str]| -> (u16, String, Vec<serde_json::Value>) {
+        let runtime = tempfile::tempdir().unwrap();
+        let mut args = vec!["webui", "--no-open", "--port", "0"];
+        args.extend_from_slice(extra);
+        let _s = start(d.path(), runtime.path(), &args, 2);
+        let port = port_of(&_s.lines[0]);
+        let bearer = web_bearer(runtime.path());
+        let mut ws = events(port, &bearer);
+        let headers = [
+            ("Authorization", bearer.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        let ops = "/api/v1/projects/brake-customer-reqs/ops";
+        let (_, shown) = http(
+            port,
+            "POST",
+            &format!("{ops}/show"),
+            &headers,
+            r#"{"item":"CUS-BRK-2"}"#,
+        );
+        let hash = shown.split("\"hash\":\"").nth(1).unwrap()[..16].to_string();
+        let (status, answer) = http(
+            port,
+            "POST",
+            &format!("{ops}/set"),
+            &headers,
+            &format!(
+                r#"{{"item":"CUS-BRK-2","replace":"150 ms","with":"120 ms","expected":"{hash}"}}"#
+            ),
+        );
+        let changed = match status {
+            200 => changes(&mut ws, 3),
+            _ => Vec::new(),
+        };
+        (status, answer, changed)
+    };
+    let before = std::fs::read_to_string(&file).unwrap();
+    let (status, answer, _) = write(&["--readonly"]);
+    assert_eq!(status, 403, "{answer}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+
+    let (status, answer, changed) = write(&[]);
+    assert_eq!(status, 200, "{answer}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("120 ms"));
+    let ext: Vec<&serde_json::Value> = (changed.iter())
+        .filter(|v| v["project"] == "tyr/brake-customer-reqs")
+        .collect();
+    assert_eq!(ext.len(), 1, "{changed:?}");
+    assert_eq!(ext[0]["source"], "web", "{changed:?}");
+
+    mark_readonly(d.path());
+    let before = std::fs::read_to_string(&file).unwrap();
+    let (status, answer, _) = write(&[]);
+    assert_eq!(status, 403, "{answer}");
+    assert!(answer.contains("readonly: true"), "{answer}");
+    assert!(answer.contains(" webui`)"), "{answer}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+
+    let r = tyr(d.path(), &["webui", "--no-open", "--write-externals"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(r.stderr.contains("--mcp"), "{}", r.stderr);
+}
+
+/// <tyr-item id="1fd35a9c-eea7-4f4f-ac6a-e943c3656b13" type="integrationtest">
+/// A link written in the external project into this one, reviewed and then made suspect by
+/// a change here, is marked reviewed through the web API in the external, as in the
+/// external's own `tyr review`: none is left to review there; with and without version
+/// control.
+/// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_web_ui_reviews_in_an_external_project() {
+    for vcs in [false, true] {
+        let d = example();
+        let (home, ext) = (d.path().to_path_buf(), d.top().join("brake-customer-reqs"));
+        let model = ext.join("tyr-model.yaml");
+        let mut text = std::fs::read_to_string(&model).unwrap();
+        text.push_str(concat!(
+            "externals:\n  - id: tyr/brake-example\n    path: ../brake\n",
+            "links:\n  - name: allocated_to\n    from: customer_req\n",
+            "    to: tyr/brake-example:sys_req\n    review: true\n",
+        ));
+        std::fs::write(&model, text).unwrap();
+        let run = |dir: &Path, args: &[&str]| {
+            let r = tyr(dir, args);
+            assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+            r
+        };
+        run(&ext, &["link", "CUS-BRK-1", "allocated_to", "SYS-BRK-1"]);
+        run(&ext, &["review", "CUS-BRK-1"]);
+        if vcs {
+            for m in [&home, &ext] {
+                let m = m.join("tyr-model.yaml");
+                let t = std::fs::read_to_string(&m).unwrap();
+                std::fs::write(&m, format!("vcs: git\n{t}")).unwrap();
+            }
+            let git = |args: &[&str]| {
+                let out = tyr_core::vcs::command_outside_repository("git")
+                    .args(args)
+                    .current_dir(d.top())
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "{args:?}: {out:?}");
+            };
+            git(&["init", "-q"]);
+            git(&["add", "-A"]);
+            git(&[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-qm",
+                "base",
+            ]);
+        }
+        run(
+            &home,
+            &["set", "SYS-BRK-1", "--title", "Braking on any demand"],
+        );
+        let listed = |dir: &Path| {
+            run(dir, &["review", "--list", "--format", "json"]).json()["links"]
+                .as_array()
+                .map_or(0, Vec::len)
+        };
+        assert_eq!(listed(&ext), 1, "vcs {vcs}");
+
+        let runtime = tempfile::tempdir().unwrap();
+        let s = start(
+            &home,
+            runtime.path(),
+            &["webui", "--no-open", "--port", "0"],
+            2,
+        );
+        let port = port_of(&s.lines[0]);
+        let bearer = web_bearer(runtime.path());
+        let headers = [
+            ("Authorization", bearer.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        let (status, answer) = http(
+            port,
+            "POST",
+            "/api/v1/projects/brake-customer-reqs/ops/review",
+            &headers,
+            r#"{"items":["CUS-BRK-1"],"to":"tyr/brake-example:SYS-BRK-1"}"#,
+        );
+        assert_eq!(status, 200, "vcs {vcs}: {answer}");
+        assert_eq!(listed(&ext), 0, "vcs {vcs}");
+    }
 }
