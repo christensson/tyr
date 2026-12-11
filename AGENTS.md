@@ -67,17 +67,21 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (assets gzipped), `point.rs` (point requests, ADR 0023), `tests.rs` (all its tests);
   `build.rs` embeds the assets. Wire types in `tyr-core/src/api/wire.rs`.
 - `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs`
-  (store, routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help,
-  keys, request cards), `views.rs` (perspectives, diffs), `model.rs` (Model), `wdiff.rs`
-  (three-way word diffs), `rdiff.rs` (a diff's text as rich text, `v`), `icons.rs`
-  (Lucide), `search.rs` (Search: paged grid, choosing, reading view), `builder.rs` (its
-  query builder), `panes.rs` (pane widths, rails, drawers), `tree.rs` (the navigator's rows
-  and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F), `topbar.rs`, `edit.rs`
-  `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text editor; a list is nested
-  `rich::Item`s, an edited paragraph keeps its line breaks), `md.rs` (escaping Markdown
-  renderer, through a `Sink`), `static/` (page, CSS); `DESIGN.md` holds the tokens, layout
-  and behaviour. Native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace
-  too): `web`, `verify`, `bench locks` (`bench.rs`).
+  (store, events; `state/route.rs` routes, `state/index.rs` the index), `shell.rs` (frame,
+  helpers, keys, focus; in `shell/`: `top_bar.rs`, `navigator.rs`, `inspector.rs`,
+  `palette.rs`, `help.rs` (`KEYS`), `feed.rs`, `requests.rs` with the toasts), `views.rs`
+  (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
+  `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
+  `review.rs` `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
+  `model.rs` (Model), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
+  text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading
+  view), `builder.rs` (its query builder), `panes.rs` (pane widths, rails, drawers),
+  `tree.rs` (the navigator's rows and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
+  `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs`
+  (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
+  breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
+  `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
+  cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`).
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
   `cli.rs` `main.rs` (clap), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's

@@ -139,7 +139,7 @@ TUI shows, with the same words, rows and keys where a browser allows:
   side by side, `v` its text as rich text or Markdown, `?`, Ctrl+K or `/` Go to (the
   palette: items, documents, commands). `t` `i` `o` open or close the tree, the
   item pane and the Document outline (`t` as in the TUI). Every key is in the help
-  (`shell.rs` `KEYS`), the README's web keys table and the palette where it is a command. No AltGr
+  (`shell/help.rs` `KEYS`), the README's web keys table and the palette where it is a command. No AltGr
   characters and none of Ctrl+L/T/W/N/R (a test checks).
 - **A feature comes to both UIs.** Find (Ctrl+F) works the same in each: in Browse and
   Document, on what the view shows as shown, never on what it hides, "k of n", Enter /

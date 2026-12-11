@@ -493,7 +493,7 @@ the page loader).
   over the view's top right (`find.rs`); matches are painted with the CSS Custom
   Highlight API (`::highlight(tyr-find)` in `--warn-soft`, the current one in the accent),
   so the editors and views are untouched, and what the view hides is not searched.
-- **Read little, read again what changed.** The index (`state.rs`) holds what the tree,
+- **Read little, read again what changed.** The index (`state/index.rs`) holds what the tree,
   lists and cards show, read with `list --select` (`INDEX_COLUMNS`); an item's text and
   fields come with `show` when it is shown (`Store::detail`, kept by hash; the item pane's
   answer fills it). A `changed` event that follows the index's revision reads again only
