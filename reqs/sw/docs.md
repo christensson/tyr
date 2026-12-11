@@ -13,3 +13,17 @@ The repository shall ship examples that check clean with `tyr check --strict`, e
 <tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="54d9e751-8e2c-467d-875b-e37699396cd2" type="sw-req" status="implemented">
+```
+
+### README names the help's flags and keys
+
+The README's row for each command shall name every flag the command has, apart from flags listed with a reason, and its synopsis no flag the command lacks; the README's keys tables for the terminal UI and the web UI shall name the keys of each UI's help, and each help no key its table lacks, apart from keys listed with a reason.
+
+```xml tyr
+<tyr-field name="key">SW-DOC-2</tyr-field>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
+</tyr-item>
+```

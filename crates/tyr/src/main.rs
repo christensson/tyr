@@ -2381,6 +2381,105 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="97dae88b-5a66-417b-b5d9-6ed807e78056" type="unittest">
+    /// README's row for each command names every flag the command has (long or short, its
+    /// subcommands' too), apart from listed exceptions with their reason, and its synopsis
+    /// names no flag the command lacks.
+    /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn readme_names_every_flag() {
+        // (command or "*", flag, why README leaves it out)
+        const EXCEPTIONS: &[(&str, &str, &str)] = &[(
+            "*",
+            "expected",
+            "the hash agents pass; README's Editing behaviour names it for every write",
+        )];
+        let readme =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"))
+                .unwrap();
+        let start = readme.find("\n## Commands\n").expect("a Commands section");
+        let end = start + readme[start..].find("\n**Paths.**").expect("its end");
+        let section = &readme[start..end];
+        // `--name` not followed by more of a name; `-x` before a space, `]`, `\|`, `` ` `` or `)`.
+        let names_long = |text: &str, long: &str| {
+            let flag = format!("--{long}");
+            text.match_indices(&flag).any(|(i, _)| {
+                !text[i + flag.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+            })
+        };
+        let names_short = |text: &str, short: char| {
+            let flag = format!("-{short}");
+            text.match_indices(&flag).any(|(i, _)| {
+                !text[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '-')
+                    && text[i + flag.len()..].starts_with([' ', ']', '\\', '`', ')'])
+            })
+        };
+        let cmd = crate::cli::Cli::command();
+        let globals: Vec<&str> = cmd
+            .get_arguments()
+            .filter(|a| a.is_global_set())
+            .filter_map(|a| a.get_long())
+            .collect();
+        let mut misses = Vec::new();
+        for sub in cmd.get_subcommands().filter(|s| !s.is_hide_set()) {
+            let name = sub.get_name();
+            if name == "help" {
+                continue;
+            }
+            // `tyr pin` is not `tyr pins`.
+            let row = section
+                .lines()
+                .find(|l| {
+                    l.strip_prefix(&format!("| `tyr {name}"))
+                        .is_some_and(|r| r.starts_with([' ', '`']))
+                })
+                .unwrap_or_else(|| panic!("README: no row for `tyr {name}` under ## Commands"));
+            let synopsis = row.split_once("` | ").map_or(row, |(s, _)| s);
+            // A subcommand's flags (`projects add --local`) are told in its parent's row.
+            let args: Vec<&clap::Arg> = sub
+                .get_arguments()
+                .chain(sub.get_subcommands().flat_map(|s| s.get_arguments()))
+                .filter(|a| !a.is_global_set() && !a.is_hide_set())
+                .collect();
+            for a in &args {
+                let Some(long) = a.get_long().filter(|l| *l != "help") else {
+                    continue;
+                };
+                let excepted = EXCEPTIONS
+                    .iter()
+                    .any(|(c, f, _)| (*c == "*" || *c == name) && *f == long);
+                if !excepted
+                    && !names_long(row, long)
+                    && !a.get_short().is_some_and(|s| names_short(row, s))
+                {
+                    misses.push(format!(
+                        "tyr {name}: --{long} is not in its README row (## Commands): name \
+                         it in the synopsis or the Does, or add it to EXCEPTIONS in \
+                         readme_names_every_flag with why"
+                    ));
+                }
+            }
+            // Every `--word` of the synopsis is a flag of this command or a global one.
+            for (i, _) in synopsis.match_indices("--") {
+                let word: String = synopsis[i + 2..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                    .collect();
+                let known = globals.contains(&word.as_str())
+                    || args.iter().any(|a| a.get_long() == Some(word.as_str()));
+                if !word.is_empty() && !known {
+                    misses.push(format!(
+                        "tyr {name}: README's synopsis names --{word}, which it does not have \
+                         (## Commands): take it out of the row's command cell, or name the \
+                         flag as `tyr {name} --help` does"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "README.md:\n{}", misses.join("\n"));
+    }
+
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
     /// Every operation of the core registry has a CLI subcommand.
     /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
