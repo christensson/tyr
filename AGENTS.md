@@ -87,8 +87,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
 - Tests: `#[cfg(test)]` at the end of each file (the server's are in
   `tyr-server/src/tests.rs`, most of the TUI's in `tui/tests.rs`);
-  `crates/tyr/tests/{cli,mcp,webui}.rs` (webui: servers started as the user starts them)
-  with `tests/common` (`example()`, `tyr()`).
+  `crates/tyr/tests/cli/<command>.rs` (one binary `cli`; helpers several use in
+  `cli/main.rs`), `crates/tyr/tests/{mcp,webui}.rs` (webui: servers started as the user
+  starts them), with `tests/common` (`example()`, `tyr()`).
   `examples/`: brake (+ brake-customer-reqs), tractor (+ tractor-regulations), markdown.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `.github/workflows/`: `ci.yml`; `dev-release.yml` builds the binaries after CI passes on
