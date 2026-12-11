@@ -1624,7 +1624,8 @@ first 20 and **N more**, upstream too, and a first level of more than 20 leaves 
 folded). An item with more than 20 items directly upstream shows those instead, nearest it,
 each folded over its own upstream. Each row names the link to the row it hangs under, and its
 tooltip says the link in words ("SW-1 refines SYS-1"); another project's item is
-PROJECT:KEY and opens in that project. Current follows the focus wherever it moves, except
+PROJECT:KEY, PROJECT the last part of the project's id as in the terminal UI, and opens in
+that project. Current follows the focus wherever it moves, except
 to a row chosen in Current itself: the rows stay where they are, so you can walk the trace,
 and the crosshair in its header, `.` or **Trace from here** in the palette traces from the
 item you are on. Its header folds it; unfolded it takes a share of the tree's height, set by

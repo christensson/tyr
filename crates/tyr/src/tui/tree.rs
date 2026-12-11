@@ -608,12 +608,14 @@ impl Tree {
             resolve(project, &it.id)
                 .is_some_and(|r| !super::app::neighbours(ws, r, Direction::Down).is_empty())
         };
+        let known: Vec<String> = w.ids.iter().flatten().map(|s| s.to_string()).collect();
         let built = loop {
             let b = cur::Build {
                 read: &read,
                 folds: &self.cur_folds,
                 grafts: &grafts,
                 shown: &this,
+                projects: &known,
                 may_have: &may_have,
             }
             .rows();

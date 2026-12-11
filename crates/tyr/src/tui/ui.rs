@@ -1022,13 +1022,11 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                         if let (Some(id), Some(k)) =
                             (world.ids[item.project].filter(|_| item.project > 0), &key)
                         {
-                            // Its last part, as `tyr` takes it, when no other ends so.
-                            let last = id.rsplit('/').next().unwrap_or(id);
-                            let alone = (world.ids.iter().flatten())
-                                .filter(|o| o.rsplit('/').next() == Some(last))
-                                .count()
-                                == 1;
-                            key = Some(format!("{}:{k}", if alone { last } else { id }));
+                            // Named as the web UI names it (`current::project_name`).
+                            let known: Vec<String> =
+                                world.ids.iter().flatten().map(|s| s.to_string()).collect();
+                            let name = tyr_core::api::current::project_name(id, &known);
+                            key = Some(format!("{name}:{k}"));
                         }
                     }
                     spans.extend(name_spans(key, it, dim, here));

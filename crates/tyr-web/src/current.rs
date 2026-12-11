@@ -16,7 +16,8 @@ use leptos::task::spawn_local;
 use serde_json::json;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::current::{
-    Build, Built, DOWN_DEPTH, Folds, Kind, Node, Part, Read, nodes, parent, root_row, step,
+    Build, Built, DOWN_DEPTH, Folds, Kind, Node, Part, Read, nodes, parent, project_name, root_row,
+    step,
 };
 use tyr_core::api::list::TraceResult;
 use wasm_bindgen::JsCast;
@@ -267,6 +268,7 @@ pub fn CurrentSection() -> impl IntoView {
             };
             // Only this revision's: an older one is read again (`wanted`).
             let rev = s.rev.get();
+            let served = s.served_ids();
             let g: HashMap<String, Vec<Node>> = grafts.with(|g| {
                 (g.iter())
                     .filter(|(_, (v, _))| *v == rev)
@@ -291,6 +293,7 @@ pub fn CurrentSection() -> impl IntoView {
                         // Named as the project read in names them: a click on another
                         // project's row moves the route, not the names.
                         shown: &read.project,
+                        projects: &served,
                         may_have: &may_have,
                     }
                     .rows()
@@ -617,6 +620,7 @@ pub fn CurrentSection() -> impl IntoView {
         let f = focused.get();
         let cur = cur_at.get();
         let here = s.route.with(|r| r.project.clone());
+        let served = s.served_ids();
         let rows = (all.into_iter().enumerate().skip(first).take(last - first)).map(|(i, row)| {
             let style = format!("top:{}px;padding-left:{}px", i * ROW_H, 8 + row.depth * 14);
             let level = (row.depth + 1).to_string();
@@ -632,10 +636,15 @@ pub fn CurrentSection() -> impl IntoView {
                         .join("\n");
                     // The tree's marks, for the project shown's items.
                     let marks = (e.at.as_ref()).filter(|(p, _)| *p == here).map(|(_, id)| crate::shell::marks(id));
-                    // Another project's item: PROJECT: muted, giving way before its key.
+                    // Another project's item: its name muted, giving way before its key, the
+                    // project's whole id in its tooltip.
                     let (proj, own) = match e.at.as_ref() {
-                        Some((p, _)) if e.name.starts_with(&format!("{p}:")) => {
-                            (Some(format!("{p}:")), e.name[p.len() + 1..].to_string())
+                        Some((p, _)) => {
+                            let short = format!("{}:", project_name(p, &served));
+                            match e.name.strip_prefix(&short) {
+                                Some(own) => (Some((short, p.clone())), own.to_string()),
+                                None => (None, e.name.clone()),
+                            }
                         }
                         _ => (None, e.name.clone()),
                     };
@@ -659,7 +668,7 @@ pub fn CurrentSection() -> impl IntoView {
                             }}
                             {root_row.then(|| view! { <span class="cur-at" title="Traced from this item">{icon(Icon::Crosshair)}</span> })}
                             {e.link.clone().map(|l| view! { <span class="ltype">{l}</span> })}
-                            {proj.map(|p| view! { <span class="cur-proj">{p}</span> })}
+                            {proj.map(|(p, id)| view! { <span class="cur-proj" title=id>{p}</span> })}
                             <span class="key">{own}</span>
                             <span class="title">{e.title.clone()}</span>
                             {e.cycle.then(|| view! { <span class="cur-tag">"cycle"</span> })}

@@ -188,26 +188,40 @@ pub struct Built {
     pub wanted: Vec<(String, String)>,
 }
 
-/// An item's name for a row: the key (else the short id), with its project's id before it
-/// when that is not `shown`.
-pub fn name_of(it: &ItemSummary, project: &str, shown: &str) -> String {
+/// A project's name in a row, the same in both UIs: the last part of its id (as `tyr`
+/// takes a project's name), or the whole id when another of `known` ends the same.
+pub fn project_name<'a>(id: &'a str, known: &[String]) -> &'a str {
+    let last = id.rsplit('/').next().unwrap_or(id);
+    let ends = |o: &String| o.rsplit('/').next() == Some(last);
+    if known.iter().filter(|o| ends(o) && o.as_str() != id).count() == 0 {
+        last
+    } else {
+        id
+    }
+}
+
+/// An item's name for a row: the key (else the short id), with its project's name
+/// ([`project_name`]) before it when that is not `shown`.
+pub fn name_of(it: &ItemSummary, project: &str, shown: &str, known: &[String]) -> String {
     let own = (it.key.clone())
         .or_else(|| (!it.short_id.is_empty()).then(|| it.short_id.clone()))
         .unwrap_or_else(|| it.id.chars().take(8).collect());
     if project == shown {
         own
     } else {
-        format!("{project}:{own}")
+        format!("{}:{own}", project_name(project, known))
     }
 }
 
 /// What builds the rows: the read, what the user folded, the groups read since, the project
-/// shown, and whether an item not yet read below may have items below it.
+/// shown and the projects known (for their names), and whether an item not yet read below
+/// may have items below it.
 pub struct Build<'a> {
     pub read: &'a Read,
     pub folds: &'a Folds,
     pub grafts: &'a HashMap<String, Vec<Node>>,
     pub shown: &'a str,
+    pub projects: &'a [String],
     pub may_have: &'a dyn Fn(&ItemSummary, &str) -> bool,
 }
 
@@ -219,11 +233,13 @@ impl Build<'_> {
 
     fn name(&self, n: &Node) -> String {
         match &n.item {
-            Some(it) => name_of(it, &self.project_of(n), self.shown),
+            Some(it) => name_of(it, &self.project_of(n), self.shown, self.projects),
             None => {
                 let t: String = n.target.as_deref().unwrap_or("?").chars().take(8).collect();
                 match &n.project {
-                    Some(p) if p != self.shown => format!("{p}:{t}"),
+                    Some(p) if p != self.shown => {
+                        format!("{}:{t}", project_name(p, self.projects))
+                    }
                     _ => t,
                 }
             }
@@ -294,7 +310,7 @@ impl Build<'_> {
         // The traced item may be of another project than the one read in.
         let root_project =
             (self.read.item.project.clone()).unwrap_or_else(|| self.read.project.clone());
-        let root_name = name_of(&self.read.item, &root_project, self.shown);
+        let root_name = name_of(&self.read.item, &root_project, self.shown, self.projects);
         self.up(&mut out, &root_name);
         out.rows.push(CurRow {
             place: "i".into(),
@@ -670,6 +686,7 @@ mod tests {
             folds,
             grafts,
             shown: "here",
+            projects: &[],
             may_have: &|_, _| true,
         }
         .rows()
@@ -778,6 +795,7 @@ mod tests {
             folds: &Folds::default(),
             grafts: &grafts,
             shown: "other",
+            projects: &[],
             may_have: &|_, _| true,
         }
         .rows();
@@ -909,6 +927,56 @@ mod tests {
         let b = build(&at(below(20)), &Folds::default(), &HashMap::new());
         assert_eq!(b.rows.len(), 1 + 20 * 3);
         assert_eq!(names(&b)[1], "↓  v refines STK-0");
+    }
+
+    /// <tyr-item id="21e4cb58-cd73-497e-bc5c-52003f9867e5" type="unittest">
+    /// Another project's item is named alike in both UIs, by its project's name as `tyr`
+    /// takes it: the last part of its id, or the whole id when another project known ends
+    /// the same (CHK-1 of example.com/other is other:CHK-1).
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn other_projects_are_named_alike() {
+        let known = [
+            "example.com/here",
+            "example.com/other",
+            "b.example.com/regs",
+        ]
+        .map(str::to_string);
+        assert_eq!(project_name("example.com/other", &known), "other");
+        assert_eq!(project_name("plain", &known), "plain");
+        let twice = [
+            "a.example.com/regs".to_string(),
+            "b.example.com/regs".to_string(),
+        ];
+        assert_eq!(
+            project_name("a.example.com/regs", &twice),
+            "a.example.com/regs"
+        );
+        let mut r = read();
+        let it = |n: &mut TraceNode| {
+            if let Some(i) = n.item.as_mut() {
+                i.project = Some("example.com/other".into());
+            }
+        };
+        let mut down = vec![node(
+            "checks",
+            item("ddddddd1", "CHK-1", None),
+            false,
+            vec![],
+        )];
+        down.iter_mut().for_each(it);
+        r.down = nodes(down, DOWN_DEPTH);
+        let b = Build {
+            read: &r,
+            folds: &Folds::default(),
+            grafts: &HashMap::new(),
+            shown: "here",
+            projects: &known,
+            may_have: &|_, _| true,
+        }
+        .rows();
+        assert_eq!(names(&b).last().unwrap(), "↓  checks other:CHK-1");
     }
 
     /// <tyr-item id="f1ffd98e-d8ab-4d49-9df2-439d27b6b30f" type="unittest">

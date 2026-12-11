@@ -197,7 +197,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   shows the link type to the row it hangs under (`ltype`, mono, muted), then the key, the
   title, "cycle" and the review state where there is one, and the tree's marks (the shown
   project's items); its tooltip has the title and the links that place it, in words ("SW-1
-  refines SYS-1"). Another project's item is PROJECT:KEY; a broken link's target muted and
+  refines SYS-1"). Another project's item is PROJECT:KEY, PROJECT the last part of its id
+  unless another known project ends the same (`current::project_name`, as the TUI; the
+  whole id in its tooltip); a broken link's target muted and
   italic, "missing". Downstream two levels are unfolded, deeper ones folded; a group past
   the levels read is read when unfolded ("Reading…" under it), a group of more than 20 shows
   20 and "N more", upstream too, and a first level of more than 20 leaves the second
