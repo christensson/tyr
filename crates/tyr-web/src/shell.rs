@@ -1,7 +1,7 @@
 //! The frame around the perspectives: the top bar, the navigator, the item inspector, the
 //! palette (Ctrl+K), help (?), the activity feed and toasts, and the keys.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -153,15 +153,9 @@ pub fn marks(id: &str) -> AnyView {
     let fresh = Memo::new(move |_| s.activity.with(|f| f.is_fresh(&id2)));
     view! {
         {move || {
-            let (e, w) = s.diags.with(|d| {
-                let mine = d.iter().filter(|x| x.item_id().as_deref() == Some(&id));
-                let mut e = false;
-                let mut w = false;
-                for x in mine {
-                    if x.severity == "error" { e = true } else { w = true }
-                }
-                (e, w)
-            });
+            // By id, resolved once per check (`check` names items by key).
+            let mark = s.problems.with(|p| p.get(&id).copied());
+            let (e, w) = (mark == Some(true), mark == Some(false));
             view! {
                 {e.then(|| view! { <span class="mark err" title="Has an error" role="img" aria-label="has an error">{icon(Icon::Error)}</span> })}
                 {(!e && w).then(|| view! { <span class="mark warn" title="Has a warning" role="img" aria-label="has a warning">{icon(Icon::Warning)}</span> })}
@@ -964,24 +958,19 @@ fn Navigator() -> impl IntoView {
     };
     // The ready-made filters' counts, as the TUI shows them: items, each once.
     let quick_ids = move |which: Quick| -> HashSet<String> {
-        s.index.with(|i| match which {
-            Quick::Problems => {
-                let named: Vec<String> = s
-                    .diags
-                    .with(|d| d.iter().filter_map(|x| x.item_id()).collect());
-                quick_set(i, named)
-            }
+        match which {
+            Quick::Problems => s.problems.with(|p| p.keys().cloned().collect()),
             Quick::Changed => {
                 let named: Vec<String> = s.activity.with(|f| f.fresh.iter().cloned().collect());
-                quick_set(i, named)
+                s.index.with(|i| quick_set(i, named))
             }
-        })
+        }
     };
-    let problems = Memo::new(move |_| quick_ids(Quick::Problems).len());
+    let problems = Memo::new(move |_| s.problems.with(HashMap::len));
     // Problems follows the check, as the TUI's quick filter does at each rescan; Changed
     // keeps the items it had when chosen, or looking at one would take it out of the tree.
     Effect::new(move |_| {
-        s.diags.track();
+        s.problems.track();
         if s.tree_set
             .with_untracked(|t| t.as_ref().is_some_and(|(w, _)| *w == Quick::Problems))
         {
@@ -1490,12 +1479,12 @@ fn inspector_body(v: Value) -> AnyView {
     let listed = v["listed_by"].as_array().cloned().unwrap_or_default();
     let id_d = id.clone();
     let diags = move || -> Vec<crate::state::Diag> {
-        s.diags.with(|d| {
-            d.iter()
-                .filter(|x| x.item_id().as_deref() == Some(&id_d))
-                .cloned()
-                .collect()
-        })
+        // Named by key or short id: matched against the item's row.
+        let Some(row) = s.index.with(|i| i.find(&id_d).cloned()) else {
+            return Vec::new();
+        };
+        s.diags
+            .with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
     };
     let (n1, id1) = (name.clone(), id.clone());
     let where_ = format!("{file}:{line}");

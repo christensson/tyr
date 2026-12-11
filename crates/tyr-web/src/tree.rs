@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(Quick::Problems.name(), "Problems");
         let shell = include_str!("shell.rs");
         assert!(!shell.contains("id in ["));
-        assert!(shell.contains("Quick::Problems => {"));
+        assert!(shell.contains("Quick::Problems => s.problems"));
     }
 
     /// <tyr-item id="db26d952-6091-462b-b972-d004e3efb698" type="unittest">

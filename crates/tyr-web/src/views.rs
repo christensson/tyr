@@ -1133,7 +1133,7 @@ fn check() -> AnyView {
                 if let Some((item, file, label)) = only.get() {
                     d.retain(|x| match (&item, &file) {
                         // By id, or by key for a project whose index is not at hand.
-                        (Some(i), _) => x.item_id().as_deref() == Some(i.as_str()) || x.item.as_ref().is_some_and(|o| o["key"] == i.as_str()),
+                        (Some(i), _) => x.item_name().as_deref() == Some(i.as_str()) || x.item.as_ref().is_some_and(|o| o["key"] == i.as_str()),
                         (None, Some(f)) => x.file == *f,
                         (None, None) => true,
                     });
@@ -1151,7 +1151,7 @@ fn check() -> AnyView {
                         <section>
                             <h2>{label}<span class="count">{list.len()}</span></h2>
                             <ul class="diags">{list.into_iter().map(|x| {
-                                let item = x.item_id().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
+                                let item = x.item_name().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
                                 let target = item.as_ref().map(|r| r.name());
                                 let file = x.file.clone();
                                 let at = format!("{}:{}", x.file, x.line);

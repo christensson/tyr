@@ -546,13 +546,66 @@ pub struct Diag {
 }
 
 impl Diag {
-    pub fn item_id(&self) -> Option<String> {
+    /// How the diagnostic names its item: `check` gives its key, else its short id (an
+    /// object, its id). Not an id: resolve it through the index ([`Index::find`]).
+    pub fn item_name(&self) -> Option<String> {
         match &self.item {
             Some(Value::String(s)) => Some(s.clone()),
             Some(Value::Object(o)) => o.get("id").and_then(Value::as_str).map(str::to_string),
             _ => None,
         }
     }
+
+    /// Whether the diagnostic is about `row`: named by its key, its id, or (an item
+    /// without a key) its short id. One comparison, no look-up in the index.
+    pub fn is_about(&self, row: &Row) -> bool {
+        let Some(n) = self.item_name() else {
+            return false;
+        };
+        n == row.id
+            || match &row.key {
+                Some(k) => n == *k,
+                None => n.len() >= 8 && row.id.starts_with(&n),
+            }
+    }
+}
+
+/// The items the check names, by id, each with whether it has an error (else a warning
+/// or gap): one look-up per diagnostic, what every row's marks, the item pane and the
+/// ready-made filter Problems read. Names the index does not hold by key or id (short
+/// ids) are matched as id prefixes in one pass over the items.
+pub fn problem_map(idx: &Index, diags: &[Diag]) -> HashMap<String, bool> {
+    let mut out: HashMap<String, bool> = HashMap::new();
+    let mut short: HashMap<String, bool> = HashMap::new();
+    for d in diags {
+        let Some(n) = d.item_name() else { continue };
+        let err = d.severity == "error";
+        match idx.by_key.get(&n).or_else(|| idx.by_id.get(&n)) {
+            Some(&i) => *out.entry(idx.rows[i].id.clone()).or_default() |= err,
+            None if n.len() >= 8 => *short.entry(n).or_default() |= err,
+            None => {}
+        }
+    }
+    if !short.is_empty() {
+        // Each short name and the item it is a prefix of: a name of two is not one item's.
+        let mut found: HashMap<&str, Option<&str>> = HashMap::new();
+        for r in &idx.rows {
+            for k in 8..=r.id.len() {
+                if let Some((n, _)) = r.id.get(..k).and_then(|p| short.get_key_value(p)) {
+                    let e = found.entry(n.as_str()).or_insert(Some(r.id.as_str()));
+                    if *e != Some(r.id.as_str()) {
+                        *e = None;
+                    }
+                }
+            }
+        }
+        for (n, id) in found {
+            if let Some(id) = id {
+                *out.entry(id.to_string()).or_default() |= short[n];
+            }
+        }
+    }
+    out
 }
 
 pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago};
@@ -870,6 +923,9 @@ pub struct Store {
     /// Bumped when names of other projects come: reading views draw again with them.
     pub others_rev: RwSignal<u64>,
     pub diags: RwSignal<Vec<Diag>>,
+    /// The items `diags` names, by id, and whether each has an error ([`problem_map`]):
+    /// built once per check or index, read by every row's marks.
+    pub problems: Memo<HashMap<String, bool>>,
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
     pub live: RwSignal<bool>,
@@ -1064,6 +1120,9 @@ struct Checked {
 impl Store {
     pub fn new() -> Store {
         let theme = saved("tyr-theme").unwrap_or_else(|| "auto".into());
+        let index = RwSignal::new(Index::default());
+        let diags = RwSignal::new(Vec::new());
+        let problems = Memo::new(move |_| index.with(|i| diags.with(|d| problem_map(i, d))));
         Store {
             hello: RwSignal::new(None),
             fatal: RwSignal::new(None),
@@ -1077,13 +1136,14 @@ impl Store {
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
             shown: RwSignal::new(None),
-            index: RwSignal::new(Index::default()),
+            index,
             model: RwSignal::new(Value::Null),
             autolinks: StoredValue::new(None),
             others: StoredValue::new(Vec::new()),
             others_reading: StoredValue::new(HashMap::new()),
             others_rev: RwSignal::new(0),
-            diags: RwSignal::new(Vec::new()),
+            diags,
+            problems,
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
             live: RwSignal::new(false),
@@ -2066,6 +2126,68 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    fn diag(item: &str, severity: &str) -> Diag {
+        Diag {
+            file: "a.md".into(),
+            line: 1,
+            col: 1,
+            severity: severity.into(),
+            code: "link-to-obsolete".into(),
+            message: String::new(),
+            item: Some(Value::String(item.into())),
+        }
+    }
+
+    /// <tyr-item id="4f1572cb-ceaf-4c90-9e2d-6ab71220b2e0" type="unittest">
+    /// The check names an item by its key (else its short id), not its id: the marks of
+    /// the tree, Pinned, Current and the item pane find it so, by id, an error winning
+    /// over a warning of the same item; a name of no item marks nothing.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn marks_find_items_named_by_key() {
+        let idx = Index::new(
+            vec![
+                row("aaaaaaaa-1111", "SW-1", &[]),
+                row("bbbbbbbb-2222", "SW-2", &[]),
+            ],
+            Default::default(),
+            1,
+        );
+        let d = [
+            diag("SW-2", "warning"),
+            diag("SW-2", "error"),
+            diag("SW-1", "warning"),
+            diag("SW-9", "error"),
+        ];
+        let p = problem_map(&idx, &d);
+        assert_eq!(p.len(), 2);
+        assert_eq!(p.get("bbbbbbbb-2222"), Some(&true));
+        assert_eq!(p.get("aaaaaaaa-1111"), Some(&false));
+        assert!(d[0].is_about(&idx.rows[1]));
+        assert!(!d[0].is_about(&idx.rows[0]));
+    }
+
+    /// <tyr-item id="17bf87a0-652a-4e8a-9e0e-e694631c3374" type="unittest">
+    /// An item without a key is named by its short id, a unique prefix of its id: the
+    /// marks find it by that prefix; a prefix of two items marks neither.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn problems_map_resolves_short_ids() {
+        let mut a = row("0123abcd-1111-2222", "", &[]);
+        a.key = None;
+        let mut b = row("0123abcd-1112-3333", "", &[]);
+        b.key = None;
+        let idx = Index::new(vec![a, b], Default::default(), 1);
+        let d = [diag("0123abcd-1111", "warning"), diag("0123abcd", "error")];
+        let p = problem_map(&idx, &d);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p.get("0123abcd-1111-2222"), Some(&false));
+        assert!(d[0].is_about(&idx.rows[0]));
+        assert!(!d[0].is_about(&idx.rows[1]));
     }
 
     /// <tyr-item id="5b0a57ee-c468-4148-aa37-b76a0bdaf504" type="unittest">
