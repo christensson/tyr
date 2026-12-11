@@ -174,7 +174,7 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   project"; one of a project not available says so. The section is as tall as its rows up
   to a share of the navigator's height (`max-height: var(--pins-share)`), set by a
   horizontal `ShareSplitter` under it (`Share::Pins`: drag, ↑ ↓, Shift for more,
-  double-click or Home resets; 10–70 %, 30 % at first, `tyr-h-pins`). A closed
+  double-click or Home resets; 10–50 %, 30 % at first, `tyr-h-pins`; with Current at most 60 % together, `panes::section_shares`, Current giving way first). A closed
   navigator's rail shows a pin and the count at its foot, a button that opens the
   navigator as a drawer. Under 760 px the rows scroll after about five and there is no
   separator.
@@ -182,9 +182,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   item's trace. A 28 px header as the pins' (a chevron, "Current", the traced item's name in
   mono; a Lucide `crosshair` button "Trace from SW-7 (.)" while the focus is elsewhere)
   folds it (kept in `tyr-open-current`). Unfolded, it takes a share of the navigator's
-  height whatever its rows (`height: var(--current-share)`, `Share::Current`: 10–60 %, 30 %
+  height whatever its rows (`height: var(--current-share)`, `Share::Current`: 10–40 %, 25 %
   at first, `tyr-h-current`), so that the tree under it never moves with the focus; it
-  gives way first in a short navigator (at least 84 px). Rows as the tree's (26 px, placed
+  gives way first in a short navigator (at least 56 px, its shrink weighing 100 to the
+  pins' 1). With nothing to trace it is one line (`.current.empty`): the tree moves once,
+  when the first item is chosen. The tree keeps at least 30 % of the navigator and six
+  rows (`.tree { min-height: max(156px, 30%) }`). Rows as the tree's (26 px, placed
   absolutely, only those in view built): upstream with the roots at depth 0 and each chain
   down to the item, chains from one root merged (a trie); the item (a `crosshair` before its
   key, its title in weight 600); downstream from depth 1. Each row but a root and the item

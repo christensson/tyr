@@ -922,7 +922,7 @@ mod tests {
     /// A pin dropped before or after another row lands at the place `pin`'s `at` names
     /// (its own place taken out first), and nowhere when dropped beside itself; the most
     /// of the navigator's height the pins take is kept in tyr-h-pins, 30 % at first,
-    /// 10–70 %, given to the CSS's max-height, and the section has its separator.
+    /// 10–50 %, given to the CSS's max-height, and the section has its separator.
     /// <tyr-link type="verifies" target="44c909e4-ecc2-4993-b474-429a81e5337d"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -936,7 +936,7 @@ mod tests {
         assert_eq!(drop_at(2, 2, true), None);
         assert_eq!(drop_at(2, 1, true), None);
         assert_eq!(drop_at(2, 3, false), None);
-        assert_eq!(Share::Pins.spec(), ("tyr-h-pins", 30, 10, 70));
+        assert_eq!(Share::Pins.spec(), ("tyr-h-pins", 30, 10, 50));
         assert!(!Share::Pins.across());
         let css = include_str!("../static/tyr.css");
         let rule = |sel: &str| {
@@ -948,7 +948,7 @@ mod tests {
         assert!(rule(".pins .row").contains("height: 28px"));
         assert!(rule(".pins-head").contains("height: 28px"));
         let shell = include_str!("shell.rs");
-        assert!(shell.contains("--pins-share: {}%"));
+        assert!(shell.contains("--pins-share: {pins}%"));
         let code = include_str!("pins.rs");
         assert!(code.contains("<crate::panes::ShareSplitter which=Share::Pins/>"));
         assert!(code.contains("const OPEN_KEY: &str = \"tyr-open-pins\";"));

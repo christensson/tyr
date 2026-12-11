@@ -240,7 +240,7 @@ button[aria-busy="true"] { cursor: progress; }
 .quick button { height: var(--h-sm); padding: 0 var(--s2); font-size: var(--t-sm); border-color: transparent; background: none; color: var(--muted); }
 .quick button:hover { background: var(--hover); color: var(--text); }
 .quick button.toggle.active { background: var(--accent-soft); color: var(--accent); }
-.tree { overflow: auto; overflow-x: hidden; flex: 1; padding: 4px 0 20px; overflow-anchor: none; }
+.tree { overflow: auto; overflow-x: hidden; flex: 1; padding: 4px 0 20px; overflow-anchor: none; min-height: max(156px, 30%); }
 /* The rows are placed in a box as tall as all of them: nothing above a row changes size as
    the tree scrolls, and the browser never moves the scroll position to follow one. */
 .tree-rows { position: relative; }
@@ -271,8 +271,8 @@ span.twisty { visibility: hidden; }
 .mark.warn { color: var(--warn); }
 .mark.fresh { color: var(--accent); }
 /* The pinned items over the tree: as tall as their rows, at most a share of the navigator. */
-.pins { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: var(--pins-share, 30%); border-bottom: 1px solid var(--border); }
-.pins.folded { max-height: none; }
+.pins { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 56px; max-height: var(--pins-share, 30%); border-bottom: 1px solid var(--border); }
+.pins.folded { max-height: none; min-height: 0; flex: none; }
 .pins-head { height: 28px; flex: none; display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s1); }
 .pins-toggle { flex: 1; min-width: 0; height: 26px; justify-content: flex-start; gap: var(--s1); padding: 0 var(--s1); border-color: transparent; background: transparent; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
 .pins-toggle:hover { color: var(--text); background: var(--hover); }
@@ -306,8 +306,9 @@ span.twisty { visibility: hidden; }
 /* Current, the focused item's trace (current.rs): a share of the navigator's height while
    unfolded, whatever its rows, so that the tree under it does not move as the focus does;
    it gives way first when the navigator is short. Its rows are placed as the tree's. */
-.current { flex: 0 1 auto; height: var(--current-share, 30%); min-height: 84px; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
-.current.folded { height: auto; min-height: 0; flex: none; }
+/* Current gives way first in a short navigator (its shrink weighs more than the pins'). */
+.current { flex: 0 100 auto; height: var(--current-share, 25%); min-height: 56px; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
+.current.folded, .current.empty { height: auto; min-height: 0; flex: none; }
 .cur-head { height: 28px; flex: none; display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) 0 var(--s1); }
 .cur-toggle { flex: 1; min-width: 0; height: 26px; justify-content: flex-start; gap: var(--s1); padding: 0 var(--s1); border-color: transparent; background: transparent; color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
 .cur-toggle:hover { color: var(--text); background: var(--hover); }

@@ -1159,7 +1159,10 @@ fn Navigator() -> impl IntoView {
     view! {
         <aside class="nav" id="nav" aria-label="Items" class:closed=move || !crate::panes::is_open(Pane::Nav)
             class:drawer=move || crate::panes::is_drawer(Pane::Nav)
-            style=move || format!("--pins-share: {}%; --current-share: {}%", s.panes.pins_share.get(), s.panes.current_share.get())>
+            style=move || {
+                let (pins, current) = crate::panes::section_shares(s.panes.pins_share.get(), s.panes.current_share.get());
+                format!("--pins-share: {pins}%; --current-share: {current}%")
+            }>
             {crate::panes::rail(Pane::Nav)}
             {crate::pins::rail_count()}
             // The pane's head: its name and close, at its top as the inspector's.

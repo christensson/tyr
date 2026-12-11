@@ -668,7 +668,10 @@ pub fn CurrentSection() -> impl IntoView {
         view! { <div class="cur-rows" style=format!("height:{}px", n * ROW_H)>{rows.collect_view()}</div> }.into_any()
     };
     view! {
-        <section class="current" id="current" aria-label="Current: the focused item's trace" class:folded=move || !open.get()>
+        // With nothing to trace it is one line: the tree below moves once, when the first
+        // item is chosen, never again with the focus.
+        <section class="current" id="current" aria-label="Current: the focused item's trace" class:folded=move || !open.get()
+            class:empty=move || root.with(Option::is_none)>
             <div class="cur-head">
                 <button class="cur-toggle" aria-expanded=move || open.get().to_string() aria-controls="current-list"
                     title=move || if open.get() { "Fold the current trace" } else { "Unfold the current trace" }
@@ -725,7 +728,7 @@ mod tests {
     /// remembered as the section's own (`inside`), and the section follows only a move
     /// from elsewhere; `.` and the head's crosshair trace from the focused item, and the
     /// navigator shows the section between the pinned items and the tree, with a
-    /// separator of its own (10–60 %, 30 % at first, `tyr-h-current`).
+    /// separator of its own (10–40 %, 25 % at first, `tyr-h-current`).
     /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -752,7 +755,7 @@ mod tests {
         let cur = shell.find("<crate::current::CurrentSection/>").unwrap();
         let tree = shell.find("<div class=\"tree\" role=\"tree\"").unwrap();
         assert!(pins < cur && cur < tree);
-        assert_eq!(Share::Current.spec(), ("tyr-h-current", 30, 10, 60));
+        assert_eq!(Share::Current.spec(), ("tyr-h-current", 25, 10, 40));
         assert!(!Share::Current.across());
         assert!(code.contains("<crate::panes::ShareSplitter which=Share::Current/>"));
     }

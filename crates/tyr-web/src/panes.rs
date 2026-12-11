@@ -255,11 +255,22 @@ pub const REVIEW_LIST_SHARE: (&str, i32, i32, i32) = ("tyr-w-review", 40, 20, 70
 
 /// The pinned items over the tree: the most of the navigator's height they take (they
 /// fit their rows up to it).
-pub const PINS_SHARE: (&str, i32, i32, i32) = ("tyr-h-pins", 30, 10, 70);
+pub const PINS_SHARE: (&str, i32, i32, i32) = ("tyr-h-pins", 30, 10, 50);
 
 /// The focused item's trace (Current) over the tree: the share of the navigator's height
 /// it takes while unfolded, whatever its rows, so that the tree under it stays put.
-pub const CURRENT_SHARE: (&str, i32, i32, i32) = ("tyr-h-current", 30, 10, 60);
+pub const CURRENT_SHARE: (&str, i32, i32, i32) = ("tyr-h-current", 25, 10, 40);
+
+/// The most of the navigator's height the pinned items and Current take together, so
+/// that the tree keeps room (the CSS also keeps it at least 30 % and six rows).
+pub const SECTIONS_MOST: i32 = 60;
+
+/// The shares Pinned and Current are given, `(pins, current)`, from those set: together
+/// at most [`SECTIONS_MOST`], Current giving way first, each at least its least share.
+pub fn section_shares(pins: i32, current: i32) -> (i32, i32) {
+    let (_, _, cur_min, _) = CURRENT_SHARE;
+    (pins, current.min(SECTIONS_MOST - pins).max(cur_min))
+}
 
 /// The least width (px) of a list beside its diff, as the CSS's `minmax(300px, …)`.
 pub const LIST_LEAST: i32 = 300;
@@ -826,6 +837,38 @@ pub fn ShareSplitter(#[prop(default = Share::Review)] which: Share) -> impl Into
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="4cdb626e-ed61-44c8-b6a9-d5f875c6fe2c" type="unittest">
+    /// The pinned items and Current leave the tree room: together they take at most 60 %
+    /// of the navigator, Current giving way first and never under its least share;
+    /// Current takes 10–40 %, 25 % at first. The CSS keeps the tree at least 30 % of the
+    /// navigator and six rows, lets Current shrink before the pins, and draws Current with
+    /// nothing to trace as one line.
+    /// <tyr-link type="verifies" target="3f1e19ee-c12d-4a86-b7bd-4c2570a45dc5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn shares_leave_the_tree_room() {
+        assert_eq!(CURRENT_SHARE, ("tyr-h-current", 25, 10, 40));
+        assert_eq!(section_shares(30, 25), (30, 25));
+        assert_eq!(section_shares(30, 40), (30, 30));
+        assert_eq!(section_shares(50, 40), (50, 10));
+        assert_eq!(PINS_SHARE, ("tyr-h-pins", 30, 10, 50));
+        assert_eq!(section_shares(10, 40), (10, 40));
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".tree").contains("min-height: max(156px, 30%)"));
+        assert!(rule(".current").contains("flex: 0 100 auto"));
+        assert!(rule(".pins").contains("flex: 0 1 auto"));
+        assert!(rule(".current.folded, .current.empty").contains("height: auto"));
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains("crate::panes::section_shares("));
+        let current = include_str!("current.rs");
+        assert!(current.contains("class:empty=move || root.with(Option::is_none)"));
+    }
 
     /// <tyr-item id="9ac7cd3f-b940-4748-b01f-2f8e857f91fd" type="unittest">
     /// A pane is never narrower than its least width nor wider than its most, nor than
