@@ -337,7 +337,9 @@ loader).
   Unfold all opens every group (a mode, `tree::Mode`, not a list of every group). Folds
   are kept by place (`NavRow::place`, the ids from the root down), as in the TUI: an item
   under several parents folds and unfolds in each place alone, so a row unfolded never
-  pushes the one clicked away. Nothing is saved.
+  pushes the one clicked away. Obsolete items hidden are not in the tree (`tree::roots`,
+  `path_to`): an item whose upstream items are all obsolete is a root, as in the TUI, its
+  key's tooltip saying why. Nothing is saved.
 - **Ready-made filters are sets.** Problems and Changed (the TUI's quick filters) keep the
   ids of their items when chosen (`Store::tree_set`, `tree::quick_set`), matched as the
   tree is built: no query is written or run. Problems follows the check as it changes;

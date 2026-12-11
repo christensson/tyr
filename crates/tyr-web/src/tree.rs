@@ -210,22 +210,38 @@ pub fn quick_set(idx: &Index, names: impl IntoIterator<Item = String>) -> HashSe
 }
 
 /// The trace tree's roots: items with nothing above them, by the model's order of their
-/// types and then in file order (the rows' order), as in the TUI.
-fn roots(idx: &Index) -> Vec<usize> {
+/// types and then in file order (the rows' order), as in the TUI. With obsolete items
+/// hidden (`!obsolete`) they are not in the tree: an item whose upstream items are all
+/// obsolete is a root.
+fn roots(idx: &Index, obsolete: bool) -> Vec<usize> {
     let ty = |i: usize| {
         (idx.types.iter())
             .position(|t| *t == idx.rows[i].ty)
             .unwrap_or(usize::MAX)
     };
-    let mut roots: Vec<usize> = (0..idx.rows.len()).filter(|&i| idx.is_root(i)).collect();
+    let mut roots: Vec<usize> = if obsolete {
+        (0..idx.rows.len()).filter(|&i| idx.is_root(i)).collect()
+    } else {
+        let mut up = vec![false; idx.rows.len()];
+        for (p, ch) in idx.children().iter().enumerate() {
+            if !idx.rows[p].obsolete {
+                for &c in ch {
+                    up[c] |= c != p;
+                }
+            }
+        }
+        (0..idx.rows.len())
+            .filter(|&i| !up[i] && !idx.rows[i].obsolete)
+            .collect()
+    };
     roots.sort_by_key(|&i| (ty(i), i));
     roots
 }
 
 /// Where item `id` is in a layout: each group from the top down with its row that leads
-/// to it, `(group, row)`; for the trace tree its first place in the tree's order. Empty
-/// when it is not in the tree.
-pub fn path_to(idx: &Index, files: bool, id: &str) -> Vec<(String, String)> {
+/// to it, `(group, row)`; for the trace tree its first place in the tree's order, through
+/// obsolete items only when they are shown (`obsolete`). Empty when it is not in the tree.
+pub fn path_to(idx: &Index, files: bool, obsolete: bool, id: &str) -> Vec<(String, String)> {
     let Some(row) = idx.find(id) else {
         return Vec::new();
     };
@@ -239,20 +255,27 @@ pub fn path_to(idx: &Index, files: bool, id: &str) -> Vec<(String, String)> {
         return Vec::new();
     };
     let ch = idx.children();
-    fn find(i: usize, target: usize, ch: &[Vec<usize>], stack: &mut Vec<usize>) -> bool {
-        if stack.contains(&i) || stack.len() > MAX_DEPTH {
+    let shown = |i: usize| obsolete || !idx.rows[i].obsolete;
+    fn find(
+        i: usize,
+        target: usize,
+        ch: &[Vec<usize>],
+        shown: &dyn Fn(usize) -> bool,
+        stack: &mut Vec<usize>,
+    ) -> bool {
+        if stack.contains(&i) || stack.len() > MAX_DEPTH || !shown(i) {
             return false;
         }
         stack.push(i);
-        if i == target || ch[i].iter().any(|&c| find(c, target, ch, stack)) {
+        if i == target || ch[i].iter().any(|&c| find(c, target, ch, shown, stack)) {
             return true;
         }
         stack.pop();
         false
     }
     let mut stack = Vec::new();
-    for r in roots(idx) {
-        if find(r, target, ch, &mut stack) {
+    for r in roots(idx, obsolete) {
+        if find(r, target, ch, &shown, &mut stack) {
             let ids: Vec<String> = stack.iter().map(|&i| idx.rows[i].id.clone()).collect();
             return path_of_chain(&ids);
         }
@@ -333,13 +356,14 @@ pub fn step_rows(rows: &[NavRow], at: Option<usize>, down: bool) -> Option<usize
     crate::views::stepped(items.len(), pos, down).map(|k| items[k])
 }
 
-/// What the tree shows of the items: `matches` (a filter, or everything) and `visible`
-/// (obsolete items shown or not); `filtering` when a filter is given.
+/// What the tree shows of the items: `matches` (a filter, or everything) and whether
+/// obsolete items are shown (hidden, they are not in the tree: an item whose upstream
+/// items are all obsolete is a root); `filtering` when a filter is given.
 pub struct Shown<'a> {
     pub files: bool,
     pub filtering: bool,
     pub matches: &'a dyn Fn(&Row) -> bool,
-    pub visible: &'a dyn Fn(&Row) -> bool,
+    pub obsolete: bool,
 }
 
 /// The rows of `children` of `group` that are shown: all, or after "Fold all" the one kept
@@ -377,7 +401,7 @@ fn more(out: &mut Vec<NavRow>, group: &str, depth: usize, n: usize) {
 
 /// The rows of the tree.
 pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
-    let m = |r: &Row| (shown.visible)(r) && (shown.matches)(r);
+    let m = |r: &Row| (shown.obsolete || !r.obsolete) && (shown.matches)(r);
     let mut out = Vec::new();
     if shown.files {
         let mut by_file: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -447,28 +471,29 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
         idx: &Index,
         ch: &[Vec<usize>],
         m: &dyn Fn(&Row) -> bool,
+        obsolete: bool,
         keep: &mut Vec<Option<bool>>,
         stack: &mut Vec<usize>,
     ) -> bool {
         if let Some(k) = keep[i] {
             return k;
         }
-        if stack.contains(&i) {
+        if stack.contains(&i) || (!obsolete && idx.rows[i].obsolete) {
             return false;
         }
         stack.push(i);
         let mut k = m(&idx.rows[i]);
         for &c in &ch[i] {
-            k |= walk(c, idx, ch, m, keep, stack);
+            k |= walk(c, idx, ch, m, obsolete, keep, stack);
         }
         stack.pop();
         keep[i] = Some(k);
         k
     }
-    let roots = roots(idx);
+    let roots = roots(idx, shown.obsolete);
     let mut stack = Vec::new();
     for &r in &roots {
-        walk(r, idx, children, &m, &mut keep, &mut stack);
+        walk(r, idx, children, &m, shown.obsolete, &mut keep, &mut stack);
     }
     struct Walk<'a> {
         idx: &'a Index,
@@ -573,14 +598,13 @@ mod tests {
     }
 
     fn rows(idx: &Index, files: bool, filter: Option<&str>, folds: &Folds) -> Vec<String> {
-        let all = |_: &Row| true;
         let f = filter.unwrap_or("");
         let matches = move |r: &Row| r.id.contains(f);
         let shown = Shown {
             files,
             filtering: filter.is_some(),
             matches: &matches,
-            visible: &all,
+            obsolete: true,
         };
         names(&nav_rows(idx, &shown, folds))
     }
@@ -607,7 +631,7 @@ mod tests {
             1,
         );
         idx.types = vec!["stk".into(), "sw".into()];
-        let names: Vec<String> = roots(&idx)
+        let names: Vec<String> = roots(&idx, true)
             .iter()
             .map(|&i| idx.rows[i].id.clone())
             .collect();
@@ -632,7 +656,7 @@ mod tests {
         assert_eq!(rows(&idx, false, None, &f), ["STK-1", "STK-2"]);
         assert_eq!(rows(&idx, true, None, &f), ["a.md", "b.md"]);
         // The path to SW-2 by trace, and by files.
-        let path = path_to(&idx, false, "SW-2");
+        let path = path_to(&idx, false, true, "SW-2");
         assert_eq!(
             path,
             [("", "STK-1"), ("STK-1", "SYS-1"), ("STK-1/SYS-1", "SW-2")]
@@ -646,7 +670,7 @@ mod tests {
             ]
         );
         let mut g = Folds::default();
-        g.reveal(&path_to(&idx, true, "SW-2"));
+        g.reveal(&path_to(&idx, true, true, "SW-2"));
         assert_eq!(
             rows(&idx, true, None, &g),
             ["a.md", "b.md", "  SW-1", "  SW-2"]
@@ -672,13 +696,13 @@ mod tests {
                 "1 more"
             ]
         );
-        g.fold_all(&path_to(&idx, true, "SW-2"), false, true);
+        g.fold_all(&path_to(&idx, true, true, "SW-2"), false, true);
         assert_eq!(
             rows(&idx, true, None, &g),
             ["a.md", "b.md", "  SW-2", "  1 more"]
         );
         // The focus moves to SW-1, hidden: its group shows whole again.
-        f.reveal(&path_to(&idx, false, "SW-1"));
+        f.reveal(&path_to(&idx, false, true, "SW-1"));
         assert_eq!(
             rows(&idx, false, None, &f),
             [
@@ -734,7 +758,7 @@ mod tests {
     fn focus_path_folds_again() {
         let idx = index();
         let mut f = Folds::default();
-        f.reveal(&path_to(&idx, false, "SW-2"));
+        f.reveal(&path_to(&idx, false, true, "SW-2"));
         assert_eq!(
             rows(&idx, false, None, &f),
             [
@@ -742,35 +766,35 @@ mod tests {
             ]
         );
         // The focus moves to STK-2: SYS-1 and STK-1 fold again.
-        f.reveal(&path_to(&idx, false, "STK-2"));
+        f.reveal(&path_to(&idx, false, true, "STK-2"));
         assert_eq!(rows(&idx, false, None, &f), ["STK-1", "STK-2"]);
         // STK-1 unfolded by the user stays when the focus moves through SYS-1 and on.
         f.toggle("STK-1", false);
-        f.reveal(&path_to(&idx, false, "SW-1"));
-        f.reveal(&path_to(&idx, false, "STK-2"));
+        f.reveal(&path_to(&idx, false, true, "SW-1"));
+        f.reveal(&path_to(&idx, false, true, "STK-2"));
         assert_eq!(
             rows(&idx, false, None, &f),
             ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
         );
         // Folded by the user while only the focus had it unfolded: stays folded.
-        f.reveal(&path_to(&idx, false, "SW-1"));
+        f.reveal(&path_to(&idx, false, true, "SW-1"));
         f.toggle("STK-1/SYS-1", false);
         assert_eq!(
             rows(&idx, false, None, &f),
             ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
         );
-        f.reveal(&path_to(&idx, false, "STK-2"));
+        f.reveal(&path_to(&idx, false, true, "STK-2"));
         assert_eq!(
             rows(&idx, false, None, &f),
             ["STK-1", "  SYS-1", "  SYS-2", "STK-2"]
         );
         // The focus revealed inside a group the user folded unfolds it, for that focus.
-        f.reveal(&path_to(&idx, false, "SW-2"));
+        f.reveal(&path_to(&idx, false, true, "SW-2"));
         assert!(rows(&idx, false, None, &f).contains(&"    SW-2".to_string()));
         // By files: a file unfolded for the focus folds again.
         let mut g = Folds::default();
-        g.reveal(&path_to(&idx, true, "SW-2"));
-        g.reveal(&path_to(&idx, true, "STK-1"));
+        g.reveal(&path_to(&idx, true, true, "SW-2"));
+        g.reveal(&path_to(&idx, true, true, "STK-1"));
         assert_eq!(
             rows(&idx, true, None, &g),
             ["a.md", "  STK-1", "  STK-2", "  SYS-1", "  SYS-2", "b.md"]
@@ -787,16 +811,16 @@ mod tests {
     fn reveal_of_a_shown_path_changes_nothing() {
         let idx = index();
         let mut f = Folds::default();
-        let sw2 = path_to(&idx, false, "SW-2");
+        let sw2 = path_to(&idx, false, true, "SW-2");
         assert!(f.reveal(&sw2));
         assert!(!f.reveal(&sw2));
         // SW-1 has the same groups above it.
-        assert!(!f.reveal(&path_to(&idx, false, "SW-1")));
-        assert!(f.reveal(&path_to(&idx, false, "STK-2")));
+        assert!(!f.reveal(&path_to(&idx, false, true, "SW-1")));
+        assert!(f.reveal(&path_to(&idx, false, true, "STK-2")));
         f.fold_all(&sw2, false, false);
         assert!(!f.reveal(&sw2));
         // SW-1 was trimmed away under SYS-1: its group shows whole again.
-        assert!(f.reveal(&path_to(&idx, false, "SW-1")));
+        assert!(f.reveal(&path_to(&idx, false, true, "SW-1")));
         assert!(f.show("b.md"));
         assert!(!f.show("b.md"));
         assert!(!f.show(TOP));
@@ -814,13 +838,12 @@ mod tests {
         let named = ["SW-2", "SW-2", "SYS-1", "gone"].map(String::from);
         let set = quick_set(&idx, named);
         assert_eq!(set.len(), 2);
-        let all = |_: &Row| true;
         let matches = |r: &Row| set.contains(&r.id);
         let shown = Shown {
             files: false,
             filtering: true,
             matches: &matches,
-            visible: &all,
+            obsolete: true,
         };
         assert_eq!(
             names(&nav_rows(&idx, &shown, &Folds::default())),
@@ -861,7 +884,7 @@ mod tests {
             files: false,
             filtering: false,
             matches: &all,
-            visible: &all,
+            obsolete: true,
         };
         let mut f = Folds::default();
         f.unfold_all();
@@ -882,7 +905,7 @@ mod tests {
                 pair("STK-1/SYS-2", "SW-2")
             ]
         );
-        assert_eq!(path_of_row(&rows, 3), path_to(&idx, false, "SW-2"));
+        assert_eq!(path_of_row(&rows, 3), path_to(&idx, false, true, "SW-2"));
         // The place kept, else the first.
         assert_eq!(place_of(&rows, Some(&second), "SW-2"), Some(5));
         assert!(keeps(&rows, &second));
@@ -951,7 +974,7 @@ mod tests {
         );
         // The focus on TEST-1 reveals its first place only.
         let mut g = Folds::default();
-        g.reveal(&path_to(&idx, false, "TEST-1"));
+        g.reveal(&path_to(&idx, false, true, "TEST-1"));
         assert_eq!(
             rows(&idx, false, None, &g),
             ["STK-1", "  SYS-1", "    SW-2", "      TEST-1", "  SYS-2"]
@@ -961,11 +984,66 @@ mod tests {
             files: false,
             filtering: false,
             matches: &all,
-            visible: &all,
+            obsolete: true,
         };
         let built = nav_rows(&idx, &shown, &g);
         assert_eq!(built[2].place, "STK-1/SYS-1/SW-2");
         assert_eq!(built[4].place, "STK-1/SYS-2");
+    }
+
+    /// <tyr-item id="cfae9714-1c7f-4cb1-85f0-22344f4ae4d3" type="unittest">
+    /// With obsolete items hidden they are not in the tree, as in the TUI: SYS-1, whose
+    /// only upstream item STK-1 is obsolete, is a root, SYS-3 stays under STK-2 alone, and
+    /// the path to SW-1 starts at SYS-1; shown, STK-1 is the root above them again.
+    /// <tyr-link type="verifies" target="3d76b149-97b0-4937-88ef-cd7c5bf5799c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn obsolete_parents_hidden_leave_roots() {
+        let row = |id: &str, line: usize, up: &[&str]| {
+            let links: Vec<(&str, &str)> = up.iter().map(|t| ("refines", *t)).collect();
+            Row::test(id, id, "a.md", line, &links)
+        };
+        let mut stk1 = row("STK-1", 1, &[]);
+        stk1.obsolete = true;
+        let idx = Index::new(
+            vec![
+                stk1,
+                row("STK-2", 2, &[]),
+                row("SYS-1", 3, &["STK-1"]),
+                row("SYS-2", 4, &["STK-2"]),
+                row("SYS-3", 5, &["STK-1", "STK-2"]),
+                row("SW-1", 6, &["SYS-1"]),
+            ],
+            Default::default(),
+            1,
+        );
+        let all = |_: &Row| true;
+        let mut f = Folds::default();
+        f.unfold_all();
+        let built = |obsolete: bool| {
+            let shown = Shown {
+                files: false,
+                filtering: false,
+                matches: &all,
+                obsolete,
+            };
+            names(&nav_rows(&idx, &shown, &f))
+        };
+        assert_eq!(
+            built(false),
+            ["STK-2", "  SYS-2", "  SYS-3", "SYS-1", "  SW-1"]
+        );
+        assert_eq!(
+            path_to(&idx, false, false, "SW-1"),
+            [("", "SYS-1"), ("SYS-1", "SW-1")].map(|(a, b)| (a.to_string(), b.to_string()))
+        );
+        assert_eq!(
+            built(true),
+            [
+                "STK-1", "  SYS-1", "    SW-1", "  SYS-3", "STK-2", "  SYS-2", "  SYS-3"
+            ]
+        );
+        assert_eq!(path_to(&idx, false, true, "SW-1").len(), 3);
     }
 
     /// <tyr-item id="28e95cd7-4807-42c8-a99a-e3966a7bde0b" type="unittest">
@@ -1019,7 +1097,7 @@ mod tests {
             files: true,
             filtering: false,
             matches: &all,
-            visible: &all,
+            obsolete: true,
         };
         let empty: Vec<bool> = (nav_rows(&idx, &shown, &f).iter())
             .filter_map(|r| match r.kind {

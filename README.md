@@ -1605,7 +1605,9 @@ whose project is not available says so.
 The tree starts folded: a group opens when you unfold it, when the focused item is in it
 (by the tree, a link, a search or a document; it folds again when the focus moves on from
 outside the tree, unless you unfolded it) or when the filter matches in it, and
-switching between by trace and by files keeps the focused item in view. The buttons beside
+switching between by trace and by files keeps the focused item in view. While obsolete
+items are hidden, an item whose upstream items are all obsolete is a root, as in the TUI.
+The buttons beside
 **Show obsolete** unfold the whole tree, or fold it around the focused item: only the rows
 leading to it stay, each group's others behind a row **N more** that shows them again; by
 files every document stays listed, folded. **Problems** and **Changed** above the tree

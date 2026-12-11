@@ -831,6 +831,7 @@ fn other_rows(
 fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
     let s = store();
     let files = s.nav_files.get_untracked();
+    let obsolete = s.show_obsolete.get_untracked();
     let focus = s.route.with_untracked(|r| r.item.clone());
     let filtering = s.filter.with_untracked(|f| !f.trim().is_empty())
         || s.tree_set.with_untracked(Option::is_some);
@@ -843,7 +844,7 @@ fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
                 && crate::tree::keeps(&rows, k)
         });
         let path = kept
-            .or_else(|| focus.as_deref().map(|i| path_to(idx, files, i)))
+            .or_else(|| focus.as_deref().map(|i| path_to(idx, files, obsolete, i)))
             .unwrap_or_default();
         folds.update(|fs| {
             let f = &mut fs[usize::from(files)];
@@ -945,12 +946,11 @@ fn Navigator() -> impl IntoView {
                     || r.name().to_lowercase().contains(f.trim())
                     || r.title().to_lowercase().contains(f.trim())
             };
-            let visible = |r: &Row| obsolete || !r.obsolete;
             let shown = Shown {
                 files,
                 filtering,
                 matches: &matches,
-                visible: &visible,
+                obsolete,
             };
             std::sync::Arc::new(folds.with(|fs| {
                 s.index
@@ -1083,7 +1083,8 @@ fn Navigator() -> impl IntoView {
     Effect::new(move |was: Option<String>| {
         let id = focus_id.get();
         let files = s.nav_files.get();
-        let _ = (filtering.get(), s.show_obsolete.get(), loaded.get());
+        let obsolete = s.show_obsolete.get();
+        let _ = (filtering.get(), loaded.get());
         let doc = doc_file.get();
         let p = project.get();
         // The row clicked or stepped to stays as it is: an item under several parents is
@@ -1103,7 +1104,7 @@ fn Navigator() -> impl IntoView {
             });
         let path = (id.as_deref())
             .filter(|_| !shown)
-            .map(|i| s.index.with_untracked(|x| path_to(x, files, i)))
+            .map(|i| s.index.with_untracked(|x| path_to(x, files, obsolete, i)))
             .unwrap_or_default();
         if !shown && !asked {
             KEPT.with(|k| *k.borrow_mut() = (!path.is_empty()).then(|| path.clone()));
@@ -1275,6 +1276,10 @@ fn Navigator() -> impl IntoView {
                             NavKind::Item { has_children, open } => {
                                 let Some(r) = s.index.with_untracked(|i| i.find(&row.id).cloned()) else { return ().into_any() };
                                 let is_focus = f.as_deref() == Some(r.id.as_str());
+                                // A root only because its upstream items are obsolete, hidden (by files an item
+                                // is never at the top).
+                                let orphan = row.depth == 0
+                                    && s.index.with_untracked(|x| x.by_id.get(&r.id).is_some_and(|&i| !x.is_root(i)));
                                 let name = r.name();
                                 let n2 = name.clone();
                                 let at = i;
@@ -1289,7 +1294,7 @@ fn Navigator() -> impl IntoView {
                                             let place = row.place.clone();
                                             view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&place); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
                                         } else { view! { <span class="twisty"></span> }.into_any() }}
-                                        <span class="key">{name}</span>
+                                        <span class="key" title=orphan.then_some("Its upstream items are obsolete: shown as a root while obsolete items are hidden")>{name}</span>
                                         <span class="title" title=r.title()>{r.title()}</span>
                                         {marks(&r.id)}
                                     </div>
