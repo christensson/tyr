@@ -1016,7 +1016,9 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     if current {
                         // The link to the row it hangs under, and another project's
                         // item as PROJECT:KEY, as the web UI's Current.
-                        if let Some(l) = link {
+                        // Under 40 columns the key and title keep the room: the item pane
+                        // names the link.
+                        if let Some(l) = link.as_ref().filter(|_| width >= 40) {
                             spans.push(Span::styled(format!("{l} "), guide));
                         }
                         if let (Some(id), Some(k)) =

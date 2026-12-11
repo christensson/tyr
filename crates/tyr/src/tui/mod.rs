@@ -5762,6 +5762,35 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="27ff968a-7480-4792-8e75-bef34d2ad14b" type="unittest">
+    /// In a tree pane under 40 columns the layout current leaves the link words out, so
+    /// that each row keeps its key and title (the item pane names the link); wider, they
+    /// are shown.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn narrow_current_leaves_link_words_out() {
+        let (_d, mut app) = example();
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SW-BRK-1");
+        app.handle_key(key(KeyCode::Enter));
+        view(&mut app, 'm');
+        view(&mut app, 'm');
+        let wide = screen(&app, 160, 40);
+        assert!(wide.contains("satisfies SYS-BRK-1"), "{wide}");
+        let narrow = screen(&app, 80, 24);
+        assert!(narrow.contains("Current: SW-BRK-1"), "{narrow}");
+        // The tree pane: the screen's left 24 columns.
+        let pane: String = (narrow.lines())
+            .map(|l| l.chars().take(24).collect::<String>() + "\n")
+            .collect();
+        assert!(
+            !pane.contains("satisfies") && !pane.contains("verifies"),
+            "{pane}"
+        );
+        assert!(pane.contains("└── SYS-BRK-1 Brake"), "{pane}");
+    }
+
     /// <tyr-item id="cee2c138-0766-4e14-865d-fcbe47e94e26" type="unittest">
     /// The tree's layout current (`z m` after by files, or `.`) shows the focused item's
     /// trace as the web UI's Current does: its upstream items with the roots at the top,
