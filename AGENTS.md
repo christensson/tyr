@@ -120,6 +120,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `/// <tyr-item type="unittest|integrationtest">` comment that `verifies` the sw-req.
   Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr coverage`).
 - README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
+  Tests hold README to the help: every flag in its command's row
+  (`readme_names_every_flag`), the keys tables to `ui::HELP` and `shell::KEYS`
+  (`readme_tui_keys`, `readme_web_keys`; ADR 0034).
 - Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
   (`--web --full` for a web change). What each runs, the wasm budgets, `--jobs` and
   `TYR_VERIFY_JOBS`, the review agent and the tmux and browser checks: `tyr-change` §3–4.

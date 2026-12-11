@@ -78,8 +78,8 @@ all of them at once, and do not count it as done until each one has it.
 ## Help and documentation
 
 - A command's one-line summary is at most 60 characters and starts with a verb. The README
-  command table follows the help (a test checks it): the row's does-cell starts with the
-  summary, and the command cell ends in `` ` | ``.
+  command table follows the help (tests check the summary and that the row names every
+  flag): the row's does-cell starts with the summary, and the command cell ends in `` ` | ``.
 - A report command ends like `check` (`ok:`/`failed:` with counts; `coverage`:
   `covered:`/`gaps:`), red only when an error-level rule fails. Pointers to other
   commands in text output are backticked, so MCP rewrites them.
@@ -119,7 +119,7 @@ all of them at once, and do not count it as done until each one has it.
   not on a key of its own. Only keys every terminal passes: no Ctrl+Tab, Ctrl+PgUp/PgDn, Ctrl+Shift, nor a Ctrl+arrow
   without another key; avoid `[ ] { } \ @` (AltGr on Nordic layouts). The footer shows
   the keys that fit, most used first, ending in `? help`; the help and the README keys
-  table list every key.
+  table list every key (a test checks).
 - **One focus.** All perspectives share the focused item; entering a list perspective
   selects its row; the highlighted row and the item shown always agree.
 - **Opt-in means absent.** Without `review: true` or `vcs`, the tab, keys and words are
@@ -139,7 +139,7 @@ TUI shows, with the same words, rows and keys where a browser allows:
   side by side, `v` its text as rich text or Markdown, `?`, Ctrl+K or `/` Go to (the
   palette: items, documents, commands). `t` `i` `o` open or close the tree, the
   item pane and the Document outline (`t` as in the TUI). Every key is in the help
-  (`shell/help.rs` `KEYS`), the README's web keys table and the palette where it is a command. No AltGr
+  (`shell/help.rs` `KEYS`), the README's web keys table (a test checks) and the palette where it is a command. No AltGr
   characters and none of Ctrl+L/T/W/N/R (a test checks).
 - **A feature comes to both UIs.** Find (Ctrl+F) works the same in each: in Browse and
   Document, on what the view shows as shown, never on what it hides, "k of n", Enter /
