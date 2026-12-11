@@ -1080,8 +1080,11 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
             Style::new().add_modifier(Modifier::BOLD)
         })
         .highlight_symbol(if active { "▶" } else { " " });
-    let mut state = ListState::default().with_selected(Some(app.tree.sel));
+    let mut state = ListState::default()
+        .with_selected(Some(app.tree.sel))
+        .with_offset(app.tree.view_offset(rows_area.height as usize));
     f.render_stateful_widget(list, area, &mut state);
+    app.tree.offset.set(state.offset());
     app.hits.borrow_mut().left = Some((rows_area, state.offset()));
 }
 

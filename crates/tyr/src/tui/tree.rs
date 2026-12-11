@@ -141,6 +141,12 @@ pub struct Tree {
     revealed: HashSet<String>,
     pub rows: Vec<Row>,
     pub sel: usize,
+    /// The first row in view, kept between frames: the selection moves inside the view
+    /// and scrolls it only at its edges.
+    pub offset: std::cell::Cell<usize>,
+    /// The selection was revealed (`/`, a link, the focus moved elsewhere): out of view, it
+    /// is shown a third down, with rows below it, not on the last line.
+    pub third: std::cell::Cell<bool>,
     /// Roots of the trace tree of every project, computed on rebuild.
     roots: Vec<ItemRef>,
     filter: Option<Filter>,
@@ -232,6 +238,8 @@ impl Tree {
             revealed: HashSet::new(),
             rows: Vec::new(),
             sel: 0,
+            offset: std::cell::Cell::new(0),
+            third: std::cell::Cell::new(false),
             roots: Vec::new(),
             filter: None,
             folded: HashSet::new(),
@@ -1122,6 +1130,7 @@ impl Tree {
             self.rebuild(ws);
             if let Some(p) = self.rows.iter().position(|x| x.item() == Some(r)) {
                 self.sel = p;
+                self.third.set(true);
             }
             return;
         };
@@ -1135,6 +1144,27 @@ impl Tree {
             }
         }
         self.select_key(ws, &path);
+        self.third.set(true);
+    }
+
+    /// The first row to show in a view `h` rows high: the one kept, moved only as far as
+    /// the selection needs, or for a selection revealed out of view so that it sits a
+    /// third down.
+    pub fn view_offset(&self, h: usize) -> usize {
+        let (sel, n) = (self.sel, self.rows.len());
+        let third = self.third.replace(false);
+        let off = self.offset.get().min(n.saturating_sub(h));
+        let off = if h == 0 || (sel >= off && sel < off + h) {
+            off
+        } else if third {
+            sel.saturating_sub(h / 3).min(n.saturating_sub(h))
+        } else if sel < off {
+            sel
+        } else {
+            sel + 1 - h
+        };
+        self.offset.set(off);
+        off
     }
 
     /// Rebuild and select the last row of `path`.

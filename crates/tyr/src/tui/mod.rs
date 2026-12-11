@@ -993,6 +993,39 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="66bff500-8f9f-431c-adf5-3aae3d78040e" type="unittest">
+    /// An item revealed in the tree out of view (`/`, a link, the focus moved elsewhere) is
+    /// shown a third down, with rows below it, not on the last line; ↑ ↓ then move the
+    /// selection inside the view, which scrolls only at its edges.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn revealed_row_sits_a_third_down() {
+        let (_d, mut app) = example();
+        app.tree.unfold_all(&app.ws);
+        let n = app.tree.rows.len();
+        assert_eq!(app.tree.view_offset(6), 0);
+        // An item's first row, out of a view of six rows, three rows from the end.
+        let rows = &app.tree.rows;
+        let first = |i: usize| rows.iter().position(|r| r.item() == rows[i].item()) == Some(i);
+        let p = (6..n - 3)
+            .rev()
+            .find(|&i| rows[i].item().is_some() && first(i))
+            .expect("an item's first row");
+        let r = app.tree.rows[p].item().unwrap();
+        app.set_focus_ref(r, true);
+        assert_eq!(app.tree.sel, p);
+        assert_eq!(app.tree.view_offset(6), p - 2);
+        // Up and down inside the view: it stays.
+        app.tree.sel = p - 1;
+        assert_eq!(app.tree.view_offset(6), p - 2);
+        app.tree.sel = p + 3;
+        assert_eq!(app.tree.view_offset(6), p - 2);
+        // Past its edge, by a step: one row on, the selection on the last line.
+        app.tree.sel = p + 4;
+        assert_eq!(app.tree.view_offset(6), p - 1);
+    }
+
     /// <tyr-item id="b0a3da4e-b950-4c74-af8e-63814d948456" type="unittest">
     /// `p` pins an external project's item and, on its file row, its document, which `'`
     /// lists as PROJECT:KEY and PROJECT:path, Enter on the document (in `'` or `/`)
