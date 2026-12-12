@@ -848,7 +848,7 @@ may come next. The terminal UI's status line shows the first of them.
 
 | Command | Does |
 |---|---|
-| `tyr info [PATH]…` | Show what the project holds, at a glance: the project (id, root, model file, version control), the check's result in numbers, documents per file type (with items, and with only [references](#references-in-text), lists or tables), items and links per type, suspect and unreviewed links (with `review: true`), references, lists, tables and queries with the stale and invalid ones, external projects with the links and references written into them, each coverage rule in numbers, and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr info [PATH]…` | Show what the project holds, at a glance: the project (id, root, model file, version control), the check's result in numbers, documents per file type (with items, and with only [references](#references-in-text), lists or tables), items and links per type, suspect and unreviewed links (with `review: true`), references, lists, tables and queries with the stale and invalid ones, external projects with the links and references written into them, each coverage rule as a sentence with its numbers, and the load time per phase (model, scan, index) with the bytes scanned. |
 | `tyr projects [--all]` | Show this project and the projects it links into, with where each was found or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](#several-projects). |
 
 **For tools**

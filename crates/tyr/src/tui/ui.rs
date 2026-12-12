@@ -690,7 +690,12 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 let count = if r.not_checked() {
                     "not checked".to_string()
                 } else if r.total == 0 {
-                    "none written yet".to_string()
+                    if app.scope_paths.is_empty() {
+                        "none written yet"
+                    } else {
+                        "none in scope"
+                    }
+                    .to_string()
                 } else {
                     format!("{}/{}", r.covered, r.total)
                 };
@@ -3212,7 +3217,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                types with their fields\n",
             "\n",
             "  The focused item is the same in each perspective, and so are the keys;\n",
-            "  the Review and the Log have panes of their own and a few keys more.\n",
+            "  the Review, the Log and the Model have panes of their own and a few keys more.\n",
             "  Search, Check and Impact select the focused item's row when it has\n",
             "  one; else the row selected there last stays, and its item is focused.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",

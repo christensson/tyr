@@ -40,6 +40,8 @@ pub enum Stop {
         query: Option<String>,
         /// How many of its items lack the link.
         missing: usize,
+        /// Nothing of it could be checked: a project is not available.
+        unchecked: Option<String>,
     },
     /// An item type's head, with how many items it has: Search with them.
     Type(String, usize),
@@ -92,6 +94,8 @@ pub struct Data {
     pub source: Result<String, String>,
     /// The model file's name, for the titles.
     pub file: String,
+    /// Paths limit the coverage counts.
+    pub scoped: bool,
 }
 
 /// The Model perspective's state; kept when another perspective is shown.
@@ -115,8 +119,9 @@ pub struct ModelView {
     pub follow: Cell<bool>,
     /// Show this section at the top at the next draw.
     pub jump: Cell<Option<usize>>,
-    /// The reading pane's height, as last drawn.
+    /// The reading pane's height and width, as last drawn.
     pub page: Cell<usize>,
+    pub width: Cell<usize>,
     /// The stop of each line on screen, as last drawn.
     pub drawn: RefCell<Vec<Option<usize>>>,
     cache: RefCell<Option<(Arc<Snapshot>, Rc<Data>)>>,
@@ -226,6 +231,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
+        scoped: !paths.is_empty(),
     };
     let section = |d: &mut Data, label: &str, depth: usize| {
         d.sections.push(Section {
@@ -384,6 +390,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                         sentence: rule.sentence.clone(),
                         query: o.uncovered_query(),
                         missing: rule.total - rule.covered,
+                        unchecked: rule.not_checked().then(|| rule.unavailable.join(", ")),
                     },
                     Block::Rule(k),
                 );
@@ -686,6 +693,13 @@ fn wrap(spans: &[Span<'static>], width: usize, hang: usize) -> Vec<Vec<Span<'sta
             }
         }
     }
+    // A line's last space is not part of its width.
+    for l in &mut lines {
+        if let Some(last) = l.last_mut() {
+            let t = last.content.trim_end().to_string();
+            last.content = t.into();
+        }
+    }
     lines
 }
 
@@ -695,7 +709,7 @@ fn chars(spans: &[Span]) -> usize {
 }
 
 /// A rule's count, gauge and what is not covered, as `tyr coverage` says them.
-fn rule_stats(r: &RuleCoverage, cells: usize) -> Vec<Span<'static>> {
+fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>> {
     let o = r.obligation();
     let warn = r.severity == Severity::Warning;
     let mut out = vec![Span::styled(format!("{:<8}  ", o.severity_word()), dim())];
@@ -704,7 +718,14 @@ fn rule_stats(r: &RuleCoverage, cells: usize) -> Vec<Span<'static>> {
         return out;
     }
     if r.total == 0 {
-        out.push(Span::styled("none written yet", dim()));
+        out.push(Span::styled(
+            if scoped {
+                "none in scope"
+            } else {
+                "none written yet"
+            },
+            dim(),
+        ));
         return out;
     }
     let short = if warn { Color::Yellow } else { Color::Red };
@@ -752,7 +773,11 @@ pub struct Laid {
 /// The summary laid out for a pane `width` columns wide.
 pub fn lay(d: &Data, width: usize) -> Vec<Laid> {
     let cells = if width >= WIDE_GAUGE { 10 } else { 5 };
-    let stats: Vec<Vec<Span<'static>>> = d.rules.iter().map(|r| rule_stats(r, cells)).collect();
+    let stats: Vec<Vec<Span<'static>>> = d
+        .rules
+        .iter()
+        .map(|r| rule_stats(r, cells, d.scoped))
+        .collect();
     let stats_w = stats.iter().map(|s| chars(s)).max().unwrap_or(0);
     let sentence_w = (d.rules.iter())
         .map(|r| r.sentence.chars().count())
@@ -931,11 +956,18 @@ fn draw_summary(f: &mut Frame, app: &App, d: &Data, area: Rect) {
     let inner = b.inner(area);
     f.render_widget(b, area);
     // One column at the left for the cursor's mark.
-    let laid = lay(d, (inner.width as usize).saturating_sub(1));
+    let width = (inner.width as usize).saturating_sub(1);
+    // Reflowed to another width: the cursor's rule or type stays in view.
+    if m.width.replace(width) != width {
+        m.follow.set(true);
+    }
+    let laid = lay(d, width);
     let h = inner.height as usize;
     m.page.set(h);
     let max = laid.len().saturating_sub(h);
     let mut top = m.scroll.get().min(max);
+    // After a scan that took rules or types away: on the last one left.
+    let cur = m.stop.min(d.stops.len().saturating_sub(1));
     if let Some(s) = m.jump.take() {
         top = laid
             .iter()
@@ -944,7 +976,7 @@ fn draw_summary(f: &mut Frame, app: &App, d: &Data, area: Rect) {
             .min(max);
     } else if m.follow.get() {
         let at: Vec<usize> = (0..laid.len())
-            .filter(|&i| laid[i].stop == Some(m.stop))
+            .filter(|&i| laid[i].stop == Some(cur))
             .collect();
         if let (Some(&first), Some(&last)) = (at.first(), at.last()) {
             if first < top {
@@ -961,7 +993,7 @@ fn draw_summary(f: &mut Frame, app: &App, d: &Data, area: Rect) {
     let lines: Vec<Line> = shown
         .iter()
         .map(|l| {
-            let on = l.stop.is_some() && l.stop == Some(m.stop) && !d.stops.is_empty();
+            let on = l.stop.is_some() && l.stop == Some(cur);
             let mut spans = vec![if on {
                 Span::styled("›", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD))
             } else {

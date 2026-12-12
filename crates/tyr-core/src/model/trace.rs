@@ -317,7 +317,9 @@ impl Obligation {
             }
             out.push(Part::Type(t.clone()));
         }
-        out.push(text(" needs a "));
+        // "an implements link", "a refines link".
+        let vowel = (self.links.first()).is_some_and(|l| l.starts_with(['a', 'e', 'i', 'o', 'u']));
+        out.push(text(if vowel { " needs an " } else { " needs a " }));
         for (i, l) in self.links.iter().enumerate() {
             if i > 0 {
                 out.push(text(" or "));

@@ -108,7 +108,7 @@ all of them at once, and do not count it as done until each one has it.
   `impact`, `log`, `diff`, `review`); what counts as a problem or a change is decided
   there, not in the TUI.
 - **Opened from the CLI.** A command with a view takes `--tui` (`list`, `show`, `doc`,
-  `trace`, `check`, `coverage`, `review`, `impact`, `log`, `diff`; `tyr tui ITEM`) with
+  `trace`, `check`, `coverage`, `review`, `impact`, `log`, `diff`, `model`; `tyr tui ITEM`) with
   the same arguments and defaults.
 - **Keys stay put.** Perspective numbers are fixed (1–8 in both UIs: Browse, Document,
   Search, Check, Review, Impact, Log, Model); one the project cannot use leaves a gap. A key means the

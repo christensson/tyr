@@ -90,6 +90,9 @@ impl App {
     fn model_text_key(&mut self, key: KeyEvent, d: &Data) -> Option<Action> {
         let last = d.stops.len().saturating_sub(1);
         let m = &mut self.model;
+        // After a scan that took rules or types away.
+        m.stop = m.stop.min(last);
+        m.outline_sel = m.outline_sel.min(d.sections.len().saturating_sub(1));
         // Paged away from the cursor: a move starts from what is shown.
         let drawn: Vec<usize> = m.drawn.borrow().iter().flatten().copied().collect();
         let away = !drawn.is_empty() && !drawn.contains(&m.stop);
@@ -115,16 +118,29 @@ impl App {
 
     /// Enter on a stop: Search with the rule's items without the link, or the type's items.
     fn model_enter(&mut self, d: &Data) -> Action {
-        match d.stops.get(self.model.stop) {
+        let k = self.model.stop.min(d.stops.len().saturating_sub(1));
+        match d.stops.get(k) {
             None => {}
+            Some(Stop::Rule {
+                unchecked: Some(p), ..
+            }) => {
+                self.status =
+                    format!("not checked: {p} is not available (`tyr projects` says why)");
+            }
             Some(Stop::Rule { missing: 0, .. }) => {
                 self.status = "every item has its link: nothing to search".into();
             }
             Some(Stop::Rule { query: Some(q), .. }) => {
                 self.search_query(q.clone());
                 let n = self.search.matches.len();
+                // The query reads the whole project, the counts the paths given.
+                let whole = if self.scope_paths.is_empty() {
+                    ""
+                } else {
+                    " in the whole project"
+                };
                 self.status = format!(
-                    "{n} item{} without the link (esc: back to the Model)",
+                    "{n} item{} without the link{whole} (esc: back to the Model)",
                     crate::render::plural(n)
                 );
             }
@@ -207,6 +223,11 @@ impl App {
                 let Some(r) = in_text else {
                     return false;
                 };
+                // The source has no rules or types to choose.
+                if self.model.source {
+                    self.model.in_outline = false;
+                    return true;
+                }
                 self.status.clear();
                 self.model.in_outline = false;
                 let row = (at.y - r.y) as usize;
