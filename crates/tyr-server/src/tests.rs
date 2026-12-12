@@ -283,7 +283,7 @@ async fn changes_become_events() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let home = hub.home().id.clone();
     let (out, rev) = hub
         .run(
@@ -358,7 +358,7 @@ async fn a_fallback_mcp_write_names_the_agent() {
     );
     let h = hub.clone();
     blocking(move || h.settle()).await;
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let f = root.join("requirements/software/brake-sw.md");
     let edit = |from: &str, to: &str| {
         // Times may not move within one tick.
@@ -446,7 +446,7 @@ async fn a_write_names_its_principal() {
         .and_then(|c| c.split(';').next())
         .unwrap()
         .to_string();
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let origin = format!("http://127.0.0.1:{port}");
     let c = cookie.clone();
     let r = blocking(move || {
@@ -497,7 +497,7 @@ async fn a_write_during_a_rescan_is_read_later() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let f = root.join("requirements/software/brake-sw.md");
     let edit = |from: &str, to: &str| {
         // Times may not move within one tick: wait a little.
@@ -544,7 +544,7 @@ async fn a_write_while_an_external_reopens_is_read_later() {
     let ext = hub.project("brake-customer-reqs").unwrap();
     assert!(ext.workspace().is_err());
     std::fs::rename(&away, &lib).unwrap();
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let f = lib.join("requirements/customer.md");
     let write = || {
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -672,7 +672,7 @@ async fn a_write_without_items_is_no_disk_change() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let id = hub.home().id.clone();
     let args = serde_json::json!({"file": "requirements/overview.md", "replace": "holds no requirement of its own", "with": "holds no requirements"});
     let (out, _) = hub
@@ -749,7 +749,7 @@ async fn a_write_is_not_read_again() {
     assert!(read.get(), "a new file was not read");
 
     // Given a tag in place (its directory's time stays): a look misses it, the write not.
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     std::fs::write(
         &notes,
         "# Notes\n\n```xml tyr\n<tyr-item id=\"6f1d2c3b-4a5e-4f60-9b7c-8d9e0a1b2c3d\" \
@@ -813,7 +813,7 @@ async fn a_write_is_checked_once() {
     }
     let home = hub.home();
     let top = home.workspace().unwrap().0.project().model.root.clone();
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     for (k, title) in ["Brake", "Brake fast", "Brake faster", "Brake fastest"]
         .into_iter()
         .enumerate()
@@ -952,7 +952,7 @@ async fn requests_are_kept_and_marked() {
     assert!(links.len() >= 2, "{v}");
     let (from, ty, to) = links[0].clone();
     let (from2, ty2, to2) = links[1].clone();
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let ask = |targets: serde_json::Value| {
         serde_json::json!({"from": "a test", "message": "Look", "targets": targets}).to_string()
     };
@@ -1630,7 +1630,7 @@ async fn directories_are_listed_again_only_when_they_change() {
     let f = root.join("requirements/software/brake-sw.md");
     let text = std::fs::read_to_string(&f).unwrap();
     std::fs::write(&f, format!("{text}\nOne more paragraph.\n")).unwrap();
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     hub.rescan(Source::Disk).await;
     assert!(rx.try_recv().is_ok(), "the edit was not read");
     assert_eq!(hub.listed(), listed, "a file changed in place");
@@ -1753,7 +1753,7 @@ async fn looks_at_known_files_and_walks_for_new_ones() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let look = |paths: &[&Path]| Scan::Look(paths.iter().map(|p| p.to_path_buf()).collect());
 
     // A file without tags gains one in place: a look misses it, unless named.
@@ -1833,7 +1833,7 @@ async fn the_walk_comes_as_often_as_set() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let hour = Duration::from_secs(3600);
     watch::start_polling_every(hub.clone(), hour, Duration::from_millis(300), false);
     let id = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a04";
@@ -1895,7 +1895,7 @@ async fn a_rescan_reads_only_changed_files() {
     let text = std::fs::read_to_string(&f).unwrap();
     std::fs::write(&f, text.replacen("### ", "### Then ", 1)).unwrap();
     past(&f, 30);
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     hub.rescan_by(Source::Disk, "", Scan::Look(Default::default()))
         .await;
     assert!(matches!(rx.try_recv(), Ok(Event::Changed { .. })));
@@ -1944,7 +1944,7 @@ async fn a_write_waiting_for_the_lock_says_so() {
     let (_d, root) = example();
     let (_, _, _, hub) = serve(&root).await;
     let home = hub.home();
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let held = tyr_core::lock::WriteLock::acquire(&root).unwrap();
     let release = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -2079,7 +2079,7 @@ async fn pins_become_events() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    let mut rx = hub.events.subscribe();
+    let mut rx = hub.subscribe(&Principal::local());
     let home = hub.home().id.clone();
     let ext = "tyr/brake-customer-reqs";
     let look = || hub.rescan_by(Source::Disk, "", crate::hub::Scan::Look(Default::default()));

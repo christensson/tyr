@@ -211,8 +211,8 @@ async fn check_target(
 
 /// `POST /api/v1/point`: point the user at places (`tyr point`), or with `status` say what
 /// became of a request, or with `withdraw` take one back. The requests are the server's,
-/// shown to every window whoever asked: a filter by principal would go where windows
-/// get them, as [`Points::for_new_window`] (ADR 0020).
+/// shown to every window whoever asked: a filter by principal goes in [`Hub::subscribe`]
+/// and [`Points::for_new_window`] (ADR 0020).
 pub(crate) async fn point(
     State(app): State<App>,
     Extension(_who): Extension<Principal>,
@@ -259,7 +259,7 @@ pub(crate) async fn point(
         return match r {
             Some(r) => {
                 let answer = r.answer;
-                let _ = hub.events.send(Event::Point(r));
+                hub.emit(Event::Point(r));
                 axum::Json(json!({"request": id, "answer": answer})).into_response()
             }
             None => gone(id),
@@ -370,7 +370,7 @@ pub(crate) async fn point(
     };
     drop(list);
     let id = req.request.clone();
-    let _ = hub.events.send(Event::Point(req));
+    hub.emit(Event::Point(req));
     axum::Json(json!({"request": id, "windows": windows, "replaced": replaced})).into_response()
 }
 
@@ -505,7 +505,7 @@ pub fn answer_to(hub: &Hub, a: &Value) -> tyr_core::Result<()> {
                 }
                 relay(&out);
             }
-            let _ = hub.events.send(Event::Point(r));
+            hub.emit(Event::Point(r));
             Ok(())
         }
         None => Err(tyr_core::err!(
@@ -519,7 +519,8 @@ pub fn answer_to(hub: &Hub, a: &Value) -> tyr_core::Result<()> {
 /// since" for an item changed after the request, "already reviewed" or "no longer there"
 /// for a link; a request whose every place is settled goes stale.
 pub(crate) fn watch(hub: Arc<Hub>) {
-    let mut events = hub.events.subscribe();
+    // The server's own watch, for the requests of every window.
+    let mut events = hub.subscribe(&Principal::local());
     tokio::spawn(async move {
         loop {
             let project = match events.recv().await {
@@ -529,7 +530,7 @@ pub(crate) fn watch(hub: Arc<Hub>) {
                 Err(_) => return,
             };
             for r in remark(&hub, &project).await {
-                let _ = hub.events.send(Event::Point(r));
+                hub.emit(Event::Point(r));
             }
         }
     });

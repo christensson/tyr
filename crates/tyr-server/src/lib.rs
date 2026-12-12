@@ -545,7 +545,7 @@ async fn events(
 }
 
 async fn send_events(app: App, who: Principal, mut socket: WebSocket) {
-    let mut rx = app.hub.events.subscribe();
+    let mut rx = app.hub.subscribe(&who);
     // A window: requests reach it from now on, and those kept are shown in it.
     let _window = Window::open(&app.hub);
     let mut hello = hello_of(&app, &who);

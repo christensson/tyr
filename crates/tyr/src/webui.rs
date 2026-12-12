@@ -778,7 +778,8 @@ pub fn tui_server(
             };
             let _ = ready.send(Ok((about, registration)));
             // Changes and requests to point at places to the UI; its answers to the server.
-            let mut events = server.hub.events.subscribe();
+            // The terminal UI's link is the local user's.
+            let mut events = server.hub.subscribe(&tyr_server::Principal::local());
             let hub = server.hub.clone();
             tokio::spawn(async move {
                 loop {

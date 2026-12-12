@@ -181,7 +181,9 @@ fn unknown(named: &BTreeSet<PathBuf>, disk: &DiskState) -> bool {
 pub struct Hub {
     pub instance: String,
     pub projects: Vec<Arc<Project>>,
-    pub events: broadcast::Sender<Event>,
+    /// Sent to through [`Hub::emit`], received through [`Hub::subscribe`]: the one place
+    /// a filter by project or principal goes.
+    pub(crate) events: broadcast::Sender<Event>,
     locations: Locations,
     /// The requests from assistants to point the user at places (`tyr point`).
     pub points: crate::point::Points,
@@ -332,6 +334,18 @@ impl Hub {
         })
     }
 
+    /// Send an event to every window and link subscribed: every event goes through here.
+    pub fn emit(&self, ev: Event) {
+        let _ = self.events.send(ev);
+    }
+
+    /// The events from now on, for `who`. Every subscriber gets every event today (the
+    /// server has one user); a filter by project or principal goes here, and in what a new
+    /// window is shown ([`crate::point::Points::for_new_window`]).
+    pub fn subscribe(&self, _who: &crate::Principal) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
     /// How many windows a request reaches now.
     pub fn windows(&self) -> usize {
         self.windows.load(std::sync::atomic::Ordering::Relaxed)
@@ -477,7 +491,7 @@ impl Hub {
             };
             // A write still waiting for the lock says so to the windows.
             let waiting = |h: &tyr_core::lock::Holder| {
-                let _ = hub.events.send(Event::Waiting {
+                hub.emit(Event::Waiting {
                     project: p.id.clone(),
                     message: h.waiting(),
                 });
@@ -638,7 +652,7 @@ impl Hub {
         s.revision += 1;
         let revision = s.revision;
         drop(s);
-        let _ = self.events.send(Event::Changed {
+        self.emit(Event::Changed {
             project: p.id.clone(),
             revision,
             source,
@@ -715,7 +729,7 @@ impl Hub {
             let Ok((ws, _)) = p.workspace() else { continue };
             let ws = self.seen_from_home(p, ws);
             if let Ok(list) = tyr_core::api::pins::pins(&ws, &args) {
-                let _ = self.events.send(Event::Pins {
+                self.emit(Event::Pins {
                     project: p.id.clone(),
                     list,
                 });
@@ -781,7 +795,7 @@ impl Hub {
                 self.relist();
             }
             if !vcs_disk.is_empty() {
-                let _ = self.events.send(Event::Vcs {
+                self.emit(Event::Vcs {
                     project: p.id.clone(),
                 });
             }
