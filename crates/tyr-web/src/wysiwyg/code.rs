@@ -167,7 +167,20 @@ pub(super) fn code_block_at(root: &Element) -> bool {
     if !root.contains(Some(&sc)) || !root.contains(Some(&ec)) {
         return false;
     }
-    // The caret in the editor itself (an empty editor): the child at its offset.
+    // A caret in the editor itself (an empty editor, beside a block's source): an empty
+    // code block there.
+    if range.collapsed() && sc.is_same_node(Some(root)) {
+        let (src, at) = code_block("", &[], false);
+        let Some(a) = atom(&src) else { return false };
+        let _ = root.insert_before(
+            &a,
+            root.child_nodes()
+                .get(range.start_offset().unwrap_or(0))
+                .as_ref(),
+        );
+        focus_source(&a, at);
+        return true;
+    }
     let top = |c: &Node, o: u32| {
         if c.is_same_node(Some(root)) {
             let kids = root.child_nodes();
@@ -176,7 +189,7 @@ pub(super) fn code_block_at(root: &Element) -> bool {
             top_of(root, c)
         }
     };
-    let (Some(first), Some(mut last)) = (
+    let (Some(mut first), Some(mut last)) = (
         top(&sc, range.start_offset().unwrap_or(0)),
         top(&ec, range.end_offset().unwrap_or(0)),
     ) else {
@@ -187,7 +200,20 @@ pub(super) fn code_block_at(root: &Element) -> bool {
         }
         return false;
     };
-    // A selection ending at the start of the next block (a triple click) leaves it out.
+    // A selection starting at the end of a block leaves that block out; one ending at
+    // the start of the next block (a triple click) leaves that one out.
+    if !range.collapsed()
+        && !first.is_same_node(Some(&last))
+        && let Ok(r) = d.create_range()
+        && range
+            .start_offset()
+            .is_ok_and(|o| r.set_start(&sc, o).is_ok())
+        && r.set_end(&first, first.child_nodes().length()).is_ok()
+        && String::from(r.to_string()).trim().is_empty()
+        && let Some(x) = first.next_sibling()
+    {
+        first = x;
+    }
     if !range.collapsed()
         && !first.is_same_node(Some(&last))
         && let Ok(r) = d.create_range()
@@ -227,12 +253,24 @@ pub(super) fn code_block_at(root: &Element) -> bool {
     if convert {
         place(root, &a, &nodes, None, at);
     } else {
+        // An empty list item at the caret (`/` on it) goes: the block takes its place.
+        let li = range.collapsed().then(|| super::caret_li(root)).flatten();
         place(root, &a, &[], nodes.last(), at);
+        if let Some(li) = li
+            && super::li_text(&li).trim().is_empty()
+            && li.query_selector("ul, ol").ok().flatten().is_none()
+        {
+            let list = li.parent_element();
+            li.remove();
+            if let Some(l) = list.filter(|l| l.children().length() == 0) {
+                l.remove();
+            }
+        }
     }
     true
 }
 
-/// The typing rule: a paragraph holding only a fence (```` ``` ````, or with a language
+/// The typing rule: a top-level paragraph holding only a fence (```` ``` ````, or with a language
 /// on `enter`) becomes a code block. On a space typed after ```` ``` ```` the caret goes
 /// to the end of the fence, for a language; on Enter to the code. Whether it did.
 pub(super) fn fence_typed(root: &Element, enter: bool) -> bool {
@@ -245,7 +283,13 @@ pub(super) fn fence_typed(root: &Element, enter: bool) -> bool {
     let Some(top) = sel.anchor_node().and_then(|n| top_of(root, &n)) else {
         return false;
     };
-    if !plain(&top, false) {
+    // Plain text only: not a fence in inline code or bold, nor one line of several.
+    let kids = top.child_nodes();
+    let text_only = (0..kids.length()).filter_map(|i| kids.get(i)).all(|k| {
+        k.node_type() == Node::TEXT_NODE
+            || el(&k).is_some_and(|e| e.tag_name() == "BR" && k.next_sibling().is_none())
+    });
+    if !plain(&top, false) || !text_only {
         return false;
     }
     let text = top

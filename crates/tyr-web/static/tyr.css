@@ -934,7 +934,7 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 /* The rich editor */
 .seg.mode { margin: var(--s2) 0 6px; }
 .rich-wrap { position: relative; }
-.rich-tools { gap: 2px; row-gap: 2px; padding: 4px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; background: var(--panel-2); flex-wrap: wrap; }
+.rich-tools { gap: 2px; padding: 4px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; background: var(--panel-2); flex-wrap: wrap; }
 .rich-tools > * { flex: none; }
 .rich-tools .tool { height: var(--h-sm); min-width: var(--h-sm); padding: 0 6px; border-color: transparent; background: none; color: var(--muted); }
 .rich-tools .tool:hover { background: var(--hover); color: var(--text); }

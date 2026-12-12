@@ -482,8 +482,9 @@ the page loader).
   Browse (`Store::field_edit`, `edit::edits_in_place`); the rich editor then offers no references.
 - **The rich editor's toolbar** has three groups: inline marks (Bold, Italic, Inline code) |
   blocks (Paragraph, Heading, lists, Quote, Code block) | Reference, then the hint. Its
-  buttons never shrink: the toolbar wraps, and the hint gives way with an ellipsis. Code
-  block (`wysiwyg/code.rs`, also `/` and ```` ``` ```` then Enter or a space) makes an atom
+  buttons never shrink: the toolbar wraps, the hint moving to a row of its own (an ellipsis
+  only when that is too narrow). Code block (`wysiwyg/code.rs`, also `/`, and ```` ``` ````
+  alone in a top-level paragraph then Enter or a space) makes an atom
   with its source open, the caret at the end of the opening fence (after a typed language,
   on Enter, at the code).
 - **Derived values are marked, never edited.** A derived field (ADR 0026) carries Lucide

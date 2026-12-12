@@ -6,8 +6,9 @@
 //! Atoms (code, tables, tyr blocks…) are shown rendered and edited as source.
 //!
 //! Keys: Ctrl+K (or `@`) inserts a reference, `/` in an empty line opens the block menu,
-//! `# `, `- `, `1. `, `> ` start a heading, a list or a quote, ```` ``` ```` alone on a
-//! line then Enter or a space a code block, Ctrl+B and Ctrl+I mark text, Ctrl+Enter saves. A key of an item written as plain text is underlined (the
+//! `# `, `- `, `1. `, `> ` start a heading, a list or a quote, ```` ``` ```` alone in a
+//! paragraph then Enter or a space a code block, Ctrl+B and Ctrl+I mark text, Ctrl+Enter
+//! saves. A key of an item written as plain text is underlined (the
 //! check's `plain-key`), with "Make a reference".
 
 use leptos::prelude::*;
@@ -33,8 +34,8 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
     ("Ctrl+B, Ctrl+I", "in the editor: bold, italic"),
     (
         "# - 1. > ```",
-        "in the editor, at a line's start, then a space: heading, list, quote; ``` alone, \
-         then Enter or a space: code block",
+        "in the editor, at a line's start, then a space: heading, list, quote; ``` alone \
+         in a paragraph, then Enter or a space: code block",
     ),
     (
         "Tab, Shift+Tab",
@@ -1142,8 +1143,17 @@ pub fn rich_editor(
         }
     };
     // Input rules: `# `, `## `, `### `, `- `, `* `, `1. `, `> ` at the start of a line;
-    // ```` ``` ```` alone on a line, then a space (or Enter, in `on_key`): a code block.
+    // ```` ``` ```` alone in a paragraph, then a space (or Enter, in `on_key`): a code block.
     let on_input = move |ev: web_sys::Event| {
+        // Typed in a block's source: no rule.
+        if ev
+            .target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .is_some_and(|t| t.tag_name() == "TEXTAREA")
+        {
+            emit();
+            return;
+        }
         let typed_space = ev
             .dyn_ref::<web_sys::InputEvent>()
             .and_then(|e| e.data())
