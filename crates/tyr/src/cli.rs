@@ -630,6 +630,11 @@ pub struct CheckCli {
     /// into it were not checked.
     #[arg(long)]
     pub require_externals: bool,
+    /// Also search the files the scan skips (an extension no item type's file type reads;
+    /// not hidden or ignored paths, nor binary files) for <tyr-item, and report each as an
+    /// error (for CI).
+    #[arg(long)]
+    pub unscanned: bool,
     /// Count the problems per code instead of listing each, with the first three of each.
     #[arg(long)]
     pub summary: bool,
@@ -637,8 +642,8 @@ pub struct CheckCli {
     /// directory; globs allowed). The whole project is still read, so links resolve.
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
-    /// Open the terminal UI in its Check perspective, with the paths, --strict and
-    /// --require-externals given (not with --fix or --summary).
+    /// Open the terminal UI in its Check perspective, with the paths, --strict,
+    /// --require-externals and --unscanned given (not with --fix or --summary).
     #[arg(long, conflicts_with = "summary")]
     pub tui: bool,
     /// With --tui: browse without changing any file.

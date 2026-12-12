@@ -27,6 +27,9 @@ pub struct CheckArgs {
     /// Make an unavailable external project an error (for CI).
     #[serde(default)]
     pub require_externals: bool,
+    /// Also report item tags in files tyr does not read.
+    #[serde(default)]
+    pub unscanned: bool,
     /// Counts per code with three examples each, instead of the full list.
     #[serde(default)]
     pub summary: bool,
@@ -356,6 +359,18 @@ pub fn diagnostics(
         }
     }
     diagnostics
+}
+
+/// With `--unscanned`: `diagnostics` and an `unscanned-tag` error for each file in `scope`
+/// that the scan skips and that holds `<tyr-item`, read from disk on every call (not part
+/// of the snapshot's check, [`Checked`]).
+pub fn add_unscanned(ws: &Workspace, scope: &Scope, diagnostics: &mut Vec<Diagnostic>) {
+    let found = crate::scan::unscanned_tags(&ws.project().model);
+    if found.is_empty() {
+        return;
+    }
+    diagnostics.extend(found.into_iter().filter(|d| scope.contains(&d.file)));
+    crate::diagnostic::sort_diagnostics(diagnostics);
 }
 
 /// The reviewed links between items of this project that are current: (source id, index
@@ -753,7 +768,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             ws.refresh_written()?;
         }
     }
-    let diagnostics = diagnostics(ws, &scope, args.strict, args.require_externals);
+    let mut diagnostics = diagnostics(ws, &scope, args.strict, args.require_externals);
+    if args.unscanned {
+        add_unscanned(ws, &scope, &mut diagnostics);
+    }
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)

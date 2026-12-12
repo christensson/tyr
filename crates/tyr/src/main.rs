@@ -589,6 +589,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let options = crate::tui::check::Options {
                 strict: a.strict,
                 require_externals: a.require_externals,
+                unscanned: a.unscanned,
                 ..Default::default()
             };
             start_tui_in(
@@ -1458,6 +1459,7 @@ fn run_project(
             fix,
             strict,
             require_externals,
+            unscanned,
             summary,
             paths,
             ..
@@ -1470,6 +1472,7 @@ fn run_project(
                     strict,
                     paths,
                     require_externals,
+                    unscanned,
                     summary,
                 },
             )?;

@@ -106,11 +106,13 @@ impl Drop for Client {
 
 /// <tyr-item id="0c2845d9-ed1c-4be7-80db-55fe23c92bb2" type="integrationtest">
 /// The MCP server's tools match the CLI and report errors as tool errors with a kind;
-/// `tyr_link` takes `unreviewed`, which `tyr_unlink` does not.
+/// `tyr_link` takes `unreviewed`, which `tyr_unlink` does not; `tyr_check` takes
+/// `unscanned`.
 /// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"></tyr-link>
 /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
 /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
 /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>
+/// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
 /// </tyr-item>
 #[test]
 fn read_write_server() {
@@ -226,6 +228,19 @@ fn read_write_server() {
     );
     let r = c.call("tyr_check", json!({}));
     assert!(r.to_string().contains("unreviewed-link"), "{r}");
+    std::fs::write(
+        d.path().join("tests/extra.inc"),
+        "// <tyr-item type=\"test\">\n",
+    )
+    .unwrap();
+    let r = c.call("tyr_check", json!({"unscanned": true}));
+    let diags = r["structuredContent"]["diagnostics"].as_array().unwrap();
+    assert!(
+        diags
+            .iter()
+            .any(|d| d["code"] == "unscanned-tag" && d["file"] == "tests/extra.inc"),
+        "{r}"
+    );
     // Only link takes it: unlink's arguments are the link's ends and type.
     let ops = &schema["operations"];
     let args = |name: &str| {

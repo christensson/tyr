@@ -8,6 +8,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 |---|---|
 | `not-utf8` | The file is not valid UTF-8 and was skipped. |
 | `unreadable` | The file could not be read. |
+| `unscanned-tag` | A file the scan does not read, since no item type's file type has its extension, holds `&lt;tyr-item`: the item in it is not read. Reported only by `tyr check --unscanned`, which leaves out hidden and ignored paths, binary files and all after a file's first MiB. Add the extension to a file type, list the file type in an item type's `files`, or add the file to `.tyrignore`. |
 | `malformed-tag` | A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute. |
 | `nested-item` | An item starts inside another item, usually because the earlier one lacks its closing tag. |
 | `stray-close` | A closing tag has no matching opening tag. |

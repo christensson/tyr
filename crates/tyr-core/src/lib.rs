@@ -240,6 +240,11 @@ mod tests {
     /// an entry no line matches any more fails, so that the list stays current.
     const NOT_PATHS: &[(&str, &str, &str)] = &[
         (
+            "scan/unscanned.rs",
+            "if entry.file_type().is_some_and(|t| t.is_file())",
+            "a walk entry's file type",
+        ),
+        (
             "api/mod.rs",
             "for e in now.entries().iter().filter(|e| e.is_file()) {",
             "a disk::Entry's kind",

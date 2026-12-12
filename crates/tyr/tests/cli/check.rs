@@ -1112,3 +1112,65 @@ fn strict_fails_on_warnings() {
     let j = tyr(p, &["check", "--format", "json"]).json();
     assert_eq!(j["ok"], true, "{j}");
 }
+
+/// <tyr-item id="016a13d2-6c0a-4c84-8423-eab426486605" type="integrationtest">
+/// `tyr check --unscanned` reports a tag in a file the scan skips as an `unscanned-tag`
+/// error, in text, JSON and the summary, and only within the paths given; without the flag
+/// the check is as before.
+/// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_unscanned_files() {
+    let d = example();
+    let p = d.path();
+    std::fs::write(
+        path(p, "tests/extra.inc"),
+        "// helpers\n// <tyr-item type=\"test\">\n// </tyr-item>\n",
+    )
+    .unwrap();
+    std::fs::write(path(p, "tests/extra.c"), "/* <tyr-item type=\"test\"> */\n").unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(!r.stdout.contains("unscanned"), "{}", r.stdout);
+
+    let r = tyr(p, &["check", "--unscanned"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(
+        r.stdout.contains(concat!(
+            "tests/extra.inc:2:4: error[unscanned-tag]: holds `<tyr-item` but no file type ",
+            "reads .inc files: add .inc to a file type's extensions in the model, or the file ",
+            "to .tyrignore"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains(concat!(
+            "tests/extra.c:1:4: error[unscanned-tag]: holds `<tyr-item` but no item type ",
+            "lists file type 'c' in its files"
+        )),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(p, &["check", "--unscanned", "--format", "json"]);
+    let codes: Vec<&str> = (r.json()["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["code"] == "unscanned-tag")
+        .map(|d| d["file"].as_str().unwrap())
+        .map(|f| if f.ends_with(".c") { "c" } else { "inc" })
+        .collect();
+    assert_eq!(codes, ["c", "inc"], "{}", r.stdout);
+
+    let r = tyr(
+        p,
+        &["check", "--unscanned", "--summary", "--format", "json"],
+    );
+    assert!(r.stdout.contains("unscanned-tag"), "{}", r.stdout);
+    assert_eq!(r.json()["errors"], 2, "{}", r.stdout);
+
+    let r = tyr(p, &["check", "--unscanned", "requirements"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let r = tyr(p, &["check", "--unscanned", "tests/extra.c"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(!r.stdout.contains("extra.inc"), "{}", r.stdout);
+}

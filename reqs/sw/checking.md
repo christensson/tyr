@@ -342,3 +342,17 @@ The check of one state of the project's files shall be computed once and shared 
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="e378f115-c475-48ea-b222-bc802a148028" type="sw-req" status="implemented">
+```
+
+### Tags in files not read
+
+`tyr check --unscanned` shall search the files below the root that the scan walks but does not read (an extension no scanned file type has), leaving out binary files (a NUL byte in the first 8 KiB) and reading at most 1 MiB of each, and report an error (`unscanned-tag`) at the first `<tyr-item` in each, naming the extension or file type and how to have it read or left out. Hidden and ignored paths shall not be searched, and without the flag nothing more shall be read.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-25</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

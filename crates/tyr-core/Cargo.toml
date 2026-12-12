@@ -13,6 +13,7 @@ repository.workspace = true
 cel.workspace = true
 globset.workspace = true
 ignore.workspace = true
+memchr.workspace = true
 minijinja.workspace = true
 regex.workspace = true
 schemars.workspace = true

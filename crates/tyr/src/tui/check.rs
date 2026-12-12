@@ -58,6 +58,8 @@ pub struct Options {
     pub strict: bool,
     /// `tyr check --require-externals`.
     pub require_externals: bool,
+    /// `tyr check --unscanned`.
+    pub unscanned: bool,
     /// `tyr coverage --rule`.
     pub rules: Vec<String>,
     /// `tyr coverage --type`.
@@ -96,8 +98,11 @@ impl Check {
     /// items in it is computed as `tyr coverage PATH…` does.
     pub fn compute(ws: &Workspace, scope: &Scope, paths: &[String], options: &Options) -> Check {
         let snap = ws.snapshot();
-        let diags =
+        let mut diags =
             tyr_core::api::check::diagnostics(ws, scope, options.strict, options.require_externals);
+        if options.unscanned {
+            tyr_core::api::check::add_unscanned(ws, scope, &mut diags);
+        }
         let items = &ws.project().items;
         // Items by file, to find the one a diagnostic's line is in.
         let mut by_file: HashMap<&str, Vec<usize>> = HashMap::new();

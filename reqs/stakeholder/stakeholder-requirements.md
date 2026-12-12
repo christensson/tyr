@@ -48,7 +48,7 @@ As a developer, I need to write items in Markdown documents and in source-code c
 
 ### Consistency and coverage checks
 
-As a quality engineer, I need the tool to check every item against the model and report missing traces, counting a trace that any of several link types gives when the model says so, so that gaps are found before a release and can be gated in CI, warnings too when I ask for it; to be told of mistakes in hand-written tags, such as a misspelt attribute, of template text left in an item, with the likely correction, and of links that go round in a cycle; and to see at a glance what a project holds, how far each trace reaches and which items lack one.
+As a quality engineer, I need the tool to check every item against the model and report missing traces, counting a trace that any of several link types gives when the model says so, so that gaps are found before a release and can be gated in CI, warnings too when I ask for it; to be told of mistakes in hand-written tags, such as a misspelt attribute, of template text left in an item, with the likely correction, and of links that go round in a cycle; and to see at a glance what a project holds, how far each trace reaches and which items lack one. When I ask, I need to be told of item tags in files the tool does not read.
 
 ```xml tyr
 <tyr-field name="key">STK-4</tyr-field>

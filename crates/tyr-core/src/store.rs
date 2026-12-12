@@ -47,6 +47,24 @@ pub(crate) fn read_stamped(path: &Path) -> io::Result<(Option<String>, Stamp)> {
     Ok((String::from_utf8(bytes).ok(), stamp))
 }
 
+/// The first `max` bytes of `path` into `buf` (cleared first), for a search of a file the
+/// scan does not read; `Ok(false)` when the file looks binary, a NUL byte in its first
+/// 8 KiB, after reading only those.
+pub(crate) fn read_head(path: &Path, max: usize, buf: &mut Vec<u8>) -> io::Result<bool> {
+    use std::io::Read;
+    let sniff = max.min(8 << 10);
+    buf.clear();
+    let mut f = std::fs::File::open(path)?;
+    (&mut f).take(sniff as u64).read_to_end(buf)?;
+    if memchr::memchr(0, buf).is_some() {
+        return Ok(false);
+    }
+    if buf.len() == sniff {
+        f.take((max - sniff) as u64).read_to_end(buf)?;
+    }
+    Ok(true)
+}
+
 /// The text of `path`, `Ok(None)` when there is no such file; fails with `InvalidData`
 /// when it is not UTF-8.
 pub fn read_if_present(path: &Path) -> io::Result<Option<String>> {

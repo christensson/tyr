@@ -2330,6 +2330,7 @@ dependencies = [
  "cel",
  "globset",
  "ignore",
+ "memchr",
  "minijinja",
  "regex",
  "schemars",

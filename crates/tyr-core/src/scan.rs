@@ -13,6 +13,9 @@ pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
+mod unscanned;
+pub(crate) use unscanned::unscanned_tags;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Link {
     #[serde(rename = "type")]
