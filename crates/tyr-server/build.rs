@@ -1,6 +1,7 @@
 //! Embeds the browser app from `assets/` (written by `cargo xtask web`) as a table of
 //! files, with a build id. Without the assets a placeholder page says how to build them;
-//! with `TYR_REQUIRE_WEB=1` (release builds) their absence fails the build instead.
+//! with `TYR_REQUIRE_WEB=1` (release builds) their absence fails the build instead
+//! (watched only while the placeholder is built).
 //! `TYR_NO_WEB=1` builds the placeholder even when the assets exist, as CI builds it (no
 //! app; `cargo xtask verify --full` lints that build); asking for both is refused.
 //! tyr's icon is embedded either way. Text and wasm are embedded gzipped only
@@ -16,25 +17,31 @@ mod gz;
 
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    // Watch assets/ when it exists, else the crate's directory, whose time changes when
-    // `cargo xtask web` creates assets/: a path that does not exist would rerun this
-    // script, and rebuild tyr-server and tyr, on every build.
-    if dir.is_dir() {
-        println!("cargo:rerun-if-changed=assets");
-    } else {
-        println!("cargo:rerun-if-changed=.");
-    }
-    println!("cargo:rerun-if-env-changed=TYR_REQUIRE_WEB");
     println!("cargo:rerun-if-env-changed=TYR_NO_WEB");
     println!("cargo:rerun-if-changed=src/gz.rs");
     let set = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
     let (require, without) = (set("TYR_REQUIRE_WEB"), set("TYR_NO_WEB"));
+    // With `TYR_NO_WEB`, the placeholder, as built without the assets, which are not
+    // watched then.
+    let app = !without && dir.join("index.html").is_file();
+    // Watch assets/ when it exists, else the crate's directory, whose time changes when
+    // `cargo xtask web` creates assets/: a path that does not exist would rerun this
+    // script, and rebuild tyr-server and tyr, on every build.
+    if !without {
+        let watched = if dir.is_dir() { "assets" } else { "." };
+        println!("cargo:rerun-if-changed={watched}");
+    }
+    // `TYR_REQUIRE_WEB` changes nothing when the app is embedded: watched only when it is
+    // not, else each switch (verify builds tyr with it, tests without) reruns this script
+    // and rebuilds tyr-server and tyr.
+    if !app {
+        println!("cargo:rerun-if-env-changed=TYR_REQUIRE_WEB");
+    }
     if require && without {
         panic!("TYR_REQUIRE_WEB=1 and TYR_NO_WEB=1 contradict each other: unset one");
     }
     let mut files = Vec::new();
-    // With `TYR_NO_WEB`, the placeholder, as built without the assets.
-    if !without && dir.join("index.html").is_file() {
+    if app {
         collect(&dir, &dir, &mut files);
     } else if require {
         panic!("crates/tyr-server/assets has no web UI: run `cargo xtask web` first");

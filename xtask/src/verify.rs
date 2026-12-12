@@ -596,16 +596,12 @@ impl Env {
         ]
     }
 
-    /// `tyr check --strict` and `tyr coverage` on the repository itself. With `web`, tyr
-    /// is the one just built with the app (`TYR_REQUIRE_WEB` set as for that build:
-    /// tyr-server's build script reruns when it changes).
-    fn repo_steps(&self, web: bool) -> Vec<Step> {
+    /// `tyr check --strict` and `tyr coverage` on the repository itself. With `--web`,
+    /// tyr is the one just built with the app.
+    fn repo_steps(&self) -> Vec<Step> {
         let tyr = |args: &[&str]| {
             let mut c = self.cargo(&self.root, &["run", "-q", "--locked", "--bin", "tyr", "--"]);
             c.args(args);
-            if web {
-                c.env("TYR_REQUIRE_WEB", "1");
-            }
             c
         };
         let coverage = tyr(&["coverage", "--summary", "--format", "json"]);
@@ -988,7 +984,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         .unwrap()
         .iter()
         .any(|d| d.name == "clippy" && !d.ok);
-    for step in env.repo_steps(opts.web) {
+    for step in env.repo_steps() {
         if compiles {
             report.record(run_step(step));
         } else {
