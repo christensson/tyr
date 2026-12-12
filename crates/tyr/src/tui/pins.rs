@@ -303,8 +303,11 @@ impl App {
             Some(r) => self.set_focus_ref(r, true),
             None => return Action::None,
         }
-        // The Log and the Review show no item of their own: as `/` does.
-        if matches!(self.perspective, Perspective::Log | Perspective::Review) {
+        // The Log, the Review and the Model show no item of their own: as `/` does.
+        if matches!(
+            self.perspective,
+            Perspective::Log | Perspective::Review | Perspective::Model
+        ) {
             return self.set_perspective(Perspective::Browse);
         }
         Action::None

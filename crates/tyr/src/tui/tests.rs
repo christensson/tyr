@@ -155,7 +155,7 @@ fn request_ages_in_activity_words() {
 /// places, enter goes to a place (item, file, perspective) and marks it seen, `!` comes
 /// back to it, `d` answers done, delete dismissed; a request answered elsewhere leaves
 /// the count, one pointed at again is said again, Ctrl+D pages instead of answering,
-/// a perspective the terminal UI lacks and a file of another project are
+/// the model perspective opens the Model, a file of another project is
 /// named, `P` shows the MCP address and `!` without requests the address but not the
 /// token. A change the server reports while a dialog is open is read once the dialog
 /// closes.
@@ -259,7 +259,7 @@ fn agents_requests_are_answered() {
             serde_json::json!({"request": "r1", "answer": "dismissed"}),
         ]
     );
-    // A perspective the terminal UI does not have is named.
+    // The model perspective opens the Model.
     app.incoming(Incoming::Point(request(
         "r4",
         400,
@@ -269,8 +269,9 @@ fn agents_requests_are_answered() {
     )));
     app.open_request("r4");
     app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.perspective, app::Perspective::Model);
     assert!(
-        app.status.contains("no model perspective"),
+        !app.status.contains("no model perspective"),
         "{}",
         app.status
     );
@@ -5378,7 +5379,8 @@ fn wrapped_lines_keep_their_indent() {
     // Every row of the wrapped line starts where its first row does: under the indent.
     let column = |row: &str, w: &str| row.find(w).map(|b| row[..b].chars().count());
     let first = s.lines().find_map(|r| column(r, "w01")).expect(&s);
-    let rows: Vec<&str> = s.lines().filter(|r| r.contains(" w")).collect();
+    // Not the header (its "1 warning").
+    let rows: Vec<&str> = s.lines().skip(1).filter(|r| r.contains(" w")).collect();
     assert!(rows.len() > 1, "{s}");
     for row in rows {
         let at = row.find(" w").unwrap() + 1;
@@ -7401,12 +7403,12 @@ fn search_perspective() {
     assert_eq!(focused_key(&app), "SYS-BRK-2");
     press(&mut app, KeyCode::Char('1'));
     assert!(app.tree.visible);
-    // The keys are named in the footer, whole at 70 columns, and the tabs too.
+    // The keys are named in the footer, whole at 70 columns, and the tabs' numbers too.
     press(&mut app, KeyCode::Char('3'));
     let s = screen(&app, 70, 24);
     let head = s.lines().next().unwrap();
     assert!(
-        head.contains("3 Search") && head.contains("5 Review"),
+        head.contains("3 Search") && head.contains(" 5 ") && head.contains(" 8 "),
         "{head}"
     );
     assert!(s.lines().last().unwrap().ends_with("? help"), "{s}");
@@ -8254,4 +8256,138 @@ fn activity_lists_the_changes_under_a() {
     assert!(screen(&app, 160, 40).contains("New changes show here."));
     app.handle_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Browse));
+}
+
+/// <tyr-item id="1c9d2881-4cbc-4f29-9a89-e721f9718aa8" type="unittest">
+/// `8` opens the Model: the trace of the types upstream first with the links into each,
+/// the coverage rules as `tyr coverage`'s sentences with their counts, each type with
+/// its items, links and fields in columns, then the link types; the outline lists the
+/// sections and Enter there shows one; `v` shows tyr-model.yaml as written and back.
+/// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_perspective_lists_trace_rules_and_types() {
+    let (_d, mut app) = example();
+    app.handle_key(key(KeyCode::Char('8')));
+    assert_eq!(app.perspective, app::Perspective::Model);
+    let s = screen(&app, 160, 60);
+    assert!(s.contains(" 8 Model "), "{s}");
+    for want in [
+        "Trace (upstream first)",
+        "│   tyr/brake-customer-reqs:customer_req ",
+        "└ satisfies ← sys_req   required · reviewed",
+        "└ verifies ← test   required · reviewed",
+        "note   not traced",
+        "Every sw_req needs a refines link to sys_req",
+        "required  2/2 ██████████",
+        "sw_req  2 items  markdown · under requirements/software/**",
+        "links refines → sys_req (required, reviewed) · verifies ← test (required, reviewed)",
+        "status      draft · review · approved   not in review fingerprints",
+        "Link types",
+        "relates    any → any",
+        "Reviewed: satisfies, refines, verifies.",
+    ] {
+        assert!(s.contains(want), "{want}\n{s}");
+    }
+    // The same sentences and counts as `tyr coverage`.
+    let cli = tyr_core::api::coverage::run(&app.ws, &Default::default()).unwrap();
+    for r in &cli.rules {
+        assert!(s.contains(&r.sentence), "{}\n{s}", r.sentence);
+    }
+    // The outline: its sections; Enter on one shows it, the keys back on the text.
+    assert!(s.contains("│ Coverage rules"), "{s}");
+    app.handle_key(key(KeyCode::Tab));
+    assert!(app.model.in_outline);
+    for _ in 0..7 {
+        app.handle_key(key(KeyCode::Char('j')));
+    }
+    app.handle_key(key(KeyCode::Enter));
+    assert!(!app.model.in_outline);
+    let s = screen(&app, 160, 20);
+    assert!(s.lines().nth(2).unwrap().contains("Link types"), "{s}");
+    // The file as written, and back.
+    app.handle_key(key(KeyCode::Char('v')));
+    let s = screen(&app, 160, 30);
+    assert!(s.contains("tyr-model.yaml as written · read-only"), "{s}");
+    assert!(s.contains("   1 # Example tyr model"), "{s}");
+    app.handle_key(key(KeyCode::Char('v')));
+    assert!(screen(&app, 160, 30).contains("Model · tyr-model.yaml"));
+    // Help names the Model first.
+    app.handle_key(key(KeyCode::Char('?')));
+    assert!(screen(&app, 160, 60).contains("Model (8)"));
+}
+
+/// <tyr-item id="b4ee884e-b41b-4c79-ae3a-1575e1780868" type="unittest">
+/// In the Model, ↑ ↓ move from rule to type; Enter on a rule with items not covered opens
+/// Search with the query for them, and Esc comes back; on a rule every item meets, it
+/// says so; on a type it opens Search with the type's items.
+/// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_rule_opens_search_with_uncovered() {
+    let (_d, mut app) = broken();
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("3/4 ███████░░░ 1 not covered"), "{s}");
+    // The first rule: every item has its link.
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.perspective, app::Perspective::Model);
+    assert!(
+        app.status.contains("every item has its link"),
+        "{}",
+        app.status
+    );
+    app.handle_key(key(KeyCode::Char('j')));
+    app.handle_key(key(KeyCode::Char('j')));
+    let s = screen(&app, 160, 40);
+    assert!(
+        s.lines()
+            .any(|l| l.contains("›  Every sw_req and every sys_req needs a verifies link")),
+        "{s}"
+    );
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.perspective, app::Perspective::Search);
+    assert_eq!(
+        app.search.text,
+        "(type == \"sw_req\" || type == \"sys_req\") && !linked_from(\"verifies\")"
+    );
+    assert_eq!(focused_key(&app), "SW-BRK-2");
+    assert!(
+        app.status.starts_with("1 item without the link"),
+        "{}",
+        app.status
+    );
+    app.handle_key(key(KeyCode::Esc));
+    assert_eq!(app.perspective, app::Perspective::Model);
+    // A type: its items.
+    app.handle_key(key(KeyCode::Char('j')));
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.perspective, app::Perspective::Search);
+    assert_eq!(app.search.text, "type == \"sys_req\"");
+    assert_eq!(app.search.matches.len(), 2);
+}
+
+/// <tyr-item id="cafc04d9-8fe5-4325-be23-a987823c0252" type="unittest">
+/// At 70 columns the Model hides its outline, keeps every tab's number, wraps a sentence
+/// with its count under it and a field's marks under its value, and its footer ends in
+/// `? help`; `t` shows the outline.
+/// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_at_70_columns() {
+    let (_d, mut app) = example();
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 70, 50);
+    let head = s.lines().next().unwrap();
+    assert!(head.contains(" 8 Model "), "{s}");
+    assert!(!s.contains("Outline"), "{s}");
+    assert!(s.lines().last().unwrap().ends_with("? help"), "{s}");
+    assert!(s.contains("      required  3/3 █████ "), "{s}");
+    assert!(
+        s.contains("    standard  url (title <https://…>, [title](https://…) or"),
+        "{s}"
+    );
+    assert!(s.lines().all(|l| l.chars().count() <= 70), "{s}");
+    app.handle_key(key(KeyCode::Char('t')));
+    assert!(screen(&app, 70, 50).contains("Outline"));
 }

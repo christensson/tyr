@@ -21,6 +21,9 @@ impl App {
         if self.perspective == Perspective::Search && self.search_mouse(ev) {
             return Action::None;
         }
+        if self.perspective == Perspective::Model && self.model_mouse(ev) {
+            return Action::None;
+        }
         let at = Position::new(ev.column, ev.row);
         let hits = self.hits.borrow().clone();
         let row_in = |r: Option<(Rect, usize)>| {
@@ -209,6 +212,7 @@ impl App {
                     h.follow();
                 }
             }
+            Perspective::Model => self.model_outline(row),
             Perspective::Review => {
                 if let Some(r) = &mut self.rev {
                     r.pane = super::review::Pane::List;

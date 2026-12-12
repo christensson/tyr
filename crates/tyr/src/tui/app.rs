@@ -50,6 +50,8 @@ mod app_find;
 mod app_impact;
 #[path = "app/log.rs"]
 mod app_log;
+#[path = "app/model.rs"]
+mod app_model;
 #[path = "app/review.rs"]
 mod app_review;
 #[path = "app/tree.rs"]
@@ -121,6 +123,8 @@ pub enum Perspective {
     Impact,
     /// The commits, the one selected and what changed (with version control).
     Log,
+    /// The model: the trace of the types, the coverage rules, the types with their fields.
+    Model,
 }
 
 /// A filter of the tree that a query cannot express.
@@ -575,6 +579,8 @@ pub struct App {
     pub hist: Option<History>,
     /// The links of the Review perspective; kept when another perspective is shown.
     pub rev: Option<ReviewView>,
+    /// The Model perspective's state.
+    pub model: super::model::ModelView,
     /// How many links need review (suspect or unreviewed), counted at every scan.
     pub to_review: usize,
     /// The perspectives left, newest last, for Esc to go back to.
@@ -786,6 +792,7 @@ impl App {
             perspective: Perspective::Browse,
             check: Check::default(),
             check_sel: 0,
+            model: Default::default(),
             impact: None,
             quick: None,
             disk: DiskState::default(),
@@ -1022,7 +1029,10 @@ impl App {
                 Perspective::Review => self.rev.is_none(),
                 Perspective::Impact => self.impact.as_ref().is_none_or(|r| r.error.is_some()),
                 Perspective::Check => self.check.coverage_error.is_some(),
-                Perspective::Browse | Perspective::Document | Perspective::Search => false,
+                Perspective::Browse
+                | Perspective::Document
+                | Perspective::Search
+                | Perspective::Model => false,
             };
         if !failed {
             return None;
@@ -1334,9 +1344,12 @@ impl App {
                             }
                             let id = o.value.clone();
                             self.focus_id(&id, true);
-                            // The Log and the Review show no item of their own: the item
+                            // The Log, the Review and the Model show no item of their own: the item
                             // found is shown in Browse, as Enter on a row there does.
-                            if matches!(self.perspective, Perspective::Log | Perspective::Review) {
+                            if matches!(
+                                self.perspective,
+                                Perspective::Log | Perspective::Review | Perspective::Model
+                            ) {
                                 return self.set_perspective(Perspective::Browse);
                             }
                         }
@@ -1458,6 +1471,11 @@ impl App {
         {
             return action;
         }
+        if self.perspective == Perspective::Model
+            && let Some(action) = self.model_key(key)
+        {
+            return action;
+        }
         if self.pane == Pane::Tree && self.tree.visible {
             let used = match self.perspective {
                 Perspective::Browse => self.tree_key(key),
@@ -1468,7 +1486,7 @@ impl App {
                 },
                 Perspective::Document => self.outline_key(key),
                 Perspective::Search => self.tree_key(key),
-                Perspective::Log | Perspective::Review => false,
+                Perspective::Log | Perspective::Review | Perspective::Model => false,
             };
             if used {
                 return Action::None;
@@ -1602,6 +1620,11 @@ impl App {
                     return self.set_perspective(Perspective::Log);
                 }
             }
+            KeyCode::Char('8') => {
+                if self.perspective != Perspective::Model {
+                    return self.set_perspective(Perspective::Model);
+                }
+            }
             KeyCode::Char(' ') => self.open_actions(),
             KeyCode::Char('d') => return self.open_diff(),
             KeyCode::Char('f') => self.open_filters(),
@@ -1705,6 +1728,7 @@ impl App {
                     }
                 }
             }
+            Perspective::Model => self.scroll_model(by, page),
             Perspective::Browse | Perspective::Check | Perspective::Impact => {
                 let n = if page { by * 10 } else { by };
                 let max = self.text_max.get();
@@ -2015,6 +2039,7 @@ impl App {
                 self.check_sel = Self::problem_row(&rows, self.check_sel, true).unwrap_or(0);
                 self.follow_check();
             }
+            Perspective::Model => self.enter_model(),
             Perspective::Log | Perspective::Review => {}
         }
         Action::None
@@ -2781,7 +2806,7 @@ pub(super) fn input_key(value: &mut String, key: KeyEvent) {
     }
 }
 
-/// A perspective by the name `tyr point` gives it; Model is not in the terminal UI.
+/// A perspective by the name `tyr point` gives it.
 fn perspective_of(name: &str) -> Option<Perspective> {
     match name {
         "browse" => Some(Perspective::Browse),
@@ -2791,6 +2816,7 @@ fn perspective_of(name: &str) -> Option<Perspective> {
         "review" => Some(Perspective::Review),
         "impact" => Some(Perspective::Impact),
         "log" => Some(Perspective::Log),
+        "model" => Some(Perspective::Model),
         _ => None,
     }
 }

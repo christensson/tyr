@@ -654,6 +654,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             )
         }
         #[cfg(feature = "tui")]
+        Command::Model(a) if a.tui => {
+            tui_text_only(f)?;
+            let ws = open(access(a.readonly))?;
+            start_tui_in(ws, None, None, &[], crate::tui::Start::Model, a.no_mouse)
+        }
+        #[cfg(feature = "tui")]
         Command::Impact(a) if a.tui => {
             tui_text_only(f)?;
             let ws = open(access(a.readonly))?;
@@ -672,7 +678,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         | Command::Check(CheckCli { tui: true, .. })
         | Command::Coverage(cli::CoverageCli { tui: true, .. })
         | Command::Review(ReviewCli { tui: true, .. })
-        | Command::Impact(ImpactCli { tui: true, .. }) => {
+        | Command::Impact(ImpactCli { tui: true, .. })
+        | Command::Model(ModelCli { tui: true, .. }) => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
         #[cfg(not(feature = "tui"))]

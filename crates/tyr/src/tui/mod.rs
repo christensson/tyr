@@ -12,6 +12,7 @@ pub mod impact;
 pub mod log;
 pub mod markdown;
 pub mod mddiff;
+pub mod model;
 pub mod pins;
 pub mod review;
 pub mod search;
@@ -81,6 +82,8 @@ pub enum Start {
     /// The Impact perspective (`tyr impact --tui`), compared with `base` (default: the last
     /// commit).
     Impact { base: Option<String> },
+    /// The Model perspective (`tyr model --tui`).
+    Model,
 }
 
 /// Show the first view. Returns the perspective that reads what it shows before the first
@@ -138,6 +141,10 @@ fn begin(app: &mut App, view: Start) -> Option<app::Perspective> {
         Start::Impact { base } => {
             app.open_impact(base);
             Some(P::Impact)
+        }
+        Start::Model => {
+            app.set_perspective(P::Model);
+            None
         }
     }
 }

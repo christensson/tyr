@@ -195,7 +195,7 @@ fn tyr_within(
 
 /// <tyr-item id="d2481a7f-4ed5-487b-bc0c-ee56f98936da" type="integrationtest">
 /// Without a terminal (standard input empty, output captured, as an agent or a script
-/// runs it) `tyr tui`, `tyr tui --mcp` and `--tui` refuse at once with exit status 2,
+/// runs it) `tyr tui`, `tyr tui --mcp` and `--tui` (also `tyr model --tui`) refuse at once with exit status 2,
 /// saying standard input and output are not one and pointing to `tyr show ITEM` and
 /// `tyr point`; `--mcp` registers no UI. An argument's error still comes first, also
 /// with `--mcp`.
@@ -217,6 +217,7 @@ fn tui_needs_a_terminal() {
         &["tui", "SW-BRK-1"],
         &["show", "SW-BRK-1", "--tui"],
         &["check", "--tui"],
+        &["model", "--tui"],
     ];
     if mcp {
         runs.push(&["tui", "--mcp"]);

@@ -658,3 +658,17 @@ The Review perspective shall read its list without the reviewed versions, also a
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="94f43e06-09e3-4bf1-9748-c09884dd5e09" type="sw-req" status="implemented">
+```
+
+### The Model perspective
+
+The TUI shall show the model in a perspective of its own (Model, key `8`, also `tyr model --tui` and `tyr point` at the model perspective), read-only and in the words of `tyr model` and `tyr coverage`: the trace of the item types, the most upstream first, each with the links into it (one line per link name, with the types that write it, required or wanted, reviewed) and the types no rule traces; each coverage rule as its sentence (SW-CHECK-23), required or wanted, with how many of its items have the link out of how many and a gauge, `none written yet` when it has none, `not checked` when it cannot be checked, and how many are not covered; each item type with its number of items, where it is written, its links, template, title and wording rules, and its fields in aligned columns with their values and marks (`several` for `multiple`), the marks under the value where the row does not fit; then the link types, external projects, documents, layouts and autolinks. An outline at the left (hidden under 120 columns, `t`, Tab to it) shall go to a section with Enter. The cursor shall move from rule to type with ↑ ↓; Enter on a rule with items not covered shall open Search with the query for them, Enter on a type Search with its items, Esc coming back. `v` shall show tyr-model.yaml as written, read-only.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-46</tyr-field>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

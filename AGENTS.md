@@ -98,10 +98,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   drawing and help, `mod.rs` the loop, `tests.rs` most TUI tests, `builder.rs` (Search's
   query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`),
   `pins.rs` (`p` pin, `'` go to), one file per view: tree, document
-  (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff;
+  (`lay_one` draws an item, also for Search), search, check, review, impact, log, diff, model;
   `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal, `mddiff.rs`
   `worddiff.rs` the Log's diffs).
-  Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
+  Keys: 1–8 Browse, Document, Search, Check, Review, Impact, Log, Model in both UIs.
 - Tests: `#[cfg(test)]` at the end of each file (the server's are in
   `tyr-server/src/tests.rs`, most of the TUI's in `tui/tests.rs`);
   `crates/tyr/tests/cli/<topic>.rs` (one binary `cli`; a module per command or theme,

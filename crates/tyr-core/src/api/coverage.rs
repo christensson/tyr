@@ -61,6 +61,25 @@ impl RuleCoverage {
     pub fn not_checked(&self) -> bool {
         self.percent.is_none()
     }
+
+    /// The rule as an obligation: its sentence in pieces, its query for the items without
+    /// the link.
+    pub fn obligation(&self) -> crate::model::trace::Obligation {
+        crate::model::trace::Obligation {
+            subjects: if self.item_types == ["any"] {
+                Vec::new()
+            } else {
+                self.item_types.clone()
+            },
+            links: std::iter::once(&self.link)
+                .chain(&self.any_of)
+                .cloned()
+                .collect(),
+            others: self.other_types.clone(),
+            incoming: self.direction == "incoming",
+            severity: self.severity,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]

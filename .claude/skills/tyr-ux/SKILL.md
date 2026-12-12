@@ -110,8 +110,8 @@ all of them at once, and do not count it as done until each one has it.
 - **Opened from the CLI.** A command with a view takes `--tui` (`list`, `show`, `doc`,
   `trace`, `check`, `coverage`, `review`, `impact`, `log`, `diff`; `tyr tui ITEM`) with
   the same arguments and defaults.
-- **Keys stay put.** Perspective numbers are fixed (TUI 1–7: Browse, Document, Search,
-  Check, Review, Impact, Log); one the project cannot use leaves a gap. A key means the
+- **Keys stay put.** Perspective numbers are fixed (1–8 in both UIs: Browse, Document,
+  Search, Check, Review, Impact, Log, Model); one the project cannot use leaves a gap. A key means the
   same in every perspective (SW-TUI-33): space actions, `z` view menu (settings, with
   `[x]`), Esc back (menu, Log mark, then the perspective left last), q quit, `g` `G`
   first/last, Ctrl+D/U page the active pane, PgUp/PgDn scroll the reading pane from any
@@ -133,7 +133,7 @@ all of them at once, and do not count it as done until each one has it.
 `tyr webui` (`crates/tyr-web`, design rules in `crates/tyr-web/DESIGN.md`) shows what the
 TUI shows, with the same words, rows and keys where a browser allows:
 
-- **Same perspectives and keys.** 1–8 (the TUI's seven, then Model 8), `j` `k` / ↑ ↓
+- **Same perspectives and keys.** 1–8 (the TUI's), `j` `k` / ↑ ↓
   through the tree (in Search, Log, Impact and Review the list's rows), `f` filter, `y` `Y`, `e` edit, `R`
   mark reviewed, `r`, `A` activity (`a` too), `p` pin, `'` the pins, `s` a diff inline or
   side by side, `v` its text as rich text or Markdown (in Model: Summary or Source), `?`, Ctrl+K or `/` Go to (the

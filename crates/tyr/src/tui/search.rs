@@ -1064,6 +1064,23 @@ impl App {
         Action::None
     }
 
+    /// Search with query `cel`, run at once, as the builder applies one (the Model's rules
+    /// and types).
+    pub fn search_query(&mut self, cel: String) {
+        self.set_perspective(Perspective::Search);
+        let s = &mut self.search;
+        s.text = cel;
+        s.forced = Some(QueryMode::Cel);
+        s.run(&self.ws, true, true);
+        s.part = if s.matches.is_empty() {
+            Part::Input
+        } else {
+            Part::Grid
+        };
+        self.search_keep_focus();
+        self.search_follow();
+    }
+
     /// The mouse in Search: a row clicked (Ctrl adds or takes away, Shift a range), an
     /// item read clicked, the divider dragged, the wheel. Whether it was Search's.
     pub fn search_mouse(&mut self, ev: MouseEvent) -> bool {

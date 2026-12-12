@@ -36,6 +36,8 @@ pub fn draw(f: &mut Frame, app: &App) {
         draw_history(f, app, h, body);
     } else if let Some(r) = app.review() {
         draw_review(f, app, r, body);
+    } else if app.perspective == Perspective::Model {
+        super::model::draw(f, app, body);
     } else {
         draw_body(f, app, body);
     }
@@ -199,12 +201,16 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         ));
         tabs.push((Perspective::Log, "7 Log".to_string()));
     }
-    // Too narrow for every name: the other tabs keep their number (and count), so that
-    // no key is cut.
-    let wide: usize = 6 + tabs
-        .iter()
-        .map(|(_, l)| l.chars().count() + 2)
-        .sum::<usize>();
+    tabs.push((Perspective::Model, "8 Model".to_string()));
+    // Too narrow for every name and the project's: the other tabs keep their number (and
+    // count), so that no key is cut and the project stays named.
+    let wide: usize = 6
+        + tabs
+            .iter()
+            .map(|(_, l)| l.chars().count() + 2)
+            .sum::<usize>()
+        + 3
+        + name.chars().count();
     if wide > area.width as usize {
         for (p, label) in &mut tabs {
             if *p != app.perspective {
@@ -846,7 +852,11 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         Perspective::Document => return draw_outline(f, app, area),
         Perspective::Check => return draw_check(f, app, area),
         Perspective::Impact => return draw_impact(f, app, area),
-        Perspective::Browse | Perspective::Log | Perspective::Review | Perspective::Search => {}
+        Perspective::Browse
+        | Perspective::Log
+        | Perspective::Review
+        | Perspective::Search
+        | Perspective::Model => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let mut title = if app.tree.mode == super::tree::TreeMode::Current {
@@ -2514,6 +2524,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             keys.push(("v", if app.rendered { "plain" } else { "rendered" }));
         }
         key_hints(&keys, width)
+    } else if app.perspective == Perspective::Model {
+        model_keys(app, width)
     } else if app.perspective == Perspective::Search
         && !(app.pane == Pane::Tree && app.tree.visible)
     {
@@ -2678,6 +2690,50 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         with_targets(app, &keys, width)
     };
     f.render_widget(Paragraph::new(line), area);
+}
+
+/// The Model's keys: on the outline, the source or the summary.
+fn model_keys(app: &App, width: usize) -> Line<'static> {
+    let m = &app.model;
+    let esc = if app.back.is_empty() { "" } else { "back" };
+    let outline = if m.outline_shown() {
+        "hide outline"
+    } else {
+        "outline"
+    };
+    let keys: Vec<(&str, &str)> = if m.in_outline && m.outline_shown() {
+        vec![
+            ("↑↓", "move"),
+            ("enter", "show"),
+            ("tab", "text"),
+            ("t", outline),
+            ("esc", esc),
+            ("q", "quit"),
+        ]
+    } else if m.source {
+        vec![
+            ("↑↓", "scroll"),
+            ("v", "summary"),
+            ("t", outline),
+            ("/", "go to"),
+            ("esc", esc),
+            ("q", "quit"),
+        ]
+    } else {
+        vec![
+            ("↑↓", "rule, type"),
+            ("enter", "search its items"),
+            ("v", "source"),
+            ("t", outline),
+            ("/", "go to"),
+            ("z", "view"),
+            ("1", "browse"),
+            ("esc", esc),
+            ("q", "quit"),
+        ]
+    };
+    let keys: Vec<(&str, &str)> = keys.into_iter().filter(|(_, d)| !d.is_empty()).collect();
+    key_hints(&keys, width)
 }
 
 /// Key hints led by where ← and → go, when the line has room for it and some keys.
@@ -3047,8 +3103,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Everywhere",
         concat!(
-            "  1 … 7         perspective: Browse, Document, Search, Check, Review,\n",
-            "                Impact, Log\n",
+            "  1 … 8         perspective: Browse, Document, Search, Check, Review,\n",
+            "                Impact, Log, Model\n",
             "  space         actions for the focused item\n",
             "  z             view: what this perspective shows and how ([x]: on)\n",
             "  /             fuzzy search all items and documents, your pinned ones\n",
@@ -3151,6 +3207,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                what changed in the selected item, in the Log\n",
             "  7             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
+            "  8             Model: the model in the words of tyr model, read-only: the\n",
+            "                trace of the types, the coverage rules with their counts, the\n",
+            "                types with their fields\n",
             "\n",
             "  The focused item is the same in each perspective, and so are the keys;\n",
             "  the Review and the Log have panes of their own and a few keys more.\n",
@@ -3333,6 +3392,24 @@ pub(super) const HELP: &[(&str, &str)] = &[
         ),
     ),
     (
+        "Model (8)",
+        concat!(
+            "  8             the model, read-only (tyr model --tui): the trace of the\n",
+            "                types, upstream first, with the links into each; the coverage\n",
+            "                rules as tyr coverage says them, each with its count and a\n",
+            "                gauge; each item type with its items, links and fields; then\n",
+            "                the link types, external projects, documents and layouts\n",
+            "  ↑ ↓  k j      the cursor from rule to type (g G the first / last)\n",
+            "  enter         on a rule: Search with its items without the link; on a\n",
+            "                type: Search with its items\n",
+            "  v             tyr-model.yaml as written, or the summary\n",
+            "  t             show / hide the outline (hidden under 120 columns)\n",
+            "  tab           the outline or the text; enter in the outline shows a section\n",
+            "\n",
+            "  The model is changed with tyr model --replace or in the web UI.",
+        ),
+    ),
+    (
         "About the panes",
         concat!(
             "  Items of external projects are marked ↗ and [project id]. They can be walked\n",
@@ -3425,6 +3502,8 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         "Review"
     } else if app.perspective == Perspective::Document {
         "Document"
+    } else if app.perspective == Perspective::Model {
+        "Model"
     } else if app.pane == Pane::Tree && app.tree.visible {
         "Tree"
     } else {

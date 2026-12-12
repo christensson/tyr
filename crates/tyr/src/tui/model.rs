@@ -1,0 +1,1017 @@
+//! The Model perspective (8): the model as a reading view, in the words of `tyr model` and
+//! `tyr coverage` (ADR 0003). The trace of the item types, the most upstream first, each
+//! with the links into it; the coverage rules as sentences with their counts; each item
+//! type with its fields; then the link types, external projects, documents, layouts and
+//! autolinks. `v` shows tyr-model.yaml as written. Nothing is written here: the model is
+//! changed with `tyr model --replace` or in the web UI.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Margin, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+
+use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
+use tyr_core::api::{Snapshot, Workspace};
+use tyr_core::diagnostic::Severity;
+use tyr_core::model::describe::{FieldMark, field_marks, wording};
+use tyr_core::model::trace::Part;
+use tyr_core::model::{Direction, FieldDef, FieldKind, Model};
+
+use super::app::{App, Mode};
+use super::ui::{ACCENT, block};
+
+/// Under this width the outline is hidden, unless `t` shows it (as the tree elsewhere).
+pub const OUTLINE_MIN: u16 = 120;
+/// From this width a gauge has 10 cells, else 5.
+const WIDE_GAUGE: usize = 120;
+
+/// What Enter does on a line of the reading pane.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stop {
+    /// A coverage rule: Search with the query for its items without the link; `None` when
+    /// no query says it (its items are another project's).
+    Rule {
+        sentence: String,
+        query: Option<String>,
+        /// How many of its items lack the link.
+        missing: usize,
+    },
+    /// An item type's head, with how many items it has: Search with them.
+    Type(String, usize),
+}
+
+/// A section of the reading pane, as the outline lists it.
+#[derive(Debug, Clone)]
+pub struct Section {
+    pub label: String,
+    /// 0 for a section, 1 for an item type under "Item types".
+    pub depth: usize,
+}
+
+/// A line of the reading pane before it is wrapped to the width.
+enum Block {
+    Heading(String),
+    /// Text wrapped with its later lines indented by `hang`.
+    Text {
+        spans: Vec<Span<'static>>,
+        hang: usize,
+    },
+    /// The coverage rule at this index of [`Data::rules`].
+    Rule(usize),
+    /// Rows in aligned columns, indented: a name, a value and its marks.
+    Grid(usize, Vec<GridRow>),
+    Blank,
+}
+
+struct GridRow {
+    name: Span<'static>,
+    value: String,
+    marks: String,
+}
+
+struct Entry {
+    section: usize,
+    stop: Option<usize>,
+    block: Block,
+}
+
+/// What the perspective shows, computed once per scan (not per frame).
+pub struct Data {
+    pub sections: Vec<Section>,
+    entries: Vec<Entry>,
+    pub stops: Vec<Stop>,
+    /// The section of each stop.
+    pub stop_section: Vec<usize>,
+    rules: Vec<RuleCoverage>,
+    /// tyr-model.yaml as written, or why it cannot be read.
+    pub source: Result<String, String>,
+    /// The model file's name, for the titles.
+    pub file: String,
+}
+
+/// The Model perspective's state; kept when another perspective is shown.
+#[derive(Default)]
+pub struct ModelView {
+    /// tyr-model.yaml as written instead of the summary (`v`).
+    pub source: bool,
+    /// The outline shown or hidden by `t`; `None`: by the width.
+    pub outline: Option<bool>,
+    /// The width last drawn had room for the outline.
+    pub wide: Cell<bool>,
+    /// The keys go to the outline (Tab), else to the reading pane.
+    pub in_outline: bool,
+    pub outline_sel: usize,
+    /// The stop the cursor is on.
+    pub stop: usize,
+    /// The first line shown of the summary and of the source.
+    pub scroll: Cell<usize>,
+    pub source_scroll: Cell<usize>,
+    /// Bring the cursor's stop into view at the next draw.
+    pub follow: Cell<bool>,
+    /// Show this section at the top at the next draw.
+    pub jump: Cell<Option<usize>>,
+    /// The reading pane's height, as last drawn.
+    pub page: Cell<usize>,
+    /// The stop of each line on screen, as last drawn.
+    pub drawn: RefCell<Vec<Option<usize>>>,
+    cache: RefCell<Option<(Arc<Snapshot>, Rc<Data>)>>,
+}
+
+impl ModelView {
+    /// Whether the outline is shown.
+    pub fn outline_shown(&self) -> bool {
+        self.outline.unwrap_or(self.wide.get())
+    }
+
+    /// What to show, computed again only after a scan (a new snapshot).
+    pub fn data(&self, ws: &Workspace, paths: &[String]) -> Rc<Data> {
+        let mut c = self.cache.borrow_mut();
+        if let Some((snap, d)) = c.as_ref()
+            && Arc::ptr_eq(snap, ws.snapshot())
+        {
+            return d.clone();
+        }
+        let d = Rc::new(compute(ws, paths));
+        *c = Some((ws.snapshot().clone(), d.clone()));
+        d
+    }
+}
+
+/// A field's marks as the terminal UI says them ("several" for `multiple`).
+pub fn marks_of(f: &FieldDef) -> Vec<&'static str> {
+    field_marks(f).into_iter().map(FieldMark::ui_word).collect()
+}
+
+fn dim() -> Style {
+    Style::new().fg(Color::DarkGray)
+}
+
+fn ty(name: &str) -> Span<'static> {
+    Span::styled(name.to_string(), Style::new().fg(ACCENT))
+}
+
+fn text(s: impl Into<String>) -> Span<'static> {
+    Span::raw(s.into())
+}
+
+/// `required` or `wanted`.
+fn need(s: Severity) -> &'static str {
+    match s {
+        Severity::Error => "required",
+        Severity::Warning => "wanted",
+    }
+}
+
+/// A field's value column: what it holds, or what it is derived from.
+fn value_of(f: &FieldDef) -> String {
+    match (&f.derive, &f.kind) {
+        (Some(d), _) => format!("= {}", d.source),
+        (None, FieldKind::Enum(v)) => v.join(" · "),
+        (None, k) => k.describe(),
+    }
+}
+
+fn field_rows(fields: &[FieldDef], m: &Model) -> Vec<GridRow> {
+    fields
+        .iter()
+        .map(|f| {
+            let mut marks = marks_of(f);
+            if f.derive.is_some() {
+                marks.push("derived");
+            }
+            let mut marks = marks.join(" · ");
+            if let Some(l) = &f.autolinks {
+                let names = m.autolink_list(l);
+                let names = if names.is_empty() {
+                    "none".to_string()
+                } else {
+                    names.join(", ")
+                };
+                if !marks.is_empty() {
+                    marks.push_str(" · ");
+                }
+                marks.push_str(&format!("autolinks: {names}"));
+            }
+            GridRow {
+                name: text(f.name.clone()),
+                value: value_of(f),
+                marks,
+            }
+        })
+        .collect()
+}
+
+/// Build what the perspective shows from the project as scanned; the coverage counted over
+/// `paths` (the TUI's scope), as Check counts it.
+fn compute(ws: &Workspace, paths: &[String]) -> Data {
+    let p = ws.project();
+    let m = &p.model;
+    let schema = m.trace();
+    let mut d = Data {
+        sections: Vec::new(),
+        entries: Vec::new(),
+        stops: Vec::new(),
+        stop_section: Vec::new(),
+        rules: Vec::new(),
+        source: tyr_core::api::edit_model::raw(&m.root)
+            .map(|r| r.text)
+            .map_err(|e| e.message),
+        file: m
+            .model_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    };
+    let section = |d: &mut Data, label: &str, depth: usize| {
+        d.sections.push(Section {
+            label: label.to_string(),
+            depth,
+        });
+        d.sections.len() - 1
+    };
+    let push = |d: &mut Data, s: usize, block: Block| {
+        d.entries.push(Entry {
+            section: s,
+            stop: None,
+            block,
+        })
+    };
+    let stop = |d: &mut Data, s: usize, stop: Stop, block: Block| {
+        d.stops.push(stop);
+        d.stop_section.push(s);
+        d.entries.push(Entry {
+            section: s,
+            stop: Some(d.stops.len() - 1),
+            block,
+        })
+    };
+    let hang = |spans: Vec<Span<'static>>| Block::Text { spans, hang: 4 };
+
+    // The trace: each type, the most upstream first, with the links into it.
+    let s = section(&mut d, "Trace", 0);
+    let mut about = vec![Span::styled(d.file.clone(), dim())];
+    if let Some(id) = &m.id {
+        about.push(Span::styled(format!(" · project {id}"), dim()));
+    }
+    about.push(Span::styled(
+        format!(" · version control {}", m.vcs.map_or("none", |v| v.name())),
+        dim(),
+    ));
+    push(&mut d, s, hang(about));
+    push(&mut d, s, Block::Blank);
+    push(&mut d, s, Block::Heading("Trace (upstream first)".into()));
+    if schema.edges.is_empty() {
+        push(
+            &mut d,
+            s,
+            hang(vec![Span::styled(
+                "No link rule names types on both sides: nothing to trace.",
+                dim(),
+            )]),
+        );
+    }
+    for i in schema.layers.order() {
+        let t = &schema.types[i];
+        push(&mut d, s, hang(vec![text("  "), ty(t)]));
+        // The links into it: one line per link name and what the rules ask of it, with
+        // the types that write it.
+        let mut into: Vec<(&str, String, Vec<&str>)> = Vec::new();
+        for e in schema.edges.iter().filter(|e| e.to == *t) {
+            for l in &e.links {
+                let mut marks: Vec<&str> = l.severity().map(need).into_iter().collect();
+                if l.review {
+                    marks.push("reviewed");
+                }
+                let marks = marks.join(" · ");
+                match into
+                    .iter_mut()
+                    .find(|(n, m, _)| *n == l.name && *m == marks)
+                {
+                    Some((_, _, from)) => from.push(&e.from),
+                    None => into.push((&l.name, marks, vec![&e.from])),
+                }
+            }
+        }
+        let n = into.len();
+        for (k, (name, marks, from)) in into.into_iter().enumerate() {
+            let mut spans = vec![
+                Span::styled(if k + 1 == n { "  └ " } else { "  ├ " }, dim()),
+                Span::styled(name.to_string(), Style::new().add_modifier(Modifier::BOLD)),
+                text(" ← "),
+            ];
+            for (i, f) in from.iter().enumerate() {
+                if i > 0 {
+                    spans.push(text(", "));
+                }
+                spans.push(ty(f));
+            }
+            if !marks.is_empty() {
+                spans.push(Span::styled(format!("   {marks}"), dim()));
+            }
+            push(&mut d, s, Block::Text { spans, hang: 6 });
+        }
+    }
+    let untraced = schema.untraced();
+    if !untraced.is_empty() {
+        let mut spans = vec![text("  ")];
+        for (k, t) in untraced.iter().enumerate() {
+            if k > 0 {
+                spans.push(text(", "));
+            }
+            spans.push(ty(t));
+        }
+        spans.push(Span::styled("   not traced", dim()));
+        push(&mut d, s, Block::Text { spans, hang: 2 });
+    }
+    let any: Vec<&str> = (m.links.iter())
+        .filter(|l| l.from.is_empty() || l.to.is_empty())
+        .map(|l| l.name.as_str())
+        .fold(Vec::new(), |mut v, n| {
+            if !v.contains(&n) {
+                v.push(n);
+            }
+            v
+        });
+    if !any.is_empty() {
+        push(
+            &mut d,
+            s,
+            hang(vec![Span::styled(
+                format!("  Links allowed from or to any type: {}", any.join(", ")),
+                dim(),
+            )]),
+        );
+    }
+
+    // The coverage rules, with their counts.
+    push(&mut d, s, Block::Blank);
+    let s = section(&mut d, "Coverage rules", 0);
+    push(&mut d, s, Block::Heading("Coverage rules".into()));
+    let args = CoverageArgs {
+        paths: paths.to_vec(),
+        summary: true,
+        ..CoverageArgs::default()
+    };
+    match coverage::run(ws, &args) {
+        Err(e) => push(
+            &mut d,
+            s,
+            hang(vec![Span::styled(
+                format!("  {}", e.message),
+                Style::new().fg(Color::Red),
+            )]),
+        ),
+        Ok(r) if r.rules.is_empty() => push(
+            &mut d,
+            s,
+            hang(vec![Span::styled(
+                "  No coverage rules: `tyr check` reports no missing links.",
+                dim(),
+            )]),
+        ),
+        Ok(r) => {
+            for (k, rule) in r.rules.into_iter().enumerate() {
+                let o = rule.obligation();
+                stop(
+                    &mut d,
+                    s,
+                    Stop::Rule {
+                        sentence: rule.sentence.clone(),
+                        query: o.uncovered_query(),
+                        missing: rule.total - rule.covered,
+                    },
+                    Block::Rule(k),
+                );
+                d.rules.push(rule);
+            }
+        }
+    }
+    let mut reviewed: Vec<&str> = Vec::new();
+    for l in m.links.iter().filter(|l| l.review) {
+        if !reviewed.contains(&l.name.as_str()) {
+            reviewed.push(&l.name);
+        }
+    }
+    if !reviewed.is_empty() {
+        let quiet: Vec<String> = (m.items.iter())
+            .flat_map(|t| {
+                (t.fields.iter())
+                    .filter(|f| !f.suspect)
+                    .map(move |f| format!("{}.{}", t.name, f.name))
+            })
+            .collect();
+        let mut line = format!(
+            "  Reviewed: {}. A change to a link's target makes it suspect until `tyr review` confirms it.",
+            reviewed.join(", ")
+        );
+        if !quiet.is_empty() {
+            line.push_str(&format!(" Changes to {} do not count.", quiet.join(", ")));
+        }
+        push(&mut d, s, hang(vec![Span::styled(line, dim())]));
+    }
+
+    // Each item type with its fields.
+    push(&mut d, s, Block::Blank);
+    let s = section(&mut d, "Item types", 0);
+    push(&mut d, s, Block::Heading("Item types".into()));
+    for t in &m.items {
+        let s = section(&mut d, &t.name, 1);
+        let n = (p.items.iter())
+            .filter(|it| !it.obsolete && it.item_type == t.name)
+            .count();
+        let mut head = vec![
+            Span::styled(
+                t.name.clone(),
+                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            ),
+            text(format!("  {n} item{}", crate::render::plural(n))),
+        ];
+        let mut place = Vec::new();
+        if !t.files.is_empty() {
+            place.push(t.files.join(", "));
+        }
+        if !t.paths.is_empty() {
+            place.push(format!("under {}", t.paths.join(", ")));
+        }
+        if !place.is_empty() {
+            head.push(Span::styled(format!("  {}", place.join(" · ")), dim()));
+        }
+        stop(
+            &mut d,
+            s,
+            Stop::Type(t.name.clone(), n),
+            Block::Text {
+                spans: [vec![text("  ")], head].concat(),
+                hang: 4,
+            },
+        );
+        // The links from and to it, as the trace has them: one per link name, direction
+        // and what the rules ask, with the types at the other end.
+        let mut links: Vec<(&str, &str, String, Vec<&str>)> = Vec::new();
+        for e in &schema.edges {
+            for l in &e.links {
+                for (from, arrow) in [(true, "→"), (false, "←")] {
+                    let (here, other) = if from {
+                        (&e.from, &e.to)
+                    } else {
+                        (&e.to, &e.from)
+                    };
+                    if *here != t.name {
+                        continue;
+                    }
+                    let mut marks: Vec<&str> = if from { l.outgoing } else { l.incoming }
+                        .map(need)
+                        .into_iter()
+                        .collect();
+                    if l.review {
+                        marks.push("reviewed");
+                    }
+                    let marks = if marks.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", marks.join(", "))
+                    };
+                    match (links.iter_mut())
+                        .find(|(n, a, m, _)| *n == l.name && *a == arrow && *m == marks)
+                    {
+                        Some((_, _, _, others)) => others.push(other),
+                        None => links.push((&l.name, arrow, marks, vec![other])),
+                    }
+                }
+            }
+        }
+        let links: Vec<String> = (links.into_iter())
+            .map(|(n, a, m, others)| format!("{n} {a} {}{m}", others.join(", ")))
+            .collect();
+        let mut detail = Vec::new();
+        if !links.is_empty() {
+            detail.push(format!("links {}", links.join(" · ")));
+        }
+        if let Some(tp) = &t.template {
+            detail.push(format!("template {}", m.rel_path(tp)));
+        }
+        if let Some(ti) = &t.title {
+            detail.push(format!("title from {}", ti.describe()));
+        }
+        if let Some(w) = wording(t) {
+            detail.push(format!("wording (--strict): {w}"));
+        }
+        for line in detail {
+            push(
+                &mut d,
+                s,
+                Block::Text {
+                    spans: vec![Span::styled(format!("    {line}"), dim())],
+                    hang: 6,
+                },
+            );
+        }
+        if !t.fields.is_empty() {
+            push(&mut d, s, Block::Grid(4, field_rows(&t.fields, m)));
+        }
+    }
+
+    // The link types.
+    push(&mut d, s, Block::Blank);
+    let s = section(&mut d, "Link types", 0);
+    push(&mut d, s, Block::Heading("Link types".into()));
+    let side = |v: &Vec<String>| {
+        if v.is_empty() {
+            "any".to_string()
+        } else {
+            v.join(", ")
+        }
+    };
+    let rows = (m.links.iter())
+        .map(|l| {
+            let mut marks = vec![if l.direction == Direction::Up {
+                "target upstream".to_string()
+            } else {
+                "target downstream".to_string()
+            }];
+            for (dir, req) in [
+                ("incoming", l.require_incoming),
+                ("outgoing", l.require_outgoing),
+            ] {
+                if let Some(r) = req {
+                    marks.push(format!("{dir} {}", need(r)));
+                }
+            }
+            if l.review {
+                marks.push("reviewed".into());
+            }
+            GridRow {
+                name: Span::styled(l.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
+                value: format!("{} → {}", side(&l.from), side(&l.to)),
+                marks: marks.join(" · "),
+            }
+        })
+        .collect();
+    push(&mut d, s, Block::Grid(2, rows));
+
+    if !m.externals.is_empty() {
+        push(&mut d, s, Block::Blank);
+        let s = section(&mut d, "External projects", 0);
+        push(&mut d, s, Block::Heading("External projects".into()));
+        let rows = (m.externals.iter())
+            .map(|e| GridRow {
+                name: ty(&e.id),
+                value: e
+                    .path
+                    .as_ref()
+                    .map(|p| format!("at {p}"))
+                    .unwrap_or_default(),
+                marks: if e.readonly {
+                    "read-only from here".into()
+                } else {
+                    String::new()
+                },
+            })
+            .collect();
+        push(&mut d, s, Block::Grid(2, rows));
+    }
+    let docs = &m.documents;
+    if !docs.fields.is_empty() {
+        push(&mut d, s, Block::Blank);
+        let s = section(&mut d, "Documents", 0);
+        push(&mut d, s, Block::Heading("Documents (tyr-doc)".into()));
+        if !docs.paths.is_empty() {
+            push(
+                &mut d,
+                s,
+                hang(vec![Span::styled(
+                    format!("    required fields under {}", docs.paths.join(", ")),
+                    dim(),
+                )]),
+            );
+        }
+        push(&mut d, s, Block::Grid(4, field_rows(&docs.fields, m)));
+    }
+    if !m.layouts.is_empty() {
+        push(&mut d, s, Block::Blank);
+        let s = section(&mut d, "Layouts", 0);
+        push(&mut d, s, Block::Heading("Layouts (document view)".into()));
+        for l in &m.layouts {
+            let mut spans = vec![
+                text("  "),
+                Span::styled(l.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
+            ];
+            if !l.paths.is_empty() {
+                spans.push(Span::styled(
+                    format!("  default under {}", l.paths.join(", ")),
+                    dim(),
+                ));
+            }
+            push(&mut d, s, Block::Text { spans, hang: 4 });
+            let rows = (l.items.iter())
+                .map(|(t, r)| {
+                    let places: Vec<String> = [
+                        ("left", &r.left),
+                        ("right", &r.right),
+                        ("before", &r.before),
+                        ("after", &r.after),
+                    ]
+                    .iter()
+                    .filter(|(_, v)| !v.is_empty())
+                    .map(|(p, v)| format!("{p}: {}", v.join(", ")))
+                    .collect();
+                    GridRow {
+                        name: ty(t),
+                        value: places.join("; "),
+                        marks: String::new(),
+                    }
+                })
+                .collect();
+            push(&mut d, s, Block::Grid(4, rows));
+        }
+    }
+    if !m.autolinks.is_empty() {
+        push(&mut d, s, Block::Blank);
+        let s = section(&mut d, "Autolinks", 0);
+        push(&mut d, s, Block::Heading("Autolinks".into()));
+        let rows = (m.autolinks.specs())
+            .map(|a| GridRow {
+                name: text(a.name.clone()),
+                value: format!("{} → {}", a.pattern, a.url),
+                marks: a
+                    .text
+                    .as_ref()
+                    .map(|t| format!("text {t}"))
+                    .unwrap_or_default(),
+            })
+            .collect();
+        push(&mut d, s, Block::Grid(2, rows));
+    }
+    d
+}
+
+/// Spans wrapped to `width` columns, the later lines indented by `hang`: whole words where
+/// they fit, a word longer than a line cut.
+fn wrap(spans: &[Span<'static>], width: usize, hang: usize) -> Vec<Vec<Span<'static>>> {
+    let width = width.max(hang + 8);
+    let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut used = 0;
+    for sp in spans {
+        for piece in sp.content.split_inclusive(' ') {
+            let mut piece = piece.to_string();
+            let start = if lines.len() == 1 { 0 } else { hang };
+            let word = piece.trim_end().chars().count();
+            // To the next line when it does not fit and the line holds something.
+            if used + word > width && used > start {
+                lines.push(vec![Span::raw(" ".repeat(hang))]);
+                used = hang;
+                piece = piece.trim_start().to_string();
+            }
+            // Longer than a whole line: cut.
+            while used + piece.trim_end().chars().count() > width {
+                let room = width.saturating_sub(used).max(1);
+                let head: String = piece.chars().take(room).collect();
+                piece = piece.chars().skip(room).collect();
+                if let Some(l) = lines.last_mut() {
+                    l.push(Span::styled(head, sp.style));
+                }
+                lines.push(vec![Span::raw(" ".repeat(hang))]);
+                used = hang;
+            }
+            if !piece.is_empty() {
+                used += piece.chars().count();
+                if let Some(l) = lines.last_mut() {
+                    l.push(Span::styled(piece, sp.style));
+                }
+            }
+        }
+    }
+    lines
+}
+
+/// The width of spans, in characters.
+fn chars(spans: &[Span]) -> usize {
+    spans.iter().map(|s| s.content.chars().count()).sum()
+}
+
+/// A rule's count, gauge and what is not covered, as `tyr coverage` says them.
+fn rule_stats(r: &RuleCoverage, cells: usize) -> Vec<Span<'static>> {
+    let o = r.obligation();
+    let warn = r.severity == Severity::Warning;
+    let mut out = vec![Span::styled(format!("{:<8}  ", o.severity_word()), dim())];
+    if r.not_checked() {
+        out.push(Span::styled("not checked", Style::new().fg(Color::Yellow)));
+        return out;
+    }
+    if r.total == 0 {
+        out.push(Span::styled("none written yet", dim()));
+        return out;
+    }
+    let short = if warn { Color::Yellow } else { Color::Red };
+    let full = r.covered == r.total;
+    out.push(Span::styled(
+        format!("{}/{} ", r.covered, r.total),
+        Style::new().fg(if full { Color::Green } else { short }),
+    ));
+    let on = if full {
+        cells
+    } else {
+        (r.covered * cells / r.total).min(cells - 1)
+    };
+    out.push(Span::styled("█".repeat(on), Style::new().fg(Color::Green)));
+    out.push(Span::styled("░".repeat(cells - on), Style::new().fg(short)));
+    if !full {
+        out.push(Span::styled(
+            format!(" {} not covered", r.total - r.covered),
+            Style::new().fg(short),
+        ));
+    }
+    out
+}
+
+/// The sentence of a rule, its types and links styled.
+fn sentence_spans(r: &RuleCoverage) -> Vec<Span<'static>> {
+    r.obligation()
+        .parts()
+        .into_iter()
+        .map(|p| match p {
+            Part::Text(t) => text(t),
+            Part::Type(t) => ty(&t),
+            Part::Link(l) => Span::styled(l, Style::new().add_modifier(Modifier::BOLD)),
+        })
+        .collect()
+}
+
+/// A line laid out: its spans, its stop and its section.
+pub struct Laid {
+    pub line: Line<'static>,
+    pub stop: Option<usize>,
+    pub section: usize,
+}
+
+/// The summary laid out for a pane `width` columns wide.
+pub fn lay(d: &Data, width: usize) -> Vec<Laid> {
+    let cells = if width >= WIDE_GAUGE { 10 } else { 5 };
+    let stats: Vec<Vec<Span<'static>>> = d.rules.iter().map(|r| rule_stats(r, cells)).collect();
+    let stats_w = stats.iter().map(|s| chars(s)).max().unwrap_or(0);
+    let sentence_w = (d.rules.iter())
+        .map(|r| r.sentence.chars().count())
+        .max()
+        .unwrap_or(0);
+    // The sentences in a column, the counts beside them while 30 columns are left.
+    let beside = width >= stats_w + 2 + 2 + 50;
+    let col = if beside {
+        sentence_w.min(width - stats_w - 4)
+    } else {
+        width.saturating_sub(2)
+    };
+    let mut out = Vec::new();
+    for e in &d.entries {
+        let mut add = |spans: Vec<Span<'static>>| {
+            out.push(Laid {
+                line: Line::from(spans),
+                stop: e.stop,
+                section: e.section,
+            })
+        };
+        match &e.block {
+            Block::Blank => add(Vec::new()),
+            Block::Heading(h) => add(vec![Span::styled(
+                h.clone(),
+                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            )]),
+            Block::Text { spans, hang } => {
+                for l in wrap(spans, width, *hang) {
+                    add(l);
+                }
+            }
+            Block::Rule(k) => {
+                let lines = wrap(&sentence_spans(&d.rules[*k]), col, 2);
+                let n = lines.len();
+                for (i, mut l) in lines.into_iter().enumerate() {
+                    l.insert(0, text("  "));
+                    if beside && i == 0 {
+                        let pad = (col + 2).saturating_sub(chars(&l)) + 2;
+                        l.push(text(" ".repeat(pad)));
+                        l.extend(stats[*k].clone());
+                    }
+                    add(l);
+                    if !beside && i + 1 == n {
+                        add([vec![text("      ")], stats[*k].clone()].concat());
+                    }
+                }
+            }
+            Block::Grid(indent, rows) => {
+                let name_w = rows
+                    .iter()
+                    .map(|r| r.name.content.chars().count())
+                    .max()
+                    .unwrap_or(0);
+                // The values' column as wide as the longest value up to 40 columns: a longer
+                // one has its marks under it.
+                let value_w = (rows.iter())
+                    .map(|r| r.value.chars().count())
+                    .filter(|&n| n <= 40)
+                    .max()
+                    .unwrap_or(0);
+                let at = indent + name_w + 2;
+                let room = width.saturating_sub(at).max(12);
+                // The marks in a column of their own where the row fits on one line; else
+                // under the value.
+                for r in rows {
+                    let one_line = r.value.chars().count() <= value_w
+                        && at + value_w + 3 + r.marks.chars().count() <= width;
+                    let pad = " ".repeat(name_w - r.name.content.chars().count() + 2);
+                    let value = wrap(&[text(r.value.clone())], room, 2);
+                    for (i, mut l) in value.into_iter().enumerate() {
+                        let mut line = if i == 0 {
+                            vec![text(" ".repeat(*indent)), r.name.clone(), text(pad.clone())]
+                        } else {
+                            vec![text(" ".repeat(at))]
+                        };
+                        let last = i == 0 && one_line;
+                        line.append(&mut l);
+                        if last && !r.marks.is_empty() {
+                            let gap = value_w.saturating_sub(r.value.chars().count()) + 3;
+                            line.push(Span::styled(
+                                format!("{}{}", " ".repeat(gap), r.marks),
+                                dim(),
+                            ));
+                        }
+                        add(line);
+                    }
+                    if !one_line && !r.marks.is_empty() {
+                        for l in wrap(&[Span::styled(r.marks.clone(), dim())], room, 0) {
+                            add([vec![text(" ".repeat(at))], l].concat());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The Model perspective: the outline at the left, while shown, and the summary or the
+/// source.
+pub fn draw(f: &mut Frame, app: &App, area: Rect) {
+    let m = &app.model;
+    let d = app.model_data();
+    m.wide.set(area.width >= OUTLINE_MIN);
+    let area = if m.outline_shown() {
+        let w = (area.width * 22 / 100).clamp(20.min(area.width), 30);
+        let [o, rest] =
+            Layout::horizontal([Constraint::Length(w), Constraint::Min(20)]).areas(area);
+        draw_outline(f, app, &d, o);
+        rest
+    } else {
+        area
+    };
+    if m.source {
+        draw_source(f, app, &d, area);
+    } else {
+        draw_summary(f, app, &d, area);
+    }
+}
+
+fn browsing(app: &App) -> bool {
+    matches!(app.mode, Mode::Browse)
+}
+
+fn draw_outline(f: &mut Frame, app: &App, d: &Data, area: Rect) {
+    let m = &app.model;
+    let active = m.in_outline && browsing(app);
+    let b = block(" Outline ", active);
+    let width = (b.inner(area).width as usize).saturating_sub(1);
+    let rows: Vec<ListItem> = (d.sections.iter())
+        .map(|s| {
+            let label = format!("{}{}", "  ".repeat(s.depth), s.label);
+            let label: String = if label.chars().count() > width {
+                let t: String = label.chars().take(width.saturating_sub(1)).collect();
+                format!("{t}…")
+            } else {
+                label
+            };
+            ListItem::new(Line::styled(
+                label,
+                if s.depth == 0 {
+                    Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(ACCENT)
+                },
+            ))
+        })
+        .collect();
+    let list = List::new(rows)
+        .block(b)
+        .highlight_style(if active {
+            Style::new()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::BOLD)
+        })
+        .highlight_symbol(if active { "▶" } else { " " });
+    let sel = m.outline_sel.min(d.sections.len().saturating_sub(1));
+    let mut state = ListState::default().with_selected(Some(sel));
+    f.render_stateful_widget(list, area, &mut state);
+    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
+}
+
+fn draw_summary(f: &mut Frame, app: &App, d: &Data, area: Rect) {
+    let m = &app.model;
+    let active = !m.in_outline && browsing(app);
+    let b = block(
+        vec![
+            Span::raw(" Model "),
+            Span::styled(format!("· {} · v source ", d.file), dim()),
+        ],
+        active,
+    );
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    // One column at the left for the cursor's mark.
+    let laid = lay(d, (inner.width as usize).saturating_sub(1));
+    let h = inner.height as usize;
+    m.page.set(h);
+    let max = laid.len().saturating_sub(h);
+    let mut top = m.scroll.get().min(max);
+    if let Some(s) = m.jump.take() {
+        top = laid
+            .iter()
+            .position(|l| l.section >= s)
+            .unwrap_or(0)
+            .min(max);
+    } else if m.follow.get() {
+        let at: Vec<usize> = (0..laid.len())
+            .filter(|&i| laid[i].stop == Some(m.stop))
+            .collect();
+        if let (Some(&first), Some(&last)) = (at.first(), at.last()) {
+            if first < top {
+                top = first;
+            } else if last >= top + h {
+                top = (last + 1 - h).min(first);
+            }
+        }
+    }
+    m.follow.set(false);
+    m.scroll.set(top);
+    let shown: Vec<&Laid> = laid.iter().skip(top).take(h).collect();
+    *m.drawn.borrow_mut() = shown.iter().map(|l| l.stop).collect();
+    let lines: Vec<Line> = shown
+        .iter()
+        .map(|l| {
+            let on = l.stop.is_some() && l.stop == Some(m.stop) && !d.stops.is_empty();
+            let mut spans = vec![if on {
+                Span::styled("›", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD))
+            } else {
+                Span::raw(" ")
+            }];
+            spans.extend(l.line.spans.iter().cloned());
+            let line = Line::from(spans);
+            if on && active {
+                line.patch_style(Style::new().bg(Color::DarkGray))
+            } else {
+                line
+            }
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), inner);
+    app.hits.borrow_mut().text = Some(inner);
+}
+
+fn draw_source(f: &mut Frame, app: &App, d: &Data, area: Rect) {
+    let m = &app.model;
+    let active = !m.in_outline && browsing(app);
+    let b = block(
+        vec![
+            Span::raw(format!(" {} as written ", d.file)),
+            Span::styled("· read-only · v summary ", dim()),
+        ],
+        active,
+    );
+    let inner = b.inner(area);
+    let text = match &d.source {
+        Ok(t) => t.clone(),
+        Err(e) => e.clone(),
+    };
+    let h = inner.height as usize;
+    m.page.set(h);
+    let n = text.lines().count();
+    let top = m.source_scroll.get().min(n.saturating_sub(h));
+    m.source_scroll.set(top);
+    let lines: Vec<Line> = text
+        .lines()
+        .enumerate()
+        .skip(top)
+        .take(h)
+        .map(|(i, l)| {
+            Line::from(vec![
+                Span::styled(format!("{:>4} ", i + 1), dim()),
+                Span::raw(l.to_string()),
+            ])
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines).block(b), area);
+    app.hits.borrow_mut().text = Some(inner);
+}

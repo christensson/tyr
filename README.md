@@ -855,7 +855,7 @@ may come next. The terminal UI's status line shows the first of them.
 
 | Command | Does |
 |---|---|
-| `tyr model [--schema\|--raw]` | Print the model as tyr understands it (its coverage rules as sentences, as `tyr coverage` says them), with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW`, `--from FILE\|-` (a JSON list of such replacements) or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). |
+| `tyr model [--schema\|--raw] [--tui] [--readonly] [--no-mouse]` | Print the model as tyr understands it (its coverage rules as sentences, as `tyr coverage` says them), with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW`, `--from FILE\|-` (a JSON list of such replacements) or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). `--tui` opens the terminal UI's Model perspective. |
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly \| [--write-externals] [--files]] [--port N [--host ADDR] [--allowed-host HOST]… [--token TOKEN]]` | Serve tyr's commands as MCP tools on stdin/stdout. With `--port`, MCP over HTTP at `/mcp` behind a bearer token. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
@@ -1001,16 +1001,16 @@ same, and `tyr doc --tui --containing ITEM` starts on it in the Document perspec
 commands open their own view with `--tui` and the same arguments: `tyr list -t sw-req --tui`
 (the tree filtered), `tyr trace ITEM --down --tui`, `tyr check reqs/sw --tui` and
 `tyr coverage --tui` (Check), `tyr review --tui`, `tyr impact --base main --tui`, besides
-`tyr log` and `tyr diff` (Log).
+`tyr log` and `tyr diff` (Log), and `tyr model --tui` (Model).
 
 The terminal UI needs a terminal: when standard input or output is not one (a script, an
 agent, a pipe) it refuses to start, and an agent shows the user places with `tyr point`
 instead. It stops when its terminal goes away (the window closed, the tmux session killed),
 also where SIGHUP is ignored.
 
-The left pane shows one of seven **perspectives**; the focused item, its links and every key
-stay the same in each, except in the Review and the Log, which have panes and keys of their
-own. `3` to `6` (Search, Check, Review, Impact) select the focused item's row when it has
+The left pane shows one of eight **perspectives**; the focused item, its links and every key
+stay the same in each, except in the Review, the Log and the Model, which have panes and keys
+of their own. `3` to `6` (Search, Check, Review, Impact) select the focused item's row when it has
 one; else the row selected there last stays, and its item is focused. The numbers are the
 same in every project; a perspective the project cannot use leaves its number unused:
 
@@ -1106,6 +1106,18 @@ like items; a file with only references is in the outline with their count,
   diff between rendered and plain text. `z W` compares by words instead of lines, side by side
   or inline: in plain text a paragraph only re-wrapped is unchanged, and inline shows one
   running text with the removed words struck through.
+- **`8` Model:** the model, read-only, in the words of `tyr model` and `tyr coverage`: the
+  trace of the item types, the most upstream first, each with the links into it (required
+  or wanted, reviewed) and the types no rule traces; each coverage rule as its sentence with
+  how many items have the link, a gauge, `none written yet` or `not checked`, and how many
+  are not covered; each item type with its number of items, where it is written, its links
+  and its fields in columns (marks such as `several` after the values, under them when the
+  row does not fit); then the link types, external projects, documents, layouts and
+  autolinks. `↑` `↓` move from rule to type, and `Enter` opens Search with a rule's items
+  that lack the link (`Esc` comes back) or with a type's items. `v` shows `tyr-model.yaml`
+  as written. An outline of the sections sits at the left from 120 columns (`t` shows or
+  hides it, `Tab` goes to it, `Enter` shows a section). The model is changed with
+  `tyr model --replace` or in the web UI.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
 error, `!` one with a gap or warning and `~` one changed since Impact's base; a
@@ -1185,7 +1197,7 @@ window manager takes for itself.
 
 | Key | Action |
 |---|---|
-| `1` … `7` | perspective: Browse, Document, Search, Check, Review (needs `review: true`), Impact and Log (the last two need `vcs:`) |
+| `1` … `8` | perspective: Browse, Document, Search, Check, Review (needs `review: true`), Impact and Log (these two need `vcs:`), Model |
 | `space` | actions for the focused item, in every perspective |
 | `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
 | `Esc` | back: closes a menu, removes a mark you set in the Log, else returns to the perspective you came from |

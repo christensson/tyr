@@ -19,8 +19,14 @@ impl App {
             Perspective::Impact => "the changes",
             Perspective::Review => "the list",
             Perspective::Log => "the log",
+            Perspective::Model => "the outline",
         };
-        items.push(setting('t', &format!("show {left}"), self.tree.visible));
+        let shown = if self.perspective == Perspective::Model {
+            self.model.outline_shown()
+        } else {
+            self.tree.visible
+        };
+        items.push(setting('t', &format!("show {left}"), shown));
         match self.perspective {
             Perspective::Browse => {
                 // Three layouts in turn: an action naming the one shown.
@@ -77,20 +83,24 @@ impl App {
                     self.search.show_all,
                 ));
             }
-            Perspective::Impact | Perspective::Review => {}
+            Perspective::Impact | Perspective::Review | Perspective::Model => {}
         }
         // Search finds obsolete items only when its query names `obsolete`, as `tyr list`.
         if !matches!(
             self.perspective,
-            Perspective::Log | Perspective::Review | Perspective::Search
+            Perspective::Log | Perspective::Review | Perspective::Search | Perspective::Model
         ) {
             items.push(setting('o', "show obsolete items", self.tree.show_obsolete));
         }
-        items.push(setting(
-            'v',
-            "text rendered (else as written)",
-            self.rendered,
-        ));
+        items.push(if self.perspective == Perspective::Model {
+            setting(
+                'v',
+                "tyr-model.yaml as written (else the summary)",
+                self.model.source,
+            )
+        } else {
+            setting('v', "text rendered (else as written)", self.rendered)
+        });
         let layout = match self.perspective {
             Perspective::Document => {
                 let below = self
@@ -99,7 +109,7 @@ impl App {
                     .is_some_and(|d| d.below.unwrap_or(d.below_by_width.get()));
                 Some(("item below the document (else beside)", below))
             }
-            Perspective::Log | Perspective::Review => None,
+            Perspective::Log | Perspective::Review | Perspective::Model => None,
             _ => Some((
                 "panes side by side (else stacked)",
                 self.split == Split::Vertical,

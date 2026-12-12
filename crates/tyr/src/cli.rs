@@ -1133,6 +1133,16 @@ pub struct ModelCli {
     /// if the file changed since.
     #[arg(long, value_name = "HASH", conflicts_with_all = ["schema", "raw"])]
     pub expected: Option<String>,
+    /// Open the terminal UI in its Model perspective: the trace of the types, the coverage
+    /// rules with their counts, the types with their fields (v: the file as written).
+    #[arg(long, conflicts_with_all = ["schema", "raw", "replace", "content", "from", "check"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 #[derive(Args, Debug)]
