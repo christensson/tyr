@@ -433,6 +433,38 @@ pub fn hunk_html(rows: &[Row], side: bool) -> String {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="983be35d-4bc8-4267-bde5-059bfafa0adc" type="unittest">
+    /// In a rich diff, inline code in an added or removed block drops the code's own
+    /// background, which hid the block's tint, and is framed in the block's mark colour,
+    /// in either theme (the colours are the theme's variables).
+    /// <tyr-link type="verifies" target="d8f9809b-7aa3-4bac-9585-f5ee5656897e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn inline_code_takes_a_changed_blocks_tint() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule("code").contains("background: var(--panel-2)"));
+        let ins = rule(".rdiff .dl.insert code");
+        assert!(
+            ins.contains("background: none;") && ins.contains("var(--mark-ins)"),
+            "{ins}"
+        );
+        let del = rule(".rdiff .dl.delete code");
+        assert!(
+            del.contains("background: none;") && del.contains("var(--mark-del)"),
+            "{del}"
+        );
+        // The rich diff draws inline code as `code` in the changed block's line.
+        let hunks = rows("Read `pos_v2`.\n", "Read `pos_v3`.\n");
+        let html = hunk_html(&hunks[0], false);
+        assert!(html.contains("class=\"dl insert\""), "{html}");
+        assert!(html.contains("<code>"), "{html}");
+    }
+
     fn rows(old: &str, new: &str) -> Vec<Vec<Row>> {
         compare(&md::leaves(old, &()), &md::leaves(new, &()), 3)
     }

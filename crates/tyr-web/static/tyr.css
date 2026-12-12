@@ -749,6 +749,9 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .md.rdiff table.rrow th { border-top: 1px solid var(--border); }
 .rdiff ins.w { background: var(--mark-ins); text-decoration: none; color: inherit; }
 .rdiff del.w { background: var(--mark-del); text-decoration: line-through; color: inherit; }
+/* Code in a changed block takes the block's tint and the marks inside, not its own box. */
+.rdiff .dl.insert code { background: none; border-color: var(--mark-ins); }
+.rdiff .dl.delete code { background: none; border-color: var(--mark-del); }
 .rdiff .dl.markup .sign { color: var(--accent); font-weight: 600; }
 
 /* Overlays: one modal look. */
