@@ -549,8 +549,8 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
 
 /// <tyr-item id="bfc5d145-bfd0-4ecd-819a-be531f632eef" type="integrationtest">
 /// Without the customer project, `coverage` and `info` do not show its rule as covered:
-/// it reads `not checked`, has no percent in JSON, is not counted as met in the last
-/// line, and `check --strict` fails on the unavailable project.
+/// it reads `not checked` (also limited to paths), has no percent in JSON, is not counted
+/// as met in the last line, and `check --strict` fails on the unavailable project.
 /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -582,6 +582,20 @@ fn coverage_without_an_external_project() {
         "{info}"
     );
     assert!(!info.contains("0/0"), "{info}");
+    // Limited to paths, which leaves external items out: still not checked, not 0/0.
+    let r = tyr(
+        p,
+        &["coverage", "requirements/system", "--rule", "satisfies"],
+    );
+    assert!(
+        r.stdout
+            .contains("customer_req ← satisfies from sys_req: not checked\n")
+            && r.stdout.ends_with(
+                "not checked: 1 rule, links into tyr/brake-customer-reqs (not available)\n"
+            ),
+        "{}",
+        r.stdout
+    );
     assert_eq!(tyr(p, &["check"]).code, 0);
     assert_eq!(tyr(p, &["check", "--strict"]).code, 1);
 }

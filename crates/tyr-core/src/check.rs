@@ -1912,15 +1912,20 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                     missing.push(i);
                 }
             }
-            if incoming && externals {
+            if incoming {
                 for p in rule.external_projects() {
                     let Some(k) = w.index_of(p) else { continue };
+                    // Named even when its items are not counted (paths given): a rule
+                    // into a missing project is never shown as met.
                     let Some(m) = w.member(k) else {
                         if !unavailable.iter().any(|u| u == p) {
                             unavailable.push(p.to_string());
                         }
                         continue;
                     };
+                    if !externals {
+                        continue;
+                    }
                     for (i, it) in m.project.items.iter().enumerate() {
                         let r = ItemRef {
                             project: k,

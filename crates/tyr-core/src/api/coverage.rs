@@ -41,19 +41,16 @@ pub struct RuleCoverage {
     pub other_types: Vec<String>,
     pub covered: usize,
     pub total: usize,
-    /// `covered` of `total`; left out when nothing of the rule could be checked (its items,
-    /// or its links' targets, lie in projects that are not available: `unavailable`).
+    /// Left out when nothing could be checked (see `unavailable`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<f64>,
     /// The items without the link; left out with `summary`, and when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uncovered: Vec<ItemSummary>,
-    /// External projects that are not available, so that links into them were not checked:
-    /// their items the rule covers are not counted, nor `unchecked`.
+    /// Projects not available: their items are not counted, nor links into them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unavailable: Vec<String>,
-    /// Items of this project whose link the rule counts goes into a project that is not
-    /// available: not counted in `covered` or `total`.
+    /// Items here whose link goes into an `unavailable` project, left out of `total`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchecked: usize,
 }

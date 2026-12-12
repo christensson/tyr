@@ -81,7 +81,7 @@ all of them at once, and do not count it as done until each one has it.
   command table follows the help (tests check the summary and that the row names every
   flag): the row's does-cell starts with the summary, and the command cell ends in `` ` | ``.
 - A report command ends like `check` (`ok:`/`failed:` with counts; `coverage`:
-  `covered:`/`gaps:`), red only when an error-level rule fails. Pointers to other
+  `covered:`/`gaps:`, or `not checked:` when no rule could be checked), red only when an error-level rule fails. Pointers to other
   commands in text output are backticked, so MCP rewrites them.
 - The tool description and the command's long help say the same thing. Write it once in
   the operation's description and doc comments; the CLI help adds examples.

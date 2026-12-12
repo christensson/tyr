@@ -670,10 +670,13 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
             }
             check::Row::Rule(k) => {
                 let r = &app.check.coverage[*k];
-                let full = r.covered == r.total && !r.not_checked();
+                // Met, and all of it checked: an unavailable project gets no ✓.
+                let full = r.covered == r.total && r.unavailable.is_empty();
                 let color = if full {
                     Color::Green
-                } else if r.not_checked() || r.severity == tyr_core::diagnostic::Severity::Warning {
+                } else if r.covered == r.total
+                    || r.severity == tyr_core::diagnostic::Severity::Warning
+                {
                     Color::Yellow
                 } else {
                     Color::Red
@@ -3132,8 +3135,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
             "                to problem with the item beside it, enter goes to its links;\n",
             "                z c shows the coverage of each rule instead, as tyr coverage:\n",
-            "                covered/total (✓ when every item has its link), the items\n",
-            "                without it below, and z c again the problems\n",
+            "                covered/total (✓ when every item has its link; not checked\n",
+            "                when it lies in an external project that is not available),\n",
+            "                the items without it below, and z c again the problems\n",
             "  5             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
             "                it is written in and what changed in the target since review\n",
