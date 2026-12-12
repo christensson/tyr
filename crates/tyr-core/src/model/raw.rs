@@ -79,6 +79,29 @@ pub(super) struct RawModel {
     /// text as written. An item type's or a field's `autolinks:` picks the rules there.
     #[serde(default)]
     pub(super) autolinks: Vec<crate::autolink::Spec>,
+    /// How tyr's views show field names and the values of enum and bool fields (ADR 0037):
+    /// `latency_ms`, `latencyMs` and `latency-ms` read "Latency ms". Only what is shown
+    /// changes: files, JSON, queries and what `tyr set` takes keep them as written.
+    pub(super) display: Option<RawDisplay>,
+}
+
+/// `display: {names: sentence, values: off, words: [ASIL, EU]}`.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "Display")]
+pub(super) struct RawDisplay {
+    /// How field names read: `sentence` ("Latency ms", the default), `title` ("Latency
+    /// Ms"), `lower` ("latency ms") or `off` (as written). A field's `label` wins.
+    #[schemars(regex(pattern = "^(sentence|title|lower|off)$"))]
+    pub(super) names: Option<String>,
+    /// How the values of enum and bool fields read: `off` (as written, the default),
+    /// `sentence`, `title` or `lower`. A field type's `display` and `labels` win.
+    #[schemars(regex(pattern = "^(sentence|title|lower|off)$"))]
+    pub(super) values: Option<String>,
+    /// Words spelled as given wherever they appear in a name or value, matched in any case
+    /// (`[ASIL, EU]`: `asil_b` reads "ASIL B"). `ID` and `URL` are built in.
+    #[serde(default)]
+    pub(super) words: Vec<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -211,31 +234,84 @@ pub(super) struct RawFieldType {
     /// field whose pattern is a fixed prefix and digits (`STK-\d+`) is numbered by
     /// `create` when left out; any value ending in `#` (`SW-BRK-#`) takes the next number.
     pub(super) regex: Option<String>,
+    /// `enum`, `bool`: how its values read in tyr's views, instead of the model's
+    /// `display.values`: `sentence`, `title`, `lower` or `off`.
+    #[schemars(regex(pattern = "^(sentence|title|lower|off)$"))]
+    pub(super) display: Option<String>,
+    /// `enum`, `bool`: the exact text tyr's views show for some values, by value
+    /// (`{in_review: Under review}`); files and queries keep the value.
+    #[serde(default, deserialize_with = "scalar_map")]
+    #[schemars(with = "Option<std::collections::BTreeMap<String, String>>")]
+    pub(super) labels: Option<Vec<(String, String)>>,
+}
+
+/// A map of scalars read as strings, in the order written, so `labels: {true: Yes}` works.
+pub(super) fn scalar_map<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<(String, String)>>, D::Error> {
+    struct Pairs;
+    impl<'de> serde::de::Visitor<'de> for Pairs {
+        type Value = Vec<(String, String)>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a map of values to labels")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut m: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some((k, v)) = m.next_entry::<Scalar, Scalar>()? {
+                out.push((k.text(), v.text()));
+            }
+            Ok(out)
+        }
+    }
+    struct Opt;
+    impl<'de> serde::de::Visitor<'de> for Opt {
+        type Value = Option<Vec<(String, String)>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a map of values to labels")
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: serde::Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
+            d.deserialize_map(Pairs).map(Some)
+        }
+    }
+    d.deserialize_option(Opt)
+}
+
+/// A scalar as the model may write it, read as text.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Scalar {
+    S(String),
+    I(i64),
+    F(f64),
+    B(bool),
+}
+
+impl Scalar {
+    fn text(self) -> String {
+        match self {
+            Scalar::S(s) => s,
+            Scalar::I(i) => i.to_string(),
+            Scalar::F(f) => f.to_string(),
+            Scalar::B(b) => b.to_string(),
+        }
+    }
 }
 
 /// A list of scalars read as strings, so `values: [1, 2, true]` works.
 pub(super) fn scalar_list<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Vec<String>>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Scalar {
-        S(String),
-        I(i64),
-        F(f64),
-        B(bool),
-    }
     let v: Option<Vec<Scalar>> = Option::deserialize(d)?;
-    Ok(v.map(|v| {
-        v.into_iter()
-            .map(|s| match s {
-                Scalar::S(s) => s,
-                Scalar::I(i) => i.to_string(),
-                Scalar::F(f) => f.to_string(),
-                Scalar::B(b) => b.to_string(),
-            })
-            .collect()
-    }))
+    Ok(v.map(|v| v.into_iter().map(Scalar::text).collect()))
 }
 
 /// The name of a field type (built-in or under `field_types`), or one written inline.
@@ -278,6 +354,9 @@ pub(super) struct RawField {
     /// `{pad(sequence, 3)}`, `{weight * 2}`). A template that is one hole keeps the
     /// hole's type. `{{` and `}}` write braces.
     pub(super) derive: Option<String>,
+    /// The exact text tyr's views show for the field's name, instead of the name in the
+    /// model's `display.names` style (`Latency (ms)`).
+    pub(super) label: Option<String>,
     /// `text` and `markdown` fields: the names of the model's `autolinks` that apply to
     /// the value, in order of precedence; `[]` for none. Absent: every rule on a
     /// `markdown` field, none on a `text` field.

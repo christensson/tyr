@@ -15,6 +15,7 @@ pub mod derive;
 pub mod diagnostic;
 pub mod diff;
 pub mod disk;
+pub mod display;
 pub mod edit;
 pub mod error;
 pub mod formats;

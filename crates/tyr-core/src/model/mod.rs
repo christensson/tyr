@@ -410,6 +410,14 @@ pub struct FieldDef {
     /// The autolinks the field names (indices into the model's, in order of precedence;
     /// ADR 0031); `None` when it names none: see [`FieldDef::autolinks_here`].
     pub autolinks: Option<Vec<usize>>,
+    /// The text views show for its name (`label:`), instead of the converted name
+    /// (ADR 0037).
+    pub label: Option<String>,
+    /// How its values read when they are fixed (enum, bool): its type's `display:`;
+    /// `None`: the model's `display.values`.
+    pub value_case: Option<crate::display::Case>,
+    /// Its type's `labels:`: the text views show for some values, by value.
+    pub labels: BTreeMap<String, String>,
 }
 
 /// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
@@ -747,6 +755,8 @@ pub struct Model {
     pub plain_keys: Option<PlainKeys>,
     /// Mentions of other tools' items shown as links (`autolinks:`; ADR 0031).
     pub autolinks: crate::autolink::Autolinks,
+    /// How views show field names and fixed values (`display:`; ADR 0037).
+    pub display: crate::display::Display,
 }
 
 /// The model's `plain_keys:` setting.
@@ -827,6 +837,7 @@ mod changes;
 pub mod describe;
 pub mod index;
 mod raw;
+mod shown;
 mod starter;
 pub mod trace;
 mod validate;
@@ -1325,6 +1336,7 @@ vcs: svn
                 "plain_keys" => "plain_keys: warn\n".to_string(),
                 "line_width" => "line_width: 80\n".to_string(),
                 "documents" => "documents: {fields: []}\n".to_string(),
+                "display" => "display: {names: title}\n".to_string(),
                 "items" => String::new(),
                 other => format!("{other}: []\n"),
             };

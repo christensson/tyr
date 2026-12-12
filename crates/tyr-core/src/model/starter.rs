@@ -138,6 +138,15 @@ links:
 #     - {name: owner, type: string}
 #   paths: [requirements/**]     # optional: where required fields are checked
 
+# How tyr's views show field names and the values of enum and bool fields: `latency_ms`,
+# `latencyMs` and `latency-ms` read "Latency ms". Files, JSON and queries keep them as
+# written. Styles: sentence, title, lower, off. A field's `label: "Latency (ms)"` and a
+# field type's `display: title` and `labels: {in_review: Under review}` win.
+# display:
+#   names: sentence          # the default
+#   values: sentence         # default off: values as written
+#   words: [ASIL, EU]        # spelled so wherever they appear (ID and URL built in)
+
 # Mentions of another tool's items shown as links where tyr renders text (item texts,
 # markdown fields, documents); the files keep the text as written. $1 is the match's
 # first group. An item type or a text or markdown field picks rules with `autolinks: [bug]`

@@ -26,6 +26,9 @@ impl Model {
             ),
             None => {}
         }
+        if m.display != crate::display::Display::default() {
+            s.push_str(&format!("display: {}\n", display_line(&m.display)));
+        }
         if !m.autolinks.is_empty() {
             s.push_str("autolinks:\n");
             for a in m.autolinks.specs() {
@@ -297,6 +300,13 @@ impl Model {
         if !rules.is_empty() {
             v["coverage_rules"] = rules.iter().map(obligation_json).collect();
         }
+        if self.display == crate::display::Display::default()
+            && let Some(o) = v.as_object_mut()
+        {
+            o.remove("display");
+        } else if let Some(o) = v["display"].as_object_mut() {
+            drop(o, &[("words", json!([]))]);
+        }
         if let Some(o) = v.as_object_mut() {
             drop(
                 o,
@@ -347,6 +357,11 @@ impl Model {
                 v
             }).collect::<Vec<_>>(),
             "autolinks": self.autolinks.specs().collect::<Vec<_>>(),
+            "display": {
+                "names": self.display.names.name(),
+                "values": self.display.values.name(),
+                "words": self.display.words,
+            },
             "items": self.items.iter().map(|i| {
                 let mut v = json!({
                 "name": i.name,
@@ -483,6 +498,8 @@ fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model) {
         if let Some(l) = &links {
             flags.push(l);
         }
+        let shown = shown_flags(f);
+        flags.extend(shown.iter().map(String::as_str));
         let kind = match &f.derive {
             Some(d) if d.typed => format!("{}, derived: {}", f.kind.describe(), d.source),
             Some(d) => format!("derived: {}", d.source),
@@ -521,7 +538,43 @@ fn field_json(f: &FieldDef, m: &Model) -> Value {
     if let Some(l) = &f.autolinks {
         o.insert("autolinks".into(), json!(m.autolink_list(l)));
     }
+    if let Some(l) = &f.label {
+        o.insert("label".into(), json!(l));
+    }
+    if let Some(c) = f.value_case {
+        o.insert("display".into(), json!(c.name()));
+    }
+    if !f.labels.is_empty() {
+        o.insert("labels".into(), json!(f.labels));
+    }
     v
+}
+
+/// The model's `display:` in one line: `names sentence, values off, words ASIL, EU`.
+fn display_line(d: &crate::display::Display) -> String {
+    let mut line = format!("names {}, values {}", d.names.name(), d.values.name());
+    if !d.words.is_empty() {
+        line.push_str(&format!(", words {}", d.words.join(", ")));
+    }
+    line
+}
+
+/// What a field says of how views show it: `label "…"`, `values title`, `labels a "…"`.
+fn shown_flags(f: &FieldDef) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(l) = &f.label {
+        out.push(format!("label \"{l}\""));
+    }
+    if let Some(c) = f.value_case {
+        out.push(format!("values {}", c.name()));
+    }
+    if !f.labels.is_empty() {
+        let l: Vec<String> = (f.labels.iter())
+            .map(|(v, l)| format!("{v} \"{l}\""))
+            .collect();
+        out.push(format!("labels {}", l.join(", ")));
+    }
+    out
 }
 
 impl Model {

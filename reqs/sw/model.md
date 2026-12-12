@@ -259,3 +259,17 @@ The model's `autolinks:` shall hold rules, each with a unique `name`, a regular 
 <tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="72be5814-008c-410d-bce5-68c6f35706cb" type="sw-req" status="implemented">
+```
+
+### Names and fixed values in plain words
+
+Reading views shall show a field's name, and the value of an enum or bool field, decoded from `snake_case`, `kebab-case`, `camelCase`, `PascalCase` and `SCREAMING_CASE` into words in the style the model's `display:` gives: `sentence` ("Latency ms"), `title` ("Latency Ms"), `lower` ("latency ms") or `off` (as written); names by `display.names` (default `sentence`), values by `display.values` (default `off`) unless the value's field type gives its own `display:`. Text holding a space or another character, one all-caps word, digits alone, only separators and names starting with `tyr-` shall be left as written. Digits shall stay with their word; in input holding lower-case letters an all-caps word of two letters or more shall keep its case; a single letter after the first word shall be upper case except in `lower`; a word in `display.words` (or the built-in `ID` and `URL`), matched in any case, shall take that spelling. A field's `label:` shall give its name's text, a field type's `labels:` the text of some of its values. Files, JSON, MCP results, queries and what `tyr set` takes shall keep names and values as written. The model shall refuse an unknown style, a word that is not one word of letters and digits, `display` or `labels` on a type without fixed values, a label for no value, and two values of a type or two fields of an item type that read the same, naming the fix. `tyr model` shall say the settings in text and JSON.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-19</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

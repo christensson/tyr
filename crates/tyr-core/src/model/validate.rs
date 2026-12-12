@@ -9,6 +9,7 @@ use regex::Regex;
 use super::raw::*;
 use super::*;
 use crate::autolink::Autolinks;
+use crate::display::{Case, Display};
 use crate::formats::{BlockComment, CommentFormat, CommentSpec, LineComment, Registry, StringRule};
 use crate::{Result, bail, err};
 
@@ -129,8 +130,9 @@ fn is_name(s: &str) -> bool {
 fn build_fields(
     raw: Vec<RawField>,
     what: &str,
-    named: &[(String, FieldKind)],
+    named: &[(String, FieldKind, Shown)],
     autolinks: Option<&Autolinks>,
+    display: &Display,
 ) -> Result<Vec<FieldDef>> {
     let mut fields: Vec<FieldDef> = Vec::new();
     for f in raw {
@@ -156,12 +158,20 @@ fn build_fields(
         if fields.iter().any(|x| x.name == f.name) {
             bail!(Model, "{fwhat}: defined twice");
         }
+        let mut shown = Shown::default();
         let kind = match &f.kind {
             None if f.derive.is_some() => FieldKind::String,
             None => bail!(Model, "{fwhat}: give it a type"),
-            Some(RawTypeRef::Inline(raw)) => build_kind(raw, &fwhat)?,
-            Some(RawTypeRef::Name(n)) => match named.iter().find(|(name, _)| name == n) {
-                Some((_, k)) => k.clone(),
+            Some(RawTypeRef::Inline(raw)) => {
+                let kind = build_kind(raw, &fwhat)?;
+                shown = value_display(raw, &kind, &fwhat, display)?;
+                kind
+            }
+            Some(RawTypeRef::Name(n)) => match named.iter().find(|(name, ..)| name == n) {
+                Some((_, k, s)) => {
+                    shown = s.clone();
+                    k.clone()
+                }
                 None => match n.as_str() {
                     "string" => FieldKind::String,
                     "bool" => FieldKind::Bool,
@@ -252,6 +262,14 @@ fn build_fields(
             None => None,
         };
         let typed = f.kind.is_some();
+        let label = match f.label.as_deref().map(str::trim) {
+            Some("") => bail!(
+                Model,
+                "{fwhat}: label: give the text views show, or leave it out"
+            ),
+            Some(l) if l.contains('\n') => bail!(Model, "{fwhat}: label: one line"),
+            l => l.map(str::to_string),
+        };
         fields.push(FieldDef {
             name: f.name,
             kind,
@@ -264,9 +282,102 @@ fn build_fields(
                 .derive
                 .map(|d| std::sync::Arc::new(crate::derive::Derive::unbuilt(d, typed))),
             autolinks: links,
+            label,
+            value_case: shown.case,
+            labels: shown.labels,
         });
     }
+    // Two names reading the same could not be told apart in a view.
+    let names: Vec<(String, String)> = (fields.iter())
+        .map(|f| (f.name.clone(), f.shown_name(display).into_owned()))
+        .collect();
+    if let Some((a, b, text)) = crate::display::tie(&names) {
+        bail!(
+            Model,
+            "{what}: the fields '{a}' and '{b}' both read '{text}'; give one a `label`"
+        );
+    }
     Ok(fields)
+}
+
+/// A field type's `display:` and `labels:`, for its fixed values.
+#[derive(Debug, Clone, Default)]
+struct Shown {
+    case: Option<Case>,
+    labels: BTreeMap<String, String>,
+}
+
+/// The `display:` and `labels:` of a field type of kind `kind`, checked: only for enum and
+/// bool, labels only for its values, and no two values reading the same.
+fn value_display(
+    raw: &RawFieldType,
+    kind: &FieldKind,
+    what: &str,
+    display: &Display,
+) -> Result<Shown> {
+    let values: Vec<String> = match kind {
+        FieldKind::Enum(v) => v.clone(),
+        FieldKind::Bool => vec!["true".into(), "false".into()],
+        _ => {
+            for (key, present) in [
+                ("display", raw.display.is_some()),
+                ("labels", raw.labels.is_some()),
+            ] {
+                if present {
+                    bail!(
+                        Model,
+                        "{what}: '{key}' is only for the fixed values of enum and bool types, not type '{}'",
+                        raw.kind
+                    );
+                }
+            }
+            return Ok(Shown::default());
+        }
+    };
+    let case = match raw.display.as_deref() {
+        None => None,
+        Some(c) => Some(Case::parse(c).ok_or_else(|| {
+            err!(
+                Model,
+                "{what}: display: '{c}' is not a style (expected {})",
+                Case::NAMES.join(", ")
+            )
+        })?),
+    };
+    let mut labels = BTreeMap::new();
+    for (value, label) in raw.labels.iter().flatten() {
+        if !values.contains(value) {
+            bail!(
+                Model,
+                "{what}: labels: '{value}' is not one of its values ({})",
+                values.join(", ")
+            );
+        }
+        let label = label.trim();
+        if label.is_empty() || label.contains('\n') {
+            bail!(Model, "{what}: labels: '{value}' needs one line of text");
+        }
+        if labels.insert(value.clone(), label.to_string()).is_some() {
+            bail!(Model, "{what}: labels: '{value}' is given twice");
+        }
+    }
+    let shown: Vec<(String, String)> = (values.iter())
+        .map(|v| {
+            let text = match labels.get(v) {
+                Some(l) => l.clone(),
+                None => crate::display::styled(v, case.unwrap_or(display.values), &display.words)
+                    .into_owned(),
+            };
+            (v.clone(), text)
+        })
+        .collect();
+    if let Some((a, b, text)) = crate::display::tie(&shown) {
+        bail!(
+            Model,
+            "{what}: the values '{a}' and '{b}' both read '{text}'; give one a label (`labels: {{{b}: …}}`)"
+        );
+    }
+    Ok(Shown { case, labels })
 }
 
 fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
@@ -537,8 +648,37 @@ impl Model {
             ft.extensions.retain(|e| !declared.contains(e));
         }
 
+        // How views show names and values, which field types and fields refine.
+        let mut display = Display::default();
+        if let Some(d) = raw.display {
+            for (key, value, slot) in [
+                ("names", d.names, &mut display.names),
+                ("values", d.values, &mut display.values),
+            ] {
+                match value.as_deref().map(|v| (v, Case::parse(v))) {
+                    None => {}
+                    Some((_, Some(c))) => *slot = c,
+                    Some((v, None)) => errors.push(err!(
+                        Model,
+                        "display.{key}: '{v}' is not a style (expected {})",
+                        Case::NAMES.join(", ")
+                    )),
+                }
+            }
+            for w in d.words {
+                if crate::display::is_word(&w) {
+                    display.words.push(w);
+                } else {
+                    errors.push(err!(
+                        Model,
+                        "display.words: '{w}' is not one word (letters and digits, spelled as views show it)"
+                    ));
+                }
+            }
+        }
+
         // Named field types.
-        let mut named: Vec<(String, FieldKind)> = Vec::new();
+        let mut named: Vec<(String, FieldKind, Shown)> = Vec::new();
         for ft in &raw.field_types {
             let broken_name = ft.name.clone();
             let r: Result<()> = (|| {
@@ -551,11 +691,13 @@ impl Model {
                 {
                     bail!(Model, "field_types: '{name}' is a built-in type name");
                 }
-                if named.iter().any(|(n, _)| *n == name) {
+                if named.iter().any(|(n, ..)| *n == name) {
                     bail!(Model, "field_types: '{name}' is defined twice");
                 }
-                let kind = build_kind(ft, &format!("field_types '{name}'"))?;
-                named.push((name, kind));
+                let what = format!("field_types '{name}'");
+                let kind = build_kind(ft, &what)?;
+                let shown = value_display(ft, &kind, &what, &display)?;
+                named.push((name, kind, shown));
                 Ok(())
             })();
             if let Err(e) = r {
@@ -634,7 +776,7 @@ impl Model {
                     }
                     None => None,
                 };
-                let fields = build_fields(it.fields, &what, &named, autolinks.as_ref())?;
+                let fields = build_fields(it.fields, &what, &named, autolinks.as_ref(), &display)?;
                 let text_links = match (&it.autolinks, &autolinks) {
                     (Some(names), Some(a)) => Some(
                         a.resolve(names)
@@ -820,7 +962,7 @@ impl Model {
         if let Some(d) = raw.documents {
             let r: Result<()> = (|| {
                 let what = "documents";
-                let fields = build_fields(d.fields, what, &named, autolinks.as_ref())?;
+                let fields = build_fields(d.fields, what, &named, autolinks.as_ref(), &display)?;
                 if let Some(f) = fields.iter().find(|f| f.kind.is_long()) {
                     bail!(
                         Model,
@@ -1127,6 +1269,7 @@ impl Model {
             link_text: raw.link_text.unwrap_or(false),
             plain_keys,
             autolinks: autolinks.unwrap_or_default(),
+            display,
         })
     }
 }
