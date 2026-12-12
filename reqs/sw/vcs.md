@@ -187,3 +187,17 @@ A log (`tyr log`, MCP `tyr_log`) that stops before the beginning of the history,
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af" type="sw-req" status="implemented">
+```
+
+### The reviewed version, from the review on
+
+Finding the version a suspect link was reviewed against (SW-CLI-14) shall start at the commit that last wrote the link's fingerprint into the file the link is in, the fingerprints of one file looked for together, and, when the target has that fingerprint there, name the target's last change at or before that commit: the version reviewed. It differs from the newest change after which the target had that fingerprint only when the target came back to the reviewed text after the review, with the same diff; naming that one instead is left open for a future version. Otherwise (the link's fingerprint not committed, the history rewritten, the target not in its file there or not as reviewed) it shall read the target's commits from the last one, in pages that grow 8× (4, 32, 256, …), and name the first after which the target has the fingerprint. It shall look as far back as the target's first commit, no count limiting it, and read at each commit only the target's file, through the process that reads file contents, each version once for all the targets in it (the commit's other files only when the target is not in that file).
+
+```xml tyr
+<tyr-field name="key">SW-VCS-14</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

@@ -13,7 +13,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
-use super::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Position, Vcs};
+use super::{
+    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, ItemCommits, Position, Vcs,
+};
 use crate::{Result, bail, err};
 
 pub struct Git {
@@ -154,6 +156,8 @@ impl Git {
     }
 
     fn command(&self, args: &[&str]) -> Command {
+        #[cfg(test)]
+        super::record(args);
         let mut c = Command::new("git");
         c.arg("-C")
             .arg(&self.root)
@@ -208,6 +212,45 @@ impl Git {
             bail!(NotFound, "unknown revision '{rev}'");
         }
         Ok(())
+    }
+
+    /// Up to `n` of the commits that changed the item with id `id` in `path`, newest first,
+    /// from commit `start`, after skipping the first `skip`: nothing when the item is not
+    /// in `path` at `start` (not committed yet).
+    fn item_page(
+        &self,
+        path: &str,
+        id: &str,
+        start: &str,
+        skip: usize,
+        n: usize,
+    ) -> Result<Vec<Commit>> {
+        // Follow the item by its tags, not by line numbers, so it is found in every version.
+        let range = format!("-L/tyr-item[^>]*{id}/,/<\\/tyr-item>/:./{path}");
+        let skip = format!("--skip={skip}");
+        let count = format!("-n{}", n.max(1));
+        let mut args = vec![
+            "log",
+            start,
+            &range,
+            // Follow the file across renames whatever the user's `diff.renames` says.
+            "-M",
+            "--no-patch",
+            "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e",
+            &skip,
+        ];
+        // git takes a count up to an int's size; beyond it, no count: all of it.
+        if n < i32::MAX as usize {
+            args.push(&count);
+        }
+        let out = self.run_raw(&args)?;
+        if !out.status.success() {
+            return Ok(Vec::new());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .split('\x1e')
+            .filter_map(|rec| parse_header(rec.trim_matches(['\n', '\r'])))
+            .collect())
     }
 
     /// A blob through the shared `cat-file` process, started on first use.
@@ -365,46 +408,39 @@ impl Vcs for Git {
         limit: usize,
         from: Option<&Position>,
     ) -> Result<(Vec<Commit>, String)> {
-        // Follow the item by its tags, not by line numbers, so it is found in every version.
-        if !id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            bail!(
-                InvalidInput,
-                "cannot follow an item with id '{id}' in git history"
-            );
-        }
+        followable(id)?;
         let Some(start) = self.start(from)? else {
             return Ok((Vec::new(), String::new()));
         };
-        let range = format!("-L/tyr-item[^>]*{id}/,/<\\/tyr-item>/:./{path}");
-        let skip = format!("--skip={}", from.map_or(0, |p| p.read));
-        let mut args = vec![
-            "log".to_string(),
-            start.clone(),
-            range,
-            // Follow the file across renames whatever the user's `diff.renames` says.
-            "-M".into(),
-            "--no-patch".into(),
-            "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e".into(),
-            skip,
-        ];
-        // git takes a count up to an int's size; beyond it, no count: all of it.
-        if limit < i32::MAX as usize {
-            args.push(format!("-n{}", limit.max(1)));
-        }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let out = self.run_raw(&args)?;
-        if !out.status.success() {
-            // Not committed yet (no match in HEAD's version of the file): no history.
-            return Ok((Vec::new(), start));
-        }
-        let commits = String::from_utf8_lossy(&out.stdout)
-            .split('\x1e')
-            .filter_map(|rec| parse_header(rec.trim_matches(['\n', '\r'])))
-            .collect();
+        let commits = self.item_page(path, id, &start, from.map_or(0, |p| p.read), limit)?;
         Ok((commits, start))
+    }
+
+    fn item_commits<'a>(
+        &'a self,
+        path: &str,
+        id: &str,
+        from: Option<&str>,
+    ) -> Result<ItemCommits<'a>> {
+        followable(id)?;
+        let from = from.map(|start| Position {
+            start: start.to_string(),
+            read: 0,
+        });
+        // The start is looked up (or checked) once for all the pages.
+        let Some(start) = self.start(from.as_ref())? else {
+            return Ok(Box::new(std::iter::empty()));
+        };
+        Ok(Box::new(ItemPages {
+            git: self,
+            path: path.to_string(),
+            id: id.to_string(),
+            start,
+            read: 0,
+            page: 0,
+            buf: std::collections::VecDeque::new(),
+            done: false,
+        }))
     }
 
     fn history_from<'a>(
@@ -456,6 +492,67 @@ impl Vcs for Git {
             }),
             start,
         ))
+    }
+}
+
+/// Whether git history can follow an item with this id (it goes into a `-L` pattern).
+fn followable(id: &str) -> Result<()> {
+    if !id
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        bail!(
+            InvalidInput,
+            "cannot follow an item with id '{id}' in git history"
+        );
+    }
+    Ok(())
+}
+
+/// How many commits page `k` (from 0) of [`ItemPages`] asks for: 4, 32, 256, 2048, …
+fn page_size(k: u32) -> usize {
+    4usize.saturating_mul(8usize.saturating_pow(k))
+}
+
+/// An item's commits, read in pages that grow 8× (4, 32, 256, …), all from one start:
+/// `git log -L` writes nothing until its walk ends, so one run for all of them would walk
+/// the whole history before the caller saw the first. A page skips (`--skip`) the
+/// commits earlier pages gave, which git walks again; growing 8× keeps that to about a
+/// seventh more, and no page goes past the one that holds what the caller stops at. A
+/// page that gives fewer commits than it asked for is the last.
+struct ItemPages<'a> {
+    git: &'a Git,
+    path: String,
+    id: String,
+    start: String,
+    /// The commits the pages so far gave.
+    read: usize,
+    /// The next page's number.
+    page: u32,
+    buf: std::collections::VecDeque<Commit>,
+    done: bool,
+}
+
+impl Iterator for ItemPages<'_> {
+    type Item = Result<Commit>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.buf.is_empty() && !self.done {
+            let n = page_size(self.page);
+            match (self.git).item_page(&self.path, &self.id, &self.start, self.read, n) {
+                Ok(commits) => {
+                    self.done = commits.len() < n;
+                    self.read += commits.len();
+                    self.page += 1;
+                    self.buf.extend(commits);
+                }
+                Err(e) => {
+                    self.done = true;
+                    return Some(Err(e));
+                }
+            }
+        }
+        self.buf.pop_front().map(Ok)
     }
 }
 
@@ -915,5 +1012,91 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
 
         assert_eq!(g.show("nope").unwrap_err().kind, crate::ErrorKind::NotFound);
         assert!(g.show("-x").is_err());
+    }
+
+    /// An item with `text` in a file of its own, as the paging tests write it.
+    fn item(text: &str) -> String {
+        format!(
+            "# R\n\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\">\n\n{text}\n\n</tyr-item>\n"
+        )
+    }
+
+    /// The pages of the `git log -L` runs recorded: their `--skip` and `-n`.
+    fn pages(runs: &[Vec<String>]) -> Vec<(String, String)> {
+        runs.iter()
+            .filter(|r| r.iter().any(|a| a.starts_with("-L")))
+            .map(|r| {
+                let find = |p: &str| r.iter().find(|a| a.starts_with(p)).cloned();
+                (find("--skip=").unwrap(), find("-n").unwrap_or_default())
+            })
+            .collect()
+    }
+
+    /// <tyr-item id="5b0e3a5d-3a8e-4d0c-9a51-6f7a0a3f6c21" type="unittest">
+    /// An item's commits are read in pages that grow 8× from one start (4, 32, 256,
+    /// 2048, …), giving the same commits as the whole history; the last page is the one
+    /// that gives fewer than it asked for, a reader that stops early runs one page, and
+    /// the reading can start at a given commit.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn item_commits_read_in_pages() {
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        assert_eq!(
+            (0..5).map(page_size).collect::<Vec<_>>(),
+            [4, 32, 256, 2048, 16384]
+        );
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        git(root, &["init", "-q"]);
+        // 60 changes of the item, and a commit between that leaves it alone.
+        let mut commits: Vec<(String, Vec<(String, String)>)> = (1..=60)
+            .map(|n| {
+                let files = vec![("r.md".to_string(), item(&format!("Version {n}.")))];
+                (format!("Version {n}"), files)
+            })
+            .collect();
+        commits.insert(30, ("Other".into(), vec![("o.md".into(), "o\n".into())]));
+        commit_all(root, &commits);
+        let g = Git::open(root).unwrap();
+        let id = "11111111-1111-4111-8111-111111111111";
+        let all = g.item_history("r.md", id, usize::MAX).unwrap();
+        assert_eq!(all.len(), 60);
+        let _ = crate::vcs::take_runs();
+        let paged: Vec<Commit> = (g.item_commits("r.md", id, None).unwrap())
+            .map(|c| c.unwrap())
+            .collect();
+        assert_eq!(paged, all);
+        let p = |skip: &str, n: &str| (skip.to_string(), n.to_string());
+        assert_eq!(
+            pages(&crate::vcs::take_runs()),
+            [
+                p("--skip=0", "-n4"),
+                p("--skip=4", "-n32"),
+                p("--skip=36", "-n256")
+            ]
+        );
+        // Three taken: one page.
+        let first: Vec<String> = (g.item_commits("r.md", id, None).unwrap())
+            .take(3)
+            .map(|c| c.unwrap().summary)
+            .collect();
+        assert_eq!(first, ["Version 60", "Version 59", "Version 58"]);
+        assert_eq!(pages(&crate::vcs::take_runs()).len(), 1);
+        // From version 20 on: it and the ones before.
+        let twenty = &all.iter().find(|c| c.summary == "Version 20").unwrap().id;
+        let from: Vec<String> = (g.item_commits("r.md", id, Some(twenty)).unwrap())
+            .map(|c| c.unwrap().summary)
+            .collect();
+        assert_eq!(from.len(), 20);
+        assert_eq!(
+            (from[0].as_str(), from[19].as_str()),
+            ("Version 20", "Version 1")
+        );
+        // Not in the file there: nothing.
+        assert_eq!(g.item_commits("o.md", id, None).unwrap().count(), 0);
     }
 }

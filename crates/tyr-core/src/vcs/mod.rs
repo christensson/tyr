@@ -131,6 +131,22 @@ pub trait Vcs {
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {
         Ok(self.item_history_from(path, id, limit, None)?.0)
     }
+    /// The commits of [`Vcs::item_history`] from commit `from` (else from the last commit),
+    /// newest first, produced as they are read: a caller that stops early pays for about
+    /// the commits it took. Nothing for an item not in `path` at the start.
+    fn item_commits<'a>(
+        &'a self,
+        path: &str,
+        id: &str,
+        from: Option<&str>,
+    ) -> Result<ItemCommits<'a>> {
+        let from = from.map(|start| Position {
+            start: start.to_string(),
+            read: 0,
+        });
+        let (commits, _) = self.item_history_from(path, id, usize::MAX, from.as_ref())?;
+        Ok(Box::new(commits.into_iter().map(Ok)))
+    }
     /// [`Vcs::item_history`] from a position an earlier reading reached (else from the
     /// last commit), and where this reading starts: a later one continues from it.
     fn item_history_from(
@@ -182,6 +198,9 @@ pub struct Position {
     pub start: String,
     pub read: usize,
 }
+
+/// An item's commits as a backend reads them, newest first ([`Vcs::item_commits`]).
+pub type ItemCommits<'a> = Box<dyn Iterator<Item = Result<Commit>> + 'a>;
 
 /// Commits as a backend reads them, newest first.
 pub type CommitStream<'a> = Box<dyn Iterator<Item = Result<CommitChanges>> + 'a>;
@@ -283,6 +302,116 @@ pub fn command_outside_repository(program: impl AsRef<std::ffi::OsStr>) -> Comma
         c.env_remove(name);
     }
     c
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The git runs on this thread (their arguments after git's own), for tests to count.
+    static RUNS: std::cell::RefCell<Vec<Vec<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn record(args: &[&str]) {
+    RUNS.with(|r| {
+        r.borrow_mut()
+            .push(args.iter().map(|a| a.to_string()).collect())
+    });
+}
+
+/// The git runs on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn take_runs() -> Vec<Vec<String>> {
+    RUNS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// Repositories for tests, made without the user's configuration or git's environment.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::io::Write;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    fn command(dir: &Path, args: &[&str]) -> Command {
+        let mut c = super::command_outside_repository("git");
+        c.args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"));
+        c
+    }
+
+    /// Run git in `dir`; its standard output.
+    pub fn git(dir: &Path, args: &[&str]) -> String {
+        let out = command(dir, args).output().expect("git runs");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// Run git in `dir` with `input` on its standard input.
+    pub fn git_input(dir: &Path, args: &[&str], input: &str) {
+        let mut child = command(dir, args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("git runs");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success(), "git {args:?}");
+    }
+
+    /// Whether git can be run; tests that need it are skipped without it.
+    pub fn has_git() -> bool {
+        let ok = super::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_ok();
+        if !ok {
+            eprintln!("git is not installed: skipped");
+        }
+        ok
+    }
+
+    /// Make `commits` on `main` after its last commit (else the first ones) in one
+    /// `git fast-import`, each a summary and the files it writes, then check the last one
+    /// out: one process however many commits, fast on every platform.
+    pub fn commit_all(dir: &Path, commits: &[(String, Vec<(String, String)>)]) {
+        let head = command(dir, &["rev-parse", "--verify", "-q", "main"])
+            .output()
+            .unwrap();
+        let head = String::from_utf8_lossy(&head.stdout).trim().to_string();
+        let mut s = String::new();
+        let time = 1_700_000_000
+            + 60 * git(dir, &["rev-list", "--all", "--count"])
+                .trim()
+                .parse::<usize>()
+                .unwrap_or(0);
+        for (n, (summary, files)) in commits.iter().enumerate() {
+            let when = time + 60 * n;
+            s += &format!(
+                "commit refs/heads/main\ncommitter t <t@example.com> {when} +0000\ndata {}\n{summary}\n",
+                summary.len() + 1
+            );
+            if n == 0 && !head.is_empty() {
+                s += &format!("from {head}\n");
+            }
+            for (path, text) in files {
+                s += &format!("M 100644 inline {path}\ndata {}\n{text}\n", text.len());
+            }
+        }
+        git_input(dir, &["fast-import", "--quiet"], &s);
+        git(dir, &["reset", "-q", "--hard", "main"]);
+    }
 }
 
 #[cfg(test)]
