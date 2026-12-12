@@ -335,3 +335,17 @@ Text as a reader sees it (an item's text, its `markdown` fields and a document's
 <tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="0ed77831-e271-41c6-8494-ac56f34c3bd1" type="sw-req" status="implemented">
+```
+
+### Table headings in plain words
+
+A `<tyr-table>`'s headings, written into files and shown in every view, shall be its columns' names as the model's `display.names` gives them, or a field's `label`; its cells shall keep values as written. With the default style a heading of a `snake_case` or one-word name shall read as before (`latency_ms` "Latency ms"); a table whose headings a model change alters shall be `stale-table` until `tyr check --fix` writes them.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-25</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

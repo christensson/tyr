@@ -1042,7 +1042,14 @@ pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option
         })
 }
 
-/// A column's heading: its name with a capital first letter, `_` as a space.
+/// A column's heading in `model`'s project: a field's `label`, else its name in the
+/// model's `display.names` style (ADR 0037; the default reads `latency_ms` "Latency ms").
+pub fn heading_in(model: &crate::model::Model, column: &str) -> String {
+    model.column_name(column).into_owned()
+}
+
+/// A column's heading without a model: its name with a capital first letter, `_` as a
+/// space.
 pub fn heading(column: &str) -> String {
     let mut c = column.replace('_', " ");
     if let Some(f) = c.get(..1) {
@@ -1137,7 +1144,7 @@ pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
         .and_then(|f| f.line_width)
         .unwrap_or(crate::model::TABLE_WIDTH);
     let mut cells = table_cells(w, columns, rows);
-    let headings: Vec<String> = columns.iter().map(|c| heading(c)).collect();
+    let headings: Vec<String> = columns.iter().map(|c| heading_in(&own.model, c)).collect();
     if markdown {
         for (row, r) in cells.iter_mut().zip(rows) {
             for (c, v) in row.iter_mut().enumerate() {
@@ -1617,7 +1624,8 @@ fn display_tables<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'a
                 }
             }
         }
-        let headings: Vec<String> = columns.iter().map(|c| heading(c)).collect();
+        let model = &w.member(k).unwrap_or_else(|| w.own()).project.model;
+        let headings: Vec<String> = columns.iter().map(|c| heading_in(model, c)).collect();
         format!("\n{}\n", grid(&headings, &cells, true).join("\n"))
     })
 }

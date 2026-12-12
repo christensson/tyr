@@ -1520,3 +1520,42 @@ fn without_end_lines(mut j: Value) -> Value {
     }
     j
 }
+
+/// <tyr-item id="c1e5a7f3-9b2d-4c8e-a6f1-3d7b9e2c5a84" type="integrationtest">
+/// A table's headings follow the model's `display:`: the default reads as before, a word
+/// added to `display.words` makes the table stale once, `--fix` writes the new heading and
+/// converges, and the cells keep their values as written.
+/// <tyr-link type="verifies" target="0ed77831-e271-41c6-8494-ac56f34c3bd1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn table_headings_follow_the_display_names() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/overview.md";
+    write_file(
+        p,
+        f,
+        &format!(
+            "{}\n## All\n\n<tyr-table columns=\"key, asil\">\n<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n</tyr-table>\n",
+            read(p, f)
+        ),
+    );
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert!(read(p, f).contains("| Key "), "{}", read(p, f));
+    assert!(read(p, f).contains("| Asil |"), "{}", read(p, f));
+    let model = read(p, "tyr-model.yaml");
+    write_file(
+        p,
+        "tyr-model.yaml",
+        &format!("display: {{words: [ASIL, sys]}}\n{model}"),
+    );
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("warning[stale-table]"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    let text = read(p, f);
+    assert!(text.contains("| ASIL |"), "{text}");
+    assert!(text.contains("| D    |"), "{text}");
+    assert!(text.contains("[SYS-BRK-1]"), "{text}");
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("stale-table"), "{}", r.stdout);
+}
