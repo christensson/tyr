@@ -16,7 +16,8 @@
 //! `--full`, which needs CI's wasm-opt; the quick build's sizes only shown) and tyr
 //! rebuilt with the app; `tyr check --strict` and
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
-//! `tyr-core` and `tyr-server`. `--full` also adds CI's feature matrix (slim lane),
+//! `tyr-core` and `tyr-server` and tyr's features the same with dev-dependencies (else
+//! `cargo test` builds a second tyr). `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
 //! (default lane, in `<target>/pinned`), as CI's clippy job runs it: without the browser
 //! app (`TYR_NO_WEB=1`), and for Windows and macOS too (`--target`, in `<target>/cross`,
@@ -30,6 +31,7 @@
 //! One line per step; a failing step's output is shown trimmed to its end, the whole of
 //! it is in `<target>/verify/<step>.log`.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -592,6 +594,18 @@ impl Env {
                 no_banned(tree, krate, banned)
             }));
         }
+        let features = |edges: &str| {
+            self.cargo(
+                &self.root,
+                &[
+                    "tree", "-p", "tyr", "-e", edges, "--prefix", "none", "-f", "{p} {f}",
+                ],
+            )
+        };
+        let (normal, with_dev) = (features("normal"), features("normal,dev"));
+        steps.push(Env::check("cargo test reuses tyr", move || {
+            same_features(normal, with_dev)
+        }));
         steps
     }
 }
@@ -718,14 +732,8 @@ fn leading_number(s: &str) -> Option<u64> {
     s[..end].parse().ok()
 }
 
-fn no_banned(mut tree: Command, krate: &str, banned: &[&str]) -> Result<String, String> {
-    let o = tree
-        .output()
-        .map_err(|e| format!("cannot run {tree:?}: {e}"))?;
-    let out = String::from_utf8_lossy(&o.stdout);
-    if !o.status.success() {
-        return Err(out.into_owned() + &String::from_utf8_lossy(&o.stderr));
-    }
+fn no_banned(tree: Command, krate: &str, banned: &[&str]) -> Result<String, String> {
+    let out = tree_output(tree)?;
     let found: Vec<&str> = out
         .lines()
         .filter(|l| {
@@ -742,6 +750,81 @@ fn no_banned(mut tree: Command, krate: &str, banned: &[&str]) -> Result<String, 
     } else {
         Err(format!("{krate} must not depend on:\n{}", found.join("\n")))
     }
+}
+
+/// The output of `tree`, or why it failed.
+fn tree_output(mut tree: Command) -> Result<String, String> {
+    let o = tree
+        .output()
+        .map_err(|e| format!("cannot run {tree:?}: {e}"))?;
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    if o.status.success() {
+        Ok(out)
+    } else {
+        Err(out + &String::from_utf8_lossy(&o.stderr))
+    }
+}
+
+/// Fails when a package in tyr's tree has other features once dev-dependencies are in
+/// (`normal` and `with_dev`: `cargo tree -e normal` and `-e normal,dev`, `-f '{p} {f}'`):
+/// cargo unifies them into the test build only, which then compiles that package, all
+/// that depends on it and the tyr binary a second time beside `cargo build`'s.
+fn same_features(normal: Command, with_dev: Command) -> Result<String, String> {
+    let (normal, with_dev) = (tree_output(normal)?, tree_output(with_dev)?);
+    let split = feature_splits(&normal, &with_dev);
+    let before = features_by_package(&normal);
+    if split.is_empty() {
+        return Ok(format!(
+            "{} packages, the same features in both builds",
+            before.len()
+        ));
+    }
+    let only_dev: Vec<&str> = features_by_package(&with_dev)
+        .into_keys()
+        .filter(|p| !before.contains_key(p))
+        .collect();
+    Err(format!(
+        "with dev-dependencies, these packages have other features, so `cargo test` \
+         builds them and tyr a second time:\n{}\npackages only the tests use: {}\n\
+         align the features in the workspace Cargo.toml (`cargo tree -p tyr -e normal,dev \
+         -f '{{p}} {{f}}' -i NAME` shows who turns them on)",
+        split.join("\n"),
+        if only_dev.is_empty() {
+            "none".to_string()
+        } else {
+            only_dev.join(", ")
+        }
+    ))
+}
+
+/// Each package of a `cargo tree -f '{p} {f}' --prefix none` text with its feature lists
+/// (more than one when it is built for the host and the target differently).
+fn features_by_package(tree: &str) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut map: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for line in tree.lines() {
+        let line = line.trim_end();
+        let line = line.strip_suffix(" (*)").unwrap_or(line);
+        // Features are joined by commas, never spaces; a package without any ends in one.
+        if let Some((package, features)) = line.rsplit_once(' ') {
+            map.entry(package).or_default().insert(features);
+        }
+    }
+    map
+}
+
+/// The packages in both trees whose features differ, each with both lists.
+fn feature_splits(normal: &str, with_dev: &str) -> Vec<String> {
+    let with_dev = features_by_package(with_dev);
+    features_by_package(normal)
+        .into_iter()
+        .filter_map(|(package, before)| {
+            let after = with_dev.get(package)?;
+            (before != *after).then(|| {
+                let list = |s: &BTreeSet<&str>| s.iter().copied().collect::<Vec<_>>().join(" | ");
+                format!("  {package}: [{}] -> [{}]", list(&before), list(after))
+            })
+        })
+        .collect()
 }
 
 /// The last `n` lines of `text` without cargo's progress lines, saying how many were left
@@ -895,5 +978,22 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
             done.len(),
             names.join(", ")
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_package_with_other_features_under_dev_dependencies_is_named() {
+        let normal = "tyr v0.1.0 (/x) default,tui\nrustix v1.1.6 alloc,event,std\nlibc v0.2.0 \nrustix v1.1.6 alloc,event,std (*)\n";
+        let with_dev = "tyr v0.1.0 (/x) default,tui\nrustix v1.1.6 alloc,event,fs,std\nlibc v0.2.0 \ntempfile v3.27.0 default\n";
+        assert_eq!(
+            feature_splits(normal, with_dev),
+            ["  rustix v1.1.6: [alloc,event,std] -> [alloc,event,fs,std]"]
+        );
+        let aligned = with_dev.replace("tempfile v3.27.0 default\n", "");
+        assert!(feature_splits(&aligned, with_dev).is_empty());
     }
 }
