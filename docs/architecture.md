@@ -362,8 +362,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
-  "you" for a web write, "the agent (MCP)" for an MCP write, empty for
-  the disk; items added, changed and removed, check counts), `vcs`, `point` (a request to point the
+  the name of the principal the request authenticated as, "you" for the browser and
+  the web API, "the agent (MCP)" for the MCP endpoint, empty for the disk; items added, changed and removed, check counts), `vcs`, `point` (a request to point the
   user at places, sent again whenever its answer or marks change;
   [ADR 0023](adr/0023-point-requests.md)), `waiting`, and `pins` (the user's pinned
   items, the opened project's list sent for every served project as it names them, when a
@@ -380,8 +380,12 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   (browser) or a bearer token (API, MCP). Access is set per project when the server
   starts (`--readonly`; `Options::externals_writable`, set by `tyr webui`, and by
   `tyr mcp --port` with `--write-externals`; an external the model marks `readonly: true`
-  stays read-only); the MCP endpoint keeps its own `--write-externals`; the
-  `Authenticator` says who asks.
+  stays read-only); the MCP endpoint keeps its own `--write-externals`. The
+  `Authenticator` says who asks: the guard puts the request's `Principal` into it (the
+  local user for a session or the UI's token, the agent for the MCP token, each token
+  refused on the other's routes), the handlers run and publish as that principal, and
+  the authenticator's `access` may narrow a project to reading for it (ADR 0020, "Who
+  asks, as built").
 - **Storage abstraction only when needed.** A `Store` trait (list, read, write) in front
   of `ignore` and `std::fs` is added only when a non-filesystem backend becomes real. The
   core compiles to `wasm32` for its types and pure functions; it never reads files there.

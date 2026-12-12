@@ -1,6 +1,7 @@
 # ADR 0020: A web UI, and a server for it and for MCP over HTTP
 
-Status: accepted (2026-12).
+Status: accepted (2026-12). Amended 2026-12: the principal is threaded through every
+request ("Who asks, as built").
 
 ## Context
 
@@ -55,7 +56,7 @@ The plan is in `docs/plans/web-ui.md`.
   `Origin` and a JSON content type on every write, a one-time code exchanged for an
   HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An
   `Authenticator` trait gives a `Principal` with access per project, so a multi-user
-  service can come later without a new API.
+  service can come later without a new API ("Who asks, as built").
 - **Build without new tools beyond the wasm target:** `cargo xtask web` runs `cargo build
   --target wasm32-unknown-unknown` and `wasm-bindgen` (the version in `Cargo.lock`), and
   writes the files into `crates/tyr-server/assets/`. A build without them serves a page
@@ -65,6 +66,66 @@ The plan is in `docs/plans/web-ui.md`.
   checks. `build.rs` embeds the text files and the wasm gzipped (`src/gz.rs`),
   served as they are to a client that takes gzip.
 - **No git writes**: the web UI reads history through `tyr_core::vcs` only (ADR 0007).
+
+## Who asks, as built
+
+Amended 2026-12. The `Authenticator` seam was in place, but nothing used the principal
+it gave: handlers wrote the actor as a literal and the hub guessed the agent from the
+source. Now every request carries its principal, so that a service with several users
+can be added without changing the operations or the HTTP API (SW-ARCH-11). Nothing
+changes for the local user.
+
+- **A principal in every request.** The guard puts the `Principal` it authenticated into
+  the request; the API's handlers (operations, hello, events, point) take it. The hub
+  runs an operation for a principal (`By { source, who, look, access }`) and publishes
+  the change under its name: `changed.actor` and `hello.user` keep their texts ("you",
+  "the agent (MCP)"), now taken from `Principal::local()` and `Principal::agent()`. The
+  server's own reads for the windows (checking and marking the places of a request) run
+  as the local user.
+- **Access per principal.** `Authenticator::access(who, project)` says what a principal
+  may do in a served project; by default what the project is served for, so the local
+  session writes nothing. The handler asks it and passes it in `By.access`; the hub
+  refuses a write when it is read-only though the project is served for writing ("'set'
+  changes files, but NAME may only read this project", kind `read-only`). The hub needs
+  no authenticator, and MCP passes none.
+- **MCP authenticated as the agent.** The MCP token is an authenticator of its own
+  (`AgentToken`), checked in the same guard (Host, then token, then a foreign `Origin`,
+  with the texts as before). MCP's tools read the principal from the request's HTTP
+  parts and run and publish as it, the rescan after a write the hub could not run
+  included; the rescan no longer guesses who made a change from its source. The two
+  tokens stay apart: the API refuses the MCP token and the MCP endpoint the UI's.
+- **Events through the hub's methods.** Every event is sent through `Hub::emit` and
+  received through `Hub::subscribe(who)`; the channel is the crate's own. Every
+  subscriber gets every event today.
+- **"Mine" stays by source.** Both UIs take every web write as the user's
+  (`From<Source> for activity::By`). With several users it becomes
+  `By::of(source, actor, hello.user)`, with a word, icon and toast for another person's
+  change; there is one user now, and it would pull the browser app in.
+- **Logins to come.** Each authenticator owns its login routes: `/auth` and the code
+  exchange are `LocalSession`'s. Logins such as Keycloak and Microsoft Entra ID come
+  through one OIDC authenticator that brings its own redirect and callback pages;
+  several authenticators can be tried in turn. Its dependencies (an HTTP client, checks
+  of the token's signature) are accepted, without a build option of their own.
+
+What holds for several users: reads run on a clone of the published workspace, whose
+snapshot is shared (`Arc`), so readers never block each other or a write; every item
+write can carry `expected` (ADR 0022), so two people editing one item get a conflict,
+not a lost edit; revisions are per project.
+
+What a step to several users must change:
+
+- **One write gate for all projects** (`Hub.gate`): writes to different projects queue
+  behind each other. A gate per project (or per lock root), once the order of publishing
+  across projects does not matter.
+- **One pins watch per server**, of the server owner's state directory (ADR 0032). Per
+  user: a state directory per principal, and `pins` sent to that principal only.
+- **Point requests are global** (`Hub.points`; a new window gets them all): a filter by
+  principal in `subscribe` and `Points::for_new_window`.
+- **The terminal UI's link** subscribes as the local user.
+
+What would close the door: an actor literal in a handler; per-user state in the process
+without a principal; authorisation only in `Operation::allowed` (the TUI bypasses it); a
+route that skips the guard; a send outside `emit`.
 
 ## Alternatives considered
 

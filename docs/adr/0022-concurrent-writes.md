@@ -163,6 +163,7 @@ network home if the home is.
   2 s of a look again; on a network share whose clock is off by more, a write may miss a
   key written there in place in the last seconds, and give it again: `tyr check`
   reports the duplicate. `expected` is checked against the file, so no edit is lost.
-- Every front end can show what changed and who changed it.
+- Every front end can show what changed and who changed it: in the server, the name of
+  the principal the request authenticated as (ADR 0020, "Who asks, as built").
 - A writer held up by another says by whom, and fails in time with an error naming it:
   a stuck holder is found by its pid.
