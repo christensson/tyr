@@ -6,12 +6,12 @@
 //! `cargo xtask bench locks` runs writers of several front ends at once against a generated
 //! project and reports their latencies and the lock's waits and holds (see `bench.rs`).
 //!
-//! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
-//! runs `wasm-bindgen` on it and writes the result with the app's static files into
-//! `crates/tyr-server/assets`, which `tyr-server` embeds. The release build is the one
-//! that ships (fat LTO, about 90 s after a change); `--quick` builds the app's `quick`
-//! profile, the release build without LTO and in parallel (seconds after a change, a
-//! larger file: what `verify --web` uses), and `--dev` a debug build.
+//! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32, runs
+//! `wasm-bindgen` on it and writes the files of the result and the app's static files
+//! that changed into `crates/tyr-server/assets`, which `tyr-server` embeds. The release
+//! build is the one that ships (fat LTO, about 90 s after a change); `--quick` builds
+//! the app's `quick` profile, the release build without LTO and in parallel (seconds
+//! after a change, a larger file: what `verify --web` uses), and `--dev` a debug build.
 //!
 //! Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` of the version in
 //! `crates/tyr-web/Cargo.lock` (`cargo install wasm-bindgen-cli --version V`). The release
@@ -203,16 +203,20 @@ fn web(profile: WebProfile) -> Result<(), String> {
         .args(profile.cargo_args());
     run(&mut build)?;
 
-    if out.exists() {
-        std::fs::remove_dir_all(&out)
-            .map_err(|e| format!("cannot clear {}: {e}", out.display()))?;
-    }
-    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     // Where cargo built it: `CARGO_TARGET_DIR` (relative to the app, where cargo ran)
     // when set.
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(|t| web.join(t))
         .unwrap_or_else(|| web.join("target"));
+    // Built beside the app first, then only the files that changed are written into
+    // assets/: rewriting all of them would rerun tyr-server's build script, and rebuild
+    // tyr-server and tyr, in every target directory.
+    let stage = target.join("web-assets");
+    if stage.exists() {
+        std::fs::remove_dir_all(&stage)
+            .map_err(|e| format!("cannot clear {}: {e}", stage.display()))?;
+    }
+    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let wasm = target.join(format!(
         "wasm32-unknown-unknown/{}/tyr-web.wasm",
         profile.dir()
@@ -230,9 +234,9 @@ fn web(profile: WebProfile) -> Result<(), String> {
         // logs its message.
         bindgen.arg("--remove-name-section");
     }
-    run(bindgen.arg("--out-dir").arg(&out).arg(&wasm))?;
+    run(bindgen.arg("--out-dir").arg(&stage).arg(&wasm))?;
 
-    let bg = out.join("tyr-web_bg.wasm");
+    let bg = stage.join("tyr-web_bg.wasm");
     // Not for the quick build: it is for trying the app, and wasm-opt's seconds would
     // be most of its time.
     if profile == WebProfile::Release {
@@ -253,7 +257,8 @@ fn web(profile: WebProfile) -> Result<(), String> {
             );
         }
     }
-    copy_dir(&web.join("static"), &out)?;
+    copy_dir(&web.join("static"), &stage)?;
+    sync_dir(&stage, &out)?;
     let wasm = std::fs::read(&bg).unwrap_or_default();
     println!(
         "built {} ({} kB wasm, {} kB gzip)",
@@ -305,6 +310,40 @@ pub(crate) fn gzip_size(bytes: &[u8]) -> usize {
     miniz_oxide::deflate::compress_to_vec(bytes, 9).len() + 18
 }
 
+/// Makes `to` hold what `from` holds: writes the files whose bytes differ or that are
+/// missing, leaves the others (and their times) alone, and removes what `from` has not.
+fn sync_dir(from: &Path, to: &Path) -> Result<(), String> {
+    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    std::fs::create_dir_all(to).map_err(|e| at(to, e))?;
+    let mut keep = std::collections::HashSet::new();
+    for entry in std::fs::read_dir(from).map_err(|e| at(from, e))? {
+        let entry = entry.map_err(|e| at(from, e))?;
+        let target = to.join(entry.file_name());
+        keep.insert(entry.file_name());
+        if entry.file_type().map_err(|e| at(&entry.path(), e))?.is_dir() {
+            sync_dir(&entry.path(), &target)?;
+        } else {
+            let bytes = std::fs::read(entry.path()).map_err(|e| at(&entry.path(), e))?;
+            if std::fs::read(&target).ok().as_deref() != Some(&bytes[..]) {
+                std::fs::write(&target, &bytes).map_err(|e| at(&target, e))?;
+            }
+        }
+    }
+    for entry in std::fs::read_dir(to).map_err(|e| at(to, e))? {
+        let entry = entry.map_err(|e| at(to, e))?;
+        if keep.contains(&entry.file_name()) {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().map_err(|e| at(&path, e))?.is_dir() {
+            std::fs::remove_dir_all(&path).map_err(|e| at(&path, e))?;
+        } else {
+            std::fs::remove_file(&path).map_err(|e| at(&path, e))?;
+        }
+    }
+    Ok(())
+}
+
 fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     for entry in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -317,4 +356,50 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    /// `xtask web` writes only the assets that changed, so that tyr-server is not rebuilt
+    /// for the same bytes, and removes those the app no longer has.
+    #[test]
+    fn sync_dir_writes_only_what_changed() {
+        let base = std::env::temp_dir().join(format!("xtask-sync-{}", std::process::id()));
+        let (stage, out) = (base.join("stage"), base.join("out"));
+        let _ = std::fs::remove_dir_all(&base);
+        let write = |p: PathBuf, bytes: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        };
+        write(stage.join("a"), "same");
+        write(stage.join("d/b"), "new");
+        write(out.join("a"), "same");
+        write(out.join("d/b"), "old");
+        write(out.join("stale"), "x");
+        write(out.join("old/x"), "x");
+        let then = SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(out.join("a"))
+            .unwrap()
+            .set_modified(then)
+            .unwrap();
+
+        sync_dir(&stage, &out).unwrap();
+
+        let mut names: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["a", "d"]);
+        let modified = std::fs::metadata(out.join("a")).unwrap().modified().unwrap();
+        assert_eq!(modified, then);
+        assert_eq!(std::fs::read_to_string(out.join("d/b")).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(out.join("d")).unwrap().count(), 1);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
