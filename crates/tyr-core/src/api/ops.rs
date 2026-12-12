@@ -520,7 +520,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model: diagnostics (file, line, code, message) and counts. `strict` adds the wording rules and fails on warnings too; `summary` gives counts per code instead of every diagnostic.",
+            description: "Validate every item against the model: diagnostics and counts. `strict` adds the wording rules and fails on warnings too; `summary` gives counts per code instead of every diagnostic.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
@@ -562,7 +562,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "list",
             title: "List items",
-            description: "List items by a CEL `query`, type, field, link or words; obsolete ones only with `obsolete`. Keep answers small with `select`, `count`, `group_by` or `limit`. Query variables: id, type, key, title, text, file, obsolete, fields, links, doc and each field; functions reaches, reached_by, related, links_to, linked_from (the guide has examples).",
+            description: "List items by a CEL `query`, type, field, link or words; obsolete ones only with `obsolete`. Query variables: id, type, key, title, text, file, obsolete, fields, links, doc and each field; functions reaches, reached_by, related, links_to, linked_from (the guide has examples).",
             kind: Kind::Read,
             args_schema: schema::<ListArgs>,
             result_schema: schema::<ListResult>,
@@ -616,7 +616,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's, its versions then revisions of that project's history, as `review` gives them); without, every changed item. Needs `vcs: git` (for another project's item, in its project or this one).",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's, at revisions of its history, as `review` gives them); without, every changed item. Needs `vcs: git` (for another project's item, in its project or this one).",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -723,7 +723,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "pins",
             title: "Pinned items",
-            description: "The items and documents the user pinned in this project and its external projects, in their order, one list whichever project is named: their own, kept outside the project, atop the terminal and web UIs. `gone`: no longer in the project; `unavailable`: its project is not available now. Pinning is the user's: to suggest items, point at them with `point`.",
+            description: "The items and documents the user pinned here and in external projects, in order: one list whichever project is named, kept outside the project, atop the terminal and web UIs. `gone`: no longer in the project; `unavailable`: its project is not available now. Pins are the user's: to suggest items, use `point`.",
             kind: Kind::Read,
             args_schema: schema::<pins::PinsArgs>,
             result_schema: schema::<pins::PinsResult>,

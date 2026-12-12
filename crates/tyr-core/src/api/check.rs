@@ -17,8 +17,8 @@ pub struct CheckArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub fix: bool,
-    /// Also apply the wording rules (titles, the types' word and paragraph rules) and fail
-    /// on warnings too; `notes` names the types without wording rules.
+    /// Also apply the wording rules (titles, words, paragraphs) and fail on warnings;
+    /// `notes` names the types without them.
     #[serde(default)]
     pub strict: bool,
     /// Only diagnostics in these files, directories or globs (model errors always).

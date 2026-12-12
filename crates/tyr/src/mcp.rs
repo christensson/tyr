@@ -792,7 +792,7 @@ fn point_tool() -> Tool {
         concat!(
             "Point the user, in every web or terminal UI they have open, at the places to look at after your work (`targets`, in order, each with a note), with a `message` saying what you did. ",
             "Once, at the end of a piece of work; nothing moves without the user. ",
-            "Do not wait or poll: carry on; `status` with the answer's id tells later what the user did."
+            "Do not wait: `status` with the answer's id tells later what the user did."
         ),
         Arc::new(schema),
     )
