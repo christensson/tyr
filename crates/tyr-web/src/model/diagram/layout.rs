@@ -1,6 +1,6 @@
 //! The trace diagram's layout, pure geometry from the schema (no DOM): the layered drawing
 //! of the Sugiyama framework. The ranks come from `tyr_core::model::trace::layers` (cycles
-//! broken where the fewest links turn); boxes sit on even ranks, and the odd ranks between
+//! broken where few links turn); boxes sit on even ranks, and the odd ranks between
 //! hold a line's label or the points where lines pass. A line that skips layers gets a
 //! point on every rank it passes, so the order keeps it clear of boxes and other lines:
 //! barycentre sweeps with transposition, the best order kept. Each rank's x is then solved

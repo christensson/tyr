@@ -404,26 +404,38 @@ pub fn light(ev: web_sys::Event) {
         (ev.dyn_ref::<web_sys::PointerEvent>()).is_some_and(|p| p.pointer_type() == "touch");
     let hit = target.closest(".ed, .n").ok().flatten();
     let pinned = svg.has_attribute("data-pin");
+    let unpin = || {
+        let _ = svg.remove_attribute("data-pin");
+        for e in all(&svg, ".pin") {
+            let _ = e.class_list().remove_1("pin");
+        }
+    };
     match ev.type_().as_str() {
         "pointerover" if !touch => {
-            let _ = svg.remove_attribute("data-pin");
+            unpin();
             lit(&svg, hit.as_ref());
         }
         "pointerleave" | "focusout" if !touch && !pinned => lit(&svg, None),
-        "focusin" => lit(&svg, hit.as_ref()),
+        "focusin" => {
+            unpin();
+            lit(&svg, hit.as_ref());
+        }
         "pointerdown" if touch => match hit {
             Some(e) if e.class_list().contains("ed") => {
-                if pinned && e.class_list().contains("on") {
-                    let _ = svg.remove_attribute("data-pin");
+                // A second tap on the line pinned unpins it; on another, that one is lit.
+                let again = e.class_list().contains("pin");
+                unpin();
+                if again {
                     lit(&svg, None);
                 } else {
                     let _ = svg.set_attribute("data-pin", "");
+                    let _ = e.class_list().add_1("pin");
                     lit(&svg, Some(&e));
                 }
             }
             Some(_) => {}
             None => {
-                let _ = svg.remove_attribute("data-pin");
+                unpin();
                 lit(&svg, None);
             }
         },
@@ -552,8 +564,9 @@ mod tests {
     /// Over a model like brake, one like tractor, tyr's own, a model with cycles and a
     /// dense one, the diagram's lines cross no more than measured, pass no box and no other
     /// line's label, no label meets a box or another label, and only a link turned to break
-    /// a cycle points down; it draws the same bytes twice, crosses as often with its types
-    /// listed the other way round, and lays out the dense one in a moment.
+    /// a cycle points down; it draws the same bytes twice, the model with cycles crosses as
+    /// often with its types listed the other way round, and the dense one is laid out in a
+    /// moment.
     /// <tyr-link type="verifies" target="7ef9c381-2dec-4e25-8917-f25a2838e3d2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -668,8 +681,9 @@ mod tests {
             ".mt-diagram .e.warn { stroke: var(--warn); stroke-dasharray: 6 4; }",
             ".mt-diagram a.n:focus-visible rect { stroke: var(--accent); stroke-width: 3; }",
             ".mt-diagram .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }",
-            ".mt-diagram .ed:hover .e, .mt-diagram .ed.on .e { stroke-width: 3; }",
-            ".mt-svg:has(.ed:hover):not(.lit) .ed:not(:hover) { opacity: .3; }",
+            ".mt-diagram .ed.on .e { stroke-width: 3; }",
+            "@media (hover: hover) {\n  .mt-diagram .ed:hover .e { stroke-width: 3; }",
+            "  .mt-svg:has(.ed:hover):not(.lit) .ed:not(:hover) { opacity: .3; }",
             ".mt-svg.lit :is(.ed, .n):not(.on) { opacity: .3; }",
         ] {
             assert!(css.contains(rule), "{rule}");

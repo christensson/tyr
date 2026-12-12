@@ -447,7 +447,7 @@ every name escaped, classes only (no `style=`), so the theme colours it. A box p
 (`.n`: name in the accent's 12 px mono, "N items" or "no items yet" in 11 px muted; another
 project's dashed on `--panel-2` with its project as caption; the untraced in a last row at
 .6 opacity), 7.3 px per character + 24 wide, 44 high, 28 apart, layers 72 apart,
-upstream at the top (`trace::layers`: a cycle broken where the fewest links turn, a type as
+upstream at the top (`trace::layers`: a cycle broken where few links turn, a type as
 near its neighbours as that allows). The layout (`model/diagram/layout.rs`, the Sugiyama
 steps) puts boxes on even ranks and, on the odd ranks between, each line's label and the
 points where lines pass: a line that skips layers passes each between the boxes (12 px from
@@ -471,12 +471,12 @@ links; each box's name adds its lines ("sw_req, 12 items: refines sys_req; verif
 test; its card"). Each line is a `<g class="ed">` with its sentences as `<title>` (the
 tooltip), a transparent 14 px `.hit` path that takes the pointer, the line and its label;
 `data-a`/`data-b` name its boxes (`data-t`), `data-j` its junction, whose trunk is an
-`.ed.trunk` of its own. Hover by CSS alone: the line 3 px, its label on `--accent-soft`
+`.ed.trunk` of its own. Hover by CSS alone (where the device hovers): the line 3 px, its label on `--accent-soft`
 with an `--accent` border, the rest at .3 opacity (`:has`). The delegated handler
 (`diagram::light`, on `.mt-diagram`) lights more (`.on`, the svg `.lit`, the rest at .3):
 a line, its two boxes and its trunk; a box under the pointer or focused (Tab), its lines
 and the boxes at their other ends; a tap on a line keeps it lit until the next tap
-(`data-pin`), a tap on a box follows its link. Opacity eases in 120 ms, not under reduced
+(`data-pin`, the line `.pin`), a tap on a box follows its link. Opacity eases in 120 ms, not under reduced
 motion. Lines are no tab stops: a box's focus says them. It keeps its size and scrolls sideways in `.mt-scroll`. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
 type names as links in the accent and link names in `code`, then the pill, `covered/total`
 in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to

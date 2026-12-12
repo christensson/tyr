@@ -149,7 +149,7 @@ pub fn trace_edges(rules: &[RuleView]) -> Vec<TraceEdge> {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layers {
     /// Indices of the types in some edge, by rank: upstream types above the types that link
-    /// to them (a `down` link counted the other way round), a cycle broken where the fewest
+    /// to them (a `down` link counted the other way round), a cycle broken where few
     /// links turn, each type as near its neighbours as that allows. In a layer, the types
     /// keep their order.
     pub layers: Vec<Vec<usize>>,
@@ -215,7 +215,7 @@ fn fas_order(n: usize, arcs: &[(usize, usize)], live: &[bool]) -> Vec<usize> {
 }
 
 /// The layers of `n` types joined by `edges` (source, target, the target upstream). A cycle
-/// is broken where the fewest links turn (a greedy feedback arc set); each type then takes
+/// is broken where few links turn (a greedy feedback arc set, not always the fewest); each type then takes
 /// the longest chain of links above it as its rank and moves, within the room its
 /// neighbours leave, towards the side with more of them, which shortens links. Self links
 /// do not count.
@@ -260,7 +260,8 @@ pub fn layers(n: usize, edges: &[(usize, usize, bool)]) -> Layers {
             .unwrap_or(0);
     }
     // Shorter links: a type with more neighbours below than above moves down as far as
-    // they allow, one with more above moves up; repeated until none moves.
+    // they allow, one with more above moves up; repeated until none moves. Each move
+    // shortens the links in all, so this ends; the cap only bounds the work.
     for _ in 0..=n {
         let mut moved = false;
         for v in (0..n).filter(|&v| traced[v]) {
@@ -625,12 +626,12 @@ mod tests {
 
     /// <tyr-item id="c19b5089-ec96-4cff-bcee-f90145e08807" type="unittest">
     /// A model with a cycle of two and one of three through the type every other links to
-    /// turns one link, the fewest, whatever the order of its types, and keeps that type
+    /// turns one link, the fewest here, whatever the order of its types, and keeps that type
     /// on top, under the other project's type it links to.
     /// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn cycles_turn_the_fewest_links() {
+    fn cycles_turn_few_links() {
         // (link, from, to), every link up: goal ↔ risk, goal → risk → control → goal.
         let pairs = [
             ("refines", "spec", "goal"),
