@@ -328,7 +328,9 @@ impl Operation {
     /// only read (`review` with `list`, or without `items`; `edit_model` with `check`), or
     /// it is [`personal`](Operation::personal). A call that only reads runs without the
     /// write lock, on a read-only workspace too, and a server runs it beside others. Every
-    /// front end decides by this rule (the command line through its registry operation).
+    /// front end decides by this rule (the command line through its registry operation):
+    /// a rule that reads another argument needs it in the command line's `operation` too,
+    /// and a row for each outcome in its test `commands_write_as_the_registry_says`.
     pub fn writes(&self, args: &Value) -> bool {
         if self.personal() {
             return false;
@@ -959,7 +961,12 @@ mod tests {
         let dir = d.path().to_path_buf();
         let reads = [
             ("review", json!({"list": true})),
+            ("review", json!({"items": ["SW-BRK-1"], "list": true})),
             ("edit_model", json!({"check": true})),
+            (
+                "edit_model",
+                json!({"check": true, "replace": "name: Brake controller", "with": "name: X"}),
+            ),
         ];
         assert!(reads.iter().all(|(n, a)| !find(n).unwrap().writes(a)));
         let home = Some(super::super::Home {

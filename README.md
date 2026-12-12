@@ -1398,7 +1398,8 @@ and `tyr_assign_ids`, so an assistant writes the model, the items and the prose 
 without editing a file by hand. The tools are generated from tyr's operations registry, with
 the schemas `tyr schema` prints; `tyr_point`, in a tyr built with the web UI, is the
 server's own: it points the user at places in the open UIs, as `tyr point` does. With
-`--readonly` only the read tools are offered and write calls fail.
+`--readonly` only the read tools are offered and write calls fail; a call that only
+reads (`tyr_review` with `list`, `tyr_edit_model` with `check`) still runs.
 
 Started in a directory without a model, the server offers `tyr_init` and the model
 reference (`tyr_model` with `schema`); the other tools answer that there is no project yet.

@@ -332,6 +332,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         None => false,
     };
     let f = cli.global.format;
+    // Whether the command writes, as the registry decides (SW-ARCH-4).
+    let write = writes(&cli.command);
     match cli.command {
         Command::Init(InitCli { force, id, index }) => {
             refuse(&read_only)?;
@@ -771,7 +773,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             expected,
             ..
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
-            if !check {
+            if write {
                 refuse(&read_only)?;
             }
             // Standard input is read before the write lock is taken.
@@ -781,7 +783,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Some(from) => read_json_list(from)?,
             };
             let _lock = match Model::find_plain(&dir) {
-                Ok(m) if !check => Some(write_lock(m.parent().unwrap_or(&dir))?),
+                Ok(m) if write => Some(write_lock(m.parent().unwrap_or(&dir))?),
                 _ => None,
             };
             let r = api::edit_model::run(
@@ -825,7 +827,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             // A command that writes holds the project's write lock from before it reads the
             // project until it is done writing (ADR 0022), so no other writer comes in
             // between; what it reads from standard input is read before.
-            let mut lock = if writes(&cmd) {
+            let mut lock = if write {
                 stdin_first(&cmd, &dir)?;
                 let root = Model::find(&dir)?;
                 Some(write_lock(root.parent().unwrap_or(&dir))?)
@@ -853,7 +855,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
 }
 
 /// The registry operation a command runs, with the arguments [`Operation::writes`] reads;
-/// `None` for a command that is no operation.
+/// `None` for a command that is no operation (`projects add` and `remove` change the
+/// user's registry, not a project). A `--tui` form opens the terminal UI in its own arm,
+/// which takes the lock for each write it makes.
 ///
 /// [`Operation::writes`]: tyr_core::api::ops::Operation::writes
 fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
@@ -874,6 +878,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         }
         Command::Trace(_) => ("trace", none),
         Command::Impact(_) => ("impact", none),
+        Command::Projects(p) if p.action.is_some() => return None,
         Command::Projects(_) => ("projects", none),
         Command::Log(_) => ("log", none),
         Command::Diff(_) => ("diff", none),
@@ -2558,7 +2563,8 @@ mod tests {
     /// Every command runs the registry operation a table names, every operation of the
     /// registry among them, and takes the write lock exactly when the registry says its
     /// call writes: `review` with `--list` or without items, `model --check` and the reading
-    /// commands do not; `tyr edit` is no operation and takes none.
+    /// commands do not; `tyr edit` and `projects add` and `remove` are no operation and
+    /// take none.
     /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
     /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
     /// </tyr-item>
@@ -2583,6 +2589,7 @@ mod tests {
             ("doc a.md", "doc", false),
             ("model --replace a --with b", "edit_model", true),
             ("model --check", "edit_model", false),
+            ("model --check --replace a --with b", "edit_model", false),
             ("model", "model", false),
             ("init", "init", true),
             ("info", "info", false),
@@ -2617,8 +2624,10 @@ mod tests {
                 op.name
             );
         }
-        let edit = parse("edit SW-1");
-        assert!(operation(&edit).is_none() && !writes(&edit));
+        for line in ["edit SW-1", "projects add x ../x", "projects remove x"] {
+            let cmd = parse(line);
+            assert!(operation(&cmd).is_none() && !writes(&cmd), "{line}");
+        }
     }
 
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
