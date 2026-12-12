@@ -40,7 +40,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
         Ok(())
     };
     let mut out;
-    let doc = if path.exists() {
+    let doc = if crate::store::exists(path) {
         Some(Doc::load(model, path)?)
     } else {
         None

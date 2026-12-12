@@ -180,7 +180,7 @@ pub(crate) fn entry_stamp(e: &ignore::DirEntry) -> Stamp {
 
 /// The entries of the directory `dir`.
 #[inline]
-pub fn list_dir(dir: &Path) -> io::Result<std::fs::ReadDir> {
+pub(crate) fn list_dir(dir: &Path) -> io::Result<std::fs::ReadDir> {
     std::fs::read_dir(dir)
 }
 

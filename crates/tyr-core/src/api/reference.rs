@@ -163,7 +163,7 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
 
 /// The item `from` names (its id), or none for a document, and the file.
 fn host_of(ws: &Workspace, args: &RefArgs) -> Result<(Option<String>, String)> {
-    if ws.locate(&args.from).is_file() {
+    if crate::store::is_file(&ws.locate(&args.from)) {
         let (_, rel) = super::document::rel_file(ws, &args.from)?;
         return Ok((None, rel));
     }
@@ -207,7 +207,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         );
     }
     let as_file = ws.locate(&args.from);
-    let (path, rel, host_item) = if as_file.is_file() {
+    let (path, rel, host_item) = if crate::store::is_file(&as_file) {
         let (path, rel) = super::document::rel_file(ws, &args.from)?;
         (path, rel, None)
     } else {
@@ -396,7 +396,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     }
     // Where: an existing file is a document, else an item of this project.
     let as_file = ws.locate(&args.from);
-    let (path, rel, host_item) = if as_file.is_file() {
+    let (path, rel, host_item) = if crate::store::is_file(&as_file) {
         let (path, rel) = super::document::rel_file(ws, &args.from)?;
         (path, rel, None)
     } else {

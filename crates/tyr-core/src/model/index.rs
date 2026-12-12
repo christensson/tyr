@@ -43,7 +43,7 @@ pub fn model_in(dir: &Path) -> Result<Option<PathBuf>> {
     let found: Vec<PathBuf> = MODEL_NAMES
         .iter()
         .map(|n| dir.join(n))
-        .filter(|p| p.is_file())
+        .filter(|p| crate::store::is_file(p))
         .collect();
     match found.len() {
         0 => Ok(None),
@@ -82,7 +82,7 @@ pub fn locate_plain(start: &Path) -> Result<Found> {
     while let Some(d) = dir {
         let model = model_in(d)?;
         let index = d.join(INDEX_NAME);
-        match (model, index.is_file()) {
+        match (model, crate::store::is_file(&index)) {
             (Some(m), true) => bail!(
                 Model,
                 "both {} and {INDEX_NAME} exist in {}; keep only one: a directory holds a \
@@ -172,7 +172,7 @@ pub fn read(index: &Path) -> Result<PathBuf> {
             typed(&target)
         );
     }
-    if target.join(INDEX_NAME).is_file() {
+    if crate::store::is_file(&target.join(INDEX_NAME)) {
         bail!(
             Model,
             "{} names {entry}, which holds both a model and {INDEX_NAME}; keep only the model",
@@ -190,8 +190,8 @@ pub fn target(dir: &Path, entry: &str) -> Result<PathBuf> {
     let mut target = dir.to_path_buf();
     target.extend(&parts);
     // The nearest part that is there, a symbolic link that leads nowhere too.
-    let existing = target.ancestors().find(|p| p.symlink_metadata().is_ok());
-    let real = existing.map(Path::canonicalize);
+    let existing = target.ancestors().find(|p| crate::store::present(p));
+    let real = existing.map(crate::store::canonical);
     if matches!(real, Some(Err(_))) {
         bail!(
             Model,
@@ -199,7 +199,7 @@ pub fn target(dir: &Path, entry: &str) -> Result<PathBuf> {
              must lie below the index"
         );
     }
-    if let (Some(Ok(real)), Ok(top)) = (real, dir.canonicalize())
+    if let (Some(Ok(real)), Ok(top)) = (real, crate::store::canonical(dir))
         && !real.starts_with(&top)
     {
         bail!(
@@ -259,11 +259,19 @@ pub fn projects_below(start: &Path) -> Vec<String> {
         }
         // Inside a project: not further.
         let parent = e.path().parent().unwrap_or(&top);
-        e.path() == top || parent == top || MODEL_NAMES.iter().all(|n| !parent.join(n).is_file())
+        e.path() == top
+            || parent == top
+            || MODEL_NAMES
+                .iter()
+                .all(|n| !crate::store::is_file(&parent.join(n)))
     });
     let mut found: Vec<(usize, String)> = Vec::new();
     for e in walk.build().flatten() {
-        if e.depth() == 0 || MODEL_NAMES.iter().all(|n| !e.path().join(n).is_file()) {
+        if e.depth() == 0
+            || MODEL_NAMES
+                .iter()
+                .all(|n| !crate::store::is_file(&e.path().join(n)))
+        {
             continue;
         }
         let Ok(rel) = e.path().strip_prefix(start) else {

@@ -77,7 +77,7 @@ impl Scope {
     /// Resolve `paths` against `bases`, in order: a path is taken under the first base
     /// where it exists (a pattern: where it falls inside the project).
     pub fn resolve_in(root: &Path, bases: &[&Path], paths: &[String]) -> Result<Scope> {
-        let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let canon_root = crate::store::canonical(root).unwrap_or_else(|_| root.to_path_buf());
         let mut scope = Scope::default();
         for raw in paths {
             let raw = raw.trim();
@@ -93,7 +93,7 @@ impl Scope {
                 let dir = &fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)];
                 let base = bases
                     .iter()
-                    .find(|b| b.join(dir).is_dir())
+                    .find(|b| crate::store::is_dir(&b.join(dir)))
                     .or(bases.first())
                     .ok_or_else(|| outside(raw, root))?;
                 let joined = lexical(&base.join(raw));
@@ -114,7 +114,7 @@ impl Scope {
             }
             let target = bases
                 .iter()
-                .find_map(|b| lexical(&b.join(raw)).canonicalize().ok())
+                .find_map(|b| crate::store::canonical(&lexical(&b.join(raw))).ok())
                 .ok_or_else(|| {
                     err!(
                         NotFound,
@@ -126,7 +126,7 @@ impl Scope {
                 .strip_prefix(&canon_root)
                 .map_err(|_| outside(raw, root))?;
             let rel = slashed(rel);
-            if target.is_dir() {
+            if crate::store::is_dir(&target) {
                 let dir = if rel.is_empty() {
                     String::new()
                 } else {

@@ -220,7 +220,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         let (dest, base, left) = if from == to {
             (left, None, None)
         } else {
-            let text = if to.exists() {
+            let text = if crate::store::exists(to) {
                 read_text(to)
                     .with_context(|| format!("cannot read {}", to.display()))?
                     .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", to.display()))?
@@ -464,7 +464,7 @@ pub fn move_section(
         if from == to {
             return Doc::from_text(model, to, left.text.clone());
         }
-        let text = if to.exists() {
+        let text = if crate::store::exists(to) {
             read_text(to)
                 .with_context(|| format!("cannot read {}", to.display()))?
                 .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", to.display()))?

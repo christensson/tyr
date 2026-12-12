@@ -302,7 +302,7 @@ pub fn insert_item(
 ) -> Result<(PathBuf, usize)> {
     match placement {
         Placement::Append(path) => {
-            let existing = if path.exists() {
+            let existing = if crate::store::exists(path) {
                 Some(
                     read_text(path)
                         .with_context(|| format!("cannot read {}", path.display()))?

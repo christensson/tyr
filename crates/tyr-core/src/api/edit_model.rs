@@ -234,7 +234,7 @@ fn externals(model: &Model, locations: &Locations) -> Result<Vec<String>> {
         };
         let has_model = crate::model::MODEL_NAMES
             .iter()
-            .any(|n| at.path.join(n).is_file());
+            .any(|n| crate::store::is_file(&at.path.join(n)));
         if !has_model {
             out.push(format!(
                 "project '{}' does not exist yet at {}: `tyr --project {} init` starts it; links into it are checked once it does",

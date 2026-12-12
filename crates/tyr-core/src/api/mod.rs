@@ -539,7 +539,7 @@ impl Workspace {
     pub fn locate(&self, raw: impl AsRef<Path>) -> PathBuf {
         let raw = raw.as_ref();
         let candidates: Vec<PathBuf> = self.bases().into_iter().map(|b| b.join(raw)).collect();
-        if let Some(p) = candidates.iter().find(|p| p.exists()) {
+        if let Some(p) = candidates.iter().find(|p| crate::store::exists(p)) {
             return p.clone();
         }
         let root = crate::edit::normalize(&self.project().model.root);
@@ -1345,7 +1345,8 @@ impl Workspace {
     pub fn doc_path(&self, reference: &str) -> Option<String> {
         let model = &self.project().model;
         let path = crate::edit::project_path(model, self.cwd(), &self.locate(reference)).ok()?;
-        (path.is_file() && model.file_type_for(&path).is_some()).then(|| model.rel_path(&path))
+        (crate::store::is_file(&path) && model.file_type_for(&path).is_some())
+            .then(|| model.rel_path(&path))
     }
 
     pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {

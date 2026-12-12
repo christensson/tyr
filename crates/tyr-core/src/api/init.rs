@@ -52,7 +52,7 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
         return with_index(dir, entry, args);
     }
     let beside = dir.join(INDEX_NAME);
-    if beside.is_file() {
+    if crate::store::is_file(&beside) {
         let opens = match index::read(&beside) {
             Ok(p) => format!(
                 "opens the project in {}",
@@ -70,7 +70,7 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
     let existing: Vec<PathBuf> = MODEL_NAMES
         .iter()
         .map(|n| dir.join(n))
-        .filter(|p| p.exists())
+        .filter(|p| crate::store::exists(p))
         .collect();
     if !existing.is_empty() && !args.force {
         bail!(
@@ -131,7 +131,7 @@ fn with_index(dir: &Path, entry: &str, args: &InitArgs) -> Result<InitResult> {
     let parts = index::parts(entry).map_err(bad)?;
     let target = index::target(dir, entry).map_err(bad)?;
     let file = dir.join(INDEX_NAME);
-    if file.exists() && !args.force {
+    if crate::store::exists(&file) && !args.force {
         bail!(
             Conflict,
             "{} already exists (overwrite it with force)",

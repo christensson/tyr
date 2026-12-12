@@ -246,7 +246,7 @@ pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs
 pub fn detect(root: &Path) -> Option<VcsKind> {
     let root = std::path::absolute(root).ok()?;
     root.ancestors()
-        .any(|d| d.join(".git").exists())
+        .any(|d| crate::store::exists(&d.join(".git")))
         .then_some(VcsKind::Git)
 }
 

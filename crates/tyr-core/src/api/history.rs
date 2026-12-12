@@ -102,7 +102,10 @@ pub(super) fn in_project(model: &Model, rel: &str) -> bool {
             return false;
         }
         dir.push(p);
-        if MODEL_NAMES.iter().any(|n| dir.join(n).is_file()) {
+        if MODEL_NAMES
+            .iter()
+            .any(|n| crate::store::is_file(&dir.join(n)))
+        {
             return false;
         }
     }

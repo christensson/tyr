@@ -388,7 +388,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     }
     if new_doc {
         match &placement {
-            Some(Placement::Append(p)) if !p.exists() => {}
+            Some(Placement::Append(p)) if !crate::store::exists(p) => {}
             _ => bail!(
                 InvalidInput,
                 "`doc_title` and `intro` start a new document; this file exists (change its prose with `tyr doc FILE --add TEXT`)"

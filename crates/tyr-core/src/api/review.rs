@@ -421,7 +421,7 @@ fn items(ws: &Workspace, review: &ReviewArgs) -> Result<Vec<usize>> {
     }
     let mut keep = vec![false; n];
     for a in args {
-        let is_path = a.contains(['*', '?', '[', '{']) || ws.locate(a).exists();
+        let is_path = a.contains(['*', '?', '[', '{']) || crate::store::exists(&ws.locate(a));
         if is_path {
             let scope = Scope::resolve(ws, std::slice::from_ref(a))?;
             for (i, it) in ws.project().items.iter().enumerate() {

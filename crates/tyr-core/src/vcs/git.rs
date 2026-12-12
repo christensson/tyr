@@ -258,7 +258,7 @@ impl Vcs for Git {
         // The work tree's own git directory: one for every directory of a work tree, and
         // another for each further worktree, whose HEAD and branch are its own.
         let dir = self.run(&["rev-parse", "--absolute-git-dir"]).ok()?;
-        PathBuf::from(dir.trim()).canonicalize().ok()
+        crate::store::canonical(&PathBuf::from(dir.trim())).ok()
     }
 
     fn watch_paths(&self) -> Vec<PathBuf> {

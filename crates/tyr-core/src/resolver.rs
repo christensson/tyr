@@ -224,7 +224,7 @@ pub fn local_files(dir: &Path) -> Vec<PathBuf> {
     };
     dir.ancestors()
         .map(|d| d.join(PROJECTS_FILE))
-        .filter(|p| p.is_file())
+        .filter(|p| crate::store::is_file(p))
         .collect()
 }
 
@@ -284,13 +284,13 @@ pub fn locate(
 /// The model of the project in `dir` (not in a directory above it), which must have the
 /// id `id`. The error says what is wrong, for showing to the user.
 pub fn model_at(dir: &Path, id: &str) -> std::result::Result<Model, String> {
-    if !dir.is_dir() {
+    if !crate::store::is_dir(dir) {
         return Err(format!("{} does not exist", dir.display()));
     }
     let Some(file) = MODEL_NAMES
         .iter()
         .map(|n| dir.join(n))
-        .find(|p| p.is_file())
+        .find(|p| crate::store::is_file(p))
     else {
         return Err(format!("no {} in {}", MODEL_NAMES[0], dir.display()));
     };

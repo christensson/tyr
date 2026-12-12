@@ -392,7 +392,7 @@ impl DiskState {
             .filter(|e| !skip(&e.path))
             .filter_map(|e| e.path.file_name())
             .collect();
-        let Ok(rd) = std::fs::read_dir(dir) else {
+        let Ok(rd) = crate::store::list_dir(dir) else {
             return false;
         };
         let mut found = Vec::new();
@@ -433,11 +433,14 @@ impl DiskState {
             }
         }
         if !other.is_empty() {
-            let canon: Vec<_> = other.iter().filter_map(|w| w.canonicalize().ok()).collect();
+            let canon: Vec<_> = other
+                .iter()
+                .filter_map(|w| crate::store::canonical(w).ok())
+                .collect();
             for (m, e) in mine.iter_mut().zip(new) {
                 *m = *m
                     || (other.iter().any(|w| w.file_name() == e.path.file_name())
-                        && e.path.canonicalize().is_ok_and(|c| canon.contains(&c)));
+                        && crate::store::canonical(&e.path).is_ok_and(|c| canon.contains(&c)));
             }
         }
         // Sorted, as `now` is.

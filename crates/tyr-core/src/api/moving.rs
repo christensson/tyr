@@ -116,7 +116,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
     let mut keep = |p: &std::path::Path| -> Result<()> {
         if !saved.iter().any(|(q, _)| q == p) {
-            let text = if p.exists() {
+            let text = if crate::store::exists(p) {
                 Some(crate::store::read_string(p)?)
             } else {
                 None
@@ -192,7 +192,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         .collect();
     let files_removed = saved
         .iter()
-        .filter(|(p, t)| t.is_some() && !p.exists())
+        .filter(|(p, t)| t.is_some() && !crate::store::exists(p))
         .map(|(p, _)| model.rel_path(p))
         .collect();
     let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
