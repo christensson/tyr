@@ -20,7 +20,7 @@ tyr shall read and write every file format through one interface that gives the 
 
 ### Built-in comment languages
 
-tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql and lua, each defined by its comment markers and string-literal rules.
+tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql and lua, each defined by its comment markers and string-literal rules, the cpp format reading `.cpp .cc .cxx .h .hpp .hh .hxx .ipp .inl .tcc .tpp .ixx .cppm .cu .cuh`.
 
 ```xml tyr
 <tyr-field name="key">SW-FMT-2</tyr-field>

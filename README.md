@@ -211,7 +211,7 @@ Built-in formats (the `syntax` of a file type, and the name of its built-in file
 | Format | Extensions | Comments |
 |---|---|---|
 | `markdown` | .md | the whole file is text; code blocks and code spans are examples, except `xml tyr` blocks |
-| `cpp` | .cpp .cc .cxx .h .hpp | `//`, `/* */` |
+| `cpp` | .cpp .cc .cxx .h .hpp .hh .hxx .ipp .inl .tcc .tpp .ixx .cppm .cu .cuh | `//`, `/* */` |
 | `c` | .c | `//`, `/* */` |
 | `py` | .py | `#` |
 | `js`, `ts` | .js .mjs, .ts .tsx | `//`, `/* */` |

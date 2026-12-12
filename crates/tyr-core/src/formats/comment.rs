@@ -264,7 +264,10 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
     vec![
         c_like(
             "cpp",
-            &[".cpp", ".cc", ".cxx", ".h", ".hpp"],
+            &[
+                ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".ipp", ".inl", ".tcc", ".tpp",
+                ".ixx", ".cppm", ".cu", ".cuh",
+            ],
             false,
             vec![CppRaw, dq.clone(), sq.clone()],
         ),
@@ -818,6 +821,27 @@ mod tests {
             let s = scan(lang, t);
             assert!(s.contains("<yes>"), "{lang}: {s:?}");
             assert!(!s.contains("<no"), "{lang}: {s:?}");
+        }
+    }
+
+    /// <tyr-item id="9c8f1bcb-b644-4b6f-abe3-84d0060575db" type="unittest">
+    /// The cpp file type also reads C++'s other common extensions (inline and template
+    /// code, modules, CUDA).
+    /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn cpp_reads_the_common_extensions() {
+        let m = crate::model::Model::from_str(
+            "items:\n  - name: a\n",
+            std::path::Path::new("/p"),
+            std::path::Path::new("/p/tyr-model.yaml"),
+        )
+        .unwrap();
+        for f in [
+            "x.ipp", "x.inl", "x.tcc", "x.tpp", "x.hh", "x.hxx", "x.ixx", "x.cppm", "x.cu", "x.cuh",
+        ] {
+            let ft = m.file_type_for(std::path::Path::new(f));
+            assert_eq!(ft.map(|t| t.name.as_str()), Some("cpp"), "{f}");
         }
     }
 }
