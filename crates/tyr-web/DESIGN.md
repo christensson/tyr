@@ -412,8 +412,9 @@ key stands above its text.
 **Model perspective.** A head with **Summary | Source** (a `.seg`, `v`; the Source has its
 own address, `?view=source`, the Summary none), then **Edit** or Read-only; an edit not
 saved shows a `--warn` dot on Source while the Summary is shown, and its text, check and
-conflict stay. The Summary: name, id and version control muted; a contents row
-(`.mt-toc`, a `<nav>`, sticky at the pane's top from 760 px, static below; type names in
+conflict stay. The view is positioned (`.model-view`), so that the cards' hidden labels
+(`.vh`, absolute) scroll with the pane, never the page. The Summary: name, id and version
+control muted; a contents row (`.mt-toc`, a `<nav>`, sticky at the pane's top from 760 px, static below; type names in
 mono) whose anchors and the type names in the sections scroll the pane, not the window,
 through one delegated click (`summary::follow`), the target below the row; then
 **Traceability**, **Coverage and review**, the item and link types and autolinks. The
