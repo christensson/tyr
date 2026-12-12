@@ -1189,7 +1189,6 @@ main.main:focus { outline: none; }
 .sgrid-check input { margin: 0; accent-color: var(--accent); }
 .sgrid-col { display: inline-flex; gap: 2px; align-items: center; }
 .sgrid-col-name { overflow: hidden; text-overflow: ellipsis; }
-.sgrid-head > .sgrid-add { overflow: visible; position: relative; }
 button.xs { height: 20px; width: 20px; padding: 0; }
 button.xs svg.i { width: 13px; height: 13px; }
 .sgrid-menu { position: fixed; z-index: 30; display: grid; align-content: start; gap: 2px; padding: var(--s2); max-height: 320px; overflow: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); min-width: 180px; }

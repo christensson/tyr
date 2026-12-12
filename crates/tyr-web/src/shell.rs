@@ -455,7 +455,9 @@ fn keys() {
             s.panes.drawer.set(None);
             s.search.builder.set(false);
             s.search.help.set(false);
-            s.search.columns_menu.set(false);
+            if s.search.columns_menu.get_untracked() {
+                crate::search::close_columns_menu();
+            }
             return;
         }
         if !typing && s.route.with_untracked(|r| r.persp == Persp::Search) && crate::search::key(&e)

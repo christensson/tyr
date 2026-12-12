@@ -1131,11 +1131,28 @@ fn grid() -> AnyView {
     let add_button = NodeRef::<leptos::html::Button>::new();
     let menu = NodeRef::<leptos::html::Div>::new();
     let menu_at = RwSignal::new(String::new());
+    let place = MenuPlace {
+        open: st.columns_menu,
+        columns: st.columns,
+        button: add_button,
+        menu,
+        scroller,
+        at: menu_at,
+        turn: StoredValue::new(0),
+    };
     Effect::new(move |_| {
         if st.columns_menu.get() {
             menu_at.set("visibility: hidden".into());
+            place.turn.update_value(|t| *t += 1);
             let from = scroller.get_untracked().map_or(0, |g| g.scroll_left());
-            place_columns_menu(st.columns_menu, add_button, menu, (scroller, from), menu_at);
+            let n = st.columns.with_untracked(Vec::len);
+            place_columns_menu(place, place.turn.get_value(), (from, n));
+        }
+    });
+    // The palette, the help or the feed opening over the view closes it.
+    Effect::new(move |_| {
+        if s.palette.get() || s.help.get() || s.feed.get() {
+            st.columns_menu.set(false);
         }
     });
     // A press outside the menu and its button closes it.
@@ -1252,8 +1269,8 @@ fn grid() -> AnyView {
 }
 
 /// Where Search's columns menu goes, as a style fixed to the window: under its button
-/// (its top, right and bottom edges), or above it when there is more room there than
-/// below, its right edge at the button's but within the window (`vw` × `vh`); as tall as
+/// (its top, right and bottom edges), or above it when less than 200 px is left below
+/// and more above, its right edge at the button's but within the window (`vw` × `vh`); as tall as
 /// that room allows, at most 320 px.
 fn columns_menu_at(
     (top, right, bottom): (f64, f64, f64),
@@ -1272,35 +1289,63 @@ fn columns_menu_at(
     format!("{side}; left: {left:.0}px; max-height: {tall:.0}px")
 }
 
-/// While the columns menu is open, keeps it beside its button ([`columns_menu_at`]),
-/// looked at each frame, since the window or a pane may change, and within the matches'
-/// view (a column added may push the button out of it); the matches scrolled sideways
-/// from where they were (`from`) close it.
-fn place_columns_menu(
+/// Close the columns menu (Esc); the focus in it goes back to its button.
+pub fn close_columns_menu() {
+    let doc = web_sys::window().and_then(|w| w.document());
+    let inside = doc
+        .as_ref()
+        .and_then(|d| d.active_element())
+        .and_then(|e| e.closest(".sgrid-menu").ok().flatten())
+        .is_some();
+    state().columns_menu.set(false);
+    if let Some(b) = doc
+        .filter(|_| inside)
+        .and_then(|d| d.query_selector(".sgrid-add button").ok().flatten())
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = b.focus();
+    }
+}
+
+/// What [`place_columns_menu`] keeps the columns menu beside.
+#[derive(Clone, Copy)]
+struct MenuPlace {
     open: RwSignal<bool>,
+    columns: RwSignal<Vec<String>>,
     button: NodeRef<leptos::html::Button>,
     menu: NodeRef<leptos::html::Div>,
-    (scroller, from): (NodeRef<leptos::html::Div>, i32),
+    scroller: NodeRef<leptos::html::Div>,
     at: RwSignal<String>,
-) {
+    /// Counts the openings: a loop of an earlier one ends.
+    turn: StoredValue<u32>,
+}
+
+/// While the columns menu is open, keeps it beside its button ([`columns_menu_at`]),
+/// looked at each frame, since the window or a pane may change, and within the matches'
+/// view (a column added may push the button out of it). The matches scrolled sideways
+/// from where they were (`from`) close it, unless a column added or taken away
+/// (`n` of them before) moved them.
+fn place_columns_menu(p: MenuPlace, turn: u32, (from, n): (i32, usize)) {
     request_animation_frame(move || {
-        // Closed, or the view gone: the loop ends.
-        if !open.try_get_untracked().unwrap_or(false) {
+        // Closed, opened again, or the view gone: the loop ends.
+        if !p.open.try_get_untracked().unwrap_or(false) || p.turn.try_get_value() != Some(turn) {
             return;
         }
         let (Some(Some(b)), Some(Some(g)), Some(w)) = (
-            button.try_get_untracked(),
-            scroller.try_get_untracked(),
+            p.button.try_get_untracked(),
+            p.scroller.try_get_untracked(),
             web_sys::window(),
         ) else {
             return;
         };
-        let Some(Some(m)) = menu.try_get_untracked() else {
+        let Some(Some(m)) = p.menu.try_get_untracked() else {
             // Not drawn yet.
-            return place_columns_menu(open, button, menu, (scroller, from), at);
+            return place_columns_menu(p, turn, (from, n));
         };
+        let now = p.columns.try_with_untracked(Vec::len).unwrap_or(n);
+        let from = if now == n { from } else { g.scroll_left() };
         if g.scroll_left() != from {
-            open.set(false);
+            p.open.set(false);
             return;
         }
         let (r, view) = (b.get_bounding_client_rect(), g.get_bounding_client_rect());
@@ -1312,10 +1357,10 @@ fn place_columns_menu(
         let width = m.get_bounding_client_rect().width();
         let right = r.right().min(view.right()).max(view.left() + width);
         let style = columns_menu_at((r.top(), right, r.bottom()), width, window);
-        if at.try_get_untracked().is_some_and(|s| s != style) {
-            at.try_set(style);
+        if p.at.try_get_untracked().is_some_and(|s| s != style) {
+            p.at.try_set(style);
         }
-        place_columns_menu(open, button, menu, (scroller, from), at);
+        place_columns_menu(p, turn, (from, now));
     });
 }
 
@@ -1996,7 +2041,8 @@ mod tests {
     /// <tyr-item id="19418756-e81a-4d81-8ca0-1293c7bf63a9" type="unittest">
     /// Search's columns menu is fixed to the window over every pane, drawn after the
     /// matches rather than in them, so that their scrolling never cuts it: under its
-    /// button with their right edges lined up, above it when there is more room there,
+    /// button with their right edges lined up, above it when less than 200 px is left
+    /// below and more above,
     /// within the window, and as tall as the room allows.
     /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
     /// </tyr-item>
