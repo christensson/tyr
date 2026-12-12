@@ -155,6 +155,21 @@ The core shall offer the search views a builder of queries from conditions chose
 ```
 
 ```xml tyr
+<tyr-item id="bd6e3b5e-c958-4a3d-9b3d-1e975cca6720" type="sw-req" status="implemented">
+```
+
+### Query builder in plain words
+
+The query builder shall name fields, built-in properties and fixed values as the model's `display:` gives them (a phrase of tyr's such as "Number of links" capitalised in the names' style, a field inside it in lower case unless a label or `words` spells it), tell the query in plain words with them in lower case unless labelled, and match typed text against the plain words and the written text alike. The conditions it keeps, the CEL query it writes and the query it reads back shall keep the names and values as written; with text as written the builder shall name them as written.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-13</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="5efaac47-d7c4-4e65-9468-01988658cfac" type="sw-req" status="implemented">
 ```
 

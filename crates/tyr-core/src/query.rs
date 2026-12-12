@@ -1734,7 +1734,7 @@ mod tests {
         for e in ["examples/brake", "examples/tractor", "examples/markdown"] {
             let snap = crate::api::Snapshot::load(&top.join(e)).unwrap();
             queries.extend(snap.project.queries.iter().map(|q| q.spec.q.clone()));
-            let cat = crate::query_builder::Catalog::from_model(&snap.project.model);
+            let cat = crate::query_builder::Catalog::from_model(&snap.project.model, false);
             let help = crate::query_builder::help(&cat);
             let examples = help.into_iter().find(|s| s.title == "Examples").unwrap();
             queries.extend(examples.lines.into_iter().map(|(q, _)| q));

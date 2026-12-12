@@ -749,7 +749,7 @@ fn draw_read(f: &mut Frame, app: &App, area: Rect) {
 
 /// The help on searching, from the core: the lines the help page shows in Search.
 pub fn help_lines(app: &App) -> Vec<(String, String)> {
-    let catalog = Catalog::from_model(&app.ws.project().model);
+    let catalog = Catalog::from_model(&app.ws.project().model, false);
     let mut out = Vec::new();
     for s in qb::help(&catalog) {
         out.push((format!("{}:", s.title), String::new()));
@@ -1042,7 +1042,7 @@ impl App {
     /// `b`: the builder, from the query in the box.
     pub fn open_builder(&mut self) {
         let p = self.ws.project();
-        let catalog = Catalog::from_model(&p.model);
+        let catalog = Catalog::from_model(&p.model, self.rendered);
         let items = (0..p.items.len())
             .filter(|&i| !p.items[i].obsolete)
             .map(|i| {

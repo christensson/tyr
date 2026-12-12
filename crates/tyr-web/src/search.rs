@@ -1663,7 +1663,10 @@ fn builder() -> AnyView {
 fn help_panel() -> AnyView {
     let s = store();
     let st = state();
-    let sections = qb::help(&s.model.with_untracked(Catalog::from_model_json));
+    let sections = qb::help(
+        &s.model
+            .with_untracked(|m| Catalog::from_model_json(m, false)),
+    );
     view! {
         <div class="search-panel search-help" role="dialog" aria-label="Help on searching"
             on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -1829,7 +1832,7 @@ mod tests {
             {"name": "asil", "type": "enum", "values": ["A", "B"]},
             {"name": "tags", "type": "enum", "values": ["x"], "multiple": true},
         ]}], "links": [{"name": "refines"}]});
-        let cat = Catalog::from_model_json(&model);
+        let cat = Catalog::from_model_json(&model, false);
         let labels: Vec<&str> = crate::builder::ops_all()
             .iter()
             .map(|o| o.label())

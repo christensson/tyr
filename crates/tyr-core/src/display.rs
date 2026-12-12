@@ -271,6 +271,22 @@ impl ModelDisplay {
         fields.iter().find(|(n, _)| n == name).map(|(_, f)| f)
     }
 
+    /// The `label` of `item_type`'s field `name`, or its name where names would tie.
+    pub fn label_of(&self, item_type: &str, name: &str) -> Option<&str> {
+        self.field(item_type, name)?.label.as_deref()
+    }
+
+    /// How the values of `item_type`'s field `name` read, when they are fixed: their
+    /// style and their labels.
+    pub fn values_of(
+        &self,
+        item_type: &str,
+        name: &str,
+    ) -> Option<(Case, &std::collections::BTreeMap<String, String>)> {
+        let f = self.field(item_type, name).filter(|f| f.fixed)?;
+        Some((f.case.unwrap_or(self.display.values), &f.labels))
+    }
+
     /// The name of `item_type`'s field (or of a built-in property) as views show it.
     pub fn name<'a>(&self, item_type: &str, name: &'a str) -> Cow<'a, str> {
         match self.field(item_type, name).and_then(|f| f.label.clone()) {

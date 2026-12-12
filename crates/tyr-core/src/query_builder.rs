@@ -8,7 +8,10 @@
 
 use serde_json::Value;
 
-use crate::model::{FieldKind, Model};
+use std::collections::BTreeMap;
+
+use crate::display::{Case, Display, ModelDisplay, styled};
+use crate::model::{FieldDef, FieldKind, Model};
 
 /// What a field holds, which decides the comparisons offered.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,12 +71,28 @@ impl Section {
 pub struct BuilderField {
     /// What conditions name it by: the field's name, `size(F)`, `doc.F` or a function.
     pub name: String,
-    /// What a UI shows for it.
+    /// What a UI shows for it: in plain words when the catalog is made so (ADR 0037),
+    /// "Latency ms", "Number of values of tags".
     pub label: String,
+    /// What it reads as inside a sentence ([`describe`]): "latency ms", "number of links";
+    /// a label as written.
+    pub phrase: String,
     pub shape: Shape,
     /// A field some items lack: `is set` and `is not set` are offered.
     pub optional: bool,
     pub section: Section,
+    /// The fixed values that read other than written, in plain words; the values
+    /// conditions take stay as written.
+    pub values_shown: Vec<ShownValue>,
+}
+
+/// A fixed value as a UI shows it: `in_review` as "In review", "in review" in a sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShownValue {
+    /// As written: what a condition takes and its query names.
+    pub value: String,
+    pub label: String,
+    pub phrase: String,
 }
 
 /// What the builder offers: the fields, in the order of their sections (built-ins first
@@ -107,34 +126,119 @@ fn field(name: &str, label: &str, shape: Shape, section: Section) -> BuilderFiel
     BuilderField {
         name: name.into(),
         label: label.into(),
+        phrase: label.into(),
         shape,
         optional: false,
         section,
+        values_shown: Vec::new(),
+    }
+}
+
+/// How the catalog names things: as written (`None`, the TUI's plain mode) or as the
+/// model's `display:` reads them.
+#[derive(Clone, Copy)]
+struct Naming<'a>(Option<&'a Display>);
+
+impl Naming<'_> {
+    /// A name's label and phrase: its `label` when it has one, else in the names' style and,
+    /// in a sentence, in lower case.
+    fn name(&self, name: &str, label: Option<&str>) -> (String, String) {
+        match (self.0, label) {
+            (None, _) => (name.into(), name.into()),
+            (Some(_), Some(l)) => (l.into(), l.into()),
+            (Some(d), None) => (
+                styled(name, d.names, &d.words).into_owned(),
+                styled(name, lower(d.names), &d.words).into_owned(),
+            ),
+        }
+    }
+
+    /// A phrase of tyr's ("number of links") as a label: its first letter capital in
+    /// sentence and title style.
+    fn phrase(&self, phrase: &str) -> String {
+        match self.0.map(|d| d.names) {
+            Some(Case::Sentence | Case::Title) => {
+                let mut c = phrase.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().chain(c).collect())
+                    .unwrap_or_default()
+            }
+            _ => phrase.into(),
+        }
+    }
+
+    /// A built-in property or a phrase of tyr's, as a field of the catalog.
+    fn field(&self, name: &str, phrase: &str, shape: Shape, section: Section) -> BuilderField {
+        BuilderField {
+            label: self.phrase(phrase),
+            ..field(name, phrase, shape, section)
+        }
+    }
+
+    /// The fixed `values` that read other than written: by their label, else in `case`.
+    fn values(
+        &self,
+        values: &[String],
+        case: Case,
+        labels: &BTreeMap<String, String>,
+    ) -> Vec<ShownValue> {
+        let Some(d) = self.0 else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for v in values {
+            let (label, phrase) = match labels.get(v) {
+                Some(l) => (l.clone(), l.clone()),
+                None => (
+                    styled(v, case, &d.words).into_owned(),
+                    styled(v, lower(case), &d.words).into_owned(),
+                ),
+            };
+            if label != *v {
+                out.push(ShownValue {
+                    value: v.clone(),
+                    label,
+                    phrase,
+                });
+            }
+        }
+        out
+    }
+}
+
+/// The lower-case style of `case`, for a name inside a sentence (`off` stays).
+fn lower(case: Case) -> Case {
+    match case {
+        Case::Off => Case::Off,
+        _ => Case::Lower,
     }
 }
 
 /// Built-in properties first, then the model's fields (a name both have is the
-/// built-in); then the counts, the document's fields and the conditions on links.
+/// built-in); then the counts, the document's fields and the conditions on links. Labels
+/// two fields would share fall back to the names as written.
 fn catalog(
+    naming: Naming,
     types: Vec<String>,
     model_fields: impl IntoIterator<Item = BuilderField>,
     doc_fields: impl IntoIterator<Item = BuilderField>,
     link_types: Vec<String>,
 ) -> Catalog {
-    let mut fields = vec![field("type", "type", Shape::Choice(types), Section::Item)];
+    let n = naming;
+    let mut fields = vec![n.field("type", "type", Shape::Choice(types), Section::Item)];
     for name in ["key", "title", "text", "file"] {
-        fields.push(field(name, name, Shape::Text, Section::Item));
+        fields.push(n.field(name, name, Shape::Text, Section::Item));
     }
-    fields.push(field("obsolete", "obsolete", Shape::Bool, Section::Item));
+    fields.push(n.field("obsolete", "obsolete", Shape::Bool, Section::Item));
     let mut counts = Vec::new();
     for f in model_fields {
         if fields.iter().any(|have| have.name == f.name) {
             continue;
         }
         if matches!(f.shape, Shape::Many(_)) {
-            counts.push(field(
+            counts.push(n.field(
                 &format!("size({})", f.name),
-                &format!("number of values of {}", f.name),
+                &format!("number of values of {}", f.phrase),
                 Shape::Count,
                 Section::Counts,
             ));
@@ -145,25 +249,15 @@ fn catalog(
         });
     }
     fields.extend(counts);
-    fields.push(field(
-        LINKS_SIZE,
-        "number of links",
-        Shape::Count,
-        Section::Counts,
-    ));
-    fields.push(field(
+    fields.push(n.field(LINKS_SIZE, "number of links", Shape::Count, Section::Counts));
+    fields.push(n.field(
         LINK_COUNT,
         "number of links of type",
         Shape::Count,
         Section::Counts,
     ));
-    fields.push(field(
-        "doc.key",
-        "document's key",
-        Shape::Text,
-        Section::Document,
-    ));
-    fields.push(field(
+    fields.push(n.field("doc.key", "document's key", Shape::Text, Section::Document));
+    fields.push(n.field(
         "doc.title",
         "document's title",
         Shape::Text,
@@ -174,8 +268,10 @@ fn catalog(
         if fields.iter().any(|have| have.name == name) {
             continue;
         }
+        let phrase = format!("document's {}", f.phrase);
         fields.push(BuilderField {
-            label: format!("document's {}", f.name),
+            label: n.phrase(&phrase),
+            phrase,
             name,
             optional: false,
             section: Section::Document,
@@ -183,7 +279,16 @@ fn catalog(
         });
     }
     for (name, op) in LINK_FUNCTIONS {
-        fields.push(field(name, op.label(), Shape::Links, Section::Links));
+        fields.push(n.field(name, op.label(), Shape::Links, Section::Links));
+    }
+    // No two fields of a list may read the same.
+    let labels: Vec<(String, String)> = (fields.iter())
+        .map(|f| (f.name.clone(), f.label.clone()))
+        .collect();
+    for i in crate::display::tied(&labels) {
+        let f = &mut fields[i];
+        f.label = f.name.clone();
+        f.phrase = f.name.clone();
     }
     let mut link_types = link_types;
     link_types.dedup();
@@ -223,18 +328,59 @@ fn kind_of(kind: &FieldKind) -> (&'static str, Vec<String>) {
     }
 }
 
+/// How a field of the model reads: its label (or its name as written, where names would
+/// tie), the style of its values and their labels.
+struct FieldWords<'a> {
+    label: Option<&'a str>,
+    case: Case,
+    labels: &'a BTreeMap<String, String>,
+}
+
+fn field_words(f: &FieldDef, values: Case) -> FieldWords<'_> {
+    FieldWords {
+        label: match &f.label {
+            Some(l) => Some(l),
+            None if f.as_written => Some(&f.name),
+            None => None,
+        },
+        case: f.value_case.unwrap_or(values),
+        labels: &f.labels,
+    }
+}
+
 /// A field of the model as the builder offers it (its section set by [`catalog`]).
-fn model_field(name: &str, kind: &str, values: Vec<String>, multiple: bool) -> BuilderField {
-    field(name, name, shape_of(kind, values, multiple), Section::Item)
+fn model_field(
+    naming: Naming,
+    name: &str,
+    kind: &str,
+    values: Vec<String>,
+    multiple: bool,
+    words: FieldWords,
+) -> BuilderField {
+    let (label, phrase) = naming.name(name, words.label);
+    let values_shown = match kind {
+        "enum" => naming.values(&values, words.case, words.labels),
+        _ => Vec::new(),
+    };
+    BuilderField {
+        label,
+        phrase,
+        values_shown,
+        ..field(name, name, shape_of(kind, values, multiple), Section::Item)
+    }
 }
 
 impl Catalog {
-    pub fn from_model(model: &Model) -> Catalog {
+    /// From the model; `shown` names fields and fixed values as its `display:` reads them
+    /// (ADR 0037), else as written.
+    pub fn from_model(model: &Model, shown: bool) -> Catalog {
+        let naming = Naming(shown.then_some(&model.display));
+        let words = |f| (field_words(f, model.display.values), kind_of(&f.kind));
         let mut fields = Vec::new();
         let types = model.items.len();
         for t in &model.items {
             for f in &t.fields {
-                let (kind, values) = kind_of(&f.kind);
+                let (w, (kind, values)) = words(f);
                 let in_all = model
                     .items
                     .iter()
@@ -245,16 +391,17 @@ impl Catalog {
                     &mut fields,
                     BuilderField {
                         optional: !in_all,
-                        ..model_field(&f.name, kind, values, f.multiple)
+                        ..model_field(naming, &f.name, kind, values, f.multiple, w)
                     },
                 );
             }
         }
         let docs = (model.documents.fields.iter()).map(|f| {
-            let (kind, values) = kind_of(&f.kind);
-            model_field(&f.name, kind, values, f.multiple)
+            let (w, (kind, values)) = words(f);
+            model_field(naming, &f.name, kind, values, f.multiple, w)
         });
         catalog(
+            naming,
             model.items.iter().map(|t| t.name.clone()).collect(),
             fields,
             docs,
@@ -263,26 +410,41 @@ impl Catalog {
     }
 
     /// From the JSON `tyr model` gives (`items[].fields[]`, `documents.fields[]`,
-    /// `links[]`), as a browser has it.
-    pub fn from_model_json(model: &Value) -> Catalog {
+    /// `links[]`, `display`), as a browser has it; `shown` as [`Catalog::from_model`].
+    pub fn from_model_json(model: &Value, shown: bool) -> Catalog {
+        let md = ModelDisplay::from_model_json(model);
+        let naming = Naming(shown.then_some(&md.display));
+        let empty = BTreeMap::new();
         let items = model["items"].as_array().cloned().unwrap_or_default();
         let strs = |v: &Value| -> Vec<String> {
             (v.as_array().into_iter().flatten())
                 .filter_map(|s| s.as_str().map(str::to_string))
                 .collect()
         };
-        let of_json = |f: &Value| {
+        let of_json = |item_type: &str, f: &Value| {
+            let name = f["name"].as_str()?;
+            let (case, labels) = md
+                .values_of(item_type, name)
+                .unwrap_or((md.display.values, &empty));
+            let words = FieldWords {
+                label: md.label_of(item_type, name),
+                case,
+                labels,
+            };
             Some(model_field(
-                f["name"].as_str()?,
+                naming,
+                name,
                 f["type"].as_str().unwrap_or("string"),
                 strs(&f["values"]),
                 f["multiple"] == true,
+                words,
             ))
         };
         let mut fields = Vec::new();
         for t in &items {
+            let ty = t["name"].as_str().unwrap_or_default();
             for f in t["fields"].as_array().into_iter().flatten() {
-                let Some(bf) = of_json(f) else {
+                let Some(bf) = of_json(ty, f) else {
                     continue;
                 };
                 let in_all = items.iter().all(|o| {
@@ -300,9 +462,10 @@ impl Catalog {
         }
         let docs: Vec<BuilderField> = (model["documents"]["fields"].as_array().into_iter())
             .flatten()
-            .filter_map(of_json)
+            .filter_map(|f| of_json(crate::model::DOC_TYPE, f))
             .collect();
         catalog(
+            naming,
             items
                 .iter()
                 .filter_map(|t| t["name"].as_str().map(str::to_string))
@@ -322,6 +485,21 @@ impl Catalog {
     /// The label a UI shows for the field named `name` (the name, for one it lacks).
     pub fn label<'a>(&'a self, name: &'a str) -> &'a str {
         self.field(name).map_or(name, |f| f.label.as_str())
+    }
+
+    /// The label a UI shows for the value `v` of the field named `field`: in plain words
+    /// where the catalog has them, else as written.
+    pub fn value_label<'a>(&'a self, field: &str, v: &'a str) -> &'a str {
+        self.shown_value(field, v).map_or(v, |s| s.label.as_str())
+    }
+
+    /// The value `v` of `field` as it reads in a sentence.
+    pub fn value_phrase<'a>(&'a self, field: &str, v: &'a str) -> &'a str {
+        self.shown_value(field, v).map_or(v, |s| s.phrase.as_str())
+    }
+
+    fn shown_value(&self, field: &str, v: &str) -> Option<&ShownValue> {
+        (self.field(field)?.values_shown.iter()).find(|s| s.value == v)
     }
 }
 
@@ -1175,11 +1353,14 @@ pub fn condition_words(catalog: &Catalog, c: &Condition) -> Option<String> {
         return None;
     }
     let field = catalog.field(&c.field)?;
-    let values = c.values.join(", ");
-    // The number of links of a type names it after the label.
+    let values = (c.values.iter())
+        .map(|v| catalog.value_phrase(&c.field, v))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // The number of links of a type names it after the phrase.
     let name = match (&c.link, c.takes_link()) {
-        (Some(l), Some(true)) => format!("{} {l}", field.label),
-        _ => field.label.clone(),
+        (Some(l), Some(true)) => format!("{} {l}", field.phrase),
+        _ => field.phrase.clone(),
     };
     let mut s = match c.op.takes() {
         Takes::Nothing => format!("{name} {}", c.op.label()),
@@ -1805,6 +1986,7 @@ mod tests {
             ..field(name, name, shape, Section::Item)
         };
         catalog(
+            Naming(None),
             vec!["sys_req".into(), "sw_req".into()],
             vec![
                 f(
@@ -1926,7 +2108,7 @@ mod tests {
     fn catalog_and_help_come_from_the_model() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake");
         let model = Model::load(&root.join("tyr-model.yaml")).unwrap();
-        let cat = Catalog::from_model(&model);
+        let cat = Catalog::from_model(&model, false);
         let names: Vec<&str> = cat.fields.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names[..6], BUILT_IN);
         // In the order of their sections, each with its fields.
@@ -1941,7 +2123,7 @@ mod tests {
         assert!(names.contains(&"asil"), "{names:?}");
         assert!(cat.link_types.contains(&"satisfies".to_string()));
         let json = model.to_json();
-        assert_eq!(Catalog::from_model_json(&json), cat);
+        assert_eq!(Catalog::from_model_json(&json, false), cat);
         let help = help(&cat);
         let vars = &help.iter().find(|s| s.title == "Variables").unwrap().lines;
         assert!(
@@ -1988,6 +2170,94 @@ mod tests {
         crate::query::Query::compile(&to_cel(&cat, &k)).unwrap();
     }
 
+    /// <tyr-item id="325e58de-a54b-480f-b131-9c37682fc035" type="unittest">
+    /// With the model's `display:`, the catalog names fields, built-ins, phrases and fixed
+    /// values in plain words (from the model and its JSON alike) and tells a query with
+    /// them in lower case, a label as written; the conditions, the CEL they write and the
+    /// query read back keep the names and values as written; made as written, the
+    /// catalog reads as before.
+    /// <tyr-link type="verifies" target="bd6e3b5e-c958-4a3d-9b3d-1e975cca6720"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn catalog_in_plain_words() {
+        let model = Model::from_str(
+            concat!(
+                "display: {values: sentence, words: [ASIL]}\n",
+                "field_types:\n",
+                "  - name: status\n    type: enum\n    values: [draft, in_review, not_set]\n",
+                "    labels: {not_set: Not decided}\n",
+                "items:\n  - name: sw_req\n    fields:\n",
+                "      - {name: status, type: status}\n",
+                "      - {name: latencyMs, type: float, label: \"Latency (ms)\"}\n",
+                "      - {name: tags, type: string, multiple: true}\n",
+                "      - {name: asil_level, type: string}\n",
+                "documents:\n  fields:\n",
+                "    - {name: status, type: status}\n",
+                "    - {name: asil_level, type: string}\n",
+                "    - {name: latencyMs, type: float, label: \"Latency (ms)\"}\n",
+                "links:\n  - {name: refines, from: sw_req, to: sw_req}\n",
+            ),
+            std::path::Path::new("/proj"),
+            std::path::Path::new("/proj/tyr-model.yaml"),
+        )
+        .unwrap();
+        let cat = Catalog::from_model(&model, true);
+        assert_eq!(Catalog::from_model_json(&model.to_json(), true), cat);
+        for (name, label) in [
+            ("type", "Type"),
+            ("obsolete", "Obsolete"),
+            ("status", "Status"),
+            ("latencyMs", "Latency (ms)"),
+            ("asil_level", "ASIL level"),
+            ("size(tags)", "Number of values of tags"),
+            (LINKS_SIZE, "Number of links"),
+            ("doc.status", "Document's status"),
+            ("doc.asil_level", "Document's ASIL level"),
+            ("doc.latencyMs", "Document's Latency (ms)"),
+            ("linked_from", "Has an incoming link of type"),
+        ] {
+            assert_eq!(cat.label(name), label, "{name}");
+        }
+        assert_eq!(cat.value_label("status", "in_review"), "In review");
+        assert_eq!(cat.value_label("status", "not_set"), "Not decided");
+        assert_eq!(cat.value_label("doc.status", "draft"), "Draft");
+        assert_eq!(cat.value_label("type", "sw_req"), "sw_req");
+        // Conditions keep what is written; the words say it in lower case.
+        let b = Builder::of(
+            true,
+            vec![
+                cond(
+                    "status",
+                    Op::AnyOf,
+                    vec!["in_review".into(), "not_set".into()],
+                ),
+                cond("latencyMs", Op::Greater, vec!["2".into()]),
+            ],
+        );
+        let cel = to_cel(&cat, &b);
+        assert_eq!(
+            cel,
+            r#"status in ["in_review", "not_set"] && latencyMs > 2"#
+        );
+        assert_eq!(from_cel(&cat, &cel), Some(b.clone()));
+        assert_eq!(
+            describe(&cat, &b),
+            "status is any of in review, Not decided and Latency (ms) is greater than 2"
+        );
+        crate::query::Query::compile(&cel).unwrap();
+        // As written: today's labels, and the query reads the same.
+        let plain = Catalog::from_model(&model, false);
+        assert_eq!(plain.label("doc.status"), "document's status");
+        assert_eq!(plain.label("latencyMs"), "latencyMs");
+        assert_eq!(plain.value_label("status", "in_review"), "in_review");
+        assert_eq!(to_cel(&plain, &b), cel);
+        assert_eq!(
+            describe(&plain, &b),
+            "status is any of in_review, not_set and latencyMs is greater than 2"
+        );
+        assert_eq!(Catalog::from_model_json(&model.to_json(), false), plain);
+    }
+
     /// <tyr-item id="d5844fa3-a15e-46be-98b9-836ffd44b212" type="unittest">
     /// Every condition the builder offers on the brake example, counts, the document's
     /// fields and links included, plain and negated, is a query that runs; a count of
@@ -1999,7 +2269,7 @@ mod tests {
         use crate::api::{Access, Workspace, list};
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake");
         let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
-        let cat = Catalog::from_model(&ws.project().model);
+        let cat = Catalog::from_model(&ws.project().model, false);
         let count = |q: &str| -> usize {
             let args = list::ListArgs {
                 query: Some(q.into()),

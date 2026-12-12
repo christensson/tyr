@@ -209,7 +209,10 @@ pub fn panel(
     apply: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let s = store();
-    let catalog = StoredValue::new(s.model.with_untracked(Catalog::from_model_json));
+    let catalog = StoredValue::new(
+        s.model
+            .with_untracked(|m| Catalog::from_model_json(m, true)),
+    );
     // Words typed in the box: conditions on them; a query of the builder's parts: its
     // tree; any other query was written by hand.
     let start = qb::from_words(&text).or_else(|| catalog.with_value(|c| qb::from_cel(c, &text)));
@@ -782,12 +785,15 @@ mod tests {
     use serde_json::json;
 
     fn cat() -> Catalog {
-        Catalog::from_model_json(&json!({"items": [{"name": "req", "fields": [
+        Catalog::from_model_json(
+            &json!({"items": [{"name": "req", "fields": [
             {"name": "key", "type": "pattern", "required": true},
             {"name": "asil", "type": "enum", "values": ["A", "B"]},
             {"name": "tags", "type": "enum", "values": ["x"], "multiple": true},
         ]}], "documents": {"fields": [{"name": "owner", "type": "string"}]},
-        "links": [{"name": "refines"}, {"name": "verifies"}]}))
+        "links": [{"name": "refines"}, {"name": "verifies"}]}),
+            true,
+        )
     }
 
     /// `type == "req" && (asil == "A" || asil == "B")`.
@@ -891,14 +897,14 @@ mod tests {
             ["This item", "Counts", "Its document", "Other items (links)"]
         );
         let fields = |i: usize| -> Vec<&str> { s[i].1.iter().map(|f| f.label.as_str()).collect() };
-        assert_eq!(fields(0)[..2], ["type", "key"]);
+        assert_eq!(fields(0)[..2], ["Type", "Key"]);
         assert!(
-            fields(1).contains(&"number of links of type"),
+            fields(1).contains(&"Number of links of type"),
             "{:?}",
             fields(1)
         );
-        assert!(fields(2).contains(&"document's owner"), "{:?}", fields(2));
-        assert_eq!(fields(3)[0], "has a link of type");
+        assert!(fields(2).contains(&"Document's owner"), "{:?}", fields(2));
+        assert_eq!(fields(3)[0], "Has a link of type");
         let total: usize = s.iter().map(|(_, f)| f.len()).sum();
         assert_eq!(total, c.fields.len());
         let css = include_str!("../static/tyr.css");
