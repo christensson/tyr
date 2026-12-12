@@ -852,24 +852,72 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 }
 
-/// Whether a command changes files, and so takes the write lock.
-fn writes(cmd: &Command) -> bool {
-    match cmd {
-        Command::Create(_)
-        | Command::Link(_)
-        | Command::Ref(_)
-        | Command::Unlink(_)
-        | Command::Set(_)
-        | Command::Delete(_)
-        | Command::Move(_)
-        | Command::Obsolete(_) => true,
-        Command::Check(c) => c.fix,
-        Command::Review(r) => !r.list && !r.targets.is_empty(),
+/// The registry operation a command runs, with the arguments [`Operation::writes`] reads;
+/// `None` for a command that is no operation.
+///
+/// [`Operation::writes`]: tyr_core::api::ops::Operation::writes
+fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
+    let none = serde_json::json!({});
+    Some(match cmd {
+        Command::Init(_) => ("init", none),
+        Command::Check(c) => (if c.fix { "assign_ids" } else { "check" }, none),
+        Command::Info(_) => ("info", none),
+        Command::Coverage(_) => ("coverage", none),
+        Command::List(_) => ("list", none),
+        Command::Show(_) => ("show", none),
         Command::Doc(d) => {
-            d.replace.is_some() || d.add.is_some() || d.move_section.is_some() || d.from.is_some()
+            let edits = d.replace.is_some()
+                || d.add.is_some()
+                || d.move_section.is_some()
+                || d.from.is_some();
+            (if edits { "edit_doc" } else { "doc" }, none)
         }
-        _ => false,
-    }
+        Command::Trace(_) => ("trace", none),
+        Command::Impact(_) => ("impact", none),
+        Command::Projects(_) => ("projects", none),
+        Command::Log(_) => ("log", none),
+        Command::Diff(_) => ("diff", none),
+        Command::Create(_) => ("create", none),
+        Command::Link(_) => ("link", none),
+        Command::Ref(_) => ("ref", none),
+        Command::Unlink(_) => ("unlink", none),
+        Command::Set(_) => ("set", none),
+        Command::Delete(_) => ("delete", none),
+        Command::Move(_) => ("move", none),
+        Command::Obsolete(_) => ("obsolete", none),
+        Command::Review(r) => (
+            "review",
+            serde_json::json!({"list": r.list, "items": r.targets}),
+        ),
+        Command::Model(m) => {
+            let edits = m.replace.is_some() || m.content.is_some() || m.from.is_some();
+            match edits || m.check {
+                true => ("edit_model", serde_json::json!({"check": m.check})),
+                false => ("model", none),
+            }
+        }
+        Command::Pins(_) => ("pins", none),
+        Command::Pin(_) => ("pin", none),
+        Command::Unpin(_) => ("unpin", none),
+        // `tyr edit` is no operation: the person writes the file in `$EDITOR`, and no lock
+        // is held while tyr waits for them (SW-CLI-18).
+        Command::Edit(_)
+        | Command::Schema(_)
+        | Command::Tui(_)
+        | Command::Webui(_)
+        | Command::Mcp(_)
+        | Command::Point(_)
+        | Command::Config(_)
+        | Command::Completions(_)
+        | Command::Guide => return None,
+    })
+}
+
+/// Whether a command changes files, and so takes the write lock: as the registry decides
+/// for its operation (SW-ARCH-4), so that the command line agrees with every other front end.
+fn writes(cmd: &Command) -> bool {
+    operation(cmd)
+        .is_some_and(|(name, args)| tyr_core::api::ops::find(name).is_ok_and(|op| op.writes(&args)))
 }
 
 /// The parts `--only` names.
@@ -2216,7 +2264,7 @@ fn completions(shell: &str) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
-    use super::command_elsewhere;
+    use super::{command_elsewhere, operation, writes};
     use clap::CommandFactory;
 
     /// <tyr-item id="248b3d40-409f-40e9-98d0-927ea28e93d7" type="unittest">
@@ -2504,6 +2552,73 @@ mod tests {
             }
         }
         assert!(misses.is_empty(), "README.md:\n{}", misses.join("\n"));
+    }
+
+    /// <tyr-item id="2ba2dd64-f0be-4d77-a92d-7f80a13eaa60" type="unittest">
+    /// Every command runs the registry operation a table names, every operation of the
+    /// registry among them, and takes the write lock exactly when the registry says its
+    /// call writes: `review` with `--list` or without items, `model --check` and the reading
+    /// commands do not; `tyr edit` is no operation and takes none.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn commands_write_as_the_registry_says() {
+        use clap::Parser;
+        let table: &[(&str, &str, bool)] = &[
+            ("create sw_req --title T", "create", true),
+            ("link SW-1 SYS-1", "link", true),
+            ("ref SW-1 SW-2", "ref", true),
+            ("unlink SW-1 SYS-1", "unlink", true),
+            ("set SW-1 --title T", "set", true),
+            ("delete SW-1", "delete", true),
+            ("move SW-1 --after SW-2", "move", true),
+            ("obsolete SW-1", "obsolete", true),
+            ("check --fix", "assign_ids", true),
+            ("check", "check", false),
+            ("review SW-1", "review", true),
+            ("review --list SW-1", "review", false),
+            ("review", "review", false),
+            ("doc a.md --replace a --with b", "edit_doc", true),
+            ("doc a.md", "doc", false),
+            ("model --replace a --with b", "edit_model", true),
+            ("model --check", "edit_model", false),
+            ("model", "model", false),
+            ("init", "init", true),
+            ("info", "info", false),
+            ("coverage", "coverage", false),
+            ("list", "list", false),
+            ("show SW-1", "show", false),
+            ("trace SW-1", "trace", false),
+            ("impact SW-1", "impact", false),
+            ("log", "log", false),
+            ("diff", "diff", false),
+            ("projects", "projects", false),
+            ("pins", "pins", false),
+            ("pin SW-1", "pin", false),
+            ("unpin SW-1", "unpin", false),
+        ];
+        let parse = |line: &str| {
+            let argv = std::iter::once("tyr").chain(line.split(' '));
+            crate::cli::Cli::try_parse_from(argv)
+                .unwrap_or_else(|e| panic!("{line}: {e}"))
+                .command
+        };
+        for &(line, name, written) in table {
+            let cmd = parse(line);
+            assert_eq!(operation(&cmd).map(|o| o.0), Some(name), "{line}");
+            assert_eq!(writes(&cmd), written, "{line}");
+        }
+        // A new operation needs a row, and so a command that runs it.
+        for op in tyr_core::api::ops::operations() {
+            assert!(
+                table.iter().any(|r| r.1 == op.name),
+                "no row runs operation {}",
+                op.name
+            );
+        }
+        let edit = parse("edit SW-1");
+        assert!(operation(&edit).is_none() && !writes(&edit));
     }
 
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
