@@ -141,3 +141,17 @@ The core shall keep each user's pinned items and documents of a project, in the 
 <tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="15eeb3d8-6a62-4958-9e24-f6264a1ca612" type="sw-req" status="implemented">
+```
+
+### Who asks, in every request
+
+The server shall know the principal of every request, publish its changes under the principal's name, and ask its authenticator for the principal's access to the project before a write, so that a service with several users can be added without changing the operations or the HTTP API.
+
+```xml tyr
+<tyr-field name="key">SW-ARCH-11</tyr-field>
+<tyr-link type="refines" target="395de277-7eab-4559-88c5-5ad8f7e91057"/>
+</tyr-item>
+```

@@ -119,7 +119,10 @@ pub struct Server {
 #[derive(Clone)]
 pub(crate) struct App {
     hub: Arc<Hub>,
-    auth: Arc<LocalSession>,
+    /// The local user's sessions: its login routes (`/auth`, the codes) and cookie.
+    local: Arc<LocalSession>,
+    /// Who a request is and what they may do: the same object as `local`.
+    auth: Arc<dyn Authenticator>,
     hosts: Arc<Vec<String>>,
     port: u16,
     mcp_url: Option<String>,
@@ -198,6 +201,7 @@ impl Server {
         let mcp_url = mcp.as_ref().map(|_| format!("http://127.0.0.1:{port}/mcp"));
         let app = App {
             hub: hub.clone(),
+            local: auth.clone(),
             auth: auth.clone(),
             hosts: Arc::new(hosts),
             port,
@@ -390,9 +394,9 @@ async fn auth_code(
         .next
         .filter(|n| n.starts_with('/') && !n.starts_with("//"))
         .unwrap_or_else(|| "/".into());
-    let Some(session) = app.auth.redeem(&q.code) else {
+    let Some(session) = app.local.redeem(&q.code) else {
         // The address opened again in a browser already logged in: on to the page.
-        if app.auth.by_cookie(&headers).is_some() {
+        if app.local.by_cookie(&headers).is_some() {
             return Redirect::to(&next).into_response();
         }
         return plain(
@@ -403,7 +407,7 @@ async fn auth_code(
     let mut r = Redirect::to(&next).into_response();
     let cookie = format!(
         "{}={session}; HttpOnly; SameSite=Strict; Path=/",
-        app.auth.cookie_name()
+        app.local.cookie_name()
     );
     if let Ok(v) = HeaderValue::from_str(&cookie) {
         r.headers_mut().insert(header::SET_COOKIE, v);
@@ -417,7 +421,7 @@ async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
     if auth::bearer(&headers).is_none() {
         return plain(StatusCode::FORBIDDEN, "a token is needed");
     }
-    axum::Json(serde_json::json!({"code": app.auth.new_code(), "port": app.port})).into_response()
+    axum::Json(serde_json::json!({"code": app.local.new_code(), "port": app.port})).into_response()
 }
 
 fn hello_of(app: &App, who: &Principal) -> Hello {
@@ -473,7 +477,16 @@ async fn run_op(
             }
         }
     };
-    let (out, revision) = app.hub.run(&project, &name, args, Source::Web, &who).await;
+    let by = By {
+        source: Source::Web,
+        who: &who,
+        look: false,
+        access: (app.hub.project(&project).ok()).map(|p| app.auth.access(&who, &p)),
+    };
+    let (out, revision) = app
+        .hub
+        .run_then(&project, &name, args, &by, |o| o.to_json())
+        .await;
     match out {
         Ok(result) => axum::Json(OpAnswer {
             result: Some(result),

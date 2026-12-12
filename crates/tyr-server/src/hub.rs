@@ -118,6 +118,10 @@ pub struct By<'a> {
     pub who: &'a crate::Principal,
     /// A read looks at the files first ([`Hub::run_then`]).
     pub look: bool,
+    /// What `who` may do in the project, as its authenticator says
+    /// ([`crate::Authenticator::access`]): a write is refused when it is read-only though
+    /// the project is served for writing. `None`: as the project is served.
+    pub access: Option<Access>,
 }
 
 /// The front end a write from `source` is traced as (`TYR_LOCK_TRACE`).
@@ -390,6 +394,7 @@ impl Hub {
             source,
             who,
             look: false,
+            access: None,
         };
         self.run_then(project, name, args, &by, |o| o.to_json())
             .await
@@ -419,6 +424,15 @@ impl Hub {
         let tag = traced_as(by.source);
         // `review --list` reads: beside other reads, not behind the write gate.
         let write = op.writes(&args);
+        if write && by.access == Some(Access::ReadOnly) && p.access == Access::ReadWrite {
+            let e = tyr_core::err!(
+                ReadOnly,
+                "'{}' changes files, but {} may only read this project",
+                op.name,
+                by.who.name
+            );
+            return (Err(e), p.revision());
+        }
         let gate = if write {
             let queued = Queued::new(&self.queued);
             if tyr_core::lock::tracing() {

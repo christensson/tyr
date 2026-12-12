@@ -325,6 +325,7 @@ impl TyrServer {
             source: Source::Mcp,
             who: &tyr_server::Principal::agent(),
             look: true,
+            access: None,
         };
         let files = self.files;
         let (out, _) = hub

@@ -7,6 +7,9 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use axum::http::{HeaderMap, header};
+use tyr_core::api::Access;
+
+use crate::hub::Project;
 
 /// A signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,10 +36,18 @@ impl Principal {
     }
 }
 
-/// Tells who sent a request.
+/// Tells who sent a request, and what they may do. Each authenticator owns its login
+/// routes: [`LocalSession`]'s are `/auth` and the code exchange; another (an OIDC login,
+/// say) brings its own redirect and callback.
 pub trait Authenticator: Send + Sync {
     fn by_cookie(&self, headers: &HeaderMap) -> Option<Principal>;
     fn by_token(&self, token: &str) -> Option<Principal>;
+
+    /// What `who` may do in a served project: by default what the server serves it for.
+    /// The hub refuses a write when this is read-only ([`crate::By::access`]).
+    fn access(&self, _who: &Principal, project: &Project) -> Access {
+        project.access
+    }
 }
 
 /// The local user: one session cookie per port, one bearer token, one-time login codes.

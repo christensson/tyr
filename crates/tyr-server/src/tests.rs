@@ -343,6 +343,57 @@ async fn changes_become_events() {
     assert_eq!(projects.len(), 2, "{projects:?}");
 }
 
+/// <tyr-item id="5c3e8a14-7d2f-4b69-a0e1-6f9b2d4c8a37" type="unittest">
+/// The local sessions give every principal the access the project is served with; a
+/// principal the authenticator gives only read access is refused a write in a project
+/// served for writing, as read-only with its name, and may still read it.
+/// <tyr-link type="verifies" target="15eeb3d8-6a62-4958-9e24-f6264a1ca612"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn access_comes_from_the_authenticator() {
+    use tyr_core::api::Access;
+    let (_d, root) = example();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&root, false, false, Locations::default()).unwrap()).await,
+    );
+    let local = LocalSession::new(0);
+    for p in &hub.projects {
+        assert_eq!(local.access(&Principal::local(), p), p.access, "{}", p.id);
+    }
+    let home = hub.home();
+    assert_eq!(home.access, Access::ReadWrite);
+    let reader = Principal {
+        id: "reader".into(),
+        name: "a reader".into(),
+    };
+    let by = By {
+        source: Source::Web,
+        who: &reader,
+        look: false,
+        access: Some(Access::ReadOnly),
+    };
+    let set = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
+    let (out, _) = hub
+        .run_then(&home.id, "set", set, &by, |o| o.to_json())
+        .await;
+    let e = out.unwrap_err();
+    assert_eq!(e.kind, tyr_core::ErrorKind::ReadOnly);
+    assert_eq!(
+        e.message,
+        "'set' changes files, but a reader may only read this project"
+    );
+    let show = serde_json::json!({"item": "SW-BRK-1"});
+    let (out, _) = hub
+        .run_then(&home.id, "show", show, &by, |o| o.to_json())
+        .await;
+    assert!(
+        !out.unwrap()["title"]
+            .as_str()
+            .unwrap()
+            .contains("Brake fast")
+    );
+}
+
 /// <tyr-item id="09f2558e-2a62-4a74-9a22-863fd067fe38" type="unittest">
 /// A write a browser sends with its session cookie is published under the name of the
 /// principal the request authenticated as (`you`), and hello names the same user.
@@ -1952,6 +2003,7 @@ async fn a_read_that_looks_first_sees_a_named_file() {
         source: Source::Mcp,
         who: &agent,
         look,
+        access: None,
     };
     // Not looked at: the snapshot as published.
     let (out, _) = hub
@@ -2099,6 +2151,7 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
             source: Source::Mcp,
             who: &Principal::agent(),
             look: true,
+            access: None,
         };
         let args = serde_json::json!({ "item": "SW-BRK-1" });
         let (out, _) = hub.run_then(&id, "show", args, &by, |o| o.to_json()).await;
