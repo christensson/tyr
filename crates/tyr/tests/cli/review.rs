@@ -483,7 +483,7 @@ fn review_reviewed_version() {
 /// `tyr review --list --no-reviewed-version` lists the suspect links without the version
 /// each was reviewed against and without the diff hints, in text and JSON (`history`
 /// still given), while the one-link form names the version; without version control the
-/// flag changes nothing.
+/// flag changes nothing, and marking links refuses it.
 /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -553,6 +553,13 @@ fn review_list_without_versions() {
     ];
     let j = tyr(p, &one).json();
     assert_eq!(j["links"][0]["reviewed_version"]["summary"], "First", "{j}");
+    // Marking lists nothing: the flag is refused there.
+    let r = tyr(p, &["review", "SW-BRK-1", "--no-reviewed-version"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("add --list"),
+        "{}",
+        r.stderr
+    );
 }
 
 /// <tyr-item id="7a2fa12c-f339-483c-87bf-cc5734adfd15" type="integrationtest">

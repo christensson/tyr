@@ -172,6 +172,8 @@ impl Git {
                 "core.quotepath=off",
                 "-c",
                 "color.ui=never",
+                "-c",
+                "log.showSignature=false",
             ])
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -284,11 +286,51 @@ impl Git {
             return Ok(None);
         }
         let text = String::from_utf8_lossy(&out.stdout);
-        Ok(text
-            .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty())
-            .map(str::to_string))
+        // The commit's id, whatever else the user's settings print.
+        let id = |l: &&str| matches!(l.len(), 40 | 64) && l.chars().all(|c| c.is_ascii_hexdigit());
+        Ok(text.lines().map(str::trim).find(id).map(str::to_string))
+    }
+
+    /// [`Vcs::last_written`] for texts that fit one argument: one search for all of
+    /// `left`, then again for those the commit found did not write, one run per commit
+    /// that wrote some of them.
+    fn written_in(
+        &self,
+        path: &str,
+        mut left: Vec<&str>,
+        found: &mut std::collections::HashMap<String, String>,
+    ) -> Result<()> {
+        while let [first, rest @ ..] = left.as_slice() {
+            let commit = if rest.is_empty() {
+                self.pickaxe(path, &format!("-S{first}"), false)?
+            } else {
+                let any: Vec<String> = left.iter().map(|t| escaped(t)).collect();
+                self.pickaxe(path, &format!("-S({})", any.join("|")), true)?
+            };
+            let Some(commit) = commit else {
+                break;
+            };
+            if rest.is_empty() {
+                found.insert(first.to_string(), commit);
+                break;
+            }
+            // Which of them it wrote: those it changed the count of, against the commit
+            // before it (none before the first commit).
+            let now = self.cat(&format!("{commit}:./{path}"))?.unwrap_or_default();
+            let before = (self.cat(&format!("{commit}^:./{path}"))?).unwrap_or_default();
+            let (wrote, others): (Vec<&str>, Vec<&str>) = left
+                .iter()
+                .partition(|t| now.matches(**t).count() != before.matches(**t).count());
+            if wrote.is_empty() {
+                // Cannot tell which: the others are not found.
+                break;
+            }
+            for t in wrote {
+                found.insert(t.to_string(), commit.clone());
+            }
+            left = others;
+        }
+        Ok(())
     }
 
     /// A blob through the shared `cat-file` process, started on first use.
@@ -505,40 +547,25 @@ impl Vcs for Git {
     ) -> Result<std::collections::HashMap<String, String>> {
         let mut found = std::collections::HashMap::new();
         // Plain texts only: each goes into one argument, several into one expression.
-        let mut left: Vec<&str> = texts.iter().copied().filter(|t| searchable(t)).collect();
-        left.sort_unstable();
-        left.dedup();
-        // One search for all, then again for those the commit found did not write: one
-        // run per commit that wrote some of them.
-        while let [first, rest @ ..] = left.as_slice() {
-            let commit = if rest.is_empty() {
-                self.pickaxe(path, &format!("-S{first}"), false)?
-            } else {
-                let any: Vec<String> = left.iter().map(|t| escaped(t)).collect();
-                self.pickaxe(path, &format!("-S({})", any.join("|")), true)?
-            };
-            let Some(commit) = commit else {
-                break;
-            };
-            if rest.is_empty() {
-                found.insert(first.to_string(), commit);
-                break;
+        let mut all: Vec<&str> = texts.iter().copied().filter(|t| searchable(t)).collect();
+        all.sort_unstable();
+        all.dedup();
+        // In parts of at most `PICKAXE_BYTES`: one argument holds a part (Windows takes
+        // 32 K for a whole command line).
+        let mut parts: Vec<Vec<&str>> = Vec::new();
+        let mut size = 0;
+        for t in all {
+            match parts.last_mut() {
+                Some(part) if size + t.len() < PICKAXE_BYTES => part.push(t),
+                _ => {
+                    parts.push(vec![t]);
+                    size = 0;
+                }
             }
-            // Which of them it wrote: those it changed the count of, against the commit
-            // before it (none before the first commit).
-            let now = self.cat(&format!("{commit}:./{path}"))?.unwrap_or_default();
-            let before = (self.cat(&format!("{commit}^:./{path}"))?).unwrap_or_default();
-            let (wrote, others): (Vec<&str>, Vec<&str>) = left
-                .iter()
-                .partition(|t| now.matches(**t).count() != before.matches(**t).count());
-            if wrote.is_empty() {
-                // Cannot tell which: the others are not found.
-                break;
-            }
-            for t in wrote {
-                found.insert(t.to_string(), commit.clone());
-            }
-            left = others;
+            size += t.len() + 3;
+        }
+        for left in parts {
+            self.written_in(path, left, &mut found)?;
         }
         Ok(found)
     }
@@ -621,6 +648,9 @@ fn searchable(text: &str) -> bool {
 fn escaped(text: &str) -> String {
     text.replace('.', "\\.").replace('+', "\\+")
 }
+
+/// The most bytes of texts `last_written` puts into one search.
+const PICKAXE_BYTES: usize = 8 * 1024;
 
 /// How many commits page `k` (from 0) of [`ItemPages`] asks for: 4, 32, 256, 2048, …
 fn page_size(k: u32) -> usize {
@@ -1216,8 +1246,8 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// <tyr-item id="32a367f4-1d99-42f0-8ec8-ec77f3278b18" type="unittest">
     /// The commits that last wrote texts into a file are found with one search for all of
     /// them and one more run per other commit; a file renamed since gives the commit that
-    /// renamed it, a text no commit wrote is left out, and one with a space or a leading
-    /// `-` is not searched for.
+    /// renamed it, a text no commit wrote is left out, one with a space or a leading `-`
+    /// is not searched for, and many are searched for in parts that fit one argument.
     /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1284,5 +1314,10 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
                 .is_empty()
         );
         assert_eq!(searches(crate::vcs::take_runs()), 0);
+        // Many texts: one search per part that fits one argument.
+        let many: Vec<String> = (0..600).map(|n| format!("sha256:{n:016x}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(g.last_written("t.md", &many).unwrap().is_empty());
+        assert_eq!(searches(crate::vcs::take_runs()), 2);
     }
 }

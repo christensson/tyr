@@ -312,13 +312,21 @@ pub(super) fn review() -> AnyView {
         looked.with(|a| match a {
             Some(Some((asked, answer))) if *asked == r => Some(match answer {
                 Ok(v) => with_version(&l, v),
-                Err(_) => l.clone(),
+                Err(e) => {
+                    let mut l = l.clone();
+                    l["lookup_error"] = json!(e.message);
+                    l
+                }
             }),
             _ => None,
         })
     });
     let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
     let finding = Memo::new(move |_| has_chosen.get() && shown.with(Option::is_none));
+    // Why the version could not be looked up, said in place of a reason.
+    let failed = Memo::new(move |_| {
+        shown.with(|v| (v.as_ref()).and_then(|v| v["lookup_error"].as_str().map(str::to_string)))
+    });
     // The target as it is now: in place of a diff with no change, else folded under it.
     // Taken from the arguments the diff was read with, so the two always match.
     let target_shown = move |a: &Value, d: &Value| {
@@ -467,6 +475,8 @@ pub(super) fn review() -> AnyView {
                     })}
                     <div class="rcard-body" tabindex="0">{move || if finding.get() {
                         crate::shell::loading_block("Finding the version reviewed…")
+                    } else if let Some(e) = failed.get() {
+                        view! { <p class="error-text">{format!("Cannot find the version reviewed: {e}")}</p> }.into_any()
                     } else { match why.get() {
                         Some((w, t)) => view! {
                             <p class="warn why">{sentence(w)}</p>

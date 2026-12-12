@@ -1890,6 +1890,13 @@ fn run_project(
                     return Err(e);
                 }
             }
+            if no_reviewed_version && !targets.is_empty() && !list {
+                return Err(tyr_core::err!(
+                    InvalidInput,
+                    "--no-reviewed-version leaves the versions out of a list: add --list"
+                )
+                .into());
+            }
             // Without ITEM|PATH nothing is written: the links are listed, with a hint.
             let bare = targets.is_empty() && !list;
             let args = review::ReviewArgs {

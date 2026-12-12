@@ -2063,6 +2063,13 @@ fn draw_review_target(
             "finding the version reviewed…",
             Style::new().fg(Color::DarkGray),
         ),
+        _ if r.version_error.is_some() => Line::styled(
+            format!(
+                "cannot find the version reviewed: {}",
+                r.version_error.as_deref().unwrap_or_default()
+            ),
+            Style::new().fg(Color::Yellow),
+        ),
         why => Line::styled(
             why.unwrap_or_default().to_string(),
             Style::new().fg(Color::Yellow),

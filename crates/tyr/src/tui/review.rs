@@ -58,6 +58,8 @@ pub struct ReviewView {
     pub looked: HashSet<(String, String, String)>,
     /// The selected link's reviewed version is still to be looked up.
     pub version_pending: bool,
+    /// Why the selected link's reviewed version could not be looked up.
+    pub version_error: Option<String>,
 }
 
 impl Default for ReviewView {
@@ -84,6 +86,7 @@ impl ReviewView {
             elsewhere: Vec::new(),
             looked: HashSet::new(),
             version_pending: false,
+            version_error: None,
         }
     }
 
@@ -251,7 +254,14 @@ impl ReviewView {
             to: Some(to),
             ..ReviewArgs::default()
         };
-        let r = review::run(ws, &args)?;
+        let r = match review::run(ws, &args) {
+            Ok(r) => r,
+            Err(e) => {
+                self.follow();
+                self.version_error = Some(e.message.clone());
+                return Err(e);
+            }
+        };
         let k = key(l);
         if let Some(found) = r.links.into_iter().find(|f| key(f) == k) {
             let l = &mut self.links[i];
@@ -268,6 +278,7 @@ impl ReviewView {
     pub fn follow(&mut self) {
         self.item_scroll = 0;
         self.target_scroll = 0;
+        self.version_error = None;
         self.version_pending = self.current().is_some_and(|l| {
             l.state == "suspect"
                 && l.history == Some(true)
@@ -298,7 +309,7 @@ impl ReviewView {
     /// Why the target is shown as it is now, when it is: `None` when its change is shown,
     /// and while its reviewed version is looked for.
     pub fn no_diff_reason(&self) -> Option<&'static str> {
-        if self.version_pending {
+        if self.version_pending || self.version_error.is_some() {
             return None;
         }
         self.current()?.no_diff_reason()
