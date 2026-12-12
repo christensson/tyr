@@ -975,7 +975,8 @@ pub(crate) mod tests {
         }
         let ratio = l.as_secs_f64() / s.as_secs_f64();
         eprintln!("500 items {s:?}, 16000 items {l:?}: {ratio:.1}");
-        // Measured: 33 to 36, up to 98 on a loaded machine; a look at every item: 1,469.
+        // Measured: 33 to 36; on a loaded machine 32 to 54 (best of five: up to 98); a look
+        // at every item: 1,469.
         assert!(
             ratio < 200.0,
             "500 items {s:?}, 16000 items {l:?}: {ratio:.1}"
