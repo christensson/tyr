@@ -872,6 +872,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }
   .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
   .top > .search { margin-left: 0; }
+  .top-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
   .side-stack { top: auto; bottom: var(--s3); max-height: 60vh; }
   .body { display: block; }
   /* Clipped, not hidden: neither is a scroll container then, so the page scrolls and the

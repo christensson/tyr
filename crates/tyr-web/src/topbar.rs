@@ -223,8 +223,9 @@ mod tests {
 
     /// <tyr-item id="3c95bc8f-8322-422a-8f74-a4b62acf8597" type="unittest">
     /// The top bar holds the navigation at its left, Go to apart from the tabs, and the
-    /// status and settings together at its right end, in the order of the page, so that a
-    /// status that changes never moves Go to or the tabs.
+    /// status and settings together at its right end (wrapping among themselves under
+    /// 760 px), in the order of the page, so that a status that changes never moves Go to
+    /// or the tabs.
     /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -244,10 +245,22 @@ mod tests {
             assert!(at(w[0]) < at(w[1]), "{} before {}", w[0], w[1]);
         }
         assert!(!bar.contains("class=\"spacer\""));
+        // The status and settings are inside the end group, which closes just before the
+        // bar does.
+        let end = &bar[at("class=\"top-end\"")..at("</header>")];
+        let group = end
+            .trim_end()
+            .strip_suffix("</div>")
+            .expect("the group ends the bar");
+        assert!(!group.contains("</div>"), "{group}");
+        for b in ["check-chip", "req-btn", "feed-btn", "Keys and help"] {
+            assert!(group.contains(b), "{b} in the end group");
+        }
         let css = include_str!("../static/tyr.css");
+        // The wide rules, not their copies in a media query (indented).
         let rule = |sel: &str| -> &str {
             css.lines()
-                .find(|l| l.trim_start().starts_with(sel))
+                .find(|l| l.starts_with(sel))
                 .unwrap_or_else(|| panic!("{sel} in tyr.css"))
         };
         assert!(rule(".top-end {").contains("margin-left: auto"));
@@ -260,6 +273,15 @@ mod tests {
         assert!(
             narrow.contains(".top > .search { margin-left: 0"),
             "{narrow}"
+        );
+        // On a phone the group wraps among itself rather than reach past the edge.
+        let end = narrow
+            .lines()
+            .find(|l| l.trim_start().starts_with(".top-end {"))
+            .expect("the end group's rule under 760 px");
+        assert!(
+            end.contains("flex-wrap: wrap") && end.contains("max-width: 100%"),
+            "{end}"
         );
         // What is seen is in the page's order, and so is Tab's.
         for l in css.lines() {
