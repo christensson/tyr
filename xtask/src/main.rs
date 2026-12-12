@@ -311,34 +311,48 @@ pub(crate) fn gzip_size(bytes: &[u8]) -> usize {
 }
 
 /// Makes `to` hold what `from` holds: writes the files whose bytes differ or that are
-/// missing, leaves the others (and their times) alone, and removes what `from` has not.
+/// missing (through a temporary file, so that an interrupted run leaves no half file),
+/// leaves the others (and their times) alone, and removes what `from` has not. An
+/// entry of another kind (a file where a directory belongs, a link) is replaced.
 fn sync_dir(from: &Path, to: &Path) -> Result<(), String> {
     let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    let remove = |p: &Path| -> Result<(), String> {
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(p).map_err(|e| at(p, e)),
+            Ok(_) => std::fs::remove_file(p).map_err(|e| at(p, e)),
+            Err(_) => Ok(()),
+        }
+    };
+    if !std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir()) {
+        remove(to)?;
+    }
     std::fs::create_dir_all(to).map_err(|e| at(to, e))?;
     let mut keep = std::collections::HashSet::new();
     for entry in std::fs::read_dir(from).map_err(|e| at(from, e))? {
         let entry = entry.map_err(|e| at(from, e))?;
         let target = to.join(entry.file_name());
         keep.insert(entry.file_name());
-        if entry.file_type().map_err(|e| at(&entry.path(), e))?.is_dir() {
-            sync_dir(&entry.path(), &target)?;
-        } else {
-            let bytes = std::fs::read(entry.path()).map_err(|e| at(&entry.path(), e))?;
-            if std::fs::read(&target).ok().as_deref() != Some(&bytes[..]) {
-                std::fs::write(&target, &bytes).map_err(|e| at(&target, e))?;
-            }
+        let path = entry.path();
+        if entry.file_type().map_err(|e| at(&path, e))?.is_dir() {
+            sync_dir(&path, &target)?;
+            continue;
         }
+        let bytes = std::fs::read(&path).map_err(|e| at(&path, e))?;
+        let file = std::fs::symlink_metadata(&target).is_ok_and(|m| m.is_file());
+        if file && std::fs::read(&target).is_ok_and(|old| old == bytes) {
+            continue;
+        }
+        remove(&target)?;
+        let mut name = entry.file_name();
+        name.push(".tmp");
+        let tmp = to.join(name);
+        std::fs::write(&tmp, &bytes).map_err(|e| at(&tmp, e))?;
+        std::fs::rename(&tmp, &target).map_err(|e| at(&target, e))?;
     }
     for entry in std::fs::read_dir(to).map_err(|e| at(to, e))? {
         let entry = entry.map_err(|e| at(to, e))?;
-        if keep.contains(&entry.file_name()) {
-            continue;
-        }
-        let path = entry.path();
-        if entry.file_type().map_err(|e| at(&path, e))?.is_dir() {
-            std::fs::remove_dir_all(&path).map_err(|e| at(&path, e))?;
-        } else {
-            std::fs::remove_file(&path).map_err(|e| at(&path, e))?;
+        if !keep.contains(&entry.file_name()) {
+            remove(&entry.path())?;
         }
     }
     Ok(())
@@ -380,12 +394,22 @@ mod tests {
         write(out.join("d/b"), "old");
         write(out.join("stale"), "x");
         write(out.join("old/x"), "x");
+        // A directory where the stage has a file, a file where it has a directory.
+        write(stage.join("f"), "file");
+        write(stage.join("e/c"), "c");
+        write(out.join("f/y"), "y");
+        write(out.join("e"), "file");
         let then = SystemTime::now() - Duration::from_secs(3600);
         std::fs::File::options()
             .write(true)
             .open(out.join("a"))
             .unwrap()
             .set_modified(then)
+            .unwrap();
+        // As the file system keeps it (some round to seconds).
+        let then = std::fs::metadata(out.join("a"))
+            .unwrap()
+            .modified()
             .unwrap();
 
         sync_dir(&stage, &out).unwrap();
@@ -395,8 +419,13 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         names.sort();
-        assert_eq!(names, ["a", "d"]);
-        let modified = std::fs::metadata(out.join("a")).unwrap().modified().unwrap();
+        assert_eq!(names, ["a", "d", "e", "f"]);
+        assert_eq!(std::fs::read_to_string(out.join("f")).unwrap(), "file");
+        assert_eq!(std::fs::read_to_string(out.join("e/c")).unwrap(), "c");
+        let modified = std::fs::metadata(out.join("a"))
+            .unwrap()
+            .modified()
+            .unwrap();
         assert_eq!(modified, then);
         assert_eq!(std::fs::read_to_string(out.join("d/b")).unwrap(), "new");
         assert_eq!(std::fs::read_dir(out.join("d")).unwrap().count(), 1);

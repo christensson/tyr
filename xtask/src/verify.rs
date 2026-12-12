@@ -597,7 +597,7 @@ impl Env {
     }
 
     /// `tyr check --strict` and `tyr coverage` on the repository itself. With `--web`,
-    /// tyr is the one just built with the app.
+    /// tyr is the one the web tail built with the app.
     fn repo_steps(&self) -> Vec<Step> {
         let tyr = |args: &[&str]| {
             let mut c = self.cargo(&self.root, &["run", "-q", "--locked", "--bin", "tyr", "--"]);

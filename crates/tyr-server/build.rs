@@ -21,8 +21,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/gz.rs");
     let set = |name: &str| std::env::var(name).is_ok_and(|v| v == "1");
     let (require, without) = (set("TYR_REQUIRE_WEB"), set("TYR_NO_WEB"));
-    // With `TYR_NO_WEB`, the placeholder, as built without the assets, which are not
-    // watched then.
+    // With `TYR_NO_WEB`, the placeholder, as without the assets; assets/ is then not
+    // watched.
     let app = !without && dir.join("index.html").is_file();
     // Watch assets/ when it exists, else the crate's directory, whose time changes when
     // `cargo xtask web` creates assets/: a path that does not exist would rerun this
