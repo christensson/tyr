@@ -934,11 +934,12 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 /* The rich editor */
 .seg.mode { margin: var(--s2) 0 6px; }
 .rich-wrap { position: relative; }
-.rich-tools { gap: 2px; padding: 4px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; background: var(--panel-2); flex-wrap: nowrap; overflow-x: auto; }
+.rich-tools { gap: 2px; row-gap: 2px; padding: 4px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; background: var(--panel-2); flex-wrap: wrap; }
+.rich-tools > * { flex: none; }
 .rich-tools .tool { height: var(--h-sm); min-width: var(--h-sm); padding: 0 6px; border-color: transparent; background: none; color: var(--muted); }
 .rich-tools .tool:hover { background: var(--hover); color: var(--text); }
 .rich-tools .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: none; }
-.rich-tools .hint { margin-left: auto; padding-right: 4px; white-space: nowrap; }
+.rich-tools .hint { flex: 1 1 auto; min-width: 0; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .rich { min-height: 220px; max-height: 70vh; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 0 0 var(--r) var(--r); background: var(--panel); outline: none; font: 16px/1.6 var(--serif); }
 .rich > :first-child { margin-top: 0; }
 .rich:focus-visible, .rich:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

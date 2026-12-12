@@ -1553,6 +1553,30 @@ mod tests {
         assert!(h.contains(">SW-2</span>"), "{h}");
     }
 
+    /// <tyr-item id="9bad61fa-5ce0-4056-92f4-0b8e8ec13d22" type="unittest">
+    /// The editor's toolbar wraps rather than scrolling sideways, its buttons never shrink,
+    /// and its hint gives way (to a row of its own, cut with an ellipsis only when that is
+    /// too narrow) instead of pushing the buttons into each other.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rich_tools_wrap_and_never_shrink() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            let at = css.find(&format!("\n{sel} {{")).unwrap_or_else(|| panic!("{sel}"));
+            let r = &css[at + 1..];
+            r[..r.find('}').unwrap()].to_string()
+        };
+        let tools = rule(".rich-tools");
+        assert!(tools.contains("flex-wrap: wrap"), "{tools}");
+        assert!(!tools.contains("overflow-x"), "{tools}");
+        assert!(rule(".rich-tools > *").contains("flex: none"));
+        let hint = rule(".rich-tools .hint");
+        for p in ["flex: 1 1 auto", "min-width: 0", "text-overflow: ellipsis"] {
+            assert!(hint.contains(p), "{hint}");
+        }
+    }
+
     /// <tyr-item id="9723f38f-ca53-4a50-834c-2236151947bd" type="unittest">
     /// No key of the web UI or its editor needs AltGr on a Swedish, Norwegian, Danish or
     /// Finnish keyboard, except `@`, which Ctrl+K stands in for; none is one the browser
