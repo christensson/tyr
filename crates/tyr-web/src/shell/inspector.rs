@@ -295,7 +295,7 @@ fn inspector_body(v: Value) -> AnyView {
                     let id_e = id.clone();
                     (crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
                         <Show when=move || ours.get()>
-                            <button class="sm ghost" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
+                            <button class="sm ghost" aria-keyshortcuts="e" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
                                 title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
                                 {icon(Icon::Pencil)}"Edit text"
                             </button>

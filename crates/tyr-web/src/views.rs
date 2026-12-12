@@ -217,7 +217,7 @@ pub fn link_place(l: &Value, served: &[String], home: &str) -> Place {
 
 /// An item as Browse shows it, and Review's card: its key, type, status and fields, its
 /// title and its text. The fields and the text come once read ([`Store::detail`]).
-/// `action` ends the first line (Browse's Edit text).
+/// `action` sits at the head's top right (Browse's Edit text), beside the first line.
 fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
     let s = store();
     let id = row.id.clone();
@@ -230,18 +230,20 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
         .collect();
     let long2 = long.clone();
     view! {
-        <div class="item-meta">
-            <span class="key">{row.name()}</span>
-            <span class="type">{row.ty.clone()}</span>
-            {row.status.clone().map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
-            {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
-            {move || detail.with(|d| d.as_ref().map(|d| {
-                (d.fields.iter())
-                    .filter(|(k, v)| *k != "key" && !(*k == "status" && v.is_string()))
-                    .filter(|(k, _)| !long.iter().any(|(n, _)| n == *k))
-                    .map(|(k, v)| view! { <span class="field"><span class="muted">{k.clone()}</span>{crate::edit::field_view(v)}</span> })
-                    .collect_view()
-            }))}
+        <div class="item-head">
+            <div class="item-meta">
+                <span class="key">{row.name()}</span>
+                <span class="type">{row.ty.clone()}</span>
+                {row.status.clone().map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
+                {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
+                {move || detail.with(|d| d.as_ref().map(|d| {
+                    (d.fields.iter())
+                        .filter(|(k, v)| *k != "key" && !(*k == "status" && v.is_string()))
+                        .filter(|(k, _)| !long.iter().any(|(n, _)| n == *k))
+                        .map(|(k, v)| view! { <span class="field"><span class="muted">{k.clone()}</span>{crate::edit::field_view(v)}</span> })
+                        .collect_view()
+                }))}
+            </div>
             {action}
         </div>
         <h1 class="item-title">{row.title()}</h1>
@@ -1413,29 +1415,43 @@ mod tests {
     }
 
     /// <tyr-item id="35119489-b5ff-46de-ab6d-114b4ef4f068" type="unittest">
-    /// Browse's Edit text ends the item's first line, above its title, text and fields,
-    /// keeps its size when the line wraps, and is drawn in one place only.
+    /// Browse's Edit text sits at the item's top right, beside its first line, above its
+    /// title, text and fields, keeps the corner and its size when that line wraps, lines
+    /// up with the line's rows, names its key `e` and is drawn in one place only.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
     fn edit_text_tops_the_item() {
         let css = include_str!("../static/tyr.css");
-        let rule = css
-            .lines()
-            .find(|l| l.starts_with(".item-meta .edit-text {"))
-            .expect("no rule for Browse's Edit text");
-        assert!(rule.contains("margin-left: auto"), "{rule}");
-        assert!(rule.contains("flex: none"), "{rule}");
+        let rule = |start: &str| {
+            (css.lines())
+                .find(|l| l.starts_with(start))
+                .unwrap_or_else(|| panic!("no rule {start}"))
+        };
+        // Two columns: the first line wraps in its own, the button keeps the other.
+        let head = rule(".item-head {");
+        assert!(
+            head.contains("grid-template-columns: minmax(0, 1fr) auto"),
+            "{head}"
+        );
+        assert!(head.contains("align-items: start"), "{head}");
+        // Its rows as tall as the button: the first line centres on it.
+        let rows = rule(".item-head:has(> .edit-text, > .read-only-badge) > .item-meta {");
+        assert!(rows.contains("line-height: var(--h-sm)"), "{rows}");
+        let button = rule(".item-head > .edit-text {");
+        assert!(button.contains("flex: none"), "{button}");
+        assert!(!button.contains("margin-left"), "{button}");
         let src = crate::views::SOURCE;
         assert_eq!(
-            src.matches("id=\"edit-text\" class=\"sm edit-text\"")
+            src.matches("id=\"edit-text\" class=\"sm edit-text\" aria-keyshortcuts=\"e\"")
                 .count(),
             1
         );
-        // In `item_body` the action ends the first line, before the title, the text and
-        // the field blocks.
+        // In `item_body` the action follows the first line in the head, before the title,
+        // the text and the field blocks.
         let body = &src[src.find("fn item_body(").unwrap()..src.find("fn field_blocks(").unwrap()];
         let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
+        assert!(at("<div class=\"item-head\">") < at("<div class=\"item-meta\">"));
         assert!(at("<div class=\"item-meta\">") < at("{action}"));
         assert!(at("{action}") < at("<h1 class=\"item-title\">"));
         assert!(at("{action}") < at("field_blocks(&values"));

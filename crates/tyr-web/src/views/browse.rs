@@ -180,12 +180,12 @@ pub(super) fn browse() -> AnyView {
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
                         {{
-                            // Edit text at the right end of the item's first line, above
-                            // its title and text, whatever fields follow them.
+                            // Edit text at the item's top right, beside its key line,
+                            // above its title and text, whatever fields wrap beside it.
                             let id = row.id.clone();
                             let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
                             let edit = Some(if crate::edit::writable() { view! {
-                                <button id="edit-text" class="sm edit-text" on:click=move |_| crate::edit::open_text_editor(&id) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                                <button id="edit-text" class="sm edit-text" aria-keyshortcuts="e" on:click=move |_| crate::edit::open_text_editor(&id) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
                             }.into_any() } else { crate::edit::read_only_badge() });
                             item_body(&row, edit)
                         }}

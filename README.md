@@ -1527,8 +1527,8 @@ the item pane, and the other perspectives open on it. A new search keeps chosen 
 it still finds. The address keeps the search, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
-(**Edit** beside Fields), the text as written (**Edit text**, at the right end of the item's
-first line in Browse, above its title and fields, and in the item pane beside **Key** and
+(**Edit** beside Fields), the text as written (**Edit text**, at the top right of the item
+in Browse, above its title and fields, and in the item pane beside **Key** and
 **Id** in every perspective, opening the editor where the item is shown, else in Browse),
 links (**Add link**, and ×, which asks first), new items after or downstream of an item (asking for the title, the text and the fields
 its type requires, the key offered as the next free number), obsolete, delete (the confirm

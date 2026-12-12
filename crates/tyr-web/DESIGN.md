@@ -253,10 +253,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   table…** asks a second click that names the written references going with it
   (`written`, `refs::removal`).
 - Browse: the item between its Upstream and Downstream lanes. Its first line holds the
-  key, type, status and one-line fields, and at its right end **Edit text** (`.edit-text`,
-  `sm`, always shown; "Edit text (unsaved draft)" while a draft is kept), above the
-  title, the text and the fields of several lines, so that it stays in view however many
-  fields follow; when the line wraps the button goes to the end of its last line.
+  key, type, status and one-line fields, and at its top right **Edit text** (`.item-head`,
+  a grid: the line wraps in its own column, in rows as tall as the button, and the button
+  keeps the corner; `.edit-text`, `sm`, always shown, `aria-keyshortcuts="e"`; "Edit
+  text (unsaved draft)" while a draft is kept), above the title, the text and the fields
+  of several lines, so that it stays in view however many fields follow; it stays at the
+  corner when the line wraps.
 - Document: the margin is a column every item shares (subgrid), as wide as the widest of
   its left values (the key, by default), at most 240 px or 30 % of the document; longer
   ones are cut with their full text in a tooltip, which also names the item's type. An
