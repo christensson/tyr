@@ -144,10 +144,13 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 
 ## Layout
 
-- Header 48 px: the brand (back to the overview), project, perspectives (icon, name,
-  count), Go to (Lucide `corner-down-right`, the palette: Search has the magnifier), the
-  check chip, Live / Offline with the count of unseen changes, theme,
-  help. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
+- Header 48 px, in two groups: at the left the brand (back to the overview), project,
+  perspectives (icon, name, count) and, 24 px after them, Go to (Lucide
+  `corner-down-right`, the palette: Search has the magnifier); at the right end
+  (`.top-end`) the check chip, the agents' requests (⚑), Live / Offline with the count of
+  unseen changes, theme and help, so that a status that changes never moves Go to or the
+  tabs and the settings keep their place at the window's edge. The order on screen is
+  the page's, and so the Tab order. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
   fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select
   narrows with an ellipsis. The select marks an external with ↗ and says " · read-only"
@@ -155,8 +158,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   (`shell::project_title`) names the chosen project, whose external it is, and that
   changes are written to its files, or why it is read-only. Words come back only when they fit with 24 px to spare, so
   nothing flickers at the edge, and no label is ever clipped. Under 760 px the bar wraps
-  onto further lines in its own order, the tabs wrapping among themselves; nothing in the
-  bar is hidden or scrolled.
+  onto further lines in its own order, the tabs wrapping among themselves and the status
+  and settings staying together at their line's right end; nothing in the bar is hidden
+  or scrolled.
 - Body: navigator (280 px, 200–600) | perspective | inspector (340 px, 260–720); the
   Document outline 200 px (120–480). Each width is set by dragging the pane's edge, a
   `Splitter` (`panes.rs`): a separator with its value, ← → move it (Shift: further), Home or

@@ -89,7 +89,6 @@ kbd { font: 500 var(--t-xs)/1.6 var(--mono); border: 1px solid var(--border); bo
 .warn { color: var(--warn); }
 .big { font-size: var(--t-lg); }
 .small { font-size: var(--t-sm); }
-.spacer { flex: 1; }
 h1, h2, h3 { line-height: 1.25; }
 h2 { font-size: var(--t-lg); font-weight: 600; margin: 0 0 var(--s3); display: flex; align-items: center; gap: var(--s2); }
 h3 { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: var(--s5) 0 var(--s2); font-weight: 600; display: flex; align-items: center; gap: 6px; }
@@ -165,6 +164,12 @@ svg.mark { width: 20px; height: 20px; flex: none; }
 .search { justify-content: flex-start; min-width: 200px; color: var(--muted); border-color: var(--border); font-weight: 400; }
 .search kbd { margin-left: auto; }
 .search:hover { border-color: var(--control); background: var(--panel); color: var(--text); }
+/* Go to, a little apart from the tabs: 24 px with the bar's gap. */
+.top > .search { margin-left: var(--s4); }
+/* The status and settings, at the bar's right end: a badge or a request coming moves
+   neither Go to nor the tabs. */
+.top-end { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.top-end > * { flex: none; }
 .chip-btn { gap: 4px; border-color: var(--border); padding: 0 10px; }
 .chip-btn > span { display: inline-flex; align-items: center; gap: 4px; }
 .check-chip > span + span { margin-left: 6px; }
@@ -852,7 +857,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 
 /* A top bar short of room (topbar.rs measures it): the chips and the search lose their
    labels, then the tabs theirs. Panes close on their own too (panes.rs). Under 760 px the
-   bar then wraps onto further lines, the tabs among themselves. */
+   bar then wraps onto further lines, the tabs among themselves and the status and
+   settings together at their line's right end. */
 .top.compact-chips .chip-label, .top.compact-chips .search-label { display: none; }
 .top.compact-chips .search { min-width: 0; }
 .top.compact-tabs .tab-label, .top.compact-tabs .search kbd { display: none; }
@@ -865,6 +871,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }
   .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
+  .top > .search { margin-left: 0; }
   .side-stack { top: auto; bottom: var(--s3); max-height: 60vh; }
   .body { display: block; }
   /* Clipped, not hidden: neither is a scroll container then, so the page scrolls and the

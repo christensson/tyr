@@ -189,10 +189,10 @@ pub(super) fn TopBar() -> impl IntoView {
             {icon(Icon::ChevronDown)}
             </span>
             <nav class="tabs" aria-label="Perspectives">{tabs}</nav>
-            <div class="spacer"></div>
             <button class="search" on:click=move |_| s.palette.set(true) title="Go to an item, a document or a command (Ctrl+K or /)" aria-label="Go to">
                 {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>
+            <div class="top-end">
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
                 title=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }
                 aria-label=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }>
@@ -243,6 +243,7 @@ pub(super) fn TopBar() -> impl IntoView {
                 s.theme.update(|t| *t = match t.as_str() { "auto" => "light".into(), "light" => "dark".into(), _ => "auto".into() });
             }>{move || icon(theme().0)}</button>
             <button class="icon" title="Keys and help (?)" aria-label="Keys and help" on:click=move |_| s.help.update(|h| *h = !*h)>{icon(Icon::Help)}</button>
+            </div>
         </header>
     }
 }

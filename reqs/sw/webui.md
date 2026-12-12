@@ -331,9 +331,9 @@ Unless served read-only (`--readonly`, or an external the opened project's model
 <tyr-item id="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe" type="sw-req" status="implemented">
 ```
 
-### Fit the top bar to the window
+### Lay out and fit the top bar
 
-The web UI's top bar shall never cut a label: when what it holds is wider than the window gives it, the search and the status chips shall show only their icons, then the perspective tabs (keeping their count, name on hover and accessible name). It shall measure what it needs rather than give way at fixed window widths, and show the labels again only once they fit with a margin, so that they do not flicker at the edge. In a window narrower than 760 px the bar shall wrap onto further lines, the tabs among themselves, so that every control stays in view and none reaches past the window's edge. The check chip's name on hover shall give the counts in words, in the singular for one (`The check: 1 error, 2 warnings`).
+The web UI's top bar shall hold the navigation at its left (the project, the perspectives and, apart from them, Go to) and the status and settings at its right end (the check chip, the agents' requests, Live or Offline with the activity, the theme and help), so that a status or count that comes or changes there never moves Go to or the tabs. It shall never cut a label: when what it holds is wider than the window gives it, the search and the status chips shall show only their icons, then the perspective tabs (keeping their count, name on hover and accessible name). It shall measure what it needs rather than give way at fixed window widths, and show the labels again only once they fit with a margin, so that they do not flicker at the edge. In a window narrower than 760 px the bar shall wrap onto further lines, the tabs among themselves and the status and settings together, so that every control stays in view and none reaches past the window's edge. The check chip's name on hover shall give the counts in words, in the singular for one (`The check: 1 error, 2 warnings`).
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-19</tyr-field>

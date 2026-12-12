@@ -37,7 +37,8 @@ thread_local! {
 }
 
 /// The width the bar's contents need: each item as wide as it wants (the tabs all of
-/// theirs, though they may scroll), the spacer nothing, with the gaps and the padding.
+/// theirs, though they may scroll) with its margin, the end group's margin nothing, with
+/// the gaps and the padding.
 /// Under 760 px the tabs wrap instead; a bar that wraps needs more than its width anyway.
 fn need(top: &web_sys::HtmlElement) -> i32 {
     let Some(w) = web_sys::window() else {
@@ -67,11 +68,12 @@ fn need(top: &web_sys::HtmlElement) -> i32 {
         }
         shown += 1;
         let cl = k.class_list();
-        if cl.contains("spacer") {
-            continue;
+        // The end group's margin is the free space itself (`auto`): it needs nothing.
+        if !cl.contains("top-end") {
+            sum += px(&k, "margin-left");
         }
         sum += if cl.contains("tabs") {
-            k.scroll_width() + px(&k, "margin-left")
+            k.scroll_width()
         } else {
             k.offset_width()
         };
@@ -217,5 +219,59 @@ mod tests {
             .expect("the tabs' rule under 760 px");
         assert!(tabs.contains("flex-wrap: wrap"), "{tabs}");
         assert!(tabs.contains("max-width: 100%"), "{tabs}");
+    }
+
+    /// <tyr-item id="3c95bc8f-8322-422a-8f74-a4b62acf8597" type="unittest">
+    /// The top bar holds the navigation at its left, Go to apart from the tabs, and the
+    /// status and settings together at its right end, in the order of the page, so that a
+    /// status that changes never moves Go to or the tabs.
+    /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn top_bar_groups_navigation_and_status() {
+        let bar = include_str!("shell/top_bar.rs");
+        let at = |s: &str| bar.find(s).unwrap_or_else(|| panic!("{s} in the top bar"));
+        let order = [
+            "<nav class=\"tabs\"",
+            "class=\"search\"",
+            "class=\"top-end\"",
+            "check-chip",
+            "req-btn",
+            "feed-btn",
+            "Keys and help",
+        ];
+        for w in order.windows(2) {
+            assert!(at(w[0]) < at(w[1]), "{} before {}", w[0], w[1]);
+        }
+        assert!(!bar.contains("class=\"spacer\""));
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| -> &str {
+            css.lines()
+                .find(|l| l.trim_start().starts_with(sel))
+                .unwrap_or_else(|| panic!("{sel} in tyr.css"))
+        };
+        assert!(rule(".top-end {").contains("margin-left: auto"));
+        assert!(rule(".top > .search {").contains("margin-left: var(--s4)"));
+        let narrow: String = css
+            .split("@media (max-width: 759.98px) {")
+            .skip(1)
+            .map(|b| b.split("\n}").next().unwrap_or(""))
+            .collect();
+        assert!(
+            narrow.contains(".top > .search { margin-left: 0"),
+            "{narrow}"
+        );
+        // What is seen is in the page's order, and so is Tab's.
+        for l in css.lines() {
+            let Some((sel, body)) = l.split_once('{') else {
+                continue;
+            };
+            if sel.contains(".top ") || sel.contains(".top.") || sel.contains(".top-end") {
+                let reorders = body
+                    .split(';')
+                    .any(|d| d.trim().starts_with("order:") || d.contains("row-reverse"));
+                assert!(!reorders, "{l}");
+            }
+        }
     }
 }
