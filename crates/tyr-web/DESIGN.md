@@ -38,8 +38,10 @@ flash.
 - Serif for titles and document headings (Source Serif 4, else Georgia): the document reads
   as a document.
 - Item text reads in the serif at 16 px / 1.6 (Browse, Document, the rich editor).
-- Scale (`--t-*`): 11 labels and badges, 12 secondary, 13 controls, 14 text, 16–28
-  headings.
+- Scale (`--t-*`): 11 labels and badges, 12 secondary, 13 controls, 14 text; headings
+  28, 22 and 18 for levels 1–3, levels 4–6 at the text's size in its weight 600: never
+  smaller than the text, in every Markdown view and the rich editor. A code block's code
+  is 12.5 px, the block's own size.
 
 The fonts ship with tyr (`static/fonts/`, SIL Open Font License; `fonts.css` from the
 official releases: IBM Plex in latin subsets, Source Serif 4 whole) and are served under the

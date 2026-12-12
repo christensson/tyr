@@ -1493,4 +1493,41 @@ mod tests {
         });
         assert!(plain_read("REG-5 and 0badcafe", &found).starts_with("REG-5 and <a "));
     }
+
+    /// <tyr-item id="7629a41f-f849-4fd4-90f7-958b5398ed6c" type="unittest">
+    /// Every heading level, 1–6, is drawn in the serif, and levels 4–6 at the text's own
+    /// size, never the browser's smaller ones; a code block's code keeps the block's size;
+    /// the rich editor carries the class `md`, so it shares these rules.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn headings_are_never_smaller_than_text() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        let all = rule(".md h1, .md h2, .md h3, .md h4, .md h5, .md h6");
+        assert!(all.contains("font-family: var(--serif)"), "{all}");
+        assert!(all.contains("color: var(--text)"), "{all}");
+        let small = rule(".md h4, .md h5, .md h6");
+        assert!(small.contains("font-size: 1em;"), "{small}");
+        // No other rule gives a level 4–6 heading in `.md` a size of its own.
+        for line in css.lines().filter(|l| l.contains("font-size")) {
+            let sel = line.split('{').next().unwrap_or("");
+            for h in [".md h4", ".md h5", ".md h6"] {
+                assert!(
+                    !sel.contains(h) || line == small,
+                    "{h} sized elsewhere: {line}"
+                );
+            }
+        }
+        let code = rule(".md pre.code code, pre.code code");
+        assert!(code.contains("font-size: inherit"), "{code}");
+        assert!(
+            include_str!("wysiwyg.rs").contains("<div class=\"rich md\""),
+            "the rich editor shares the Markdown rules"
+        );
+    }
 }
