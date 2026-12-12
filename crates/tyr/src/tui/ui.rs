@@ -377,10 +377,19 @@ fn status_field(project: &tyr_core::scan::Project, item_type: &str) -> Option<St
         .map(|f| f.name.clone())
 }
 
-/// An item's status, when its type has a `status` field and the item sets it.
-fn status_of(project: &tyr_core::scan::Project, it: &tyr_core::scan::Item) -> Option<String> {
+/// An item's status, when its type has a `status` field and the item sets it; `rendered`,
+/// as the model shows the value (ADR 0037).
+fn status_of(
+    project: &tyr_core::scan::Project,
+    it: &tyr_core::scan::Item,
+    rendered: bool,
+) -> Option<String> {
     let name = status_field(project, &it.item_type)?;
-    it.fields.get(&name).map(value_text)
+    let v = it.fields.get(&name)?;
+    Some(match rendered {
+        true => project.model.value_shown(&it.item_type, &name, v),
+        false => value_text(v),
+    })
 }
 
 /// The mark beside an item changed by an agent or on disk since the user looked at it.
@@ -498,7 +507,7 @@ fn entry_line(app: &App, e: &Entry, pad: usize, width: usize) -> Line<'static> {
     });
     let status = world
         .member(e.item.project)
-        .and_then(|m| status_of(m.project, it));
+        .and_then(|m| status_of(m.project, it, app.rendered));
     // In a narrow pane the status gives way first, so that the review word stays.
     let mut right = Vec::new();
     if let Some(st) = status
@@ -1074,7 +1083,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                         }
                         right.push(m);
                     }
-                    if let Some(st) = status_of(p, it) {
+                    if let Some(st) = status_of(p, it, app.rendered) {
                         let left = chars(&spans);
                         if width > left.min(r.guides.chars().count() + 30) + st.chars().count() {
                             right.insert(0, Span::styled(format!("{st} "), guide));
@@ -1207,8 +1216,15 @@ fn doc_lines(app: &App, k: usize, path: &str) -> Vec<Line<'static>> {
     if let Some(l) = d.tag.as_ref().and_then(|t| t.layout.clone()) {
         lines.push(field("tyr-layout", l));
     }
+    let t = tyr_core::model::DOC_TYPE;
     for (k, v) in &d.fields {
-        lines.push(field(k, value_text(v)));
+        lines.push(match app.rendered {
+            true => field(
+                &project.model.field_name(t, k),
+                project.model.value_shown(t, k, v),
+            ),
+            false => field(k, value_text(v)),
+        });
     }
     // The fields the model declares and this document leaves unset, to be set with Space s.
     let unset: Vec<&str> = (project.model.documents.fields.iter())
@@ -1253,7 +1269,7 @@ fn item_lines(
         it.item_type.clone(),
         Style::new().fg(Color::Magenta),
     ));
-    let status = status_of(project, it);
+    let status = status_of(project, it, app.rendered);
     if let Some(st) = &status {
         head.push(Span::styled(" · ", faint));
         head.push(Span::styled(st.clone(), Style::new().fg(Color::Green)));
@@ -1278,7 +1294,10 @@ fn item_lines(
     // Its document, with the document's own fields.
     if let Some(d) = project.docs.get(it.doc) {
         let mut spans = vec![Span::styled("document: ", faint), Span::raw(d.key.clone())];
-        let about = crate::render::doc_about(d);
+        let about = match app.rendered {
+            true => crate::render::doc_about_shown(d, &project.model),
+            false => crate::render::doc_about(d),
+        };
         if !about.is_empty() {
             spans.push(Span::styled(format!("  {about}"), faint));
         }
@@ -1296,11 +1315,21 @@ fn item_lines(
     // Links: the title alone, underlined (the address when there is no title); they open
     // with u or a click (see `links` below), so the address need not take room.
     let mut links: Vec<(usize, String)> = Vec::new();
+    // Rendered, names and fixed values read as the model shows them (ADR 0037).
+    let model = &project.model;
+    let value_of = |k: &str, v: &serde_json::Value| match app.rendered {
+        true => model.value_shown(&it.item_type, k, v),
+        false => value_text(v),
+    };
     for (k, v) in it.fields.iter().filter(|(k, _)| shown(k)) {
+        let name: &str = &match app.rendered {
+            true => model.field_name(&it.item_type, k),
+            false => std::borrow::Cow::Borrowed(k.as_str()),
+        };
         if let Some(l) = tyr_core::model::WebLink::from_json(v) {
             links.push((lines.len(), l.url.clone()));
             let spans = vec![
-                Span::styled(format!("{k}: "), faint),
+                Span::styled(format!("{name}: "), faint),
                 Span::styled(
                     l.title.clone(),
                     Style::new()
@@ -1315,7 +1344,7 @@ fn item_lines(
         // A derived value reads `name = value`: computed, never set (ADR 0026).
         if fd.is_some_and(|f| f.derive.is_some()) {
             lines.push(Line::from(vec![
-                Span::styled(format!("{k} = "), faint),
+                Span::styled(format!("{name} = "), faint),
                 Span::raw(value_text(v)),
             ]));
             continue;
@@ -1325,7 +1354,7 @@ fn item_lines(
         if fd.is_some_and(|f| f.kind.is_long()) {
             let text = value_text(v);
             let all: Vec<&str> = text.lines().collect();
-            lines.push(Line::styled(format!("{k}:"), faint));
+            lines.push(Line::styled(format!("{name}:"), faint));
             for l in all.iter().take(LONG_SHOWN) {
                 lines.push(Line::raw(format!("  {l}")));
             }
@@ -1338,8 +1367,8 @@ fn item_lines(
             continue;
         }
         lines.push(Line::from(vec![
-            Span::styled(format!("{k}: "), faint),
-            Span::raw(value_text(v)),
+            Span::styled(format!("{name}: "), faint),
+            Span::raw(value_of(k, v)),
         ]));
     }
     // Its references, both ways; they go to the item (or document) with u or a click.
@@ -3132,7 +3161,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  t             show / hide the left pane (tree, outline, list, log)\n",
             "  s             the layout: panes side by side or stacked; in Document the\n",
             "                item beside or below; in a diff side by side or inline\n",
-            "  v             show the text rendered (Markdown) or plain\n",
+            "  v             show the text rendered (Markdown) or plain; rendered, field\n",
+            "                names and values as the model's display: shows them\n",
             "  y Y           copy the focused item's key / its id\n",
             "  e             open the item in your editor at its line (tyr config)\n",
             "  u             open a web link of the focused item in your browser (a url\n",

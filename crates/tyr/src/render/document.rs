@@ -18,6 +18,25 @@ pub fn doc_about(d: &tyr_core::scan::Document) -> String {
     about.join("  ")
 }
 
+/// [`doc_about`] for a reading view: the document's fields as `Name: value`, named and
+/// valued as the model shows them (ADR 0037).
+pub fn doc_about_shown(d: &tyr_core::scan::Document, model: &tyr_core::model::Model) -> String {
+    let mut about: Vec<String> = Vec::new();
+    if d.raw_id.is_some() {
+        about.push(format!("id={}", d.id));
+    }
+    if let Some(l) = d.tag.as_ref().and_then(|t| t.layout.as_ref()) {
+        about.push(format!("tyr-layout={l}"));
+    }
+    let t = tyr_core::model::DOC_TYPE;
+    about.extend(
+        d.fields
+            .iter()
+            .map(|(k, v)| format!("{}: {}", model.field_name(t, k), model.value_shown(t, k, v))),
+    );
+    about.join("  ")
+}
+
 impl Text for DocResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
@@ -55,13 +74,8 @@ impl Text for DocResult {
         for p in &self.parts {
             if let Some(t) = &p.table {
                 // The table as a grid, its rows as they are now.
-                let headings: Vec<String> = t
-                    .columns
-                    .iter()
-                    .map(|c| tyr_core::refs::heading(c))
-                    .collect();
                 let cells: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.clone()).collect();
-                let lines = tyr_core::refs::grid(&headings, &cells, false);
+                let lines = tyr_core::refs::grid(&t.headings, &cells, false);
                 out.push_str(&format!("{:>4}  {}\n\n", p.line, lines.join("\n      ")));
                 continue;
             }

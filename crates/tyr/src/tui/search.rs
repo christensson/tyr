@@ -15,7 +15,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use tyr_core::api::document::{lay_item, layout_of_file};
+use tyr_core::api::document::{lay_item, lay_item_shown, layout_of_file};
 use tyr_core::api::list::{ListArgs, list};
 use tyr_core::api::{Snapshot, Workspace};
 use tyr_core::graph::{ItemRef, value_text};
@@ -549,9 +549,13 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
     let title_w = width.saturating_sub(4 + key_w + 1 + fit * (COLUMN_W + 1));
     let mut head = format!("    {}", cell("Key", key_w + 1));
     head.push_str(&cell("Title", title_w));
+    // Rendered, names and fixed values read as the model shows them (ADR 0037).
     for c in &s.columns[..fit] {
         head.push(' ');
-        head.push_str(&cell(c, COLUMN_W));
+        match app.rendered {
+            true => head.push_str(&cell(&p.model.column_name(c), COLUMN_W)),
+            false => head.push_str(&cell(c, COLUMN_W)),
+        }
     }
     let mut lines = vec![Line::styled(head, faint.add_modifier(Modifier::BOLD))];
     for (k, r) in shown.iter().enumerate() {
@@ -571,9 +575,20 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(ACCENT),
         ));
         spans.push(Span::raw(cell(&it.title, title_w)));
-        for v in s.values.get(i).into_iter().flatten().take(fit) {
+        for (v, c) in s
+            .values
+            .get(i)
+            .into_iter()
+            .flatten()
+            .zip(&s.columns)
+            .take(fit)
+        {
+            let v = match it.fields.get(c).filter(|_| app.rendered) {
+                Some(raw) => std::borrow::Cow::Owned(p.model.value_shown(&it.item_type, c, raw)),
+                None => std::borrow::Cow::Borrowed(v.as_str()),
+            };
             spans.push(Span::raw(" "));
-            spans.push(Span::styled(cell(v, COLUMN_W), faint));
+            spans.push(Span::styled(cell(&v, COLUMN_W), faint));
         }
         let mut style = Style::new();
         if it.obsolete {
@@ -653,7 +668,10 @@ fn lay_items(app: &App, read: &[ItemRef], width: usize) -> Laid {
             let it = &p.items[r.item];
             let choice =
                 layout_of_file(p, &it.file).unwrap_or_else(|_| model.layout_choice(&it.file, None));
-            let laid = lay_item(model, &choice, it);
+            let laid = match app.rendered {
+                true => lay_item_shown(model, &choice, it),
+                false => lay_item(model, &choice, it),
+            };
             One {
                 r,
                 label: margin_label(&app.ws, r, &laid),

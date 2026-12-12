@@ -672,3 +672,17 @@ The TUI shall show the model in a perspective of its own (Model, key `8`, also `
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9d5a24b8-bf05-4fac-8227-4e0fe647b39f" type="sw-req" status="implemented">
+```
+
+### Plain words in the terminal UI
+
+The terminal UI, with text rendered, shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them: in the item pane, the Document perspective's margins and field lines, Search's headings and cells, the tree's status and the Model perspective's field lists, which name the written name beside one that reads otherwise and a value's label beside it. Diffs, forms and pickers shall show them as written, as shall every view with the text as written (`v`).
+
+```xml tyr
+<tyr-field name="key">SW-TUI-47</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

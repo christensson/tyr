@@ -1118,7 +1118,10 @@ fn show_by_layout(
     mode: crate::render::TextMode,
     doc: Option<&tyr_core::scan::Document>,
 ) -> Result<()> {
-    let laid = layout_items(ws, refs)?;
+    // Rendered, names and fixed values read as the model shows them (ADR 0037).
+    let rendered =
+        matches!(f, Format::Text) && matches!(mode, crate::render::TextMode::Rendered { .. });
+    let laid = layout_items(ws, refs, rendered)?;
     // A document shown whole: its own id, layout and fields first.
     let about = doc.map(|d| {
         serde_json::json!({
@@ -1148,7 +1151,10 @@ fn show_by_layout(
             let width = crate::render::terminal_width().unwrap_or(80);
             let mut text = String::new();
             if let Some(d) = doc {
-                let line = crate::render::doc_about(d);
+                let line = match rendered {
+                    true => crate::render::doc_about_shown(d, &ws.project().model),
+                    false => crate::render::doc_about(d),
+                };
                 if !line.is_empty() {
                     text.push_str(&s.dim(&line));
                     text.push_str(if laid.is_empty() { "\n" } else { "\n\n" });
@@ -1167,9 +1173,13 @@ fn show_by_layout(
 
 /// The items `refs` as `tyr show --use-layout` shows them: each by the layout of its file
 /// (read once per file).
-fn layout_items(ws: &Workspace, refs: &[Laid]) -> Result<Vec<crate::render::LayoutItem>> {
+fn layout_items(
+    ws: &Workspace,
+    refs: &[Laid],
+    rendered: bool,
+) -> Result<Vec<crate::render::LayoutItem>> {
     use std::collections::HashMap;
-    use tyr_core::api::document::{lay_item, layout_of_file};
+    use tyr_core::api::document::{lay_item, lay_item_shown, layout_of_file};
     let snap = ws.snapshot();
     let w = snap.world();
     let mut layouts: HashMap<(usize, String), tyr_core::model::LayoutChoice> = HashMap::new();
@@ -1201,7 +1211,10 @@ fn layout_items(ws: &Workspace, refs: &[Laid]) -> Result<Vec<crate::render::Layo
             &m.project.model
         };
         let summary = ws.summary_ref(r);
-        let mut l = lay_item(model, choice, it);
+        let mut l = match rendered {
+            true => lay_item_shown(model, choice, it),
+            false => lay_item(model, choice, it),
+        };
         if l.margin_id {
             l.left = vec![summary.short_id.clone().into()];
         }
@@ -1210,14 +1223,30 @@ fn layout_items(ws: &Workspace, refs: &[Laid]) -> Result<Vec<crate::render::Layo
             layout: choice.describe(),
             left: l.left,
             right: l.right,
-            before: l.before.into_iter().map(Into::into).collect(),
-            after: l.after.into_iter().map(Into::into).collect(),
+            before: shown_names(model, &it.item_type, l.before, rendered),
+            after: shown_names(model, &it.item_type, l.after, rendered),
             text: it.data.clone(),
             display: tyr_core::refs::display_item(&w, r),
             listed_in: list.map(|l| l.file.clone()),
         });
     }
     Ok(laid)
+}
+
+/// Values by name as `tyr show --use-layout` shows them; `rendered`, named as the model
+/// shows names (ADR 0037).
+fn shown_names(
+    model: &tyr_core::model::Model,
+    item_type: &str,
+    values: Vec<(String, serde_json::Value)>,
+    rendered: bool,
+) -> Vec<crate::render::NamedValue> {
+    (values.into_iter())
+        .map(|(n, v)| match rendered {
+            true => (model.field_name(item_type, &n).into_owned(), v).into(),
+            false => (n, v).into(),
+        })
+        .collect()
 }
 
 /// The item the arguments of `tyr log`, `tyr diff` and `tyr tui` name: one argument that

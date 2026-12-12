@@ -208,7 +208,7 @@ fn show_rendered_or_plain() {
     let r = tyr(&root.join("brake"), &["show", "SYS-BRK-1", "--rendered"]);
     assert!(
         r.stdout
-            .contains("  standard: ISO 26262 functional safety\n"),
+            .contains("  Standard: ISO 26262 functional safety\n"),
         "{}",
         r.stdout
     );
@@ -595,7 +595,7 @@ fn show_renders_autolinks() {
     let r = tyr(&p, &["show", "R-1", "--rendered"]);
     assert!(!r.stdout.contains('\x1b'), "{}", r.stdout);
     assert!(
-        r.stdout.contains("  why:\n      Because of BUG-43.\n"),
+        r.stdout.contains("  Why:\n      Because of BUG-43.\n"),
         "{}",
         r.stdout
     );
@@ -603,4 +603,74 @@ fn show_renders_autolinks() {
     let md = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
     let r = tyr(&md, &["show", "MD-19", "--rendered", "--color", "always"]);
     assert_eq!(r.stdout.matches(&link(42)).count(), 1, "{}", r.stdout);
+}
+
+/// <tyr-item id="e6a3c9f1-5d2b-4e8a-b7c4-9f1d3a6e2c58" type="integrationtest">
+/// Rendered, `tyr show` and `tyr doc` show field names and fixed values as the model's
+/// `display:` gives them; piped, with `--plain` and in JSON they stay as written.
+/// <tyr-link type="verifies" target="ed2198e7-9c3e-4020-af1f-b86f96bcbc95"></tyr-link>
+/// </tyr-item>
+#[test]
+fn show_names_and_values_in_plain_words() {
+    let d = example();
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml");
+    write_file(
+        p,
+        "tyr-model.yaml",
+        &model
+            .replacen(
+                "field_types:\n",
+                "display: {values: sentence, words: [ASIL]}\nfield_types:\n",
+                1,
+            )
+            .replacen(
+                "    values: [draft, review, approved]\n",
+                "    values: [draft, review, approved]\n    labels: {review: In review}\n",
+                1,
+            ),
+    );
+    let piped = tyr(p, &["show", "SW-BRK-2"]);
+    assert!(piped.stdout.contains("  asil:   B\n"), "{}", piped.stdout);
+    assert!(
+        piped.stdout.contains("  status: draft\n"),
+        "{}",
+        piped.stdout
+    );
+    assert_eq!(
+        tyr(p, &["show", "SW-BRK-2", "--plain"]).stdout,
+        piped.stdout
+    );
+    let j = tyr(p, &["show", "SW-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["fields"]["status"], "draft");
+    let doc = tyr(p, &["doc", "requirements/software/brake-sw.md", "--plain"]);
+    assert!(doc.stdout.contains("asil B"), "{}", doc.stdout);
+    if cfg!(not(feature = "tui")) {
+        return;
+    }
+    let r = tyr(p, &["show", "SW-BRK-2", "--rendered"]);
+    assert!(r.stdout.contains("  ASIL:   B\n"), "{}", r.stdout);
+    assert!(r.stdout.contains("  Status: Draft\n"), "{}", r.stdout);
+    let r = tyr(
+        p,
+        &["doc", "requirements/software/brake-sw.md", "--rendered"],
+    );
+    assert!(r.stdout.contains("ASIL B"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("In review") || r.stdout.contains("Approved"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(
+        p,
+        &[
+            "show",
+            "requirements/software/brake-sw.md",
+            "--use-layout",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(j.to_string().contains("\"approved\""), "{j}");
 }

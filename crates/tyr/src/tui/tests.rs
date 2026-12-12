@@ -2024,7 +2024,7 @@ fn readable_at_every_width() {
             s.contains("requirements/system/brake.md:11  7712bd70"),
             "{w}: {s}"
         );
-        assert!(s.contains("asil: D"), "{s}");
+        assert!(s.contains("Asil: D"), "{s}");
     }
     let (_d, mut app) = example();
     // Wide: a list row reads from the focused item, the link type and arrow first,
@@ -4268,7 +4268,7 @@ fn links_and_mouse() {
     std::fs::write(&sys, text).unwrap();
     app.reload().unwrap();
     app.focus_key_for_test("SYS-BRK-1");
-    assert!(screen(&app, 220, 30).contains("spec: https://example.com/brake"));
+    assert!(screen(&app, 220, 30).contains("Spec: https://example.com/brake"));
     // No web link, one reference standing in a document's text: the footer says u goes
     // to it, and u opens the document there with the item still in focus.
     app.focus_key_for_test("SW-BRK-1");
@@ -5291,8 +5291,8 @@ fn derived_and_long_fields_in_the_terminal() {
     .unwrap();
     let mut app = App::new(ws, Some("SW-BRK-1")).unwrap();
     let s = screen(&app, 160, 40);
-    assert!(s.contains("budget_ms = 20.0"), "{s}");
-    assert!(s.contains("rationale:"), "{s}");
+    assert!(s.contains("Budget ms = 20.0"), "{s}");
+    assert!(s.contains("Rationale:"), "{s}");
     assert!(s.contains("  Why **this**:"), "{s}");
     assert!(s.contains("… 3 more lines (space v reads)"), "{s}");
     assert!(!s.contains("- five"), "{s}");
@@ -5341,7 +5341,7 @@ fn derived_and_long_fields_in_the_terminal() {
     // Document: a block under its name, after the text.
     app.set_perspective(app::Perspective::Document);
     let s = screen(&app, 160, 60);
-    assert!(s.contains("▌ rationale"), "{s}");
+    assert!(s.contains("▌ Rationale"), "{s}");
     assert!(s.contains("▌   Now two paragraphs."), "{s}");
 }
 
@@ -5823,7 +5823,7 @@ fn document_in_the_tree() {
     let s = screen(&app, 140, 30);
     eprintln!("{s}");
     assert!(s.contains(" Document "), "{s}");
-    assert!(s.contains("owner: ana"), "{s}");
+    assert!(s.contains("Owner: ana"), "{s}");
     assert!(s.contains("not set: status"), "{s}");
     assert!(s.contains("(documents have no links)"), "{s}");
     assert!(s.contains("2 reads the document"), "{s}");
@@ -5849,7 +5849,7 @@ fn document_in_the_tree() {
         "{t}"
     );
     let s = screen(&app, 140, 30);
-    assert!(s.contains("status: draft"), "{s}");
+    assert!(s.contains("Status: draft"), "{s}");
     // 2 reads it in Document, where it stays open though it has no items.
     app.handle_key(key(KeyCode::Char('2')));
     assert_eq!(app.perspective, super::app::Perspective::Document);
@@ -6144,7 +6144,7 @@ fn document_shares_the_focus() {
     assert!(s.contains("sys-spec (paths)"), "{s}");
     // Scrolled to it on a short screen: its key in the margin, the asil before it.
     assert!(s.contains("SYS-BRK-2 ▌"), "{s}");
-    assert!(s.contains("▌ asil B"), "{s}");
+    assert!(s.contains("▌ Asil B"), "{s}");
     assert!(!s.contains("tyr-item") && !s.contains("```"), "{s}");
     assert_eq!(focus_key(&app), "SYS-BRK-2");
 
@@ -6185,7 +6185,7 @@ fn document_shares_the_focus() {
     press(&mut app, KeyCode::Char('2'));
     let s = screen(&app, 130, 30);
     let it = app.ws.item_ref(app.focus.unwrap());
-    assert!(s.contains(&format!("▌ id {} · key SW-BRK-2", it.id)), "{s}");
+    assert!(s.contains(&format!("▌ ID {} · Key SW-BRK-2", it.id)), "{s}");
     assert!(!s.contains(&format!("{} ▌", it.short_id())), "{s}");
 }
 
@@ -6477,8 +6477,8 @@ fn document_items_only_and_item_pane() {
     assert!(s.contains("This document holds"), "{s}");
     // Beside on a wide screen: fields and links.
     for t in [
-        "asil: D",
-        "standard: ISO 26262",
+        "Asil: D",
+        "Standard: ISO 26262",
         "Upstream (2)",
         "Downstream (2)",
         "SW-BRK-1",
@@ -8282,7 +8282,8 @@ fn model_perspective_lists_trace_rules_and_types() {
         "required  2/2 ██████████",
         "sw_req  2 items  markdown · under requirements/software/**",
         "links refines → sys_req (required, reviewed) · verifies ← test (required, reviewed)",
-        "status      draft · review · approved   not in review fingerprints",
+        "Status    draft · review · approved   not in review fingerprints",
+        "Latency ms latency_ms  float 0..",
         "Link types",
         "relates    any → any",
         "Reviewed: satisfies, refines, verifies.",
@@ -8384,10 +8385,116 @@ fn model_at_70_columns() {
     assert!(s.lines().last().unwrap().ends_with("? help"), "{s}");
     assert!(s.contains("      required  3/3 █████ "), "{s}");
     assert!(
-        s.contains("    standard  url (title <https://…>, [title](https://…) or"),
+        s.contains("    Standard  url (title <https://…>, [title](https://…) or"),
         "{s}"
     );
     assert!(s.lines().all(|l| l.chars().count() <= 70), "{s}");
     app.handle_key(key(KeyCode::Char('t')));
     assert!(screen(&app, 70, 50).contains("Outline"));
+}
+
+/// <tyr-item id="b4e8d2a6-7c1f-4a3e-9d5b-2f8c6a1e4b97" type="unittest">
+/// With text rendered, the item pane, the Document's lines after an item, Search's
+/// headings and cells, the tree's status and the Model's field list show names and fixed
+/// values as the model's `display:` gives them; with the text as written (`v`) the item
+/// pane, the Document and Search show them as written.
+/// <tyr-link type="verifies" target="9d5a24b8-bf05-4fac-8227-4e0fe647b39f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn names_and_values_in_plain_words() {
+    let (d, mut app) = example();
+    let p = d.path();
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    let model = model
+        .replacen(
+            "field_types:\n",
+            "display: {values: sentence, words: [ASIL]}\nfield_types:\n",
+            1,
+        )
+        .replacen(
+            "    values: [draft, review, approved]\n",
+            "    values: [draft, review, approved]\n    labels: {review: In review}\n",
+            1,
+        )
+        .replacen(
+            "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+            "      - {name: latency_ms, type: {type: float, min: 0}}\n      - {name: safetyGoal, type: string}\n",
+            1,
+        );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let f = p.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(
+        &f,
+        text.replacen(
+            "status=\"approved\"",
+            "status=\"review\" safetyGoal=\"stop_in_time\"",
+            1,
+        ),
+    )
+    .unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    app.load();
+    assert!(app.rendered);
+    let s = screen(&app, 160, 40);
+    for want in [
+        "SW-BRK-1 · sw_req · In review",
+        "ASIL: D",
+        "Latency ms: 10.0",
+        "Safety goal: stop_in_time",
+    ] {
+        assert!(s.contains(want), "{want}\n{s}");
+    }
+    assert!(s.contains("Brake on pedal press  Approved"), "{s}");
+    press(&mut app, KeyCode::Char('v'));
+    let s = screen(&app, 160, 40);
+    for want in [
+        "SW-BRK-1 · sw_req · review",
+        "asil: D",
+        "latency_ms: 10.0",
+        "safetyGoal: stop_in_time",
+    ] {
+        assert!(s.contains(want), "{want}\n{s}");
+    }
+    press(&mut app, KeyCode::Char('2'));
+    app.load();
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("asil D · latency_ms 10.0"), "{s}");
+    press(&mut app, KeyCode::Char('v'));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("ASIL D · Latency ms 10.0"), "{s}");
+    assert!(s.contains("In review"), "{s}");
+    // Search: the columns added read as the model shows them, rendered.
+    press(&mut app, KeyCode::Char('3'));
+    app.search.columns = vec!["status".into(), "safetyGoal".into()];
+    typed(&mut app, "SW-BRK-1");
+    app.load();
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("Status") && s.contains("Safety goal"), "{s}");
+    assert!(s.contains("In review"), "{s}");
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('v'));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("safetyGoal") && !s.contains("In review"), "{s}");
+    // The Model: the name shown, the written name beside it where they differ.
+    press(&mut app, KeyCode::Char('8'));
+    app.load();
+    let lines = super::model::lay(&app.model.data(&app.ws, &[]), 120);
+    let all: String = lines
+        .iter()
+        .flat_map(|l| {
+            l.line
+                .spans
+                .iter()
+                .map(|s| s.content.to_string())
+                .chain(["\n".to_string()])
+        })
+        .collect();
+    assert!(all.contains("Safety goal safetyGoal"), "{all}");
+    assert!(all.contains("review (In review)"), "{all}");
+    assert!(
+        all.contains("names sentence, values sentence, words ASIL"),
+        "{all}"
+    );
 }

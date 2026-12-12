@@ -147,8 +147,30 @@ fn layout_value(model: &Model, it: &Item, n: &str) -> Option<Value> {
 
 /// The values of `it` placed by its rules under the layout `choice`.
 pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
+    lay(model, choice, it, false)
+}
+
+/// [`lay_item`] for a reading view: the values of enum and bool fields as the model's
+/// `display:` shows them (ADR 0037), a converted value a string. Names stay as written:
+/// the view names them with [`Model::field_name`].
+pub fn lay_item_shown(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
+    lay(model, choice, it, true)
+}
+
+fn lay(model: &Model, choice: &LayoutChoice, it: &Item, shown: bool) -> LaidItem {
     let lay = model.item_layout(choice, &it.item_type);
-    let value = |n: &str| layout_value(model, it, n);
+    let value = |n: &str| {
+        let v = layout_value(model, it, n)?;
+        if !shown {
+            return Some(v);
+        }
+        let text = model.value_shown(&it.item_type, n, &v);
+        Some(if text == crate::graph::value_text(&v) {
+            v
+        } else {
+            Value::String(text)
+        })
+    };
     let bare = |names: &[String]| names.iter().filter_map(|n| value(n)).collect::<Vec<_>>();
     let named = |names: &[String]| {
         names
@@ -740,6 +762,9 @@ pub struct DocPart {
 pub struct DocTable {
     /// The column names, as `tyr list --select` takes them.
     pub columns: Vec<String>,
+    /// The columns' headings, as the table's text writes them (ADR 0037). Not in the JSON.
+    #[serde(skip)]
+    pub headings: Vec<String>,
     pub rows: Vec<DocRow>,
     /// The `<tyr-ref>` written in the table, which removing it takes along.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1002,6 +1027,9 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     listed: true,
                     found: false,
                     table: Some(DocTable {
+                        headings: (columns.iter())
+                            .map(|c| crate::refs::heading_in(&project.model, c))
+                            .collect(),
                         columns,
                         rows,
                         written: crate::refs::written_in(project, li),

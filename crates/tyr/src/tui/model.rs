@@ -72,8 +72,18 @@ enum Block {
 
 struct GridRow {
     name: Span<'static>,
+    /// The name as written, after `name` when the model shows it otherwise (ADR 0037).
+    written: Option<String>,
     value: String,
     marks: String,
+}
+
+impl GridRow {
+    /// The name column's text: the name, and the written name after it.
+    fn name_width(&self) -> usize {
+        self.name.content.chars().count()
+            + self.written.as_ref().map_or(0, |w| w.chars().count() + 1)
+    }
 }
 
 struct Entry {
@@ -172,11 +182,23 @@ fn need(s: Severity) -> &'static str {
     }
 }
 
-/// A field's value column: what it holds, or what it is derived from.
+/// A field's value column: what it holds, or what it is derived from; a value with a
+/// label followed by it in parentheses.
 fn value_of(f: &FieldDef) -> String {
+    let labelled = |v: &str| match f.labels.get(v) {
+        Some(l) => format!("{v} ({l})"),
+        None => v.to_string(),
+    };
     match (&f.derive, &f.kind) {
         (Some(d), _) => format!("= {}", d.source),
-        (None, FieldKind::Enum(v)) => v.join(" · "),
+        (None, FieldKind::Enum(v)) => v
+            .iter()
+            .map(|v| labelled(v))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        (None, FieldKind::Bool) if !f.labels.is_empty() => {
+            format!("{} · {}", labelled("true"), labelled("false"))
+        }
         (None, k) => k.describe(),
     }
 }
@@ -202,8 +224,17 @@ fn field_rows(fields: &[FieldDef], m: &Model) -> Vec<GridRow> {
                 }
                 marks.push_str(&format!("autolinks: {names}"));
             }
+            if let Some(c) = f.value_case {
+                if !marks.is_empty() {
+                    marks.push_str(" · ");
+                }
+                marks.push_str(&format!("values {}", c.name()));
+            }
+            // The name as the model shows it, the written name beside it (ADR 0037).
+            let shown = f.shown_name(&m.display);
             GridRow {
-                name: text(f.name.clone()),
+                written: tyr_core::display::reads_apart(&f.name, &shown).then(|| f.name.clone()),
+                name: text(shown.into_owned()),
                 value: value_of(f),
                 marks,
             }
@@ -268,6 +299,17 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         format!(" · version control {}", m.vcs.map_or("none", |v| v.name())),
         dim(),
     ));
+    if m.display != tyr_core::display::Display::default() {
+        let mut shown = format!(
+            " · names {}, values {}",
+            m.display.names.name(),
+            m.display.values.name()
+        );
+        if !m.display.words.is_empty() {
+            shown.push_str(&format!(", words {}", m.display.words.join(", ")));
+        }
+        about.push(Span::styled(shown, dim()));
+    }
     push(&mut d, s, hang(about));
     push(&mut d, s, Block::Blank);
     push(&mut d, s, Block::Heading("Trace (upstream first)".into()));
@@ -554,6 +596,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             }
             GridRow {
                 name: Span::styled(l.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
+                written: None,
                 value: format!("{} → {}", side(&l.from), side(&l.to)),
                 marks: marks.join(" · "),
             }
@@ -568,6 +611,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         let rows = (m.externals.iter())
             .map(|e| GridRow {
                 name: ty(&e.id),
+                written: None,
                 value: e
                     .path
                     .as_ref()
@@ -629,6 +673,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                     .collect();
                     GridRow {
                         name: ty(t),
+                        written: None,
                         value: places.join("; "),
                         marks: String::new(),
                     }
@@ -644,6 +689,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         let rows = (m.autolinks.specs())
             .map(|a| GridRow {
                 name: text(a.name.clone()),
+                written: None,
                 value: format!("{} → {}", a.pattern, a.url),
                 marks: a
                     .text
@@ -827,11 +873,7 @@ pub fn lay(d: &Data, width: usize) -> Vec<Laid> {
                 }
             }
             Block::Grid(indent, rows) => {
-                let name_w = rows
-                    .iter()
-                    .map(|r| r.name.content.chars().count())
-                    .max()
-                    .unwrap_or(0);
+                let name_w = rows.iter().map(GridRow::name_width).max().unwrap_or(0);
                 // The values' column as wide as the longest value up to 40 columns: a longer
                 // one has its marks under it.
                 let value_w = (rows.iter())
@@ -846,11 +888,16 @@ pub fn lay(d: &Data, width: usize) -> Vec<Laid> {
                 for r in rows {
                     let one_line = r.value.chars().count() <= value_w
                         && at + value_w + 3 + r.marks.chars().count() <= width;
-                    let pad = " ".repeat(name_w - r.name.content.chars().count() + 2);
+                    let pad = " ".repeat(name_w - r.name_width() + 2);
                     let value = wrap(&[text(r.value.clone())], room, 2);
                     for (i, mut l) in value.into_iter().enumerate() {
                         let mut line = if i == 0 {
-                            vec![text(" ".repeat(*indent)), r.name.clone(), text(pad.clone())]
+                            let mut l = vec![text(" ".repeat(*indent)), r.name.clone()];
+                            if let Some(w) = &r.written {
+                                l.push(Span::styled(format!(" {w}"), dim()));
+                            }
+                            l.push(text(pad.clone()));
+                            l
                         } else {
                             vec![text(" ".repeat(at))]
                         };

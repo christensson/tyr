@@ -177,6 +177,16 @@ fn spelling<'w>(w: &str, words: &'w [String]) -> Option<&'w str> {
         .or_else(|| WORDS.iter().copied().find(|x| same(x)))
 }
 
+/// Whether `shown` differs from `written` in more than letter case (`Latency ms` from
+/// `latency_ms`, not `Status` from `status`): where a view explains the model, it then
+/// names the written beside it.
+pub fn reads_apart(written: &str, shown: &str) -> bool {
+    !written
+        .chars()
+        .flat_map(char::to_lowercase)
+        .eq(shown.chars().flat_map(char::to_lowercase))
+}
+
 /// Whether `w` may be a `words` entry: one word, letters and digits only.
 pub fn is_word(w: &str) -> bool {
     !w.is_empty() && w.chars().all(char::is_alphanumeric)
@@ -299,6 +309,8 @@ mod tests {
         );
         assert_eq!(tie(&shown(&["draft", "in_review"])), None);
         assert!(is_word("ASIL") && is_word("ISO26262"));
+        assert!(reads_apart("latency_ms", "Latency ms") && reads_apart("inReview", "In review"));
+        assert!(!reads_apart("status", "Status") && !reads_apart("asil", "ASIL"));
         assert!(!is_word("") && !is_word("two words") && !is_word("a_b") && !is_word("a-b"));
         assert_eq!(Case::parse("title"), Some(Case::Title));
         assert_eq!(Case::parse("upper"), None);

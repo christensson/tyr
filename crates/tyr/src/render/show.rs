@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 
 impl Text for ShowResult {
     fn text(&self, s: &Styles) -> String {
@@ -138,9 +139,24 @@ impl ShowText for ShowResult {
         ));
         out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
         // The document's own fields, when it has any: they hold for the item too.
+        // Rendered, names and fixed values read as the model shows them (ADR 0037).
+        let shown = |k: &str, v: &serde_json::Value, values: &BTreeMap<String, String>| match values
+            .get(k)
+            .filter(|_| rendered)
+        {
+            Some(t) => t.clone(),
+            None => value_text(v),
+        };
         if let Some(d) = self.doc.as_ref().filter(|d| !d.fields.is_empty()) {
             let fields: Vec<String> = (d.fields.iter())
-                .map(|(k, v)| format!("{k}={}", value_text(v)))
+                .map(|(k, v)| match rendered {
+                    true => format!(
+                        "{}: {}",
+                        self.shown.doc_name(k),
+                        shown(k, v, &self.shown.doc_values)
+                    ),
+                    false => format!("{k}={}", value_text(v)),
+                })
                 .collect();
             out.push_str(&format!(
                 "{}\n",
@@ -156,14 +172,15 @@ impl ShowText for ShowResult {
         if !self.fields.is_empty() {
             // A derived value reads `name =`: computed, not written (ADR 0026).
             let label = |k: &str| {
+                let name = if rendered { self.shown.name(k) } else { k };
                 if self.derived.iter().any(|d| d == k) {
-                    format!("{k} =")
+                    format!("{name} =")
                 } else {
-                    format!("{k}:")
+                    format!("{name}:")
                 }
             };
             let w = (self.fields.keys())
-                .map(|k| label(k).len())
+                .map(|k| label(k).chars().count())
                 .max()
                 .unwrap_or(0);
             for (k, v) in &self.fields {
@@ -189,7 +206,7 @@ impl ShowText for ShowResult {
                     (_, Some(text)) if rendered && self.field_links.contains_key(k) => {
                         linked_text(text, &self.field_links[k], s)
                     }
-                    _ => value_text(v),
+                    _ => shown(k, v, &self.shown.values),
                 };
                 if value.contains('\n') {
                     // A value of several lines: a block under its name (ADR 0027).
@@ -199,7 +216,10 @@ impl ShowText for ShowResult {
                     }
                     continue;
                 }
-                out.push_str(&format!("  {l}{} {value}\n", " ".repeat(w - l.len())));
+                out.push_str(&format!(
+                    "  {l}{} {value}\n",
+                    " ".repeat(w - l.chars().count())
+                ));
             }
         }
         // As the TUI's text pane says in its title.

@@ -1069,6 +1069,56 @@ pub struct ShowResult {
     /// The autolinks in its `text` fields that name rules, by field. Not in the JSON.
     #[serde(skip)]
     pub field_links: BTreeMap<String, Vec<crate::autolink::Found>>,
+    /// Its fields' and its document's fields' names and fixed values as reading views
+    /// show them (ADR 0037). Not in the JSON.
+    #[serde(skip)]
+    pub shown: Shown,
+}
+
+/// Names and values as reading views show them, where they differ from the written
+/// (ADR 0037).
+#[derive(Debug, Clone, Default)]
+pub struct Shown {
+    /// The item's fields' names.
+    pub names: BTreeMap<String, String>,
+    /// The item's fields' values.
+    pub values: BTreeMap<String, String>,
+    /// Its document's fields' names.
+    pub doc_names: BTreeMap<String, String>,
+    /// Its document's fields' values.
+    pub doc_values: BTreeMap<String, String>,
+}
+
+impl Shown {
+    /// The names and values of `fields` of `item_type` that read otherwise in `model`.
+    pub fn of(
+        model: &crate::model::Model,
+        item_type: &str,
+        fields: &BTreeMap<String, serde_json::Value>,
+    ) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+        let (mut names, mut values) = (BTreeMap::new(), BTreeMap::new());
+        for (k, v) in fields {
+            let n = model.field_name(item_type, k);
+            if n != k.as_str() {
+                names.insert(k.clone(), n.into_owned());
+            }
+            let t = model.value_shown(item_type, k, v);
+            if t != crate::graph::value_text(v) {
+                values.insert(k.clone(), t);
+            }
+        }
+        (names, values)
+    }
+
+    /// The name of field `k` as shown.
+    pub fn name<'a>(&'a self, k: &'a str) -> &'a str {
+        self.names.get(k).map_or(k, String::as_str)
+    }
+
+    /// The name of the document's field `k` as shown.
+    pub fn doc_name<'a>(&'a self, k: &'a str) -> &'a str {
+        self.doc_names.get(k).map_or(k, String::as_str)
+    }
 }
 
 /// A document as `show` names it beside an item: its path, title, id and fields.
@@ -1256,6 +1306,14 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
             }
         }
     }
+    let mut shown = Shown::default();
+    if let Some(p) = w.members[r.project].map(|m| m.project) {
+        (shown.names, shown.values) = Shown::of(&p.model, &it.item_type, &it.fields);
+        if let Some(d) = &doc {
+            (shown.doc_names, shown.doc_values) =
+                Shown::of(&p.model, crate::model::DOC_TYPE, &d.fields);
+        }
+    }
     ShowResult {
         summary: ws.summary_ref(r),
         doc,
@@ -1266,6 +1324,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         display: crate::refs::display_item(&w, r),
         display_fields,
         field_links,
+        shown,
         upstream,
         downstream,
         links_out,

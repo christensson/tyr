@@ -288,3 +288,17 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 <tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ed2198e7-9c3e-4020-af1f-b86f96bcbc95" type="sw-req" status="implemented">
+```
+
+### Plain words in rendered output
+
+`tyr show` and `tyr doc` (`show --use-layout`), rendered (on a terminal, or with `--rendered`), shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them; with `--plain`, when piped and in JSON they shall show them as written, so that scripts and agents read back what they write.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-21</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

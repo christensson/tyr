@@ -444,6 +444,10 @@ autolinks:            # optional: mentions of other tools' items shown as links 
   - name: tracker
     match: 'BUG-(\d+)'
     url: https://issues.example.com/browse/BUG-$1
+display:              # optional: how views show field names and enum and bool values (see Names in plain words)
+  names: sentence     # sentence (default) | title | lower | off
+  values: off         # off (default) | sentence | title | lower
+  words: [ASIL, EU]   # spelled so wherever they appear (ID and URL are built in)
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -471,6 +475,11 @@ field_types:
   - name: asil
     type: enum
     values: [QM, A, B, C, D]
+  - name: status
+    type: enum
+    values: [draft, in_review, approved]
+    display: sentence    # optional, enum and bool: how its values read (wins over display.values)
+    labels: {in_review: Under review}   # optional: the exact text shown for some values
   - name: priority
     type: int            # int and float take optional min and max
     min: 1
@@ -504,6 +513,7 @@ items:
         suspect: false                    # left out of review fingerprints (see "Reviewed links")
       - name: latency_ms
         type: {type: float, min: 0}       # one-off type, defined inline
+        label: "Latency (ms)"             # optional: the text views show for the name
       - name: notes
         type: string                      # string, int, float, bool or url need no definition
       - name: standard
@@ -773,6 +783,33 @@ project's items show with its own rules in the TUI and `tyr show`, as written in
 `--plain`, JSON, MCP, diffs and `check` see the text as written. In the TUI `u` offers the
 focused item's autolinks; in `tyr show` and the web UI they are clicked (the web UI opens
 a new tab).
+
+### Names in plain words
+
+Field names such as `latency_ms`, `latencyMs` or `latency-ms` read "Latency ms" where tyr
+shows them to be read, and with `display: {values: sentence}` an enum value `in_review`
+reads "In review" (ADR 0037). Only what is shown changes: files, JSON, MCP results,
+queries, `tyr set` and completion keep names and values as written.
+
+- **Styles**: `sentence` ("Latency ms"), `title` ("Latency Ms"), `lower` ("latency ms") or
+  `off`. Names default to `sentence`, values to `off`; a field type's `display:` sets its
+  values' style, its `labels:` the exact text of some values (a bool type's too: `{true:
+  "Yes", false: "No"}`), a field's `label:` the exact text of its name.
+- **Decoding**: names split at `_`, `-` and changes of case (`parseHTTPResponse` →
+  "Parse HTTP response"), digits staying with their word (`sw_req2` → "Sw req2"); all
+  capitals in several words read as lower case (`SNAKE_CASE` → "Snake case"); an all-caps
+  word of two letters or more in mixed input, a `words` entry and the built-in `ID` and
+  `URL` keep their spelling; a single letter after the first word is a capital (`plan_b`
+  → "Plan B"). Text that is readable already stays as written: one with a space or another
+  character (`brake pedal`, `B(D)`), one all-caps word or digits (`QM`, `ISO26262`), and
+  names starting with `tyr-`.
+- **Where**: `tyr show` and `tyr doc` rendered (on a terminal or with `--rendered`), the
+  TUI with text rendered (`v` shows names and values as written), and the web UI's
+  reading views, with the written text as a tooltip. A `<tyr-table>`'s headings follow the
+  names' style in the file too; its cells stay as written. Item and link type names, forms
+  and pickers, diffs, `--plain`, piped output and JSON show them as written.
+- Two values of a type, or two fields of an item type, that would read the same are a
+  model error: give one a label.
 
 ## Commands
 
@@ -1218,7 +1255,7 @@ window manager takes for itself.
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser (a url field, or an [autolink](#autolinks) in its text), or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
 | `y` / `Y` | copy the focused item's key / its id |
-| `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain |
+| `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain (rendered, also [field names and values](#names-in-plain-words) as the model shows them) |
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |
 | `.` | in Browse and Search (in the Log: a newer version), the tree as current: the focused item's trace, its upstream items with the roots at the top, the item (`◉`), its downstream items, each row naming its link and another project's item as `PROJECT:KEY`; a row chosen in it keeps the trace, an item focused elsewhere (a search, a link) is traced, `.` traces from the focused one; `z R` unfolds a level, `z M` folds it as first shown, `z m` goes on to by trace |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |

@@ -62,6 +62,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
   item; the model's `autolinks:` (a regex and an `https://…/$1` url) shows them as links
   where tyr renders text. Give a rule a specific prefix, never a generic `[A-Z]+-\d+`, and
   write keys of this project's items as references, not as autolinks.
+- **Names people read**: name fields and enum values as identifiers (`latency_ms`,
+  `in_review`); tyr's views show them as words ("Latency ms"; values too with the model's
+  `display: {values: sentence}`), with `label:` or `labels:` for exact text. Tools, queries
+  and `tyr_set` always take the names as written, never the words shown.
 - **Rules of one name**: several link rules may share a name (`refines` from each level
   to the one above). What may be linked is their union, and a coverage requirement counts
   a link of its name under any of them. Put the requirement on the rule whose items need

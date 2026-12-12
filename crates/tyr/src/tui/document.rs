@@ -7,7 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use tyr_core::api::Workspace;
-use tyr_core::api::document::{Document, LaidItem, Part, lay_item};
+use tyr_core::api::document::{Document, LaidItem, Part, lay_item, lay_item_shown};
 use tyr_core::graph::{ItemRef, value_text};
 use tyr_core::model::WebLink;
 use tyr_core::refs::Row;
@@ -262,9 +262,12 @@ fn bare_all(vs: &[serde_json::Value]) -> Vec<String> {
     vs.iter().map(bare).collect()
 }
 
-/// Values by name, as the lines before and after an item show them: `name value`.
-fn named_all(vs: &[(String, serde_json::Value)]) -> Vec<String> {
-    vs.iter().map(|(n, v)| format!("{n} {}", bare(v))).collect()
+/// Values by name, as the lines before and after an item show them: `name value`, each
+/// name as `name` gives it.
+fn named_all(vs: &[(String, serde_json::Value)], name: &dyn Fn(&str) -> String) -> Vec<String> {
+    vs.iter()
+        .map(|(n, v)| format!("{} {}", name(n), bare(v)))
+        .collect()
 }
 
 /// Lines of `text` as written, wrapped at spaces to `width` columns (a word longer than
@@ -341,7 +344,9 @@ fn lay_table(
         out.lines.push(Line::default());
         return;
     }
-    let headings: Vec<String> = columns.iter().map(|c| tyr_core::refs::heading(c)).collect();
+    let headings: Vec<String> = (columns.iter())
+        .map(|c| tyr_core::refs::heading_in(&project.model, c))
+        .collect();
     let cells = tyr_core::refs::table_cells(w, &columns, &rows);
     let lines = tyr_core::refs::grid(&headings, &cells, false);
     let room = width.saturating_sub(margin + 3).max(10);
@@ -451,6 +456,13 @@ pub fn lay_one(
             .filter(|f| f.kind.is_long())
             .map(|f| matches!(f.kind, tyr_core::model::FieldKind::Markdown))
     };
+    // Rendered, names read as the model shows them (ADR 0037).
+    let name_of = |n: &str| -> String {
+        match (s.rendered, w.member(r.project)) {
+            (true, Some(m)) => m.project.model.field_name(&it.item_type, n).into_owned(),
+            _ => n.to_string(),
+        }
+    };
     let split = |vs: &[(String, serde_json::Value)]| {
         let (long, short): (Vec<_>, Vec<_>) =
             vs.iter().cloned().partition(|(n, _)| kind(n).is_some());
@@ -461,7 +473,7 @@ pub fn lay_one(
             out.lines.push(Line::from(vec![
                 pad(),
                 bar.clone(),
-                Span::styled(n.clone(), dim.add_modifier(Modifier::BOLD)),
+                Span::styled(name_of(n), dim.add_modifier(Modifier::BOLD)),
             ]));
             let text = v.as_str().unwrap_or("").to_string();
             let width = body_width.saturating_sub(2).max(10);
@@ -482,7 +494,7 @@ pub fn lay_one(
         }
     };
     let (before_line, before_blocks) = split(&laid.before);
-    let before = named_all(&before_line);
+    let before = named_all(&before_line, &name_of);
     if !before.is_empty() {
         out.lines.push(Line::from(vec![
             pad(),
@@ -550,7 +562,7 @@ pub fn lay_one(
         out.lines.push(Line::from(spans));
     }
     let (after_line, after_blocks) = split(&laid.after);
-    let after = named_all(&after_line);
+    let after = named_all(&after_line, &name_of);
     if !after.is_empty() {
         out.lines.push(Line::from(vec![
             pad(),
@@ -577,8 +589,13 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
         let list = from.and_then(|l| project.lists[l].layout.as_deref());
         tyr_core::api::document::listed_layout(model, list, &v.doc.layout)
     };
-    let laid_of =
-        |it: &Item, from: Option<usize>| -> LaidItem { lay_item(model, &choice_of(from), it) };
+    // Rendered, names and fixed values read as the model shows them (ADR 0037).
+    let laid_of = |it: &Item, from: Option<usize>| -> LaidItem {
+        match s.rendered {
+            true => lay_item_shown(model, &choice_of(from), it),
+            false => lay_item(model, &choice_of(from), it),
+        }
+    };
     let shown_text = |k: usize, data: &str| -> String {
         if s.rendered && v.doc.markdown {
             tyr_core::refs::display_in(&w, k, data)

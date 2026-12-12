@@ -699,12 +699,13 @@ pub struct ShowCli {
     /// is taken as an item.
     #[arg(required = true, value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
     pub items: Vec<String>,
-    /// Show the text exactly as written. By default it is rendered (as in the TUI) on
+    /// Show the text, field names and values exactly as written. By default they are
+    /// rendered (as in the TUI: names and values as the model's `display:` shows them) on
     /// a terminal, and shown as written when the output is piped.
     #[arg(long, conflicts_with = "rendered")]
     pub plain: bool,
-    /// Render the text as the TUI does (headings, lists, tables, clickable links),
-    /// also when the output is piped.
+    /// Render the text as the TUI does (headings, lists, tables, clickable links, field
+    /// names and values in plain words), also when the output is piped.
     #[arg(long)]
     pub rendered: bool,
     /// Show each item as the TUI's document view does: only the fields its document's
