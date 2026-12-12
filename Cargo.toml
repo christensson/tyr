@@ -33,7 +33,7 @@ minijinja = { version = "3.1.0", default-features = false, features = ["builtins
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 regex = "1.13.2"
 # Already in the tree through crossterm; the TUI polls its terminal with it (Unix).
-# `fs` and the default features (`std`) only to match tempfile's (a dev-dependency):
+# `fs` and `default` (only `std`, already on) to match tempfile's (a dev-dependency):
 # with the same features `cargo test` reuses `cargo build`'s tyr instead of building its
 # own rustix, crossterm, ratatui and tyr (`verify --full` checks it).
 rustix = { version = "1.1.6", features = ["event", "process", "fs"] }

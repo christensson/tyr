@@ -143,9 +143,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (`command_line_fits_a_small_stack`).
 - Test paths come from `example()`, `top()` or `common::real_path`, never a raw tempdir
   (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
-- A dev-dependency that turns on features of a normal dependency (tempfile: rustix `fs`)
-  makes `cargo test` build a second tyr; `verify --full` names the package: give it the
-  same features in the workspace `Cargo.toml`.
+- A dev-dependency that turns on features of a normal dependency (tempfile: rustix
+  `fs`, `default`) makes `cargo test` build a second tyr; `verify --full` names the
+  package: give it the same features in the workspace `Cargo.toml`.
 - Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
   both ways: with a `git init`ed copy and without `vcs:` (it must say why it is absent).
 - Never run the tests under `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported.

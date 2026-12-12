@@ -16,8 +16,8 @@
 //! `--full`, which needs CI's wasm-opt; the quick build's sizes only shown) and tyr
 //! rebuilt with the app; `tyr check --strict` and
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
-//! `tyr-core` and `tyr-server` and tyr's features the same with dev-dependencies (else
-//! `cargo test` builds a second tyr). `--full` also adds CI's feature matrix (slim lane),
+//! `tyr-core` and `tyr-server` and the workspace's dependencies with the same features
+//! with dev-dependencies (else `cargo test` builds a second tyr). `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
 //! (default lane, in `<target>/pinned`), as CI's clippy job runs it: without the browser
 //! app (`TYR_NO_WEB=1`), and for Windows and macOS too (`--target`, in `<target>/cross`,
@@ -598,11 +598,20 @@ impl Env {
             self.cargo(
                 &self.root,
                 &[
-                    "tree", "-p", "tyr", "-e", edges, "--prefix", "none", "-f", "{p} {f}",
+                    "tree",
+                    "--workspace",
+                    "--target",
+                    "all",
+                    "-e",
+                    edges,
+                    "--prefix",
+                    "none",
+                    "-f",
+                    "{p} {f}",
                 ],
             )
         };
-        let (normal, with_dev) = (features("normal"), features("normal,dev"));
+        let (normal, with_dev) = (features("normal,build"), features("normal,build,dev"));
         steps.push(Env::check("cargo test reuses tyr", move || {
             same_features(normal, with_dev)
         }));
@@ -765,10 +774,11 @@ fn tree_output(mut tree: Command) -> Result<String, String> {
     }
 }
 
-/// Fails when a package in tyr's tree has other features once dev-dependencies are in
-/// (`normal` and `with_dev`: `cargo tree -e normal` and `-e normal,dev`, `-f '{p} {f}'`):
-/// cargo unifies them into the test build only, which then compiles that package, all
-/// that depends on it and the tyr binary a second time beside `cargo build`'s.
+/// Fails when a package in the workspace's tree has other features once dev-dependencies
+/// are in (`normal` and `with_dev`: `cargo tree -e normal,build` and `-e normal,build,dev`,
+/// `-f '{p} {f}'`): cargo unifies them into the test build only (`cargo test` builds
+/// every member's dev-dependencies), which then compiles that package, all that depends
+/// on it and the tyr binary a second time beside `cargo build`'s.
 fn same_features(normal: Command, with_dev: Command) -> Result<String, String> {
     let (normal, with_dev) = (tree_output(normal)?, tree_output(with_dev)?);
     let split = feature_splits(&normal, &with_dev);
@@ -786,8 +796,8 @@ fn same_features(normal: Command, with_dev: Command) -> Result<String, String> {
     Err(format!(
         "with dev-dependencies, these packages have other features, so `cargo test` \
          builds them and tyr a second time:\n{}\npackages only the tests use: {}\n\
-         align the features in the workspace Cargo.toml (`cargo tree -p tyr -e normal,dev \
-         -f '{{p}} {{f}}' -i NAME` shows who turns them on)",
+         align the features in the workspace Cargo.toml (`cargo tree -e features,normal,dev \
+         -i NAME`, NAME without the version, shows who turns them on)",
         split.join("\n"),
         if only_dev.is_empty() {
             "none".to_string()
@@ -802,9 +812,10 @@ fn same_features(normal: Command, with_dev: Command) -> Result<String, String> {
 fn features_by_package(tree: &str) -> BTreeMap<&str, BTreeSet<&str>> {
     let mut map: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for line in tree.lines() {
-        let line = line.trim_end();
+        // Not trimmed: a package without features ends in the space before them.
+        let line = line.strip_suffix('\r').unwrap_or(line);
         let line = line.strip_suffix(" (*)").unwrap_or(line);
-        // Features are joined by commas, never spaces; a package without any ends in one.
+        // Features are joined by commas, never spaces; a path in `{p}` may hold spaces.
         if let Some((package, features)) = line.rsplit_once(' ') {
             map.entry(package).or_default().insert(features);
         }
@@ -987,13 +998,33 @@ mod tests {
 
     #[test]
     fn a_package_with_other_features_under_dev_dependencies_is_named() {
-        let normal = "tyr v0.1.0 (/x) default,tui\nrustix v1.1.6 alloc,event,std\nlibc v0.2.0 \nrustix v1.1.6 alloc,event,std (*)\n";
-        let with_dev = "tyr v0.1.0 (/x) default,tui\nrustix v1.1.6 alloc,event,fs,std\nlibc v0.2.0 \ntempfile v3.27.0 default\n";
+        let normal = concat!(
+            "tyr v0.1.0 (/my dir/tyr) default,tui\n",
+            "rustix v1.1.6 alloc,event,std\n",
+            "libc v0.2.0 \n",
+            "heck v0.5.0 \n",
+            "serde_derive v1.0.0 (proc-macro) default\n",
+            "rustix v1.1.6 alloc,event,std (*)\n",
+            "tyr-core v0.1.0 (/my dir/core)  (*)\n",
+        );
+        let with_dev = concat!(
+            "tyr v0.1.0 (/my dir/tyr) default,tui\n",
+            "rustix v1.1.6 alloc,event,fs,std\n",
+            "libc v0.2.0 std\n",
+            "heck v0.5.0 \n",
+            "serde_derive v1.0.0 (proc-macro) default\n",
+            "tyr-core v0.1.0 (/my dir/core) \n",
+            "tempfile v3.27.0 default\n",
+        );
         assert_eq!(
             feature_splits(normal, with_dev),
-            ["  rustix v1.1.6: [alloc,event,std] -> [alloc,event,fs,std]"]
+            [
+                "  libc v0.2.0: [] -> [std]",
+                "  rustix v1.1.6: [alloc,event,std] -> [alloc,event,fs,std]",
+            ]
         );
         let aligned = with_dev.replace("tempfile v3.27.0 default\n", "");
+        assert!(features_by_package(&aligned).contains_key("tyr-core v0.1.0 (/my dir/core)"));
         assert!(feature_splits(&aligned, with_dev).is_empty());
     }
 }
