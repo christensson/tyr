@@ -926,8 +926,8 @@ pub(crate) mod tests {
     }
 
     /// <tyr-item id="b9999d34-133f-44cf-82ef-fce6c48eca65" type="unittest">
-    /// Naming the item of a diagnostic on every item of one file takes less than 80 times
-    /// as long for 32 times as many items (quadratic: 1,024 times), best of five: each is
+    /// Naming the item of a diagnostic on every item of one file takes less than 200 times
+    /// as long for 32 times as many items (quadratic: 1,024 times), best of nine: each is
     /// found by bisection, not by a look at every item of the file.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
@@ -966,16 +966,18 @@ pub(crate) mod tests {
             f();
             t.elapsed()
         };
-        // In turn, so that a burst of load elsewhere slows both alike.
+        // In turn, so that a burst of load elsewhere slows both alike; best of nine, as a
+        // burst more often catches the longer run.
         let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..5 {
+        for _ in 0..9 {
             s = s.min(time(&|| name(&small)));
             l = l.min(time(&|| name(&large)));
         }
         let ratio = l.as_secs_f64() / s.as_secs_f64();
         eprintln!("500 items {s:?}, 16000 items {l:?}: {ratio:.1}");
+        // Measured: 33 to 36, up to 98 on a loaded machine; a look at every item: 1,469.
         assert!(
-            ratio < 80.0,
+            ratio < 200.0,
             "500 items {s:?}, 16000 items {l:?}: {ratio:.1}"
         );
     }
