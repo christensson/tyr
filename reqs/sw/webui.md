@@ -634,10 +634,24 @@ The web UI shall read the links to review, also after every change, without thei
 
 ### Plain words in the web UI
 
-The web UI shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them wherever it shows them to be read: item cards and the item pane, the Document perspective, Search's headings and cells and the Model perspective's type cards (the written name beside one that reads otherwise); where the text shown differs from the text written, the written text shall be its tooltip. Diffs, forms and the query builder shall show names and values as written.
+The web UI shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them wherever it shows them to be read: item cards and the item pane, the Document perspective, Search's headings and cells and the Model perspective's type cards (the written name beside one that reads otherwise); where the text shown differs from the text written, the written text shall be its tooltip. Diffs shall show names and values as written, being the change made to the file.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-45</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="163cb664-bd16-4543-9642-3fb7fd9f8c27" type="sw-req" status="implemented">
+```
+
+### Choosing fields and values in plain words
+
+The web UI's edit form, new item form, Search's columns menu and query builder shall name fields and show fixed values as the model's `display:` gives them, with the name or value as written faint beside one that reads otherwise and hidden from screen readers. A single value (an enum or a bool field's, the builder's field and value) shall be chosen in a combobox: opened by a click or by typing, filtered by the text shown or as written, moved through with the arrow keys and picked with Enter; Esc shall close it alone. Several values of a multiple enum field shall be ticked. What is written to the file and the query the builder writes shall keep the written value.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-46</tyr-field>
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```

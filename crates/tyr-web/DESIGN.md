@@ -381,6 +381,21 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 
 ## Components
 
+- **ChoiceBox** (`choice.rs`, `choice_box`): choosing one field or fixed value where it
+  reads in plain words (an enum or bool field in the edit and new item forms, the
+  builder's field and value). Closed, a button styled as an input (`--control` border, a
+  chevron) with the choice's text and the written text faint beside it; `role=combobox`,
+  named by the field. A click, ↓ or Enter opens it, a letter opens it with the letter
+  typed (no page shortcut fires). Open, below the button (above when it fits only there,
+  as the builder's menus; scrolled into view otherwise): a filter input
+  (`aria-activedescendant`, `aria-autocomplete=list`) over a `listbox` of `option`s,
+  section headings (`role=presentation`) while nothing is typed; ↑ ↓ Home End PgUp PgDn
+  move, Enter picks, Esc closes it alone and gives the button the keys back, Tab or a
+  click outside closes it unchanged. Typing filters on the text shown and as written
+  (the palette's `fuzzy`). One non-generic function taking a `Callback`; native selects
+  stay where nothing reads otherwise (item types, link types, comparisons, the
+  quantifier). Several values of a field are ticked checkboxes with the faint text.
+
 Rows (tree), cards (Browse lanes), chips (keys that focus their item), status pills
 (`s-approved`, `s-draft`, `s-review`), segment buttons, diffs (lines with the changed words
 marked, the marks inline in one text span `.dt` beside the sign, wrapping with it; inline,
@@ -476,8 +491,11 @@ shows its error and a link to the Source.
   the model's `display` (`Store::display`, tracked: a view drawn before the model comes
   draws again). Where the text shown differs, the text as written is its tooltip; a type
   card puts the written name in code beside a name that reads apart. A status pill keeps
-  its colour class by the value as written (`s-review`). Forms, pickers, the query builder
-  and diffs show names and values as written.
+  its colour class by the value as written (`s-review`). Forms (the edit and new item
+  forms), Search's columns menu and the query builder show them so too, with the text as
+  written faint beside one that reads apart (`.written`: `--muted`, mono, `--t-xs`,
+  `aria-hidden`, not for a change of case); what they write and the queries they make keep
+  the written value. Diffs show names and values as written: the change made to the file.
 - **Click to select.** A row or card that stands for an item selects it when clicked
   anywhere: tree rows, document items, the inspector's links, check, coverage and impact
   rows, activity rows. Its own controls (chips, links, ×, buttons) stop the click. A click

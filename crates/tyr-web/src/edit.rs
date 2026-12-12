@@ -662,6 +662,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
     let ty_read = ty.clone();
+    let ty_form = ty.clone();
     let title = v["title"].as_str().unwrap_or("").to_string();
     let is_doc = ty == DOC_TYPE;
     let current = v["fields"].as_object().cloned().unwrap_or_default();
@@ -748,33 +749,12 @@ pub fn fields_editor(v: &Value) -> AnyView {
             {move || if editing.get() {
                 view! {
                     <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }>
-                        {(!is_doc).then(|| view! { <label>"title"<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label> })}
-                        {values.iter().filter(|(f, _)| f.name != "key").map(|(f, sig)| {
-                            let sig = *sig;
-                            let widget = if !f.values.is_empty() {
-                                let vals = f.values.clone();
-                                view! {
-                                    <select prop:value=move || sig.get() on:change=move |ev| sig.set(event_target_value(&ev))>
-                                        <option value="">"—"</option>
-                                        {vals.into_iter().map(|v| { let v2 = v.clone(); view! { <option value=v selected=move || sig.get() == v2>{v.clone()}</option> } }).collect_view()}
-                                    </select>
-                                }.into_any()
-                            } else if f.long() {
-                                // As tall as its text, within reason; Markdown is also
-                                // edited with the text editor ("Edit" beside the value).
-                                let rows = move || sig.with(|t| t.lines().count() + 1).clamp(3, 12).to_string();
-                                view! { <textarea class="long" rows=rows spellcheck="true"
-                                    placeholder=if f.ty == "markdown" { "Markdown, over several lines" } else { "Text, over several lines" }
-                                    prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))></textarea> }.into_any()
-                            } else {
-                                view! { <input type="text" placeholder=placeholder(&f.ty) prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
-                            };
-                            view! { <label>{f.name.clone()}{widget}</label> }
-                        }).collect_view()}
+                        {(!is_doc).then(|| view! { <label>{crate::words::name_text(&ty_form, "title")}<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label> })}
+                        {values.iter().filter(|(f, _)| f.name != "key").map(|(f, sig)| field_input(&ty_form, f, *sig)).collect_view()}
                         {(!derived.is_empty()).then(|| view! {
                             <p class="muted small derived-note">
                                 {icon(Icon::Sigma)}"Derived, never set: "
-                                {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{f.name.clone()}</span> }).collect_view()}
+                                {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{crate::words::name_label(&ty_form, &f.name)}</span> }).collect_view()}
                             </p>
                         })}
                         <div class="form-actions">
@@ -791,6 +771,69 @@ pub fn fields_editor(v: &Value) -> AnyView {
         </section>
     }
     .into_any()
+}
+
+/// A field's input in the edit form, labelled with its name as the model shows it: a fixed
+/// value (enum, bool) chosen in a [`crate::choice::choice_box`] showing the values so, several
+/// of a multiple enum ticked, text of several lines in a text area, anything else typed.
+/// `sig` holds the value as written.
+fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
+    let name = crate::words::name_text(ty, &f.name);
+    let fixed: Vec<String> = match f.ty.as_str() {
+        "bool" => vec!["true".into(), "false".into()],
+        _ => f.values.clone(),
+    };
+    let chosen = !fixed.is_empty();
+    let widget = if chosen && f.multiple {
+        let choices = crate::words::value_choices(ty, &f.name, &fixed);
+        let order = StoredValue::new(fixed);
+        view! {
+            <span class="choices" role="group" aria-label=name.clone()>
+                {choices.into_iter().map(|c| {
+                    let v = c.value.clone();
+                    let on = move || sig.with(|s| s.split(',').any(|x| x.trim() == v));
+                    let v2 = c.value.clone();
+                    view! { <label class="check"><input type="checkbox" prop:checked=on on:change=move |ev| {
+                        let tick = event_target_checked(&ev);
+                        let now: Vec<String> = sig.with_untracked(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty() && *x != v2).collect());
+                        let all = order.with_value(|o| o.iter().filter(|o| now.contains(o) || (tick && **o == v2)).cloned().collect::<Vec<_>>());
+                        sig.set(all.join(","));
+                    }/><span>{c.shown}</span>{crate::choice::written_view(c.written)}</label> }
+                }).collect_view()}
+            </span>
+        }
+        .into_any()
+    } else if chosen {
+        let mut choices = vec![crate::choice::Choice {
+            value: String::new(),
+            shown: "—".into(),
+            written: None,
+            group: None,
+        }];
+        choices.extend(crate::words::value_choices(ty, &f.name, &fixed));
+        crate::choice::choice_box(
+            name.clone(),
+            choices,
+            sig.into(),
+            Some("—"),
+            None,
+            Callback::new(move |v: String| sig.set(v)),
+        )
+    } else if f.long() {
+        // As tall as its text, within reason; Markdown is also edited with the text editor
+        // ("Edit" beside the value).
+        let rows = move || sig.with(|t| t.lines().count() + 1).clamp(3, 12).to_string();
+        view! { <textarea class="long" rows=rows spellcheck="true" aria-label=name.clone()
+            placeholder=if f.ty == "markdown" { "Markdown, over several lines" } else { "Text, over several lines" }
+            prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))></textarea> }.into_any()
+    } else {
+        view! { <input type="text" aria-label=name.clone() placeholder=placeholder(&f.ty) prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
+    };
+    // A box or a group is not a labelable element: the label is a caption beside it.
+    match !chosen {
+        true => view! { <label>{crate::words::name_label(ty, &f.name)}{widget}</label> }.into_any(),
+        false => view! { <div class="field-choice">{crate::words::name_label(ty, &f.name)}{widget}</div> }.into_any(),
+    }
 }
 
 /// A field in the item pane: a derived one marked with its template, one of several lines
@@ -1278,6 +1321,7 @@ fn new_item_form(
     });
     let choices2 = choices.clone();
     let choices3 = choices.clone();
+    let ty_new = ty.to_string();
     let (id, name) = (id.to_string(), name.to_string());
     view! {
         <form class="edit-form" on:submit=move |ev| {
@@ -1286,6 +1330,16 @@ fn new_item_form(
                 return;
             }
             let (t, link) = choices2[pick.get_untracked()].clone();
+            // A required value to choose, left unchosen: its box takes the keys (a box is no
+            // input the browser checks).
+            let unchosen = required(&t).into_iter().find(|(n, options, _)| {
+                !options.is_empty() && values.with_untracked(|v| v.get(n).is_none_or(|x| x.trim().is_empty()))
+            });
+            if let Some((n, _, _)) = unchosen {
+                s.toast(format!("Choose a value for {}", crate::words::name_text(&t, &n)), true);
+                focus_data_k(&format!("new/{n}"));
+                return;
+            }
             let fields: serde_json::Map<String, Value> = values
                 .get_untracked()
                 .into_iter()
@@ -1313,16 +1367,16 @@ fn new_item_form(
         }>
             <h4>{if down { format!("New item downstream of {name}") } else { format!("New item after {name}") }}</h4>
             {down.then(|| view! {
-                <label>"type"<select on:change=move |ev| {
+                <label>{crate::words::name_text(ty_new.as_str(), "type")}<select on:change=move |ev| {
                     let k: usize = event_target_value(&ev).parse().unwrap_or(0);
                     pick.set(k);
                     target_file.set(file_for(&choices[k].0));
                     prefill(choices[k].0.clone());
                 }>{choices.iter().enumerate().map(|(k, (t, l))| view! { <option value=k.to_string()>{format!("{t} ({l} {name})")}</option> }).collect_view()}</select></label>
-                <label>"file"<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
+                <label>{crate::words::name_text(ty_new.as_str(), "file")}<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
             })}
-            <label>"title"<input type="text" required placeholder="What it requires, in a few words" prop:value=move || title.get() on:input=move |ev| title.set(event_target_value(&ev))/></label>
-            <label>"text"<textarea rows="4" placeholder="What it requires (Markdown). Empty: the type's template" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))></textarea></label>
+            <label>{crate::words::name_text(ty_new.as_str(), "title")}<input type="text" required placeholder="What it requires, in a few words" prop:value=move || title.get() on:input=move |ev| title.set(event_target_value(&ev))/></label>
+            <label>{crate::words::name_text(ty_new.as_str(), "text")}<textarea rows="4" placeholder="What it requires (Markdown). Empty: the type's template" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))></textarea></label>
             {move || {
                 let t = choices3[pick.get()].0.clone();
                 required(&t).into_iter().map(|(name, options, hint)| {
@@ -1330,12 +1384,19 @@ fn new_item_form(
                     let current = move || values.with(|v| v.get(&n1).cloned().unwrap_or_default());
                     let set = move |v: String| values.update(|m| { m.insert(n2.clone(), v); });
                     if options.is_empty() {
-                        view! { <label>{name.clone()}<input type="text" required placeholder=hint prop:value=current on:input=move |ev| set(event_target_value(&ev))/></label> }.into_any()
+                        view! { <label>{crate::words::name_label(&t, &name)}<input type="text" required placeholder=hint prop:value=current on:input=move |ev| set(event_target_value(&ev))/></label> }.into_any()
                     } else {
-                        view! { <label>{name.clone()}<select required prop:value=current on:change=move |ev| set(event_target_value(&ev))>
-                            <option value="">"choose…"</option>
-                            {options.into_iter().map(|o| view! { <option value=o.clone()>{o.clone()}</option> }).collect_view()}
-                        </select></label> }.into_any()
+                        let choices = crate::words::value_choices(&t, &name, &options);
+                        let k = format!("new/{name}");
+                        let boxed = crate::choice::choice_box(
+                            crate::words::name_text(&t, &name),
+                            choices,
+                            Signal::derive(current),
+                            Some("choose…"),
+                            Some(k),
+                            Callback::new(set),
+                        );
+                        view! { <div class="field-choice">{crate::words::name_label(&t, &name)}{boxed}</div> }.into_any()
                     }
                 }).collect_view()
             }}
@@ -1476,7 +1537,7 @@ pub fn text_editor(
     let pick = move |d: &crate::state::Detail| fd.with_value(|f| edited(d, f.as_deref()));
     let start_text = pick(&start);
     let label = match &field {
-        Some(f) => format!("{f} of {name}"),
+        Some(f) => format!("{} of {name}", crate::words::name_text(&row.ty, f)),
         None => format!("Text of {name}"),
     };
     let (base, text, restored) = match load_draft(&project, &id) {
@@ -1728,6 +1789,21 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool)
         "Marked reviewed",
         |r| then(r.is_ok_and(|v| v["reviewed"] == true)),
     );
+}
+
+/// Gives the keys to the control named `data-k="k"`.
+fn focus_data_k(k: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| {
+            d.query_selector(&format!("[data-k=\"{k}\"]"))
+                .ok()
+                .flatten()
+        })
+        .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
+    {
+        let _ = el.focus();
+    }
 }
 
 #[cfg(test)]

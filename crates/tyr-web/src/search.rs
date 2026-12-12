@@ -1339,7 +1339,7 @@ fn columns_menu() -> AnyView {
                                 });
                                 save(&columns_key(), &serde_json::to_string(&st.columns.get_untracked()).unwrap_or_default());
                             }/>
-                        {c}
+                        {crate::words::column_label(&c)}
                     </label>
                 }
             }).collect_view()}

@@ -928,6 +928,29 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .compare pre { white-space: pre-wrap; font: var(--t-sm)/1.5 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s2); max-height: 300px; overflow: auto; margin: 0; }
 .compare h4 { margin: 0 0 4px; font-size: var(--t-sm); color: var(--muted); }
 
+/* Choosing a field or a value (choice.rs): its text in plain words, the text as written
+   faint beside it (aria-hidden); a filter over the list while open. */
+.written { font: var(--t-xs)/1.4 var(--mono); color: var(--muted); margin-left: 6px; }
+.label-text { display: inline-flex; align-items: baseline; gap: 0; min-width: 0; }
+.field-choice { display: grid; gap: 2px; font-size: var(--t-sm); color: var(--muted); }
+.choice { position: relative; display: inline-grid; min-width: 0; max-width: 100%; }
+.choice-btn { justify-content: space-between; gap: var(--s2); min-width: min(9em, 100%); max-width: 100%; padding: 0 var(--s2); color: var(--text); font-weight: 400; }
+.choice-btn:hover { background: var(--panel); border-color: var(--accent); }
+.choice-btn:focus-visible { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.choice-btn .choice-text { overflow: hidden; text-overflow: ellipsis; }
+.choice-btn .written { margin-right: auto; }
+.choice-btn svg { flex: none; color: var(--muted); }
+.choice-pop { position: fixed; z-index: 30; display: grid; gap: var(--s1); width: max-content; max-width: min(420px, 90vw); padding: var(--s1); border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); box-shadow: var(--shadow); }
+.choice-filter { width: 100%; min-width: 0; }
+.choice-list { list-style: none; margin: 0; padding: 0; max-height: var(--choice-h, 260px); overflow-y: auto; }
+.choice-opt { display: flex; align-items: baseline; padding: 4px var(--s2); border-radius: var(--r-sm); color: var(--text); font-size: var(--t-ui); cursor: pointer; white-space: nowrap; }
+.choice-opt:hover { background: var(--hover); }
+.choice-opt.active { background: var(--accent-soft); }
+.choice-opt[aria-selected=true] .choice-text { font-weight: 600; }
+.choice-group { padding: 6px var(--s2) 2px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.choice-none { padding: 4px var(--s2); font-size: var(--t-sm); }
+.condition.qb-negated .choice-btn { border-style: dashed; }
+
 /* Builders and prose editing */
 .edit-form label.check { display: flex; gap: 6px; align-items: center; color: var(--text); }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

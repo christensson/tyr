@@ -12,6 +12,7 @@ use tyr_core::query_builder::{
 };
 use wasm_bindgen::JsCast;
 
+use crate::choice::{Choice, choice_box, written_view};
 use crate::icons::{Icon, icon};
 use crate::state::store;
 
@@ -664,19 +665,41 @@ fn condition_view(ctx: Ctx, path: Path, skel: &Condition, not: bool) -> AnyView 
             title="Negate this condition: items where it does not hold"
             on:click=move |_| { let p = pn.clone(); ctx.b.update(|b| b.toggle_not(&p)); }>"not"</button>
     };
-    let field_select = view! {
-        <select aria-label="Field" data-k=format!("{k}/field") on:change=move |ev| {
-            let name = event_target_value(&ev);
+    // The field: in plain words with the name as written beside a field of the model or
+    // its documents that reads otherwise, under its section's heading.
+    let field_choices: Vec<Choice> = sections(&cat)
+        .into_iter()
+        .flat_map(|(s, fields)| {
+            fields.into_iter().map(move |f| {
+                let written = matches!(s, Section::Item | Section::Document)
+                    && tyr_core::display::reads_apart(&f.name, &f.label);
+                Choice {
+                    written: written.then(|| f.name.clone()),
+                    value: f.name.clone(),
+                    shown: f.label.clone(),
+                    group: Some(s.label()),
+                }
+            })
+        })
+        .collect();
+    let pf = path.clone();
+    let field_now = Signal::derive(move || {
+        ctx.b.with(|b| match b.node(&pf) {
+            Some(Node::Cond { cond, .. }) => cond.field.clone(),
+            _ => String::new(),
+        })
+    });
+    let field_select = choice_box(
+        "Field".into(),
+        field_choices,
+        field_now,
+        None,
+        Some(format!("{k}/field")),
+        Callback::new(move |name: String| {
             let c = ctx.catalog.with_value(|cat| new_condition(cat, &name));
             set(Box::new(move |x| *x = c));
-        }>
-            {sections(&cat).into_iter().map(|(s, fields)| view! {
-                <optgroup label=s.label()>
-                    {fields.into_iter().map(|f| { let sel = f.name == c.field; view! { <option value=f.name.clone() selected=sel>{f.label.clone()}</option> } }).collect_view()}
-                </optgroup>
-            }).collect_view()}
-        </select>
-    };
+        }),
+    );
     let op_select = (ops.len() > 1).then(|| view! {
         <select aria-label="Comparison" data-k=format!("{k}/op") on:change=move |ev| {
             let label = event_target_value(&ev);
@@ -688,28 +711,40 @@ fn condition_view(ctx: Ctx, path: Path, skel: &Condition, not: bool) -> AnyView 
         </select>
     });
     let vk = format!("{k}/value");
+    let shown_values: Vec<Choice> = (values.iter())
+        .map(|v| Choice::new(v, cat.value_label(&c.field, v).to_string()))
+        .collect();
     let value = match c.op.takes() {
         Takes::Nothing => ().into_any(),
         Takes::Several => view! {
             <span class="choices" role="group" aria-label="Values">
-                {values.iter().enumerate().map(|(i, v)| {
-                    let (v2, on) = (v.clone(), c.values.contains(v));
-                    view! { <label class="check"><input type="checkbox" prop:checked=on data-k=format!("{vk}{i}") on:change=move |ev| {
+                {shown_values.into_iter().enumerate().map(|(i, ch)| {
+                    let (v2, on) = (ch.value.clone(), c.values.contains(&ch.value));
+                    let tip = ch.written.clone();
+                    view! { <label class="check" title=tip><input type="checkbox" prop:checked=on data-k=format!("{vk}{i}") on:change=move |ev| {
                         let on = event_target_checked(&ev);
                         let v3 = v2.clone();
                         set(Box::new(move |x| { x.values.retain(|y| *y != v3); if on { x.values.push(v3); } }));
-                    }/>{v.clone()}</label> }
+                    }/><span>{ch.shown}</span>{written_view(ch.written)}</label> }
                 }).collect_view()}
             </span>
         }.into_any(),
         Takes::One if !values.is_empty() => {
-            let cur = c.values.first().cloned().unwrap_or_default();
-            view! {
-                <select aria-label="Value" data-k=vk on:change=move |ev| { let v = event_target_value(&ev); set(Box::new(move |x| x.values = vec![v])); }>
-                    <option value="" selected=cur.is_empty() disabled=true>"choose…"</option>
-                    {values.iter().map(|v| { let sel = *v == cur; view! { <option value=v.clone() selected=sel>{v.clone()}</option> } }).collect_view()}
-                </select>
-            }.into_any()
+            let pv = path.clone();
+            let now = Signal::derive(move || {
+                ctx.b.with(|b| match b.node(&pv) {
+                    Some(Node::Cond { cond, .. }) => cond.values.first().cloned().unwrap_or_default(),
+                    _ => String::new(),
+                })
+            });
+            choice_box(
+                "Value".into(),
+                shown_values,
+                now,
+                Some("choose…"),
+                Some(vk),
+                Callback::new(move |v: String| set(Box::new(move |x| x.values = vec![v]))),
+            )
         }
         Takes::One => {
             let item = c.names_item();
