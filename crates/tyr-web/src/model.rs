@@ -197,10 +197,18 @@ pub fn model() -> AnyView {
         async move { api::read(&p, "model", json!({})).await }
     });
     // The coverage counts the Summary shows beside each rule.
+    // Read while the Summary is shown, not for the Source.
     let info = LocalResource::new(move || {
         let p = project.get();
         let _ = s.rev.get();
-        async move { api::read(&p, "info", json!({})).await }
+        let shown = !source.get();
+        async move {
+            if shown {
+                Some(api::read(&p, "info", json!({})).await)
+            } else {
+                None
+            }
+        }
     });
     // `again` reads the file again on demand: a model left broken on disk publishes no
     // change of the project.

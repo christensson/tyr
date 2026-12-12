@@ -82,9 +82,10 @@ fn strictest(a: Option<Severity>, b: Option<Severity>) -> Option<Severity> {
     }
 }
 
-/// Whether a rule's side (`from` or `to`) names type `t`; an empty side names every type.
+/// Whether a rule's side (`from` or `to`) names type `t`; an empty side names every type
+/// of this project (as [`LinkRule::allows_to`]), none of another.
 fn names(side: &[String], t: &str) -> bool {
-    side.is_empty()
+    (side.is_empty() && split_qualified(t).is_none())
         || side.iter().any(|s| {
             s == t
                 || split_qualified(s).is_some_and(|(p, ty)| {
@@ -197,8 +198,8 @@ pub fn layers(n: usize, edges: &[(usize, usize, bool)]) -> Layers {
     let mut memo = vec![None; n];
     let mut on = vec![false; n];
     let mut out = Layers::default();
-    for t in 0..n {
-        if !traced[t] {
+    for (t, &named) in traced.iter().enumerate() {
+        if !named {
             out.untraced.push(t);
             continue;
         }
@@ -361,21 +362,26 @@ impl Obligation {
     }
 
     /// The query (as `tyr list --query` takes it) for this project's items that have no link
-    /// of the rule's names: `type == "sw_req" && !linked_from("verifies")`. It counts a link
-    /// of those names whatever the type at its other end, so it may list fewer items than
-    /// coverage does. `None` when the subjects are another project's types.
+    /// of the rule's names: `type == "sw_req" && !linked_from("verifies")`. It is close to
+    /// coverage, not the same: a link of those names counts whatever the type at its other
+    /// end, also from or to an obsolete or missing item, so it may list fewer items than
+    /// coverage counts. Another project's types among the subjects are left out; `None`
+    /// when no subject is left.
     pub fn uncovered_query(&self) -> Option<String> {
-        if self.subjects.iter().any(|t| split_qualified(t).is_some()) {
+        let subjects: Vec<&String> = (self.subjects.iter())
+            .filter(|t| split_qualified(t).is_none())
+            .collect();
+        if subjects.is_empty() && !self.subjects.is_empty() {
             return None;
         }
         let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         let mut parts = Vec::new();
-        match self.subjects.len() {
+        match subjects.len() {
             0 => {}
-            1 => parts.push(format!("type == {}", q(&self.subjects[0]))),
+            1 => parts.push(format!("type == {}", q(subjects[0]))),
             _ => parts.push(format!(
                 "({})",
-                (self.subjects.iter())
+                (subjects.iter())
                     .map(|t| format!("type == {}", q(t)))
                     .collect::<Vec<_>>()
                     .join(" || ")
@@ -528,14 +534,18 @@ mod tests {
     /// <tyr-item id="b3489335-e27d-4f72-a7e0-9d85cc9f541b" type="unittest">
     /// Rules of one link name between one pair of types are one edge: a link stated twice,
     /// once for coverage, is required where the second rule asks for it and only there,
-    /// and a rule whose `any_of` names the link makes it required too.
+    /// and a rule whose `any_of` names the link makes it required too; a rule over any type
+    /// asks nothing of another project's types.
     /// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rules_of_one_name_merge() {
         let m = load(concat!(
+            "id: org/me\nexternals:\n  - {id: org/x, path: ../x}\n",
             "items:\n  - name: stk\n  - name: sw\n  - name: test\n  - name: reg\n",
             "links:\n",
+            "  - {name: relates, from: stk, to: org/x:req, direction: down}\n",
+            "  - {name: relates, direction: down, require_incoming: true}\n",
             "  - {name: refines, from: sw, to: [stk, sw], direction: up}\n",
             "  - {name: refines, from: sw, to: stk, direction: up, require_incoming: true}\n",
             "  - {name: verifies, from: test, to: sw, direction: up, require_outgoing: warn, review: true}\n",
@@ -562,14 +572,16 @@ mod tests {
                 ("satisfies", Some(Severity::Error))
             ]
         );
-        assert_eq!(s.edges.len(), 4);
+        let ext = &s.edge("stk", "org/x:req").unwrap().links[0];
+        assert_eq!((ext.incoming, ext.outgoing), (None, None));
+        assert_eq!(s.edges.len(), 5);
     }
 
     /// <tyr-item id="b7e14a58-e92c-400a-a240-8e65fc2d95cd" type="unittest">
     /// Each coverage rule reads as a sentence naming the types that need the link, the
     /// link and its alternatives, and the types at the other end, or any; rules switched
     /// off are left out, a warning reads wanted, and the query lists the items without
-    /// the link (none for another project's types).
+    /// the link (another project's types left out of it, none when only those).
     /// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -637,6 +649,14 @@ mod tests {
         assert_eq!(
             two.uncovered_query().unwrap(),
             r#"(type == "sw" || type == "sys") && !linked_from("verifies")"#
+        );
+        let mixed = Obligation {
+            subjects: vec!["sw".into(), "org/regs:reg".into()],
+            ..two
+        };
+        assert_eq!(
+            mixed.uncovered_query().unwrap(),
+            r#"type == "sw" && !linked_from("verifies")"#
         );
     }
 }

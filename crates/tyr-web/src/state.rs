@@ -389,7 +389,11 @@ impl Store {
     }
 
     /// Go somewhere, adding to the browser's history.
-    pub fn go(&self, r: Route) {
+    pub fn go(&self, mut r: Route) {
+        // Only Model keeps a view: the address drops it elsewhere, and so does the route.
+        if r.persp != Persp::Model {
+            r.view = None;
+        }
         if self.route.with_untracked(|cur| *cur == r) {
             return;
         }
@@ -410,7 +414,11 @@ impl Store {
 
     /// Go somewhere in place of where the browser's history is: choosing rows one after
     /// another leaves one entry, not one per row.
-    pub fn go_replace(&self, r: Route) {
+    pub fn go_replace(&self, mut r: Route) {
+        // Only Model keeps a view: the address drops it elsewhere, and so does the route.
+        if r.persp != Persp::Model {
+            r.view = None;
+        }
         if self.route.with_untracked(|cur| *cur == r) {
             return;
         }

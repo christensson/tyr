@@ -13,9 +13,11 @@ use crate::api::ApiError;
 use crate::state::{Persp, store};
 
 type Read = LocalResource<Result<Value, ApiError>>;
+/// `info`, read only while the Summary is shown.
+type Counts = LocalResource<Option<Result<Value, ApiError>>>;
 
 /// The Summary of the model `structured` reads, with the coverage counts `info` reads.
-pub(super) fn summary(structured: Read, info: Read) -> AnyView {
+pub(super) fn summary(structured: Read, info: Counts) -> AnyView {
     view! {
         <div class="mt-summary" on:click=follow>
             {move || match structured.get() {
@@ -40,7 +42,7 @@ fn broken(message: String) -> AnyView {
     .into_any()
 }
 
-fn sections(m: Value, info: Read) -> AnyView {
+fn sections(m: Value, info: Counts) -> AnyView {
     let id = m["id"].as_str().unwrap_or("(no id)").to_string();
     let vcs = m["vcs"].as_str().unwrap_or("none").to_string();
     let about = format!(
@@ -154,15 +156,15 @@ fn cell_link(l: rows::CellLink) -> AnyView {
     .into_any()
 }
 
-fn coverage(m: &Value, info: Read) -> AnyView {
+fn coverage(m: &Value, info: Counts) -> AnyView {
     let (reviewed, quiet) = rows::reviewed(m);
     view! {
         <section id="coverage">
             <h3>"Coverage and review"</h3>
             {move || match info.get() {
-                None => crate::shell::loading_block("Counting…"),
-                Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                Some(Ok(v)) => rules(v["coverage"].as_array().cloned().unwrap_or_default()),
+                None | Some(None) => crate::shell::loading_block("Counting…"),
+                Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                Some(Some(Ok(v))) => rules(v["coverage"].as_array().cloned().unwrap_or_default()),
             }}
             {(!reviewed.is_empty()).then(|| view! {
                 <p class="mt-review">

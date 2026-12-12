@@ -328,8 +328,8 @@ mod tests {
 
     /// <tyr-item id="0c44be0f-04c6-492b-a3ba-6a8693a8b628" type="unittest">
     /// The matrix keeps its row headers in view as it scrolls sideways, the contents row
-    /// stays at the pane's top only from 760 px, and under 760 px a coverage rule's counts
-    /// go below its sentence.
+    /// stays at the pane's top only from 760 px, and in a pane under 760 px a coverage
+    /// rule's counts go below its sentence.
     /// <tyr-link type="verifies" target="7db55cd7-720e-4f7a-b2b4-9b006a0bde18"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -346,6 +346,9 @@ mod tests {
         let narrow = &css[css
             .find(".mt-toc { position: static; }")
             .expect("narrow contents")..];
-        assert!(narrow[..200].contains(".mt-oblig li { grid-template-columns: minmax(0, 1fr); }"));
+        let pane = &narrow[narrow
+            .find("@container (max-width: 759.98px)")
+            .expect("narrow pane")..];
+        assert!(pane[..120].contains(".mt-oblig li { grid-template-columns: minmax(0, 1fr); }"));
     }
 }

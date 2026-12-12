@@ -1028,6 +1028,8 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-review .mt-pill { margin: 0 6px 0 0; }
 @media (max-width: 759.98px) {
   .mt-toc { position: static; }
+}
+@container (max-width: 759.98px) {
   .mt-oblig li { grid-template-columns: minmax(0, 1fr); }
 }
 .skip { position: absolute; left: var(--s2); top: -40px; z-index: 50; background: var(--panel); border: 1px solid var(--control); border-radius: var(--r); padding: 4px 10px; }

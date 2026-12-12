@@ -193,7 +193,8 @@ mod tests {
     /// <tyr-item id="2f956380-7acb-4748-a6d3-7f00ba344dad" type="unittest">
     /// Each rule's coverage carries the rule as a sentence and the types at the other end,
     /// in the order of the model's coverage rules, and the query of a rule lists the same
-    /// items as its uncovered ones: an obsolete item is no subject.
+    /// items as its uncovered ones (an obsolete item is no subject), except an item linked
+    /// only from an obsolete one, which the query takes as linked.
     /// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -226,6 +227,7 @@ mod tests {
             item(4, "sw", "", ""),
             item(5, "sw", " obsolete=\"true\"", ""),
             item(6, "test", "", &(to("verifies", 1) + &to("verifies", 3))),
+            item(7, "test", " obsolete=\"true\"", &to("verifies", 2)),
         ]
         .concat();
         std::fs::write(d.path().join("r.md"), text).unwrap();
@@ -267,7 +269,14 @@ mod tests {
             )
             .unwrap();
             let mut found: Vec<&str> = listed.items.iter().map(|i| i.summary.id.as_str()).collect();
-            let mut want: Vec<&str> = c.uncovered.iter().map(|i| i.id.as_str()).collect();
+            let mut want: Vec<&str> = (c.uncovered.iter())
+                .map(|i| i.id.as_str())
+                .filter(|id| !id.starts_with("22222222"))
+                .collect();
+            assert_eq!(
+                c.uncovered.iter().any(|i| i.id.starts_with("22222222")),
+                c.link == "verifies"
+            );
             found.sort();
             want.sort();
             assert_eq!(found, want, "{q}");

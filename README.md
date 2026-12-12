@@ -1584,7 +1584,8 @@ the most upstream first, each link marked `required` or `wanted` when a coverage
 for it and `reviewed` when its links are reviewed. Under **Coverage and review** each
 coverage rule reads as a sentence, such as "Every sw_req and every sys_req needs a verifies
 link from test", with how many items meet it ("none written yet" when there are none) and
-**N not covered** opening Search with the query that lists them; then the reviewed link
+**N not covered** opening Search with a query that lists them (it takes a link from an
+obsolete item as given); then the reviewed link
 types and the fields whose changes do not count. Each item type with where its items are
 written and its fields, each link type with its rules, follow. The **Source** is the file as
 written. **Edit** changes it as text: **Check** validates it without writing, and **Save**
