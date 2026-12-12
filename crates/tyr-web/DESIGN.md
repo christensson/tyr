@@ -422,8 +422,25 @@ empty cell is hatched with `aria-label` "no link". Rules with an open side and t
 rule traces are lines under it. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
 type names as links in the accent and link names in `code`, then the pill, `covered/total`
 in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to
-Search with the rule's query; under 760 px the counts go below the sentence. A model that
-does not load shows its error and a link to the Source.
+Search with the rule's query; under 760 px the counts go below the sentence. A rule that
+could check nothing says "not checked" once, with the project not available. Then a card
+per item type in the model's order (`.mt-card`, `id="type-NAME"`, the anchor the type names
+lead to): the name in the accent's mono, "N items" linking to Search (`type == "NAME"`,
+"no items yet" muted), where its items are written in small muted mono at the right; facts
+(`.mt-facts`, a `<dl>`): Key, Links to (`link → types`), Linked from (`types link it`), each
+with its `required` or `wanted` pill, Template, Wording, Text (its autolinks); then its
+fields (`.mt-fields`: name | values | marks): enum values as mono chips (`.mt-val`), a
+pattern or a derive template (`= …`) as code, another type in mono with a number's range;
+the marks as pills in `tyr model`'s order, `required` (accent), `unique` and `derived`
+(outlined on `--panel-2`), `several` (tooltip "multiple: true") and `shown` plain, `not
+reviewed` and `autolinks: …` outlined. In a pane under 760 px a field's name, values and
+marks stack and the column heads hide. Then tables: link types (direction `↑ up` / `↓
+down`, a repeated name "″ same", coverage pills, `reviewed`, the number of links), external
+projects (path, items, links from here, `read-only`, `unavailable` in `--warn`), the
+documents' fields (a card's field table), autolinks and layouts. The cards and these tables
+are HTML text set at once (`model/cards.rs`, every name escaped), not a view per element,
+which would cost the wasm dearly. A model that does not load
+shows its error and a link to the Source.
 
 ## Behaviour
 

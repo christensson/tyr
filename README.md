@@ -554,7 +554,8 @@ layouts:                   # optional: how the Document perspective (2) shows it
 **Coverage.** Several rules may share a link name, and a `require_*` requirement counts a
 link of its name under any of them; it applies to the items of its own rule (`to` for
 `require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
-count too (ADR 0012).
+count too (ADR 0012). An item type may not be called `any`: coverage says `any` for a
+rule over every type.
 
 **Several values.** A field with `multiple: true` holds several values of its type, written
 separated by commas: `market="eu, uk"`. Only `enum`, `pattern` and `string` fields can be
@@ -1609,12 +1610,16 @@ coverage rule reads as a sentence, such as "Every sw_req and every sys_req needs
 link from test", with how many items meet it ("none written yet" when there are none) and
 **N not covered** opening Search with a query that lists them (it takes a link from an
 obsolete item as given); then the reviewed link
-types and the fields whose changes do not count. Each item type with where its items are
-written and its fields, each link type with its rules, follow. The **Source** is the file as
-written. **Edit** changes it as text: **Check** validates it without writing, and **Save**
-writes only a valid model, refused when the file changed since you opened it, with **Keep
-mine** and **Use theirs** (`tyr model --replace`). An edit not saved stays while you look at
-the Summary (a dot on **Source** says so). A model left broken on disk can be repaired
+types and the fields whose changes do not count. A card per item type follows: its items
+(**N items** opens Search with them), where they are written, the key pattern, the links it
+makes and receives, its template and wording rules, and its fields with their values and
+marks (`required`, `unique`, `derived` with its template, `several`, `shown`, `not
+reviewed`). Then the link types with their direction, coverage, review and number of links,
+the external projects with their items and the links from here, the documents' fields,
+autolinks and layouts. The **Source** is the file as written. **Edit** changes it as
+text: **Check** validates it without writing, and **Save** writes only a valid model,
+refused when the file changed since you opened it, with **Keep mine** and **Use theirs**
+(`tyr model --replace`). An edit not saved stays while you look at the Summary (a dot on **Source** says so). A model left broken on disk can be repaired
 there; the Summary shows the error with a link to it.
 
 **Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the

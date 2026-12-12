@@ -591,6 +591,13 @@ impl Model {
                         "{what}: names starting with 'tyr-' are tyr's own (documents are the built-in '{DOC_TYPE}'; give them fields under `documents:`)"
                     );
                 }
+                if it.name == "any" {
+                    // Coverage names a rule over every type `any` (`item_types: [any]`).
+                    bail!(
+                        Model,
+                        "{what}: the name is reserved: coverage says 'any' for a rule over every item type; rename the type"
+                    );
+                }
                 if items.iter().any(|x| x.name == it.name) {
                     bail!(Model, "{what}: defined twice");
                 }

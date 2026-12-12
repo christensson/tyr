@@ -1952,6 +1952,22 @@ items:
         }
     }
 
+    /// <tyr-item id="5b0e33c1-8f8e-4a57-9d55-2f6a3d1c7e40" type="unittest">
+    /// An item type named `any` is refused, since coverage says `any` for a rule over every
+    /// item type; another project's type of that name, written `project:any`, is not
+    /// ambiguous.
+    /// <tyr-link type="verifies" target="20770f89-fb25-44a2-94f9-9e8cddede19d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn item_type_any_is_reserved() {
+        let e = load("items:\n  - name: any\n").unwrap_err().to_string();
+        assert!(
+            e.contains("items 'any': the name is reserved: coverage says 'any'"),
+            "{e}"
+        );
+        assert!(load("items:\n  - name: any_req\n").is_ok());
+    }
+
     /// <tyr-item id="7549cb93-0053-4804-9244-c18b099abd8f" type="unittest">
     /// Link rules: allowed types, direction and link type inference.
     /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>

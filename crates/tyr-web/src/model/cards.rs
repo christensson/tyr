@@ -1,0 +1,445 @@
+//! The Summary's item type cards and the tables after them (link types, external
+//! projects, documents, autolinks, layouts) as HTML text, set with `inner_html`: static
+//! once read, so no view per element (which would cost the wasm dearly). Every text taken
+//! from the model is escaped; links are `href`s that the Summary's one delegated click
+//! follows (`#type-…` anchors, `data-q` for Search).
+
+use serde_json::Value;
+use tyr_core::model::split_qualified;
+
+use super::rows::{self, FieldRow, FieldValue, Reach, TypeCard};
+use crate::md::escape;
+
+/// Where the HTML gets a Search address for a query.
+pub type SearchHref<'a> = &'a dyn Fn(&str) -> String;
+
+fn pill(o: &mut String, word: &str, kind: &str, tip: &str) {
+    o.push_str(&format!(
+        "<span class=\"mt-pill {kind}\" title=\"{}\">{}</span>",
+        escape(tip),
+        escape(word)
+    ));
+}
+
+fn need(o: &mut String, n: Option<&str>) {
+    match n {
+        Some("required") => pill(
+            o,
+            "required",
+            "req",
+            "tyr check reports a missing link as an error",
+        ),
+        Some(w) => pill(o, w, "warn", "tyr check warns about a missing link"),
+        None => {}
+    }
+}
+
+/// A type's name: a link to its card, or another project's type with the project muted.
+fn type_name(o: &mut String, t: &str) {
+    match split_qualified(t) {
+        Some((p, n)) => o.push_str(&format!(
+            "<span class=\"mt-type ext\" title=\"{}\"><span class=\"mt-ext\">{}:</span>{}</span>",
+            escape(&format!("{t}: an item type of the external project {p}")),
+            escape(p),
+            escape(n)
+        )),
+        None => o.push_str(&format!(
+            "<a class=\"mt-type\" href=\"#type-{0}\">{0}</a>",
+            escape(t)
+        )),
+    }
+}
+
+/// Type names: `a`, `a or b`, `a, b or c`; any type for none.
+fn type_list(o: &mut String, ts: &[String]) {
+    if ts.is_empty() {
+        o.push_str("<span class=\"muted\">any type</span>");
+    }
+    for (i, t) in ts.iter().enumerate() {
+        o.push_str(match i {
+            0 => "",
+            _ if i + 1 == ts.len() => " or ",
+            _ => ", ",
+        });
+        type_name(o, t);
+    }
+}
+
+fn code(o: &mut String, class: &str, t: &str) {
+    if class.is_empty() {
+        o.push_str(&format!("<code>{}</code>", escape(t)));
+    } else {
+        o.push_str(&format!("<code class=\"{class}\">{}</code>", escape(t)));
+    }
+}
+
+fn reaches(o: &mut String, rs: &[Reach], to: bool) {
+    for (i, r) in rs.iter().enumerate() {
+        if i > 0 {
+            o.push_str("; ");
+        }
+        if to {
+            code(o, "", &r.link);
+            o.push_str(" → ");
+            type_list(o, &r.types);
+        } else {
+            type_list(o, &r.types);
+            o.push(' ');
+            code(o, "", &r.link);
+            o.push_str(" it");
+        }
+        need(o, r.need);
+    }
+}
+
+/// The fields of an item type or of the documents: name, values, marks.
+fn fields(o: &mut String, fs: &[FieldRow]) {
+    o.push_str("<table class=\"mt-fields\"><thead><tr><th scope=\"col\">Field</th><th scope=\"col\">Values</th><th scope=\"col\"><span class=\"vh\">Marks</span></th></tr></thead><tbody>");
+    for f in fs {
+        o.push_str("<tr><th scope=\"row\">");
+        code(o, "", &f.name);
+        o.push_str("</th><td>");
+        match &f.value {
+            FieldValue::Values(v) => {
+                o.push_str("<span class=\"mt-values\">");
+                for v in v {
+                    o.push_str(&format!("<span class=\"mt-val\">{}</span>", escape(v)));
+                }
+                o.push_str("</span>");
+            }
+            FieldValue::Pattern(p) => {
+                o.push_str("<span class=\"muted\">pattern </span>");
+                code(o, "mt-re", p);
+            }
+            FieldValue::Derived(d) => {
+                o.push_str("<span class=\"mt-derive\">= ");
+                code(o, "mt-re", d);
+                o.push_str("</span>");
+            }
+            FieldValue::Kind(k) => {
+                o.push_str(&format!("<span class=\"mt-ty\">{}</span>", escape(k)));
+            }
+        }
+        o.push_str("</td><td class=\"mt-marks\">");
+        for m in &f.marks {
+            pill(o, &m.word, m.kind, m.tip);
+        }
+        o.push_str("</td></tr>");
+    }
+    o.push_str("</tbody></table>");
+}
+
+fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref) {
+    let name = escape(&t.name);
+    o.push_str(&format!(
+        "<article class=\"mt-card\" id=\"type-{name}\"><header class=\"mt-card-head\"><h4><code>{name}</code></h4><span class=\"mt-count\">"
+    ));
+    match count {
+        None => {}
+        Some(0) => o.push_str("<span class=\"muted\">no items yet</span>"),
+        Some(n) => {
+            let q = rows::type_query(&t.name);
+            o.push_str(&format!(
+                "<a href=\"{}\" data-q=\"{}\" title=\"List them in Search\">{n} item{}</a>",
+                escape(&search(&q)),
+                escape(&q),
+                if n == 1 { "" } else { "s" }
+            ));
+        }
+    }
+    o.push_str(&format!(
+        "</span><span class=\"mt-where\" title=\"Where its items are written\">{}</span></header>",
+        escape(&t.place)
+    ));
+    let mut facts = String::new();
+    let mut fact = |k: &str, body: &dyn Fn(&mut String)| {
+        facts.push_str(&format!("<dt>{k}</dt><dd>"));
+        body(&mut facts);
+        facts.push_str("</dd>");
+    };
+    if let Some(k) = &t.key {
+        fact("Key", &|o| code(o, "mt-re", k));
+    }
+    if !t.links_to.is_empty() {
+        fact("Links to", &|o| reaches(o, &t.links_to, true));
+    }
+    if !t.linked_from.is_empty() {
+        fact("Linked from", &|o| reaches(o, &t.linked_from, false));
+    }
+    if let Some(p) = &t.template {
+        fact("Template", &|o| code(o, "", p));
+    }
+    if let Some(w) = &t.wording {
+        fact("Wording", &|o| {
+            o.push_str(&escape(w));
+            o.push_str("<span class=\"muted\"> (check --strict)</span>");
+        });
+    }
+    if let Some(a) = &t.autolinks {
+        fact("Text", &|o| o.push_str(&escape(a)));
+    }
+    if !facts.is_empty() {
+        o.push_str(&format!("<dl class=\"mt-facts\">{facts}</dl>"));
+    }
+    if t.fields.is_empty() {
+        o.push_str("<p class=\"muted mt-nofields\">No fields: an item of this type has its text, id and links.</p>");
+    } else {
+        fields(o, &t.fields);
+    }
+    o.push_str("</article>");
+}
+
+fn table_head(o: &mut String, id: &str, title: &str, cols: &[&str]) {
+    o.push_str(&format!(
+        "<section id=\"{id}\"><h3>{title}</h3><div class=\"mt-scroll\"><table class=\"grid\"><thead><tr>"
+    ));
+    for c in cols {
+        match c.strip_prefix('#') {
+            Some(c) => o.push_str(&format!("<th scope=\"col\" class=\"num\">{c}</th>")),
+            None => o.push_str(&format!("<th scope=\"col\">{c}</th>")),
+        }
+    }
+    o.push_str("</tr></thead><tbody>");
+}
+
+const TABLE_END: &str = "</tbody></table></div></section>";
+
+fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
+    table_head(
+        o,
+        "links",
+        "Link types",
+        &["Link", "From", "To", "Coverage", "Review", "#Links"],
+    );
+    for l in rows::link_rows(m) {
+        o.push_str("<tr><th scope=\"row\">");
+        code(o, "", &l.name);
+        let (dir, tip) = match (l.first, l.up) {
+            (false, _) => ("″ same", "another rule of the same link type"),
+            (true, true) => ("↑ up", "the target is upstream"),
+            (true, false) => ("↓ down", "the target is downstream"),
+        };
+        o.push_str(&format!(
+            " <span class=\"muted mt-dir\" title=\"{tip}\">{dir}</span></th><td>"
+        ));
+        type_list(o, &l.from);
+        o.push_str("</td><td>");
+        type_list(o, &l.to);
+        o.push_str("</td><td>");
+        if l.coverage.is_empty() {
+            o.push_str("<span class=\"muted\">—</span>");
+        }
+        for (w, k, tip) in &l.coverage {
+            pill(o, w, k, tip);
+        }
+        o.push_str("</td><td>");
+        if l.review {
+            pill(
+                o,
+                "reviewed",
+                "rev",
+                "a change to the target makes the link suspect",
+            );
+        }
+        o.push_str("</td><td class=\"num mt-num\">");
+        if l.first
+            && let Some(i) = info
+        {
+            o.push_str(
+                &i["links_by_type"][l.name.as_str()]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .to_string(),
+            );
+        }
+        o.push_str("</td></tr>");
+    }
+    o.push_str(TABLE_END);
+}
+
+fn externals(o: &mut String, m: &Value, info: Option<&Value>) {
+    let rows = rows::external_rows(m, info);
+    if rows.is_empty() {
+        return;
+    }
+    table_head(
+        o,
+        "externals",
+        "External projects",
+        &[
+            "Project",
+            "Path",
+            "#Items",
+            "#Links from here",
+            "<span class=\"vh\">State</span>",
+        ],
+    );
+    let n = |v: Option<u64>| v.map_or("—".to_string(), |n| n.to_string());
+    for e in rows {
+        o.push_str("<tr><th scope=\"row\">");
+        code(o, "", &e.id);
+        o.push_str("</th><td>");
+        code(o, "", &e.path);
+        o.push_str(&format!(
+            "</td><td class=\"num mt-num\">{}</td><td class=\"num mt-num\">{}</td><td>",
+            n(e.items),
+            n(e.links)
+        ));
+        if e.readonly {
+            pill(
+                o,
+                "read-only",
+                "dim",
+                "readonly: true: not changed from here",
+            );
+        }
+        if !e.available {
+            pill(
+                o,
+                "unavailable",
+                "warn",
+                "not found or not readable: links into it are not checked",
+            );
+        }
+        o.push_str("</td></tr>");
+    }
+    o.push_str(TABLE_END);
+}
+
+fn documents(o: &mut String, m: &Value) {
+    let d = &m["documents"];
+    let fs = rows::field_rows(&d["fields"]);
+    if fs.is_empty() {
+        return;
+    }
+    o.push_str("<section id=\"documents\"><h3>Documents</h3><p class=\"muted mt-lead\">Fields of a document, written in its <code>&lt;tyr-doc&gt;</code>; built in: ");
+    o.push_str(&escape(&super::list(&d["builtin"]).join(", ")));
+    let paths = super::list(&d["paths"]);
+    if !paths.is_empty() {
+        o.push_str(&escape(&format!(
+            "; required fields under {}",
+            paths.join(", ")
+        )));
+    }
+    o.push_str(".</p><div class=\"mt-card\">");
+    fields(o, &fs);
+    o.push_str("</div></section>");
+}
+
+fn autolinks(o: &mut String, m: &Value) {
+    let rows = rows::autolink_rows(m);
+    if rows.is_empty() {
+        return;
+    }
+    table_head(
+        o,
+        "autolinks",
+        "Autolinks",
+        &["Autolink", "Matches", "Links to", "Shows"],
+    );
+    for [name, re, url, text] in rows {
+        o.push_str("<tr><th scope=\"row\">");
+        code(o, "", &name);
+        o.push_str("</th><td>");
+        code(o, "", &re);
+        o.push_str("</td><td>");
+        code(o, "", &url);
+        o.push_str(&format!("</td><td>{}</td></tr>", escape(&text)));
+    }
+    o.push_str(TABLE_END);
+}
+
+fn layouts(o: &mut String, m: &Value) {
+    let rows = rows::layout_rows(m);
+    if rows.is_empty() {
+        return;
+    }
+    table_head(
+        o,
+        "layouts",
+        "Layouts <span class=\"muted mt-sub\">in Document</span>",
+        &["Layout", "Default under", "Item types"],
+    );
+    for (name, paths, items) in rows {
+        o.push_str("<tr><th scope=\"row\">");
+        code(o, "", &name);
+        o.push_str("</th><td>");
+        code(o, "", &paths);
+        o.push_str("</td><td>");
+        for i in items {
+            o.push_str(&format!("<div class=\"mono\">{}</div>", escape(&i)));
+        }
+        o.push_str("</td></tr>");
+    }
+    o.push_str(TABLE_END);
+}
+
+/// The item types as cards, then the link types, external projects, documents, autolinks
+/// and layouts, of model `m` with `info`'s counts (none while it is read).
+pub fn html(m: &Value, info: Option<&Value>, search: SearchHref) -> String {
+    let mut o = String::with_capacity(8192);
+    o.push_str("<section id=\"types\"><h3>Item types</h3>");
+    for t in rows::type_cards(m) {
+        let count = info.map(|i| i["items_by_type"][t.name.as_str()].as_u64().unwrap_or(0));
+        card(&mut o, &t, count, search);
+    }
+    o.push_str("</section>");
+    link_types(&mut o, m, info);
+    externals(&mut o, m, info);
+    documents(&mut o, m);
+    autolinks(&mut o, m);
+    layouts(&mut o, m);
+    o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// <tyr-item id="6e2f4b9a-3c71-4d08-8a5e-0b9d1c7f2e64" type="unittest">
+    /// The item type cards and the tables after them escape every name the model gives,
+    /// link each type to its card and its items to Search with their query (with "no
+    /// items yet" for none), and show an external project's counts and state.
+    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn cards_as_html() {
+        let m = json!({
+            "items": [{"name": "req", "files": ["markdown"], "fields": [
+                {"name": "state", "type": "enum", "values": ["<b>", "ok"]}]},
+                {"name": "test"}],
+            "links": [{"name": "verifies", "from": ["test"], "to": ["req", "tyr/x:cus"], "require_incoming": true, "review": true}],
+            "externals": [{"id": "tyr/x", "path": "../x", "readonly": true}],
+            "autolinks": [{"name": "bug", "match": "B-(\\d+)", "url": "https://b.example.com/\"$1"}]
+        });
+        let info = json!({"items_by_type": {"req": 2}, "links_by_type": {"verifies": 5},
+            "externals": [{"id": "tyr/x", "available": true, "items": 4, "links": 1}]});
+        let search = |q: &str| format!("/p/x/search?q={q}");
+        let h = html(&m, Some(&info), &search);
+        assert!(h.contains("<span class=\"mt-val\">&lt;b&gt;</span>"), "{h}");
+        assert!(!h.contains("<b>") && !h.contains("style="));
+        assert!(h.contains("https://b.example.com/&quot;$1"));
+        assert!(h.contains("<article class=\"mt-card\" id=\"type-req\">"));
+        assert!(
+            h.contains(
+                "data-q=\"type == &quot;req&quot;\" title=\"List them in Search\">2 items</a>"
+            ),
+            "{h}"
+        );
+        assert!(h.contains("<span class=\"muted\">no items yet</span>"));
+        assert!(
+            h.contains(
+                "<a class=\"mt-type\" href=\"#type-test\">test</a> <code>verifies</code> it"
+            ),
+            "{h}"
+        );
+        assert!(h.contains("<span class=\"mt-ext\">tyr/x:</span>cus"));
+        assert!(h.contains("<td class=\"num mt-num\">5</td>"));
+        assert!(h.contains("<td class=\"num mt-num\">4</td><td class=\"num mt-num\">1</td>"));
+        assert!(h.contains(">read-only</span>"));
+        // Before `info` is read: no counts yet.
+        let h = html(&m, None, &search);
+        assert!(!h.contains("no items yet") && !h.contains("items</a>"));
+    }
+}

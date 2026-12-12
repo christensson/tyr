@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 use tyr_core::diagnostic::Severity;
+use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Obligation, RuleView, Schema};
 
 use super::list;
@@ -104,20 +105,63 @@ fn word(s: Severity) -> &'static str {
     }
 }
 
-/// The links of the cell from `from` (row) to `to` (column); empty for no link.
-pub fn cell(s: &Schema, from: &str, to: &str) -> Vec<CellLink> {
+/// Whether a rule's side names type `t`, as tyr-core's trace reads it: an empty side names
+/// every type of this project, `project:*` every type of that project.
+fn side_names(side: &[String], t: &str) -> bool {
+    (side.is_empty() && split_qualified(t).is_none())
+        || side.iter().any(|s| {
+            s == t
+                || split_qualified(s).is_some_and(|(p, ty)| {
+                    ty == "*" && split_qualified(t).is_some_and(|(q, _)| q == p)
+                })
+        })
+}
+
+/// The other link names that meet the coverage rules asking for link `link` from `from`
+/// to `to` (their `any_of`), outgoing (every `from` needs one) or incoming.
+fn alternatives(rules: &[Rule], link: &str, from: &str, to: &str, outgoing: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in rules {
+        let ((sev, also), side, t) = if outgoing {
+            (&r.outgoing, &r.from, from)
+        } else {
+            (&r.incoming, &r.to, to)
+        };
+        if sev.is_none()
+            || !side_names(side, t)
+            || (r.name != link && !also.iter().any(|a| a == link))
+        {
+            continue;
+        }
+        for n in std::iter::once(&r.name).chain(also) {
+            if n != link && !out.contains(n) {
+                out.push(n.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The links of the cell from `from` (row) to `to` (column) of the model `m`'s schema `s`;
+/// empty for no link.
+pub fn cell(m: &Value, s: &Schema, from: &str, to: &str) -> Vec<CellLink> {
     let Some(e) = s.edge(from, to) else {
         return Vec::new();
     };
+    let rules = rules(m);
     e.links
         .iter()
         .map(|l| {
             let mut tip = vec![format!("{from} {} {to}", l.name)];
-            if let Some(sev) = l.outgoing {
-                tip.push(format!("every {from} needs one ({})", word(sev)));
-            }
-            if let Some(sev) = l.incoming {
-                tip.push(format!("every {to} needs one ({})", word(sev)));
+            for (sev, whose, outgoing) in [(l.outgoing, from, true), (l.incoming, to, false)] {
+                let Some(sev) = sev else { continue };
+                let also = alternatives(&rules, &l.name, from, to, outgoing);
+                let or = if also.is_empty() {
+                    String::new()
+                } else {
+                    format!(" or a {} link", or_list(&also))
+                };
+                tip.push(format!("every {whose} needs one{or} ({})", word(sev)));
             }
             if l.review {
                 tip.push("reviewed: a change to the target makes the link suspect".into());
@@ -202,8 +246,21 @@ pub fn contents(m: &Value) -> Vec<(String, String, bool)> {
             .map(|t| (format!("type-{t}"), t, true)),
     );
     out.push(("links".into(), "Link types".into(), false));
-    if m["autolinks"].as_array().is_some_and(|a| !a.is_empty()) {
+    let some = |k: &str| m[k].as_array().is_some_and(|a| !a.is_empty());
+    if some("externals") {
+        out.push(("externals".into(), "External projects".into(), false));
+    }
+    if m["documents"]["fields"]
+        .as_array()
+        .is_some_and(|a| !a.is_empty())
+    {
+        out.push(("documents".into(), "Documents".into(), false));
+    }
+    if some("autolinks") {
         out.push(("autolinks".into(), "Autolinks".into(), false));
+    }
+    if some("layouts") {
+        out.push(("layouts".into(), "Layouts".into(), false));
     }
     out
 }
@@ -215,6 +272,388 @@ pub fn or_list(names: &[String]) -> String {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
     }
+}
+
+/// How a field's values are given: the enum's values, a pattern, a derive template, or
+/// its type (with a number's range: `float 0..`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldValue {
+    Values(Vec<String>),
+    Pattern(String),
+    Derived(String),
+    Kind(String),
+}
+
+/// A mark beside a field or link: its word, its kind (the pill's class: `req`, `uni`,
+/// `der`, `dim`, or none) and its meaning for the tooltip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub word: String,
+    pub kind: &'static str,
+    pub tip: &'static str,
+}
+
+fn mark(word: &str, kind: &'static str, tip: &'static str) -> Mark {
+    Mark {
+        word: word.to_string(),
+        kind,
+        tip,
+    }
+}
+
+/// A field of an item type, or of the documents, as a card's row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldRow {
+    pub name: String,
+    pub value: FieldValue,
+    /// In `tyr model`'s order: required, unique, derived, several, shown, not reviewed,
+    /// autolinks.
+    pub marks: Vec<Mark>,
+}
+
+fn number(v: &Value) -> String {
+    v.as_f64().map(|n| n.to_string()).unwrap_or_default()
+}
+
+/// The fields of the model's JSON `fields` list.
+pub fn field_rows(fields: &Value) -> Vec<FieldRow> {
+    (fields.as_array().into_iter().flatten())
+        .map(|f| {
+            let ty = f["type"].as_str().unwrap_or("");
+            let values = list(&f["values"]);
+            let value = if let Some(d) = f["derive"].as_str() {
+                // Computed, never written (ADR 0026).
+                FieldValue::Derived(d.to_string())
+            } else if !values.is_empty() {
+                FieldValue::Values(values)
+            } else if let Some(r) = f["regex"].as_str() {
+                FieldValue::Pattern(r.to_string())
+            } else if f.get("min").is_some() || f.get("max").is_some() {
+                FieldValue::Kind(format!("{ty} {}..{}", number(&f["min"]), number(&f["max"])))
+            } else {
+                FieldValue::Kind(ty.to_string())
+            };
+            let yes = |k: &str| f[k] == true;
+            let mut marks = Vec::new();
+            if yes("required") {
+                marks.push(mark("required", "req", "every item needs it"));
+            }
+            if yes("unique") {
+                marks.push(mark("unique", "uni", "no two items have the same value"));
+            }
+            if f.get("derive").is_some() {
+                marks.push(mark(
+                    "derived",
+                    "der",
+                    "computed from the template, never written",
+                ));
+            }
+            if yes("multiple") {
+                marks.push(mark("several", "", "multiple: true"));
+            }
+            if yes("show") {
+                marks.push(mark("shown", "", "shown beside the item's title"));
+            }
+            if f["suspect"] == false {
+                marks.push(mark(
+                    "not reviewed",
+                    "dim",
+                    "a change to it does not make links suspect",
+                ));
+            }
+            if let Some(l) = f.get("autolinks") {
+                marks.push(Mark {
+                    word: autolink_names(l),
+                    kind: "dim",
+                    tip: "mentions of other tools' items shown as links",
+                });
+            }
+            FieldRow {
+                name: f["name"].as_str().unwrap_or("?").to_string(),
+                value,
+                marks,
+            }
+        })
+        .collect()
+}
+
+/// A list of autolinks as an item type or field names them: `autolinks: a, b`, or
+/// `autolinks: none` for an empty one.
+fn autolink_names(v: &Value) -> String {
+    match list(v) {
+        l if l.is_empty() => "autolinks: none".into(),
+        l => format!("autolinks: {}", l.join(", ")),
+    }
+}
+
+/// Links of one name a type writes (to the types named) or receives (from them).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reach {
+    pub link: String,
+    pub types: Vec<String>,
+    /// `required` or `wanted` when every item of the card's type needs such a link.
+    pub need: Option<&'static str>,
+}
+
+/// An item type as its card shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeCard {
+    pub name: String,
+    /// The file types and paths its items may be written in.
+    pub place: String,
+    /// The key field's pattern (or how it is derived, or its type).
+    pub key: Option<String>,
+    pub links_to: Vec<Reach>,
+    pub linked_from: Vec<Reach>,
+    pub template: Option<String>,
+    /// The wording rules `check --strict` applies, as `tyr model` says them.
+    pub wording: Option<String>,
+    /// `autolinks: a, b` when the type names its own.
+    pub autolinks: Option<String>,
+    pub fields: Vec<FieldRow>,
+}
+
+fn reach(out: &mut Vec<Reach>, link: &str, t: &str, need: Option<Severity>) {
+    let need = need.map(word);
+    match out.iter_mut().find(|r| r.link == link) {
+        Some(r) => {
+            if !r.types.iter().any(|x| x == t) {
+                r.types.push(t.to_string());
+            }
+            if need == Some("required") || r.need.is_none() {
+                r.need = need.or(r.need);
+            }
+        }
+        None => out.push(Reach {
+            link: link.to_string(),
+            types: vec![t.to_string()],
+            need,
+        }),
+    }
+}
+
+/// The cards of the model's item types, in its order, with the links of the trace schema.
+pub fn type_cards(m: &Value) -> Vec<TypeCard> {
+    let s = schema(m);
+    (m["items"].as_array().into_iter().flatten())
+        .map(|t| {
+            let name = t["name"].as_str().unwrap_or("?").to_string();
+            let mut place = match list(&t["files"]) {
+                f if f.is_empty() => "any file".to_string(),
+                f => f.join(", "),
+            };
+            let paths = list(&t["paths"]);
+            if !paths.is_empty() {
+                place.push_str(&format!(" · {}", paths.join(", ")));
+            }
+            let (mut links_to, mut linked_from) = (Vec::new(), Vec::new());
+            for e in &s.edges {
+                for l in &e.links {
+                    if e.from == name {
+                        reach(&mut links_to, &l.name, &e.to, l.outgoing);
+                    }
+                    if e.to == name {
+                        reach(&mut linked_from, &l.name, &e.from, l.incoming);
+                    }
+                }
+            }
+            let key = (t["fields"].as_array().into_iter().flatten())
+                .find(|f| f["name"] == "key")
+                .and_then(|f| {
+                    f["regex"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| f["derive"].as_str().map(|d| format!("= {d}")))
+                        .or_else(|| f["type"].as_str().map(str::to_string))
+                });
+            let words = |k: &str| list(&t[k]);
+            let mut wording = Vec::new();
+            if !words("required_words").is_empty() {
+                wording.push(format!("one of {}", words("required_words").join(", ")));
+            }
+            if !words("forbidden_words").is_empty() {
+                wording.push(format!("not {}", words("forbidden_words").join(", ")));
+            }
+            if !words("required_paragraphs").is_empty() {
+                wording.push(format!(
+                    "paragraphs {}",
+                    words("required_paragraphs").join(", ")
+                ));
+            }
+            if t["one_requirement"] == true {
+                wording.push("one requirement".into());
+            }
+            TypeCard {
+                place,
+                key,
+                links_to,
+                linked_from,
+                template: t["template"].as_str().map(str::to_string),
+                wording: (!wording.is_empty()).then(|| wording.join("; ")),
+                autolinks: t.get("autolinks").map(autolink_names),
+                fields: field_rows(&t["fields"]),
+                name,
+            }
+        })
+        .collect()
+}
+
+/// A link rule as the Link types table shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkTypeRow {
+    pub name: String,
+    /// The first rule of its name; a later one reads "″ same".
+    pub first: bool,
+    pub up: bool,
+    /// Empty: any type.
+    pub from: Vec<String>,
+    pub to: Vec<String>,
+    /// `outgoing required`, `incoming wanted`, …, with the rule in words.
+    pub coverage: Vec<(String, &'static str, String)>,
+    pub review: bool,
+}
+
+/// The model's link rules, in its order.
+pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
+    let mut seen: Vec<String> = Vec::new();
+    rules(m)
+        .into_iter()
+        .map(|r| {
+            let first = !seen.contains(&r.name);
+            if first {
+                seen.push(r.name.clone());
+            }
+            let mut coverage = Vec::new();
+            for (outgoing, (sev, also)) in [(true, &r.outgoing), (false, &r.incoming)] {
+                let Some(sev) = *sev else { continue };
+                let links = or_list(
+                    &std::iter::once(r.name.clone())
+                        .chain(also.iter().cloned())
+                        .collect::<Vec<_>>(),
+                );
+                let (whose, other) = if outgoing {
+                    (&r.from, &r.to)
+                } else {
+                    (&r.to, &r.from)
+                };
+                let names = |ts: &[String]| {
+                    if ts.is_empty() {
+                        "item".to_string()
+                    } else {
+                        or_list(ts)
+                    }
+                };
+                coverage.push((
+                    format!(
+                        "{} {}",
+                        if outgoing { "outgoing" } else { "incoming" },
+                        word(sev)
+                    ),
+                    if sev == Severity::Error {
+                        "req"
+                    } else {
+                        "warn"
+                    },
+                    format!(
+                        "every {} needs a {links} link {} {}",
+                        names(whose),
+                        if outgoing { "to" } else { "from" },
+                        if other.is_empty() {
+                            "any item".to_string()
+                        } else {
+                            or_list(other)
+                        }
+                    ),
+                ));
+            }
+            LinkTypeRow {
+                first,
+                up: r.up,
+                coverage,
+                review: r.review,
+                name: r.name,
+                from: r.from,
+                to: r.to,
+            }
+        })
+        .collect()
+}
+
+/// An external project: id, path, whether it is read-only from here, and from `info`:
+/// whether it is available, its items and the links written here into it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalRow {
+    pub id: String,
+    pub path: String,
+    pub readonly: bool,
+    pub available: bool,
+    pub items: Option<u64>,
+    pub links: Option<u64>,
+}
+
+pub fn external_rows(m: &Value, info: Option<&Value>) -> Vec<ExternalRow> {
+    (m["externals"].as_array().into_iter().flatten())
+        .map(|e| {
+            let id = e["id"].as_str().unwrap_or("?").to_string();
+            let i = info
+                .and_then(|i| i["externals"].as_array())
+                .and_then(|a| a.iter().find(|x| x["id"] == id.as_str()));
+            ExternalRow {
+                path: e["path"].as_str().unwrap_or("").to_string(),
+                readonly: e["readonly"] == true,
+                available: i.is_none_or(|i| i["available"] != false),
+                items: i.and_then(|i| i["items"].as_u64()),
+                links: i.and_then(|i| i["links"].as_u64()),
+                id,
+            }
+        })
+        .collect()
+}
+
+/// The model's layouts: name, default paths, and per item type where its fields go
+/// (`left: key; right: status`).
+pub fn layout_rows(m: &Value) -> Vec<(String, String, Vec<String>)> {
+    (m["layouts"].as_array().into_iter().flatten())
+        .map(|l| {
+            let items = (l["items"].as_object().into_iter().flatten())
+                .map(|(ty, r)| {
+                    let places: Vec<String> = ["left", "right", "before", "after"]
+                        .into_iter()
+                        .filter_map(|p| {
+                            let v = list(&r[p]);
+                            (!v.is_empty()).then(|| format!("{p}: {}", v.join(", ")))
+                        })
+                        .collect();
+                    format!("{ty}: {}", places.join("; "))
+                })
+                .collect();
+            (
+                l["name"].as_str().unwrap_or("?").to_string(),
+                list(&l["paths"]).join(", "),
+                items,
+            )
+        })
+        .collect()
+}
+
+/// The model's autolinks as the Model perspective lists them: name, match, address and
+/// the text shown (ADR 0031).
+pub fn autolink_rows(m: &Value) -> Vec<[String; 4]> {
+    (m["autolinks"].as_array().into_iter().flatten())
+        .map(|a| {
+            let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+            let text = a["text"].as_str().unwrap_or("the match").to_string();
+            [s("name"), s("match"), s("url"), text]
+        })
+        .collect()
+}
+
+/// The query for the items of type `t`.
+pub fn type_query(t: &str) -> String {
+    format!(
+        "type == \"{}\"",
+        t.replace('\\', "\\\\").replace('"', "\\\"")
+    )
 }
 
 #[cfg(test)]
@@ -252,7 +691,7 @@ mod tests {
         assert_eq!(s.targets(), ["tyr/c:customer_req", "sys_req", "sw_req"]);
         assert_eq!(s.untraced(), ["note"]);
         assert_eq!(
-            cell(&s, "sys_req", "tyr/c:customer_req"),
+            cell(&m, &s, "sys_req", "tyr/c:customer_req"),
             [CellLink {
                 name: "satisfies".into(),
                 need: Some("required"),
@@ -260,9 +699,9 @@ mod tests {
                 tip: "sys_req satisfies tyr/c:customer_req; every tyr/c:customer_req needs one (required); reviewed: a change to the target makes the link suspect".into(),
             }]
         );
-        let refines = &cell(&s, "sw_req", "sys_req")[0];
+        let refines = &cell(&m, &s, "sw_req", "sys_req")[0];
         assert_eq!((refines.need, refines.review), (Some("wanted"), true));
-        assert!(cell(&s, "sw_req", "test").is_empty());
+        assert!(cell(&m, &s, "sw_req", "test").is_empty());
         assert_eq!(
             open_rules(&m),
             [("relates".to_string(), vec![], vec![], true)]
@@ -292,6 +731,160 @@ mod tests {
             )
         );
         assert_eq!(or_list(&["a".into(), "b".into(), "c".into()]), "a, b or c");
+    }
+
+    /// <tyr-item id="92de7b2f-056f-4295-8fb6-fc12ad32fe1a" type="unittest">
+    /// The Model perspective shows each item type as a card: where its items are written,
+    /// its key pattern, the links it writes and receives (merged by name, with required
+    /// or wanted), template and wording rules, and its fields with their values (enum
+    /// values, a pattern, a derive template, a number's range) and marks in `tyr model`'s
+    /// order; each link rule with its direction, types (any type when it names none),
+    /// coverage in words and review, a repeated name marked as such; the external
+    /// projects with what `info` counts; and the layouts.
+    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn model_rows() {
+        let mut m = brake();
+        m["items"][1] = json!({"name": "sw_req", "files": ["markdown"], "paths": ["reqs/sw/**"],
+        "template": "templates/sw.md.j2", "required_words": ["shall"], "one_requirement": true,
+        "fields": [
+            {"name": "key", "type": "pattern", "regex": "SW-\\d+", "required": true, "unique": true, "show": true},
+            {"name": "status", "type": "enum", "values": ["draft", "done"], "suspect": false},
+            {"name": "latency_ms", "type": "float", "min": 0.0},
+            {"name": "budget_ms", "type": "float", "derive": "{latency_ms * 2.0}"},
+            {"name": "tags", "type": "string", "multiple": true}
+        ]});
+        m["externals"] = json!([{"id": "tyr/c", "path": "../c", "readonly": true}, {"id": "gone"}]);
+        m["layouts"] = json!([{"name": "sw", "paths": ["reqs/sw/**"],
+            "items": {"sw_req": {"left": ["key"], "right": ["status"], "before": [], "after": ["latency_ms"]}}}]);
+        let cards = type_cards(&m);
+        let sw = &cards[1];
+        assert_eq!(sw.place, "markdown · reqs/sw/**");
+        assert_eq!(sw.key.as_deref(), Some("SW-\\d+"));
+        assert_eq!(
+            sw.links_to,
+            [Reach {
+                link: "refines".into(),
+                types: vec!["sys_req".into()],
+                need: Some("wanted")
+            }]
+        );
+        assert_eq!(
+            sw.linked_from,
+            [Reach {
+                link: "verifies".into(),
+                types: vec!["test".into()],
+                need: Some("required")
+            }]
+        );
+        assert_eq!(sw.template.as_deref(), Some("templates/sw.md.j2"));
+        assert_eq!(sw.wording.as_deref(), Some("one of shall; one requirement"));
+        fn words(f: &FieldRow) -> Vec<&str> {
+            f.marks.iter().map(|m| m.word.as_str()).collect()
+        }
+        assert_eq!(sw.fields[0].value, FieldValue::Pattern("SW-\\d+".into()));
+        assert_eq!(words(&sw.fields[0]), ["required", "unique", "shown"]);
+        assert_eq!(
+            sw.fields[1].value,
+            FieldValue::Values(vec!["draft".into(), "done".into()])
+        );
+        assert_eq!(words(&sw.fields[1]), ["not reviewed"]);
+        assert_eq!(sw.fields[2].value, FieldValue::Kind("float 0..".into()));
+        assert_eq!(
+            sw.fields[3].value,
+            FieldValue::Derived("{latency_ms * 2.0}".into())
+        );
+        assert_eq!(words(&sw.fields[3]), ["derived"]);
+        assert_eq!(words(&sw.fields[4]), ["several"]);
+        assert_eq!(sw.fields[4].marks[0].tip, "multiple: true");
+        assert_eq!(cards[3].place, "any file");
+        assert!(cards[3].links_to.is_empty() && cards[3].fields.is_empty());
+
+        let links = link_rows(&m);
+        assert_eq!(
+            links[2].coverage,
+            [(
+                "incoming required".to_string(),
+                "req",
+                "every sw_req or sys_req needs a verifies or checks link from test".to_string()
+            )]
+        );
+        assert_eq!(links[1].coverage[0].0, "outgoing wanted");
+        assert!(links[0].first && links[0].up && links[0].review);
+        assert!(links[3].from.is_empty() && !links[3].up);
+        m["links"][3]["name"] = json!("verifies");
+        assert!(!link_rows(&m)[3].first);
+
+        let info = json!({"externals": [{"id": "tyr/c", "available": true, "items": 3, "links": 2},
+            {"id": "gone", "available": false, "links": 0}]});
+        let ext = external_rows(&m, Some(&info));
+        assert_eq!(
+            (ext[0].readonly, ext[0].items, ext[0].links),
+            (true, Some(3), Some(2))
+        );
+        assert!(!ext[1].available && ext[1].items.is_none());
+        assert!(external_rows(&m, None)[1].available);
+        assert_eq!(
+            layout_rows(&m),
+            [(
+                "sw".to_string(),
+                "reqs/sw/**".to_string(),
+                vec!["sw_req: left: key; right: status; after: latency_ms".to_string()]
+            )]
+        );
+        assert_eq!(type_query("sw_req"), r#"type == "sw_req""#);
+    }
+
+    /// <tyr-item id="3814a5c7-0a12-4020-9118-dbbd006472c2" type="unittest">
+    /// The Model perspective lists the autolinks (name, match, address, the text shown) and
+    /// marks the item types and fields that name their own, `none` for an empty list.
+    /// <tyr-link type="verifies" target="b5711e78-3faa-474d-b910-83d2c96cb53d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_listed() {
+        let m = json!({
+            "autolinks": [{"name": "tracker", "match": "BUG-(\\d+)", "url": "https://issues.example.com/$1"},
+                {"name": "wiki", "match": "W-(\\d+)", "url": "https://wiki.example.com/$1", "text": "wiki $1"}],
+            "items": [{"name": "a", "files": ["markdown"], "autolinks": ["wiki"], "fields": [
+                {"name": "why", "type": "markdown", "autolinks": ["wiki", "tracker"]},
+                {"name": "notes", "type": "text", "autolinks": []}]}],
+            "links": []
+        });
+        assert_eq!(
+            autolink_rows(&m),
+            [
+                [
+                    "tracker",
+                    "BUG-(\\d+)",
+                    "https://issues.example.com/$1",
+                    "the match"
+                ]
+                .map(String::from),
+                ["wiki", "W-(\\d+)", "https://wiki.example.com/$1", "wiki $1"].map(String::from),
+            ]
+        );
+        let cards = type_cards(&m);
+        assert_eq!(cards[0].autolinks.as_deref(), Some("autolinks: wiki"));
+        let marks: Vec<&str> = (cards[0].fields.iter())
+            .map(|f| f.marks[0].word.as_str())
+            .collect();
+        assert_eq!(marks, ["autolinks: wiki, tracker", "autolinks: none"]);
+    }
+
+    /// <tyr-item id="c1d7e0a2-5f3b-4e8a-9b61-7a2c4d9e0f13" type="unittest">
+    /// A matrix cell's tooltip names the other links that also meet its coverage rule
+    /// (`any_of`).
+    /// <tyr-link type="verifies" target="7db55cd7-720e-4f7a-b2b4-9b006a0bde18"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn cell_names_alternatives() {
+        let m = brake();
+        let s = schema(&m);
+        assert_eq!(
+            cell(&m, &s, "test", "sw_req")[0].tip,
+            "test verifies sw_req; every sw_req needs one or a checks link (required)"
+        );
     }
 
     /// <tyr-item id="4927df1b-b65a-4182-a1e5-e6965d59cb7c" type="unittest">
@@ -329,7 +922,8 @@ mod tests {
     /// <tyr-item id="0c44be0f-04c6-492b-a3ba-6a8693a8b628" type="unittest">
     /// The matrix keeps its row headers in view as it scrolls sideways, the contents row
     /// stays at the pane's top only from 760 px, and in a pane under 760 px a coverage
-    /// rule's counts go below its sentence.
+    /// rule's counts go below its sentence and a card's fields stack, without their
+    /// column heads.
     /// <tyr-link type="verifies" target="7db55cd7-720e-4f7a-b2b4-9b006a0bde18"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -350,5 +944,8 @@ mod tests {
             .find("@container (max-width: 759.98px)")
             .expect("narrow pane")..];
         assert!(pane[..120].contains(".mt-oblig li { grid-template-columns: minmax(0, 1fr); }"));
+        let pane = &pane[..pane.find("\n}").expect("end of the narrow pane")];
+        assert!(pane.contains(".mt-fields thead { display: none; }"));
+        assert!(pane.contains(".mt-fields tr { display: grid;"));
     }
 }

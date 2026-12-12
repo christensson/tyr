@@ -2185,12 +2185,13 @@ mod tests {
         assert!(tall(&"line\n".repeat(9)));
         assert!(tall(&"word ".repeat(200)));
         // The Model perspective shows how a derived field is computed.
-        let (types, _) = crate::model::rows(&m);
+        use crate::model::rows::{FieldValue, field_rows};
+        let rows = field_rows(&m["items"][0]["fields"]);
         assert_eq!(
-            types[0].fields[2],
-            "ref = BRK-{doc.domain}-{pad(sequence, 3)}-{weight * 2}"
+            rows[2].value,
+            FieldValue::Derived("BRK-{doc.domain}-{pad(sequence, 3)}-{weight * 2}".into())
         );
-        assert_eq!(types[0].fields[3], "rationale: markdown");
+        assert_eq!(rows[3].value, FieldValue::Kind("markdown".into()));
     }
 
     /// <tyr-item id="97ce5a30-8e08-4477-96dd-f328c73f403a" type="unittest">

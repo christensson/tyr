@@ -1,7 +1,8 @@
 //! The Model perspective, in two views with their own addresses: the Summary of what
-//! `tyr-model.yaml` allows (`summary.rs`: the trace, the coverage rules, item and link
-//! types) and the Source, the file as written, edited with `edit_model`: checked before
-//! it is written, and refused when the file changed meanwhile.
+//! `tyr-model.yaml` allows (`summary.rs`: the trace, the coverage rules; `cards.rs`: the
+//! item type cards, link types, externals, documents, autolinks, layouts) and the Source,
+//! the file as written, edited with `edit_model`: checked before it is written, and
+//! refused when the file changed meanwhile.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -11,28 +12,9 @@ use crate::api;
 use crate::icons::{Icon, icon};
 use crate::state::{Persp, store};
 
-mod rows;
+mod cards;
+pub(crate) mod rows;
 mod summary;
-
-/// An item type as the Model perspective lists it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TypeRow {
-    pub name: String,
-    /// The file types and paths its items may be written in.
-    pub place: String,
-    /// Its fields, each with what the model asks of it.
-    pub fields: Vec<String>,
-}
-
-/// A link rule as the Model perspective lists it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LinkRow {
-    pub name: String,
-    pub from: String,
-    pub to: String,
-    /// What the rule asks beyond allowing the link: coverage, review.
-    pub rules: Vec<&'static str>,
-}
 
 /// Show the Summary, or the Source (`?view=source`), as a step in the history.
 pub fn show_view(source: bool) {
@@ -81,109 +63,6 @@ pub fn not_checked(row: &Value) -> Option<String> {
         "not checked: links into {}{from} (not available)",
         unavailable.join(", ")
     ))
-}
-
-/// A link rule without types allows every type.
-fn any(s: String) -> String {
-    if s.is_empty() { "any type".into() } else { s }
-}
-
-/// The rows of the item and link tables, from the `model` operation's result.
-pub fn rows(m: &Value) -> (Vec<TypeRow>, Vec<LinkRow>) {
-    let types = m["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|t| {
-            let mut place = list(&t["files"]).join(", ");
-            let paths = list(&t["paths"]);
-            if !paths.is_empty() {
-                place.push_str(&format!(" in {}", paths.join(", ")));
-            }
-            if let Some(l) = t.get("autolinks") {
-                place.push_str(&format!("; text {}", autolink_names(l)));
-            }
-            let fields = t["fields"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|f| {
-                    let mut s = f["name"].as_str().unwrap_or("?").to_string();
-                    let ty = f["type"].as_str().unwrap_or("");
-                    let values = list(&f["values"]);
-                    if let Some(d) = f["derive"].as_str() {
-                        // Computed, never written (ADR 0026).
-                        s.push_str(&format!(" = {d}"));
-                    } else if !values.is_empty() {
-                        s.push_str(&format!(": {}", values.join(" | ")));
-                    } else if let Some(r) = f["regex"].as_str() {
-                        s.push_str(&format!(": {r}"));
-                    } else if !ty.is_empty() {
-                        s.push_str(&format!(": {ty}"));
-                    }
-                    let links = f.get("autolinks").map(autolink_names);
-                    let marks: Vec<&str> = [
-                        (f["required"] == true).then_some("required"),
-                        (f["unique"] == true).then_some("unique"),
-                        (f["multiple"] == true).then_some("several"),
-                        links.as_deref(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                    if !marks.is_empty() {
-                        s.push_str(&format!(" ({})", marks.join(", ")));
-                    }
-                    s
-                })
-                .collect();
-            TypeRow {
-                name: t["name"].as_str().unwrap_or("?").to_string(),
-                place,
-                fields,
-            }
-        })
-        .collect();
-    let links = m["links"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|l| LinkRow {
-            name: l["name"].as_str().unwrap_or("?").to_string(),
-            from: any(list(&l["from"]).join(", ")),
-            to: any(list(&l["to"]).join(", ")),
-            rules: [
-                (l["require_incoming"] == true).then_some("every target needs one"),
-                (l["require_outgoing"] == true).then_some("every source needs one"),
-                (l["review"] == true).then_some("reviewed"),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-        })
-        .collect();
-    (types, links)
-}
-
-/// A list of autolinks as an item type or field names them: `autolinks: a, b`, or
-/// `autolinks: none` for an empty one.
-fn autolink_names(v: &Value) -> String {
-    match list(v) {
-        l if l.is_empty() => "autolinks: none".into(),
-        l => format!("autolinks: {}", l.join(", ")),
-    }
-}
-
-/// The model's autolinks as the Model perspective lists them: name, match, address and
-/// the text shown (ADR 0031).
-pub fn autolink_rows(m: &Value) -> Vec<[String; 4]> {
-    (m["autolinks"].as_array().into_iter().flatten())
-        .map(|a| {
-            let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
-            let text = a["text"].as_str().unwrap_or("the match").to_string();
-            [s("name"), s("match"), s("url"), text]
-        })
-        .collect()
 }
 
 /// What a checked (not written) model change says: the counts, else the error.
@@ -441,91 +320,6 @@ mod tests {
         assert_eq!(
             not_checked(&json!({"covered": 1, "total": 1, "percent": 100.0})),
             None
-        );
-    }
-
-    /// <tyr-item id="92de7b2f-056f-4295-8fb6-fc12ad32fe1a" type="unittest">
-    /// The Model perspective lists each item type with where its items are written and
-    /// its fields with their values or pattern and marks, and each link rule with its
-    /// source and target types (any type when it names none) and what it requires.
-    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn model_rows() {
-        let m = json!({
-            "items": [{"name": "sw-req", "files": ["markdown"], "paths": ["reqs/sw/**"],
-                "fields": [
-                    {"name": "key", "type": "pattern", "regex": "SW-\\d+", "required": true, "unique": true},
-                    {"name": "status", "type": "enum", "values": ["draft", "done"]},
-                    {"name": "tags", "type": "string", "multiple": true}
-                ]}],
-            "links": [{"name": "verifies", "from": ["test"], "to": ["sw-req"], "require_incoming": true, "review": true},
-                {"name": "relates"}]
-        });
-        let (types, links) = rows(&m);
-        assert_eq!(
-            types,
-            [TypeRow {
-                name: "sw-req".into(),
-                place: "markdown in reqs/sw/**".into(),
-                fields: vec![
-                    "key: SW-\\d+ (required, unique)".into(),
-                    "status: draft | done".into(),
-                    "tags: string (several)".into()
-                ]
-            }]
-        );
-        assert_eq!(
-            links[..1],
-            [LinkRow {
-                name: "verifies".into(),
-                from: "test".into(),
-                to: "sw-req".into(),
-                rules: vec!["every target needs one", "reviewed"]
-            }]
-        );
-        assert_eq!(
-            (links[1].from.as_str(), links[1].to.as_str()),
-            ("any type", "any type")
-        );
-    }
-
-    /// <tyr-item id="3814a5c7-0a12-4020-9118-dbbd006472c2" type="unittest">
-    /// The Model perspective lists the autolinks (name, match, address, the text shown) and
-    /// marks the item types and fields that name their own, `none` for an empty list.
-    /// <tyr-link type="verifies" target="b5711e78-3faa-474d-b910-83d2c96cb53d"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn autolinks_listed() {
-        let m = json!({
-            "autolinks": [{"name": "tracker", "match": "BUG-(\\d+)", "url": "https://issues.example.com/$1"},
-                {"name": "wiki", "match": "W-(\\d+)", "url": "https://wiki.example.com/$1", "text": "wiki $1"}],
-            "items": [{"name": "a", "files": ["markdown"], "autolinks": ["wiki"], "fields": [
-                {"name": "why", "type": "markdown", "autolinks": ["wiki", "tracker"]},
-                {"name": "notes", "type": "text", "autolinks": []}]}],
-            "links": []
-        });
-        assert_eq!(
-            autolink_rows(&m),
-            [
-                [
-                    "tracker",
-                    "BUG-(\\d+)",
-                    "https://issues.example.com/$1",
-                    "the match"
-                ]
-                .map(String::from),
-                ["wiki", "W-(\\d+)", "https://wiki.example.com/$1", "wiki $1"].map(String::from),
-            ]
-        );
-        let (types, _) = rows(&m);
-        assert_eq!(types[0].place, "markdown; text autolinks: wiki");
-        assert_eq!(
-            types[0].fields,
-            [
-                "why: markdown (autolinks: wiki, tracker)",
-                "notes: text (autolinks: none)"
-            ]
         );
     }
 }

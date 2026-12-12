@@ -8,7 +8,7 @@ use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Part, Schema};
 use wasm_bindgen::JsCast;
 
-use super::{autolink_rows, rows, rows::or_list};
+use super::{rows, rows::or_list};
 use crate::api::ApiError;
 use crate::state::{Persp, store};
 
@@ -59,7 +59,7 @@ fn sections(m: Value, info: Counts) -> AnyView {
         </nav>
         {trace(&m)}
         {coverage(&m, info)}
-        {types(&m)}
+        {types(&m, info)}
     }
     .into_any()
 }
@@ -95,7 +95,7 @@ fn trace(m: &Value) -> AnyView {
         let head: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
         let body: Vec<(String, Vec<Vec<rows::CellLink>>)> = sources
             .iter()
-            .map(|f| (f.to_string(), targets.iter().map(|t| rows::cell(&s, f, t)).collect()))
+            .map(|f| (f.to_string(), targets.iter().map(|t| rows::cell(m, &s, f, t)).collect()))
             .collect();
         view! {
             <div class="mt-scroll">
@@ -218,7 +218,8 @@ fn rules(list: Vec<Value>) -> AnyView {
                             <span class=if required { "mt-pill req" } else { "mt-pill warn" }
                                 title=if required { "tyr check reports a missing link as an error" } else { "tyr check warns about a missing link" }>{o.severity_word()}</span>
                             {match pct {
-                                None => view! { <span class="mt-num warn">"not checked"</span> }.into_any(),
+                                // Nothing checked: said once, with why when it is known.
+                                None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_else(|| "not checked".into())}</span> }.into_any(),
                                 Some(_) if total == 0 => view! { <span class="muted">"none written yet"</span> }.into_any(),
                                 Some(pct) => view! {
                                     <span class="mt-num">{format!("{covered}/{total}")}</span>
@@ -229,7 +230,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                                 Some((href, q)) => view! { <a href=href data-q=q.clone() title=q>{format!("{missing} not covered")}</a> }.into_any(),
                                 None => view! { <span>{format!("{missing} not covered")}</span> }.into_any(),
                             })}
-                            {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
+                            {unchecked.filter(|_| pct.is_some()).map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
                     </li>
                 }
@@ -239,56 +240,24 @@ fn rules(list: Vec<Value>) -> AnyView {
     .into_any()
 }
 
-/// The item types, link types and autolinks as tables.
-fn types(m: &Value) -> AnyView {
-    let (types, links) = super::rows(m);
-    let autolinks = autolink_rows(m);
-    view! {
-        <h3 id="types">"Item types"</h3>
-        <table class="grid">
-            <thead><tr><th scope="col">"Type"</th><th scope="col">"Written in"</th><th scope="col">"Fields"</th></tr></thead>
-            <tbody>
-                {types.into_iter().map(|t| { let at = format!("type-{}", t.name); view! {
-                    <tr id=at>
-                        <th scope="row"><code>{t.name}</code></th>
-                        <td>{t.place}</td>
-                        <td><ul class="plain">{t.fields.into_iter().map(|f| view! { <li>{f}</li> }).collect_view()}</ul></td>
-                    </tr>
-                }}).collect_view()}
-            </tbody>
-        </table>
-        <h3 id="links">"Link types"</h3>
-        <table class="grid">
-            <thead><tr><th scope="col">"Link"</th><th scope="col">"From"</th><th scope="col">"To"</th><th scope="col">"Rules"</th></tr></thead>
-            <tbody>
-                {links.into_iter().map(|l| view! {
-                    <tr>
-                        <th scope="row"><code>{l.name}</code></th>
-                        <td>{l.from}</td>
-                        <td>{l.to}</td>
-                        <td>{l.rules.join("; ")}</td>
-                    </tr>
-                }).collect_view()}
-            </tbody>
-        </table>
-        {(!autolinks.is_empty()).then(|| view! {
-            <h3 id="autolinks" title="Mentions of other tools' items shown as links where text is read">"Autolinks"</h3>
-            <table class="grid">
-                <thead><tr><th scope="col">"Autolink"</th><th scope="col">"Matches"</th><th scope="col">"Links to"</th><th scope="col">"Shows"</th></tr></thead>
-                <tbody>
-                    {autolinks.into_iter().map(|[name, m, url, text]| view! {
-                        <tr>
-                            <th scope="row"><code>{name}</code></th>
-                            <td><code>{m}</code></td>
-                            <td><code>{url}</code></td>
-                            <td>{text}</td>
-                        </tr>
-                    }).collect_view()}
-                </tbody>
-            </table>
-        })}
-    }
-    .into_any()
+/// The item type cards and the tables after them, as HTML text (`cards.rs`), with
+/// `info`'s counts once read.
+fn types(m: &Value, info: Counts) -> AnyView {
+    let m = m.clone();
+    let html = move || {
+        let counts = info.get().flatten().and_then(Result::ok);
+        let here = store().route.get_untracked();
+        let search = |q: &str| {
+            let mut r = here.clone();
+            r.persp = Persp::Search;
+            r.file = None;
+            r.view = None;
+            r.q = Some(q.to_string());
+            r.url()
+        };
+        super::cards::html(&m, counts.as_ref(), &search)
+    };
+    view! { <div class="mt-types" inner_html=html></div> }.into_any()
 }
 
 /// A click in the Summary: an anchor of its own (`#…`) scrolls the pane to it below the
