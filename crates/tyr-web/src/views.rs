@@ -1428,19 +1428,18 @@ mod tests {
                 .find(|l| l.starts_with(start))
                 .unwrap_or_else(|| panic!("no rule {start}"))
         };
-        // Two columns: the first line wraps in its own, the button keeps the other.
-        let head = rule(".item-head {");
+        // Two columns where there is an action: the first line wraps in its own, the
+        // button keeps the other, sized by its `auto` track (no margin pushes it).
+        let head = rule(".item-head:has(> .edit-text, > .read-only-badge) {");
         assert!(
             head.contains("grid-template-columns: minmax(0, 1fr) auto"),
             "{head}"
         );
         assert!(head.contains("align-items: start"), "{head}");
+        assert!(!css.contains(".edit-text { margin-left"));
         // Its rows as tall as the button: the first line centres on it.
         let rows = rule(".item-head:has(> .edit-text, > .read-only-badge) > .item-meta {");
         assert!(rows.contains("line-height: var(--h-sm)"), "{rows}");
-        let button = rule(".item-head > .edit-text {");
-        assert!(button.contains("flex: none"), "{button}");
-        assert!(!button.contains("margin-left"), "{button}");
         let src = crate::views::SOURCE;
         assert_eq!(
             src.matches("id=\"edit-text\" class=\"sm edit-text\" aria-keyshortcuts=\"e\"")
@@ -1452,7 +1451,10 @@ mod tests {
         let body = &src[src.find("fn item_body(").unwrap()..src.find("fn field_blocks(").unwrap()];
         let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("no {s}"));
         assert!(at("<div class=\"item-head\">") < at("<div class=\"item-meta\">"));
-        assert!(at("<div class=\"item-meta\">") < at("{action}"));
+        // After the first line closes, inside the head.
+        assert!(
+            at("<div class=\"item-meta\">") < at("</div>\n            {action}\n        </div>")
+        );
         assert!(at("{action}") < at("<h1 class=\"item-title\">"));
         assert!(at("{action}") < at("field_blocks(&values"));
     }

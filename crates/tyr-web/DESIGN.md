@@ -450,8 +450,8 @@ the page loader).
   browser's history entry; a chip clicked adds one. Chips and references carry the
   address they go to, for hovering and a new tab.
 - **The text is edited where the item is.** The item pane's actions row is Key, Id and
-  **Edit text** (ghost, Lucide `pencil`; an item of this project, not a document, in a
-  writable project), in every perspective. It and `e` call `edit::open_text_editor` on the
+  **Edit text** (ghost, Lucide `pencil`, `aria-keyshortcuts="e"`; an item of this
+  project, not a document, in a writable project), in every perspective. It and `e` call `edit::open_text_editor` on the
   item (`e`: the focused one, as the TUI's `e`; no element is clicked by its id): the
   editor opens in place in Browse, Document (an item written in the document shown) and
   Search (an item read below the matches), else in Browse on the item
