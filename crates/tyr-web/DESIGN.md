@@ -467,7 +467,17 @@ keeps them. A legend (`.mt-legend`) and a note with a
 link to the Matrix follow. The svg is a `role="group"` named by its `<title>` and described
 by a `<desc>` listing every edge in words; this project's boxes are `<a href="#type-NAME">`
 (Tab, a focus ring on the box, the Summary's delegated click), another project's are not
-links. It keeps its size and scrolls sideways in `.mt-scroll`. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
+links; each box's name adds its lines ("sw_req, 12 items: refines sys_req; verifies from
+test; its card"). Each line is a `<g class="ed">` with its sentences as `<title>` (the
+tooltip), a transparent 14 px `.hit` path that takes the pointer, the line and its label;
+`data-a`/`data-b` name its boxes (`data-t`), `data-j` its junction, whose trunk is an
+`.ed.trunk` of its own. Hover by CSS alone: the line 3 px, its label on `--accent-soft`
+with an `--accent` border, the rest at .3 opacity (`:has`). The delegated handler
+(`diagram::light`, on `.mt-diagram`) lights more (`.on`, the svg `.lit`, the rest at .3):
+a line, its two boxes and its trunk; a box under the pointer or focused (Tab), its lines
+and the boxes at their other ends; a tap on a line keeps it lit until the next tap
+(`data-pin`), a tap on a box follows its link. Opacity eases in 120 ms, not under reduced
+motion. Lines are no tab stops: a box's focus says them. It keeps its size and scrolls sideways in `.mt-scroll`. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
 type names as links in the accent and link names in `code`, then the pill, `covered/total`
 in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to
 Search with the rule's query; under 760 px the counts go below the sentence. A rule that

@@ -177,7 +177,12 @@ fn trace(m: &Value, info: Counts) -> AnyView {
                 |t: &str| (counts.as_ref()).map(|v| v["items_by_type"][t].as_u64().unwrap_or(0));
             let svg = super::diagram::svg(&rows::schema(&m), &count);
             view! {
-                <div class="mt-scroll mt-diagram" inner_html=svg></div>
+                <div class="mt-scroll mt-diagram" inner_html=svg
+                    on:pointerover=|e| super::diagram::light(e.into())
+                    on:pointerleave=|e| super::diagram::light(e.into())
+                    on:pointerdown=|e| super::diagram::light(e.into())
+                    on:focusin=|e| super::diagram::light(e.into())
+                    on:focusout=|e| super::diagram::light(e.into())></div>
                 <p class="mt-legend muted">
                     <span class="mt-key req"></span>"required "
                     <span class="mt-key warn"></span>"wanted "

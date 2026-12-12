@@ -2,11 +2,13 @@
 //! upstream at the top (`tyr_core::model::trace`), and one line per pair of types with its
 //! link names, laid out in `layout`. Drawn as SVG text (set with `inner_html`): no view per
 //! element, so it costs little of the wasm. Every name is escaped; colours come from
-//! classes, never `style=`. The Matrix is its text alternative.
+//! classes, never `style=`. A line under the pointer, or the lines of a focused box, are lit
+//! by `light`. The Matrix is its text alternative.
 
 use tyr_core::diagnostic::Severity;
 use tyr_core::model::split_qualified;
 use tyr_core::model::trace::Schema;
+use wasm_bindgen::JsCast;
 
 use crate::md::escape;
 
@@ -158,6 +160,31 @@ fn line_group(
     o.push_str("</g>");
 }
 
+/// What a box's screen reader name says of its lines: "refines sys, sw; verifies from
+/// test".
+fn box_lines(s: &Schema, t: &str) -> String {
+    let mut parts: Vec<(String, Vec<&str>)> = Vec::new();
+    for e in &s.edges {
+        for l in &e.links {
+            let (key, other) = if e.from == t {
+                (l.name.clone(), e.to.as_str())
+            } else if e.to == t {
+                (format!("{} from", l.name), e.from.as_str())
+            } else {
+                continue;
+            };
+            match parts.iter_mut().find(|p| p.0 == key) {
+                Some(p) => p.1.push(other),
+                None => parts.push((key, vec![other])),
+            }
+        }
+    }
+    (parts.iter())
+        .map(|(k, o)| format!("{k} {}", o.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// The diagram of schema `s` as an SVG element, with a title and a description listing
 /// every edge in words; `count` gives a type's number of items.
 pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
@@ -286,6 +313,12 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
             f(n.y + 35.0),
             escape(&cap)
         );
+        let lines = box_lines(s, name);
+        let lines = if lines.is_empty() {
+            String::new()
+        } else {
+            format!("{lines}; ")
+        };
         if ext {
             o.push_str(&format!(
                 "<g class=\"{class}\" data-t=\"{}\"><title>{}</title>{inner}</g>",
@@ -297,12 +330,105 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
                 "<a class=\"{class}\" data-t=\"{}\" href=\"#type-{}\" aria-label=\"{}\">{inner}</a>",
                 n.ty,
                 escape(name),
-                escape(&format!("{name}, {cap}: its card"))
+                escape(&format!("{name}, {cap}: {lines}its card"))
             ));
         }
     }
     o.push_str("</svg>");
     o
+}
+
+/// The elements of `root` that `selector` finds.
+fn all(root: &web_sys::Element, selector: &str) -> Vec<web_sys::Element> {
+    let Ok(list) = root.query_selector_all(selector) else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| list.get(i)?.dyn_into::<web_sys::Element>().ok())
+        .collect()
+}
+
+/// Lights `el` in the diagram `svg` (a line: it, its boxes and its junction's trunk; a
+/// box: it, its lines and the boxes at their other ends) and fades the rest; `None` clears.
+fn lit(svg: &web_sys::Element, el: Option<&web_sys::Element>) {
+    for on in all(svg, ".on") {
+        let _ = on.class_list().remove_1("on");
+    }
+    let Some(el) = el else {
+        let _ = svg.class_list().remove_1("lit");
+        return;
+    };
+    let attr = |e: &web_sys::Element, a: &str| e.get_attribute(a);
+    let mut lines = if el.class_list().contains("n") {
+        let t = attr(el, "data-t").unwrap_or_default();
+        let _ = el.class_list().add_1("on");
+        all(svg, &format!(".ed[data-a=\"{t}\"], .ed[data-b=\"{t}\"]"))
+    } else {
+        vec![el.clone()]
+    };
+    if el.class_list().contains("trunk") {
+        let j = attr(el, "data-j").unwrap_or_default();
+        lines.extend(all(svg, &format!(".ed[data-j=\"{j}\"]:not(.trunk)")));
+    }
+    let mut trunks = Vec::new();
+    for l in &lines {
+        let _ = l.class_list().add_1("on");
+        for a in ["data-a", "data-b"] {
+            if let Some(t) = attr(l, a) {
+                trunks.extend(all(svg, &format!(".n[data-t=\"{t}\"]")));
+            }
+        }
+        if let Some(j) = attr(l, "data-j") {
+            trunks.extend(all(svg, &format!(".trunk[data-j=\"{j}\"]")));
+        }
+    }
+    for e in trunks {
+        let _ = e.class_list().add_1("on");
+    }
+    let _ = svg.class_list().add_1("lit");
+}
+
+/// A pointer, focus or tap event in the diagram's frame: the line or box under the mouse
+/// or focused is lit, the rest fades; a tap on a line lights it until the next tap (a tap
+/// on a box follows its link); leaving clears.
+pub fn light(ev: web_sys::Event) {
+    let Some(target) = (ev.target()).and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
+        return;
+    };
+    let Some(svg) = (target.closest(".mt-diagram").ok().flatten())
+        .and_then(|d| d.query_selector("svg").ok().flatten())
+    else {
+        return;
+    };
+    let touch =
+        (ev.dyn_ref::<web_sys::PointerEvent>()).is_some_and(|p| p.pointer_type() == "touch");
+    let hit = target.closest(".ed, .n").ok().flatten();
+    let pinned = svg.has_attribute("data-pin");
+    match ev.type_().as_str() {
+        "pointerover" if !touch => {
+            let _ = svg.remove_attribute("data-pin");
+            lit(&svg, hit.as_ref());
+        }
+        "pointerleave" | "focusout" if !touch && !pinned => lit(&svg, None),
+        "focusin" => lit(&svg, hit.as_ref()),
+        "pointerdown" if touch => match hit {
+            Some(e) if e.class_list().contains("ed") => {
+                if pinned && e.class_list().contains("on") {
+                    let _ = svg.remove_attribute("data-pin");
+                    lit(&svg, None);
+                } else {
+                    let _ = svg.set_attribute("data-pin", "");
+                    lit(&svg, Some(&e));
+                }
+            }
+            Some(_) => {}
+            None => {
+                let _ = svg.remove_attribute("data-pin");
+                lit(&svg, None);
+            }
+        },
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -471,10 +597,11 @@ mod tests {
     }
 
     /// <tyr-item id="70a8edc1-3cfa-4f05-9f37-33f3f6d67196" type="unittest">
-    /// The diagram's SVG escapes every name, has no `style=`, links each box to its card,
-    /// draws a self link as a loop, groups each line with its sentences and a wide path for
-    /// the pointer, joins lines into one type under it, its description names every edge
-    /// with its marks, and its colours and focus ring come from the theme by class.
+    /// The diagram's SVG escapes every name, has no `style=`, links each box to its card
+    /// and names its lines there, draws a self link as a loop, groups each line with its
+    /// sentences and a wide path for the pointer, joins lines into one type under it, its
+    /// description names every edge with its marks, and its colours, focus ring and lit
+    /// lines come from the theme by class.
     /// <tyr-link type="verifies" target="7ef9c381-2dec-4e25-8917-f25a2838e3d2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -513,14 +640,9 @@ mod tests {
         assert!(out.contains(">tyr/c</text>"));
         assert!(out.contains("<circle class=\"rev\""));
         // Each line is a group with its sentences, a wide path that takes the pointer and
-        // the types at its ends.
+        // the types at its ends; a box names its lines for a screen reader.
         assert!(out.contains("<g class=\"ed\" data-a=\"1\" data-b=\"0\"><title>sw refines sys&lt;a&gt; (required, reviewed)</title><path class=\"hit\""), "{out}");
-        assert!(
-            out.contains(
-                "<a class=\"n\" data-t=\"1\" href=\"#type-sw\" aria-label=\"sw, 1 item: its card\">"
-            ),
-            "{out}"
-        );
+        assert!(out.contains("<a class=\"n\" data-t=\"1\" href=\"#type-sw\" aria-label=\"sw, 1 item: refines sys&lt;a&gt;; relates sw; its card\">"), "{out}");
         assert!(out.contains("<g class=\"n ext\" data-t=\"2\">"));
         assert!(out.contains("markerUnits=\"userSpaceOnUse\""));
         // Lines into one type with the same names and look join: their trunk is a group of
@@ -538,13 +660,17 @@ mod tests {
             "{out}"
         );
         assert_eq!(out.matches(">x</text>").count(), 1);
-        // Its colours come from the theme by class.
+        // Its colours come from the theme by class, a line under the pointer or lit is
+        // wider and the rest fade.
         let css = include_str!("../../static/tyr.css");
         for rule in [
             ".mt-diagram .e.req { stroke: var(--accent); }",
             ".mt-diagram .e.warn { stroke: var(--warn); stroke-dasharray: 6 4; }",
             ".mt-diagram a.n:focus-visible rect { stroke: var(--accent); stroke-width: 3; }",
             ".mt-diagram .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }",
+            ".mt-diagram .ed:hover .e, .mt-diagram .ed.on .e { stroke-width: 3; }",
+            ".mt-svg:has(.ed:hover):not(.lit) .ed:not(:hover) { opacity: .3; }",
+            ".mt-svg.lit :is(.ed, .n):not(.on) { opacity: .3; }",
         ] {
             assert!(css.contains(rule), "{rule}");
         }

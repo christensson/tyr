@@ -1116,6 +1116,13 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-diagram .lbl text { font: 11px var(--mono); fill: var(--text); }
 .mt-diagram .lbl .rev { fill: var(--ok); }
 .mt-diagram .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
+.mt-diagram .ed, .mt-diagram .n { transition: opacity 120ms; }
+.mt-diagram .ed:hover .e, .mt-diagram .ed.on .e { stroke-width: 3; }
+.mt-diagram .ed:hover .lbl rect, .mt-diagram .ed.on .lbl rect { fill: var(--accent-soft); stroke: var(--accent); }
+.mt-diagram .n.on rect { stroke-width: 2; }
+.mt-svg:has(.ed:hover):not(.lit) .ed:not(:hover) { opacity: .3; }
+.mt-svg.lit :is(.ed, .n):not(.on) { opacity: .3; }
+@media (prefers-reduced-motion: reduce) { .mt-diagram .ed, .mt-diagram .n { transition: none; } }
 .mt-legend { font-size: var(--t-xs); margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .mt-key { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--control); margin: 0 2px 0 8px; vertical-align: middle; }
 .mt-key:first-child { margin-left: 0; }
