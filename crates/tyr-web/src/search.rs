@@ -1126,6 +1126,33 @@ fn grid() -> AnyView {
             let _ = w.request_animation_frame(cb.unchecked_ref());
         }
     });
+    // The columns menu is fixed to the window beside its button: the matches scroll, and
+    // would cut it.
+    let add_button = NodeRef::<leptos::html::Button>::new();
+    let menu = NodeRef::<leptos::html::Div>::new();
+    let menu_at = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if st.columns_menu.get() {
+            menu_at.set("visibility: hidden".into());
+            let from = scroller.get_untracked().map_or(0, |g| g.scroll_left());
+            place_columns_menu(st.columns_menu, add_button, menu, (scroller, from), menu_at);
+        }
+    });
+    // A press outside the menu and its button closes it.
+    let h = window_event_listener(leptos::ev::pointerdown, move |ev| {
+        let inside = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.closest(".sgrid-menu, .sgrid-add").ok().flatten())
+            .is_some();
+        if !inside && st.columns_menu.get_untracked() {
+            st.columns_menu.set(false);
+        }
+    });
+    on_cleanup(move || {
+        h.remove();
+        st.columns_menu.try_set(false);
+    });
     let range = Memo::new(move |_| {
         let n = st.results.with(|r| r.ids.len());
         visible(top.get(), height.get() - ROW_H, n)
@@ -1189,9 +1216,8 @@ fn grid() -> AnyView {
                 }).collect_view()}
                 <span class="sgrid-add">
                     <button class="icon xs ghost" aria-label="Add a column" title="Add a column"
-                        aria-expanded=move || st.columns_menu.get().to_string()
+                        node_ref=add_button aria-expanded=move || st.columns_menu.get().to_string()
                         on:click=move |_| st.columns_menu.update(|m| *m = !*m)>{icon(Icon::Columns)}</button>
-                    {move || st.columns_menu.get().then(columns_menu)}
                 </span>
             </div>
             {move || {
@@ -1219,8 +1245,78 @@ fn grid() -> AnyView {
                 }.into_any()
             }}
         </div>
+        // After the matches, not in them: next after its button for Tab, cut by no pane.
+        {move || st.columns_menu.get().then(|| columns_menu(menu, menu_at))}
     }
     .into_any()
+}
+
+/// Where Search's columns menu goes, as a style fixed to the window: under its button
+/// (its top, right and bottom edges), or above it when there is more room there than
+/// below, its right edge at the button's but within the window (`vw` × `vh`); as tall as
+/// that room allows, at most 320 px.
+fn columns_menu_at(
+    (top, right, bottom): (f64, f64, f64),
+    width: f64,
+    (vw, vh): (f64, f64),
+) -> String {
+    let (below, above) = (vh - bottom - 8.0, top - 8.0);
+    let up = below < 200.0 && above > below;
+    let tall = (if up { above } else { below }).clamp(80.0, 320.0);
+    let left = (right - width).min(vw - width - 4.0).max(4.0);
+    let side = if up {
+        format!("bottom: {:.0}px", vh - top + 2.0)
+    } else {
+        format!("top: {:.0}px", bottom + 2.0)
+    };
+    format!("{side}; left: {left:.0}px; max-height: {tall:.0}px")
+}
+
+/// While the columns menu is open, keeps it beside its button ([`columns_menu_at`]),
+/// looked at each frame, since the window or a pane may change, and within the matches'
+/// view (a column added may push the button out of it); the matches scrolled sideways
+/// from where they were (`from`) close it.
+fn place_columns_menu(
+    open: RwSignal<bool>,
+    button: NodeRef<leptos::html::Button>,
+    menu: NodeRef<leptos::html::Div>,
+    (scroller, from): (NodeRef<leptos::html::Div>, i32),
+    at: RwSignal<String>,
+) {
+    request_animation_frame(move || {
+        // Closed, or the view gone: the loop ends.
+        if !open.try_get_untracked().unwrap_or(false) {
+            return;
+        }
+        let (Some(Some(b)), Some(Some(g)), Some(w)) = (
+            button.try_get_untracked(),
+            scroller.try_get_untracked(),
+            web_sys::window(),
+        ) else {
+            return;
+        };
+        let Some(Some(m)) = menu.try_get_untracked() else {
+            // Not drawn yet.
+            return place_columns_menu(open, button, menu, (scroller, from), at);
+        };
+        if g.scroll_left() != from {
+            open.set(false);
+            return;
+        }
+        let (r, view) = (b.get_bounding_client_rect(), g.get_bounding_client_rect());
+        let num = |v: Result<wasm_bindgen::JsValue, _>| v.ok().and_then(|h| h.as_f64());
+        let window = (
+            num(w.inner_width()).unwrap_or(1e6),
+            num(w.inner_height()).unwrap_or(1e6),
+        );
+        let width = m.get_bounding_client_rect().width();
+        let right = r.right().min(view.right()).max(view.left() + width);
+        let style = columns_menu_at((r.top(), right, r.bottom()), width, window);
+        if at.try_get_untracked().is_some_and(|s| s != style) {
+            at.try_set(style);
+        }
+        place_columns_menu(open, button, menu, (scroller, from), at);
+    });
 }
 
 /// One row of the matches.
@@ -1322,10 +1418,11 @@ fn columns_offered() -> Vec<String> {
     out
 }
 
-fn columns_menu() -> AnyView {
+fn columns_menu(menu: NodeRef<leptos::html::Div>, at: RwSignal<String>) -> AnyView {
     let st = state();
     view! {
-        <div class="menu sgrid-menu" role="menu" on:click=|ev| ev.stop_propagation()>
+        <div class="menu sgrid-menu" role="menu" node_ref=menu style=move || at.get()
+            on:click=|ev| ev.stop_propagation()>
             {columns_offered().into_iter().map(|c| {
                 let (c2, c3) = (c.clone(), c.clone());
                 view! {
@@ -1894,5 +1991,52 @@ mod tests {
         assert!(!other.url().contains("q="), "{}", other.url());
         let no_q = Route::parse("/p/tyr/brake/check", "?q=x", &ids, "x");
         assert_eq!(no_q.q, None);
+    }
+
+    /// <tyr-item id="19418756-e81a-4d81-8ca0-1293c7bf63a9" type="unittest">
+    /// Search's columns menu is fixed to the window over every pane, drawn after the
+    /// matches rather than in them, so that their scrolling never cuts it: under its
+    /// button with their right edges lined up, above it when there is more room there,
+    /// within the window, and as tall as the room allows.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn columns_menu_floats_beside_its_button() {
+        // Room below: under the button, its right edge at the button's.
+        assert_eq!(
+            columns_menu_at((100.0, 900.0, 120.0), 200.0, (1440.0, 900.0)),
+            "top: 122px; left: 700px; max-height: 320px"
+        );
+        // Little room below: above it, as tall as the room there.
+        assert_eq!(
+            columns_menu_at((700.0, 900.0, 720.0), 200.0, (1440.0, 800.0)),
+            "bottom: 102px; left: 700px; max-height: 320px"
+        );
+        assert_eq!(
+            columns_menu_at((100.0, 900.0, 120.0), 200.0, (1440.0, 300.0)),
+            "top: 122px; left: 700px; max-height: 172px"
+        );
+        // Within the window on both sides.
+        assert_eq!(
+            columns_menu_at((100.0, 120.0, 120.0), 200.0, (700.0, 900.0)),
+            "top: 122px; left: 4px; max-height: 320px"
+        );
+        assert_eq!(
+            columns_menu_at((100.0, 800.0, 120.0), 200.0, (700.0, 900.0)),
+            "top: 122px; left: 496px; max-height: 320px"
+        );
+        let css = include_str!("../static/tyr.css");
+        let rule = css
+            .lines()
+            .find(|l| l.starts_with(".sgrid-menu {"))
+            .expect(".sgrid-menu in tyr.css");
+        assert!(rule.contains("position: fixed; z-index: 30;"), "{rule}");
+        let grid = include_str!("search.rs");
+        let menu = grid.find("columns_menu(menu, menu_at)").unwrap();
+        let end = grid[..menu].rfind("</div>").unwrap();
+        assert!(
+            grid[end..menu].lines().count() <= 3,
+            "the menu is drawn right after the matches' scroller"
+        );
     }
 }

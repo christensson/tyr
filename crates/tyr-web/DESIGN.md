@@ -342,7 +342,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   them down; Esc closes them. The matches are a grid (`.sgrid`): a column of boxes (the
   header's box chooses every match, mixed when some are), Key (130 px, mono), Title
   (serif, the rest), then the added columns (150 px each, × in the header removes one) and a Lucide
-  `columns-3` button listing what can be added. Rows are 30 px and only those in view
+  `columns-3` button listing what can be added: a menu (`.sgrid-menu`) fixed to the
+  window as the combobox's list is, drawn after the grid rather than in it (the grid
+  scrolls and would cut it), under the button with their right edges lined up (above
+  when there is more room there), placed each frame while open, within the grid's view; a
+  press outside, Esc or the grid scrolled sideways closes it. Rows are 30 px and only those in view
   (and 20 beyond) are drawn; a chosen row has the accent's soft background, the focused
   item a 3 px accent edge, the keyboard's row a dashed outline. Rows a narrower search
   let go are remembered with it and chosen again when the box returns to it (the same
