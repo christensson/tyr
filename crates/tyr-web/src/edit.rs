@@ -547,9 +547,13 @@ pub fn required_fields_in(m: &Value, ty: &str) -> Vec<(String, Vec<String>, Stri
         .flatten()
         .filter(|f| f["required"].as_bool().unwrap_or(false))
         .map(|f| {
-            let values = (f["values"].as_array().into_iter().flatten())
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect();
+            // A bool's values are chosen too.
+            let values = match f["type"].as_str() {
+                Some("bool") => vec!["true".to_string(), "false".to_string()],
+                _ => (f["values"].as_array().into_iter().flatten())
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect(),
+            };
             let hint = f["regex"]
                 .as_str()
                 .map(str::to_string)
@@ -705,7 +709,10 @@ pub fn fields_editor(v: &Value) -> AnyView {
         for (f, sig) in &values2 {
             let new = sig.get_untracked();
             let old = current2.get(&f.name).map(value_text).unwrap_or_default();
-            if new != old {
+            // A list compares by its values: `a,b` is `a, b`.
+            let parts =
+                |t: &str| -> Vec<String> { t.split(',').map(|x| x.trim().to_string()).collect() };
+            if new != old && !(f.multiple && parts(&new) == parts(&old)) {
                 pairs.push(format!("{}={new}", f.name));
             }
         }
@@ -796,7 +803,9 @@ fn field_input(ty: &str, f: &FieldSpec, sig: RwSignal<String>) -> AnyView {
                     view! { <label class="check"><input type="checkbox" prop:checked=on on:change=move |ev| {
                         let tick = event_target_checked(&ev);
                         let now: Vec<String> = sig.with_untracked(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty() && *x != v2).collect());
-                        let all = order.with_value(|o| o.iter().filter(|o| now.contains(o) || (tick && **o == v2)).cloned().collect::<Vec<_>>());
+                        // In the model's order; a value it no longer has is kept, after them.
+                        let mut all = order.with_value(|o| o.iter().filter(|o| now.contains(o) || (tick && **o == v2)).cloned().collect::<Vec<_>>());
+                        all.extend(now.iter().filter(|x| order.with_value(|o| !o.contains(x))).cloned());
                         sig.set(all.join(","));
                     }/><span>{c.shown}</span>{crate::choice::written_view(c.written)}</label> }
                 }).collect_view()}
@@ -2287,8 +2296,8 @@ mod tests {
     }
 
     /// <tyr-item id="1e1b3423-dcab-42cd-ba0d-167e3b84bedd" type="unittest">
-    /// A new item is asked for the fields its type requires, with their values or the
-    /// pattern to type, and its key is offered as the next free number after a sibling's.
+    /// A new item is asked for the fields its type requires, with their values (a bool's
+    /// true and false) or the pattern to type, and its key is offered as the next free number after a sibling's.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2296,10 +2305,12 @@ mod tests {
         let m = json!({"items": [{"name": "sw_req", "fields": [
             {"name": "key", "type": "pattern", "regex": "SW-[A-Z]+-\\d+", "required": true, "unique": true},
             {"name": "asil", "type": "enum", "values": ["QM", "A"], "required": true},
-            {"name": "status", "type": "enum", "values": ["draft"]}
+            {"name": "status", "type": "enum", "values": ["draft"]},
+            {"name": "safe", "type": "bool", "required": true}
         ]}]});
         let req = required_fields_in(&m, "sw_req");
-        assert_eq!(req.len(), 2);
+        assert_eq!(req.len(), 3);
+        assert_eq!(req[2].1, ["true", "false"]);
         assert_eq!(req[0].2, "SW-[A-Z]+-\\d+");
         assert_eq!(req[1].1, ["QM", "A"]);
         assert!(required_fields_in(&m, "other").is_empty());

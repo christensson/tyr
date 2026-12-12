@@ -384,10 +384,11 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 - **ChoiceBox** (`choice.rs`, `choice_box`): choosing one field or fixed value where it
   reads in plain words (an enum or bool field in the edit and new item forms, the
   builder's field and value). Closed, a button styled as an input (`--control` border, a
-  chevron) with the choice's text and the written text faint beside it; `role=combobox`,
-  named by the field. A click, ↓ or Enter opens it, a letter opens it with the letter
-  typed (no page shortcut fires). Open, below the button (above when it fits only there,
-  as the builder's menus; scrolled into view otherwise): a filter input
+  chevron) with the choice's text and the written text faint beside it, named "Field:
+  choice", `aria-haspopup=listbox`. A click, ↓ ↑, Enter or Space opens it, a letter opens
+  it with the letter typed (no page shortcut fires). Open, fixed to the window beside the
+  button (below, or above when there is more room there; placed each frame while open, so
+  that a pane that scrolls never cuts it): a filter input, the `combobox`
   (`aria-activedescendant`, `aria-autocomplete=list`) over a `listbox` of `option`s,
   section headings (`role=presentation`) while nothing is typed; ↑ ↓ Home End PgUp PgDn
   move, Enter picks, Esc closes it alone and gives the button the keys back, Tab or a

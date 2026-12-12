@@ -988,6 +988,14 @@ impl App {
     /// found by either text and answering `v` as written.
     pub(super) fn value_opt(&self, f: &tyr_core::model::FieldDef, v: &str, mark: &str) -> Opt {
         let shown = self.values_shown(f, v);
-        Opt::new(format!("{shown}{mark}"), v.to_string()).written(&shown, v)
+        let o = Opt::new(shown.clone(), v.to_string()).written(&shown, v);
+        // The mark after the written value, else after the label.
+        match o.aside.is_empty() {
+            true => Opt::new(format!("{shown}{mark}"), v.to_string()),
+            false => Opt {
+                aside: format!("{}{mark}", o.aside),
+                ..o
+            },
+        }
     }
 }

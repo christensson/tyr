@@ -72,8 +72,8 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// A combobox named `label` over `choices`, showing the one whose value is `current`
 /// (`empty`, muted, when none is; the value itself when the choices lack it). Closed, it is
-/// a button: a click, ↓, Enter or Space opens it, a letter opens it with the letter typed.
-/// Open, a filter over the list: ↑ ↓ Home End move, Enter picks, Esc closes it and gives
+/// a button named "label: choice": a click, ↓ ↑, Enter or Space opens it, a letter opens
+/// it with the letter typed. Open, a combobox filter over the list: ↑ ↓ Home End move, Enter picks, Esc closes it and gives
 /// the button the keys back (the form or panel around it stays open), Tab or a click
 /// outside closes it unchanged. `data_k` names the button for a panel that gives the keys
 /// back after drawing again (the builder).
@@ -98,9 +98,13 @@ pub fn choice_box(
     let input = NodeRef::<leptos::html::Input>::new();
     let wrap = NodeRef::<leptos::html::Span>::new();
     let close = move |focus: bool| {
-        open.set(false);
-        needle.set(String::new());
-        if focus && let Some(b) = button.get_untracked() {
+        // After the view is gone (a panel drawn again, a form closed), there is nothing
+        // to close.
+        if open.try_set(false).is_some() {
+            return;
+        }
+        needle.try_set(String::new());
+        if focus && let Some(Some(b)) = button.try_get_untracked() {
             let _ = b.focus();
         }
     };
@@ -118,7 +122,7 @@ pub fn choice_box(
         open.set(true);
         place(button, wrap, pos, open);
         request_animation_frame(move || {
-            if let Some(i) = input.get_untracked() {
+            if let Some(Some(i)) = input.try_get_untracked() {
                 let _ = i.focus();
             }
             scroll_active(wrap);
@@ -134,6 +138,14 @@ pub fn choice_box(
     let list_id2 = list_id.clone();
     let lid = StoredValue::new(list_id.clone());
     let opt_id = move |i: usize| lid.with_value(|l| format!("{l}-{i}"));
+    // The text the closed box shows, for its name: "Status: In review".
+    let face_text = move || {
+        let v = current.get();
+        choices
+            .with_value(|c| c.iter().find(|x| x.value == v).map(|c| c.shown.clone()))
+            .or_else(|| empty.filter(|_| v.is_empty()).map(str::to_string))
+            .unwrap_or(v)
+    };
     let face = move || {
         let v = current.get();
         let hit = choices.with_value(|c| c.iter().find(|x| x.value == v).cloned());
@@ -154,14 +166,14 @@ pub fn choice_box(
                 // Focus leaving the box altogether closes it.
                 let inside = ev.related_target()
                     .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
-                    .zip(wrap.get_untracked())
+                    .zip(wrap.try_get_untracked().flatten())
                     .is_some_and(|(t, w)| w.contains(Some(&t)));
-                if !inside && open.get_untracked() {
+                if !inside && open.try_get_untracked().unwrap_or(false) {
                     close(false);
                 }
             }>
-            <button type="button" class="choice-btn" node_ref=button role="combobox"
-                aria-label=label.clone() aria-haspopup="listbox" aria-controls=list_id.clone()
+            <button type="button" class="choice-btn" node_ref=button
+                aria-label=move || format!("{}: {}", label2.get_value(), face_text()) aria-haspopup="listbox"
                 aria-expanded=move || open.get().to_string() data-k=data_k
                 on:click=move |_| if open.get_untracked() { close(true) } else { start(String::new()) }
                 on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -268,7 +280,8 @@ pub fn choice_box(
 fn scroll_active(wrap: NodeRef<leptos::html::Span>) {
     request_animation_frame(move || {
         if let Some(el) = wrap
-            .get_untracked()
+            .try_get_untracked()
+            .flatten()
             .and_then(|w| w.query_selector(".choice-opt.active").ok().flatten())
         {
             let o = web_sys::ScrollIntoViewOptions::new();
@@ -288,15 +301,21 @@ fn place(
     open: RwSignal<bool>,
 ) {
     request_animation_frame(move || {
-        if !open.get_untracked() {
+        // Closed, or the view gone: the loop ends.
+        if !open.try_get_untracked().unwrap_or(false) {
             return;
         }
-        let (Some(b), Some(pop), Some(w)) = (
-            button.get_untracked(),
-            wrap.get_untracked()
-                .and_then(|w| w.query_selector(".choice-pop").ok().flatten()),
+        let (Some(Some(b)), Some(Some(w)), Some(win)) = (
+            button.try_get_untracked(),
+            wrap.try_get_untracked(),
             web_sys::window(),
         ) else {
+            return;
+        };
+        let w0 = w;
+        let w = win;
+        let Some(pop) = w0.query_selector(".choice-pop").ok().flatten() else {
+            // Not drawn yet.
             return place(button, wrap, at, open);
         };
         let num = |v: Result<wasm_bindgen::JsValue, _>| v.ok().and_then(|h| h.as_f64());
@@ -320,8 +339,8 @@ fn place(
             "{side}; left: {left:.0}px; min-width: {:.0}px; --choice-h: {list:.0}px",
             r.width()
         );
-        if at.get_untracked() != style {
-            at.set(style);
+        if at.try_get_untracked().is_some_and(|s| s != style) {
+            at.try_set(style);
         }
         place(button, wrap, at, open);
     });
