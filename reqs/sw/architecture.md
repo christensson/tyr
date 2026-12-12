@@ -48,7 +48,7 @@ Operations shall fail with an error that carries a kind (not found, ambiguous, i
 
 ### Read-only access in the core
 
-A workspace opened read-only shall refuse every operation that changes files, with a read-only error, whichever frontend calls it. A call that only reads, such as `review` with `list`, shall run there, and without the write lock; a read-only MCP server still offers only the tools that never write.
+A workspace opened read-only shall refuse every operation that changes files, with a read-only error, whichever frontend calls it. A call that only reads, such as `review` with `list` or `edit_model` with `check`, shall run there, and without the write lock; a read-only MCP server still offers only the tools that never write. Every front end shall decide whether a call writes by the registry's rule.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-4</tyr-field>

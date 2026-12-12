@@ -271,8 +271,12 @@ impl Operation {
             Some(_) => Access::ReadOnly,
             None => access,
         };
-        self.allowed(access, why.as_deref())?;
-        let lock = if self.kind == Kind::Read || self.personal() {
+        // A call that only reads runs on a read-only project too, and without the lock.
+        let writes = self.writes(&args);
+        if writes {
+            self.allowed(access, why.as_deref())?;
+        }
+        let lock = if !writes {
             None
         } else {
             let root = crate::model::Model::find_plain(dir)
@@ -321,20 +325,23 @@ impl Operation {
     }
 
     /// Whether this call may write the project: a write operation, unless its arguments
-    /// only read (`review` with `list`, or without `items`), or it is
-    /// [`personal`](Operation::personal). A call that only reads runs without the
-    /// write lock, on a read-only workspace too, and a server runs it beside others.
+    /// only read (`review` with `list`, or without `items`; `edit_model` with `check`), or
+    /// it is [`personal`](Operation::personal). A call that only reads runs without the
+    /// write lock, on a read-only workspace too, and a server runs it beside others. Every
+    /// front end decides by this rule (the command line through its registry operation).
     pub fn writes(&self, args: &Value) -> bool {
         if self.personal() {
             return false;
         }
+        let flag = |name: &str| args.get(name).and_then(Value::as_bool) == Some(true);
         let lists = self.name == "review"
-            && (args.get("list").and_then(Value::as_bool) == Some(true)
+            && (flag("list")
                 || args
                     .get("items")
                     .and_then(Value::as_array)
                     .is_none_or(Vec::is_empty));
-        self.kind != Kind::Read && !lists
+        let checks = self.name == "edit_model" && flag("check");
+        self.kind != Kind::Read && !lists && !checks
     }
 
     /// Whether the operation may run with `access`; `why`: the reason a project is
@@ -936,6 +943,79 @@ mod tests {
         );
         assert_eq!(fix.unwrap_err().kind, ErrorKind::ReadOnly);
         assert_eq!(contents(d.path()), before);
+    }
+
+    /// <tyr-item id="72cead10-16d1-4ab5-8d42-5725a0012579" type="unittest">
+    /// The calls that only read, `review` with `list` and `edit_model` with `check`, run on a
+    /// read-only project, opened `--readonly` or marked `readonly: true` by the project that
+    /// opened it, in every way the registry runs a call, and return at once while another
+    /// writer holds the project's write lock; `set` there is refused as read-only.
+    /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn only_reading_calls_run_read_only_without_the_lock() {
+        let d = example();
+        let before = contents(d.path());
+        let dir = d.path().to_path_buf();
+        let reads = [
+            ("review", json!({"list": true})),
+            ("edit_model", json!({"check": true})),
+        ];
+        assert!(reads.iter().all(|(n, a)| !find(n).unwrap().writes(a)));
+        let home = Some(super::super::Home {
+            dir: dir.clone(),
+            vcs: None,
+            id: "brake".into(),
+            read_only: Some("tui".into()),
+        });
+        let kind = |r: Result<Output>| r.err().map(|e| (e.kind, e.message));
+        for (name, args) in &reads {
+            let op = find(name).unwrap();
+            let loc = Locations::default;
+            let r = op.run_in(&dir, Access::ReadOnly, loc(), args.clone());
+            assert!(r.is_ok(), "{name}: {:?}", kind(r));
+            let r = op.run_external(&dir, Access::ReadWrite, loc(), home.clone(), args.clone());
+            assert!(r.is_ok(), "{name}: {:?}", kind(r));
+            let mut ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+            let r = op.run(&mut ws, args.clone());
+            assert!(r.is_ok(), "{name}: {:?}", kind(r));
+            let disk = DiskState::walk(ws.snapshot());
+            let (r, _) = op.run_from(&mut ws, args.clone(), &disk);
+            assert!(r.is_ok(), "{name}: {:?}", kind(r));
+        }
+        let set = find("set").unwrap();
+        let title = || json!({"item": "SW-BRK-1", "title": "Pedal latency"});
+        let r = set.run_in(&dir, Access::ReadOnly, Locations::default(), title());
+        assert_eq!(kind(r).map(|k| k.0), Some(ErrorKind::ReadOnly));
+        let r = set.run_external(&dir, Access::ReadWrite, Locations::default(), home, title());
+        let (k, message) = kind(r).unwrap();
+        assert_eq!(k, ErrorKind::ReadOnly);
+        assert!(message.contains("readonly: true"), "{message}");
+        assert_eq!(contents(d.path()), before);
+
+        // With another writer holding the lock, the reads do not wait for it.
+        let root = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        let root = root.project().model.root.clone();
+        let held = crate::lock::WriteLock::acquire(&root).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for (name, args) in reads {
+                let op = find(name).unwrap();
+                let rw = Access::ReadWrite;
+                let r = op.run_in(&dir, rw, Locations::default(), args.clone());
+                assert!(r.is_ok(), "{name}: {:?}", r.err());
+                let mut ws = Workspace::open(&dir, rw).unwrap();
+                assert!(op.run(&mut ws, args).is_ok(), "{name}");
+            }
+            tx.send(()).unwrap();
+        });
+        // Long enough for a slow machine; only reached when a read waits for the lock.
+        let done = rx.recv_timeout(std::time::Duration::from_secs(30));
+        drop(held);
+        assert!(
+            done.is_ok(),
+            "a read failed or waited for the write lock: {done:?}"
+        );
     }
 
     /// The writes of every write operation of the registry, in order, on brake and its
