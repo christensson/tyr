@@ -1115,6 +1115,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-diagram .lbl rect { fill: var(--panel); }
 .mt-diagram .lbl text { font: 11px var(--mono); fill: var(--text); }
 .mt-diagram .lbl .rev { fill: var(--ok); }
+.mt-diagram .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
 .mt-legend { font-size: var(--t-xs); margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .mt-key { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--control); margin: 0 2px 0 8px; vertical-align: middle; }
 .mt-key:first-child { margin-left: 0; }

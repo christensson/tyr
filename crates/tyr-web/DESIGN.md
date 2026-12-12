@@ -446,16 +446,24 @@ chosen is in the page): the diagram (`model/diagram.rs`) is SVG text set with `i
 every name escaped, classes only (no `style=`), so the theme colours it. A box per type
 (`.n`: name in the accent's 12 px mono, "N items" or "no items yet" in 11 px muted; another
 project's dashed on `--panel-2` with its project as caption; the untraced in a last row at
-.6 opacity), 7.3 px per character + 24 wide, 44 high, 28 apart, layers 72 apart and centred,
-upstream at the top (`trace::layers`), ordered in a layer by four barycentre sweeps. One
-edge per pair (`.e`): a cubic from the lower box's top to the upper's bottom, ports spread by
-the other end's x, an arrow at the link's target; `req` solid accent, `warn` dashed
-`--warn`, `plain` `--control`; an edge that skips a layer bends out right of the boxes
-between, each further one 12 px wider; a self link a loop at the box's right, the box
-keeping room for it and its label before the next one. The view box takes in every label. Its label
-(link names, 11 px mono on a `--panel` rectangle, an `--ok` dot before it when reviewed)
-sits at the curve's middle, moved down where it would overlap another; edges into one box
-with the same label show it once, under that box. A legend (`.mt-legend`) and a note with a
+.6 opacity), 7.3 px per character + 24 wide, 44 high, 28 apart, layers 72 apart,
+upstream at the top (`trace::layers`: a cycle broken where the fewest links turn, a type as
+near its neighbours as that allows). The layout (`model/diagram/layout.rs`, the Sugiyama
+steps) puts boxes on even ranks and, on the odd ranks between, each line's label and the
+points where lines pass: a line that skips layers passes each between the boxes (12 px from
+them, straight past a box layer), so no line crosses a box or another's label. Ranks are
+ordered by barycentre sweeps with transposition (the best of up to 24, the swaps counted
+only on the two nodes' arcs), then each rank's x is solved exactly towards its neighbours
+(isotonic regression; long lines weighted to run straight). One line per pair of types
+(`.e`), both directions in one with an arrow at each target: a path from the lower box's top
+through its points to the upper's bottom, vertical at each point, so it never leaves the gap
+it is in; ports spread in the order of the next point; `req` solid accent, `warn` dashed
+`--warn`, `plain` `--control`; a self link a loop at the box's right, the box keeping room
+for it and its label before the next one. Its label (link names, 11 px mono on a `--panel`
+rectangle, an `--ok` dot before it when reviewed) sits on the odd rank nearest its middle;
+lines into one box with the same label and look join under it, where their label is, and
+go on as one trunk with one arrow (`data-j`). Arrows are in user units, so a wider line
+keeps them. A legend (`.mt-legend`) and a note with a
 link to the Matrix follow. The svg is a `role="group"` named by its `<title>` and described
 by a `<desc>` listing every edge in words; this project's boxes are `<a href="#type-NAME">`
 (Tab, a focus ring on the box, the Summary's delegated click), another project's are not
