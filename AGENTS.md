@@ -44,6 +44,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
   `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
+  `store.rs` (project file I/O: reads, writes, looks, walks; ADR 0035),
   `markdown.rs` (the Markdown rules the core shares), `scan.rs` `parse.rs` (files → items;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030), `alloc_count.rs` (tests count a scan's allocations), `disk.rs` (what a

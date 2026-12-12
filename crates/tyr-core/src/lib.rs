@@ -71,4 +71,284 @@ mod tests {
             assert!(!names.contains(&banned), "tyr-core depends on {banned}");
         }
     }
+
+    /// The text of `src` with comments and string and character literals blanked out,
+    /// line breaks kept, so that a line number of the result is the source's.
+    fn code_only(src: &str) -> String {
+        let b = src.as_bytes();
+        let mut out = String::with_capacity(src.len());
+        let blank = |out: &mut String, s: &[u8]| {
+            out.extend(s.iter().map(|c| if *c == b'\n' { '\n' } else { ' ' }));
+        };
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\'' && char_literal(&src[i..]).is_none() {
+                // A lifetime or label.
+                out.push('\'');
+                i += 1;
+                continue;
+            }
+            let rest = &b[i..];
+            let end = if rest.starts_with(b"//") {
+                rest.iter().position(|c| *c == b'\n').unwrap_or(rest.len())
+            } else if rest.starts_with(b"/*") {
+                (rest.windows(2).position(|w| w == b"*/")).map_or(rest.len(), |p| p + 2)
+            } else if rest[0] == b'"' || rest.starts_with(b"r\"") || rest.starts_with(b"r#") {
+                // A string, raw (`r"…"`, `r#"…"#`) or with escapes.
+                let hashes = rest.iter().skip(1).take_while(|c| **c == b'#').count();
+                if rest[0] == b'r' {
+                    let close: Vec<u8> = std::iter::once(b'"')
+                        .chain(std::iter::repeat_n(b'#', hashes))
+                        .collect();
+                    let open = 2 + hashes;
+                    (rest[open..].windows(close.len()).position(|w| w == close))
+                        .map_or(rest.len(), |p| open + p + close.len())
+                } else {
+                    let mut j = 1;
+                    while j < rest.len() && rest[j] != b'"' {
+                        j += if rest[j] == b'\\' { 2 } else { 1 };
+                    }
+                    (j + 1).min(rest.len())
+                }
+            } else if let Some(n) = char_literal(&src[i..]) {
+                n
+            } else {
+                // Up to the next character a literal or comment may start with, whole.
+                let n = rest[1..]
+                    .iter()
+                    .position(|c| matches!(c, b'/' | b'"' | b'\'' | b'r'))
+                    .map_or(rest.len(), |p| p + 1);
+                // An identifier ending in `r` (`for`, `iter`) is no raw string.
+                let n = if rest[0].is_ascii_alphanumeric() || rest[0] == b'_' {
+                    rest.iter()
+                        .position(|c| !(c.is_ascii_alphanumeric() || *c == b'_'))
+                        .unwrap_or(rest.len())
+                        .max(1)
+                } else {
+                    n
+                };
+                out.push_str(std::str::from_utf8(&rest[..n]).unwrap_or_default());
+                i += n;
+                continue;
+            };
+            blank(&mut out, &rest[..end]);
+            i += end;
+        }
+        out
+    }
+
+    /// The length of the character literal `s` starts with (`'x'`, `'…'`, `'\''`), if it
+    /// starts with one rather than a lifetime.
+    fn char_literal(s: &str) -> Option<usize> {
+        if !s.starts_with('\'') {
+            return None;
+        }
+        let mut c = s.char_indices().skip(1);
+        let (_, first) = c.next()?;
+        if first == '\\' {
+            let (_, _) = c.next()?;
+            return c.find(|(_, c)| *c == '\'').map(|(i, _)| i + 1);
+        }
+        s[1 + first.len_utf8()..]
+            .starts_with('\'')
+            .then(|| 2 + first.len_utf8())
+    }
+
+    /// The core's source files outside the test-only modules, each up to its last
+    /// `#[cfg(test)]` line, as (path below `src` with `/`, text).
+    fn core_sources() -> Vec<(String, String)> {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        let mut dirs = vec![src.clone()];
+        while let Some(dir) = dirs.pop() {
+            for e in std::fs::read_dir(&dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let rel = p
+                        .strip_prefix(&src)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    files.push((rel, std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+        // Modules declared under `#[cfg(test)]`: `x.rs` or `x/mod.rs` beside the
+        // declaring file (`lib.rs`, `mod.rs`) or in its directory (`y.rs` → `y/`).
+        let mut test_only = Vec::new();
+        for (rel, text) in &files {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            for w in lines.windows(2) {
+                let Some(name) = (w[0] == "#[cfg(test)]")
+                    .then(|| w[1].strip_prefix("mod ").or(w[1].strip_prefix("pub mod ")))
+                    .flatten()
+                    .and_then(|n| n.strip_suffix(';'))
+                else {
+                    continue;
+                };
+                let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
+                let base = match file {
+                    "lib.rs" | "mod.rs" => dir.to_string(),
+                    f => format!("{dir}/{}", f.trim_end_matches(".rs")),
+                };
+                let base = base.trim_start_matches('/');
+                let base = if base.is_empty() {
+                    String::new()
+                } else {
+                    format!("{base}/")
+                };
+                test_only.push(format!("{base}{name}.rs"));
+                test_only.push(format!("{base}{name}/mod.rs"));
+            }
+        }
+        assert!(
+            test_only.iter().any(|f| f == "formats/conformance.rs"),
+            "{test_only:?}"
+        );
+        assert!(
+            test_only.iter().any(|f| f == "alloc_count.rs"),
+            "{test_only:?}"
+        );
+        files.retain(|(rel, _)| !test_only.contains(rel));
+        for (_, text) in &mut files {
+            let lines: Vec<&str> = text.lines().collect();
+            if let Some(last) = lines.iter().rposition(|l| l.trim() == "#[cfg(test)]") {
+                *text = lines[..last].join("\n");
+            }
+        }
+        files.sort();
+        files
+    }
+
+    /// Lines that call `is_file`/`is_dir` on something that is not a path, each with why;
+    /// an entry no line matches any more fails, so that the list stays current.
+    const NOT_PATHS: &[(&str, &str, &str)] = &[
+        (
+            "api/mod.rs",
+            "for e in now.entries().iter().filter(|e| e.is_file()) {",
+            "a disk::Entry's kind",
+        ),
+        (
+            "disk.rs",
+            "Some(t) if t.is_dir() => {",
+            "a walk entry's file type",
+        ),
+        (
+            "disk.rs",
+            "Some(t) if t.is_file() && is_scanned(exts, path) => {",
+            "a walk entry's file type",
+        ),
+        (
+            "disk.rs",
+            "if racy || a.stamp != b.stamp || a.is_file() != b.is_file() {",
+            "a disk::Entry's kind",
+        ),
+        (
+            "disk.rs",
+            "if a.is_file() != b.is_file() {",
+            "a disk::Entry's kind",
+        ),
+        (
+            "disk.rs",
+            "let walked = kind.is_some_and(|t| t.is_dir())",
+            "a directory entry's file type",
+        ),
+        (
+            "disk.rs",
+            "|| kind.is_some_and(|t| t.is_file()) && is_scanned(&exts, &path);",
+            "a directory entry's file type",
+        ),
+        (
+            "disk.rs",
+            "for e in self.entries.iter_mut().filter(|e| e.is_file()) {",
+            "a disk::Entry's kind",
+        ),
+        (
+            "disk.rs",
+            "if e.member == member && e.is_file() && p.model.rel_path(&e.path) == rel {",
+            "a disk::Entry's kind",
+        ),
+        (
+            "model/index.rs",
+            "if !e.file_type().is_some_and(|t| t.is_dir()) {",
+            "a walk entry's file type",
+        ),
+        (
+            "scan.rs",
+            "if entry.file_type().is_some_and(|t| t.is_file()) && is_scanned(&exts, entry.path())",
+            "a walk entry's file type",
+        ),
+    ];
+
+    /// <tyr-item id="d16444a8-62a6-4d18-b152-c1944b133499" type="unittest">
+    /// The core reads, writes, looks at and walks files only in its store module, apart
+    /// from the write lock's and the pins' own files, and writes a file unrecorded only
+    /// where it means to.
+    /// <tyr-link type="verifies" target="8677eac1-4314-4316-895c-c8c420021862"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn project_files_only_through_the_store() {
+        const ACCESS: &[&str] = &[
+            "std::fs",
+            "File::open",
+            "OpenOptions",
+            "read_dir(",
+            ".metadata(",
+            "symlink_metadata(",
+            "canonicalize",
+            ".exists()",
+            ".try_exists(",
+            ".is_file()",
+            ".is_dir()",
+            "WalkBuilder",
+            "walkdir",
+        ];
+        const OWN_FILES: &[&str] = &["store.rs", "lock.rs", "pins.rs"];
+        const UNRECORDED: &[&str] = &["replace_atomic", "store::remove("];
+        const UNRECORDED_IN: &[&str] = &["store.rs", "edit/io.rs", "pins.rs", "api/init.rs"];
+        let mut found = Vec::new();
+        let mut used = vec![false; NOT_PATHS.len()];
+        for (rel, text) in core_sources() {
+            let code = code_only(&text);
+            for (n, (line, src)) in code.lines().zip(text.lines()).enumerate() {
+                let mut bad: Vec<&str> = Vec::new();
+                if !OWN_FILES.contains(&rel.as_str()) {
+                    bad.extend(ACCESS.iter().filter(|a| line.contains(**a)));
+                }
+                if !UNRECORDED_IN.contains(&rel.as_str()) {
+                    bad.extend(UNRECORDED.iter().filter(|a| line.contains(**a)));
+                }
+                if bad.is_empty() {
+                    continue;
+                }
+                let exempt = NOT_PATHS
+                    .iter()
+                    .position(|(f, l, _)| *f == rel && *l == src.trim());
+                match exempt {
+                    Some(i) if bad.iter().all(|b| matches!(*b, ".is_file()" | ".is_dir()")) => {
+                        used[i] = true
+                    }
+                    _ => found.push(format!(
+                        "{rel}:{}: {}: {}",
+                        n + 1,
+                        bad.join(", "),
+                        src.trim()
+                    )),
+                }
+            }
+        }
+        let stale: Vec<_> = (NOT_PATHS.iter().zip(&used))
+            .filter(|(_, u)| !**u)
+            .map(|((f, l, _), _)| format!("{f}: {l}"))
+            .collect();
+        assert!(
+            found.is_empty() && stale.is_empty(),
+            "file access outside crate::store (ADR 0035), or a call the store may not \
+             make unrecorded:\n{}\nNOT_PATHS entries no line matches:\n{}",
+            found.join("\n"),
+            stale.join("\n")
+        );
+    }
 }
