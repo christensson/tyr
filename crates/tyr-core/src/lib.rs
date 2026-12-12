@@ -31,6 +31,7 @@ pub mod refs;
 pub mod resolver;
 pub mod review;
 pub mod scan;
+pub mod store;
 pub mod template;
 pub mod vcs;
 

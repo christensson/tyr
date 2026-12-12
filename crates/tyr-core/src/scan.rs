@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
-use crate::model::{MODEL_NAMES, Model, WrittenStyle};
+use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1059,30 +1059,7 @@ pub(crate) fn scanned_extensions(model: &Model) -> Vec<String> {
         .collect()
 }
 
-/// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and
-/// `.tyrignore`d paths and nested projects (a directory with its own model) left out.
-pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
-    let root = model.root.clone();
-    let mut builder = ignore::WalkBuilder::new(&root);
-    builder
-        .hidden(true)
-        .follow_links(false)
-        .git_ignore(true)
-        .git_global(false)
-        .git_exclude(false)
-        .require_git(false)
-        .ignore(false)
-        .parents(false)
-        .add_custom_ignore_filename(".tyrignore");
-    builder.filter_entry(move |e| {
-        // Do not descend into a nested project with its own model.
-        if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root {
-            return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file());
-        }
-        true
-    });
-    builder
-}
+pub(crate) use crate::store::walker;
 
 /// Whether `path` has the extension of a scanned file type (`exts` as
 /// [`scanned_extensions`] gives them).
@@ -1311,23 +1288,8 @@ impl Found {
     }
 }
 
-/// Read a file as UTF-8 (`None` when it is not), with its time and length taken from the
-/// open file before reading: a rewrite during the read leaves a later time on disk.
-fn read_stamped(path: &Path) -> std::io::Result<(Option<String>, crate::disk::Stamp)> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path)?;
-    let m = f.metadata()?;
-    let stamp = m.modified().ok().map(|t| (t, m.len()));
-    let mut bytes = Vec::with_capacity(m.len() as usize);
-    f.read_to_end(&mut bytes)?;
-    Ok((String::from_utf8(bytes).ok(), stamp))
-}
-
-/// Read a file as UTF-8. Returns `Ok(None)` for files that are not valid UTF-8.
-pub fn read_text(path: &Path) -> std::io::Result<Option<String>> {
-    let bytes = std::fs::read(path)?;
-    Ok(String::from_utf8(bytes).ok())
-}
+use crate::store::read_stamped;
+pub use crate::store::read_utf8 as read_text;
 
 impl Project {
     /// The documents' paths, in path order.

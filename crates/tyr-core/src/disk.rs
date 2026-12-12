@@ -80,11 +80,7 @@ impl Changes {
     }
 }
 
-/// The stamp of `path` now, not following a link (as the walk does not).
-pub fn stamp(path: &Path) -> Stamp {
-    let m = std::fs::symlink_metadata(path).ok()?;
-    Some((m.modified().ok()?, m.len()))
-}
+pub use crate::store::stamp;
 
 /// Whether a stamp taken at `taken` cannot be trusted: its time lay within [`SETTLED`]
 /// of then, or after (git's "racy" files).
@@ -161,11 +157,7 @@ pub fn walk_project(
                 _ => return ignore::WalkState::Continue,
             };
             // As `look` takes them: on Windows a directory listing's times can lag the file's.
-            let s = if cfg!(windows) {
-                stamp(path)
-            } else {
-                (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())))
-            };
+            let s = crate::store::entry_stamp(&e);
             batch.push(entry(path.to_path_buf(), s, kind));
             ignore::WalkState::Continue
         })

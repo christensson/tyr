@@ -114,7 +114,7 @@ pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
     let failed: String = (files.iter())
         .filter_map(|(path, before)| {
             let (path, before) = (path.as_ref(), before.as_ref());
-            if std::fs::read(path).is_ok_and(|now| now == before) {
+            if crate::store::read(path).is_ok_and(|now| now == before) {
                 return None;
             }
             let w = write_atomic(path, before).err()?;
@@ -133,7 +133,7 @@ pub(crate) fn put_back<P: AsRef<Path>, B: AsRef<[u8]>>(
 /// every write of a project file goes through one of the two.
 pub fn remove_file(path: &Path) -> std::io::Result<()> {
     record(path);
-    std::fs::remove_file(path)
+    crate::store::remove(path)
 }
 
 /// Write via a temporary file in the same directory and a rename, which replaces the target
@@ -144,47 +144,7 @@ pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
     replace_atomic(path, text.as_ref())
 }
 
-/// [`write_atomic`] without recording: for a file outside every project (the user's
-/// pinned items), which a rescan must not read.
-pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let name = path
-        .file_name()
-        .ok_or_else(|| err!(InvalidInput, "{} is not a file path", path.display()))?
-        .to_string_lossy();
-    let tmp = dir.join(format!(".{name}.tyr-{}.tmp", std::process::id()));
-    std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
-    if let Ok(meta) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(&tmp, meta.permissions());
-    }
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            // On Windows another program (an editor, a virus scanner) may hold the file for a
-            // moment: try again briefly, then report a conflict rather than an I/O failure.
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
-                tries += 1;
-                if tries > 20 {
-                    let _ = std::fs::remove_file(&tmp);
-                    return Err(err!(
-                        Conflict,
-                        "cannot replace {}: another program holds it ({e})",
-                        path.display()
-                    ));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(err!(Io, "cannot replace {}: {e}", path.display()));
-            }
-        }
-    }
-}
+pub(crate) use crate::store::replace_atomic;
 
 /// Resolve a user-given path (relative to `cwd`) and require it to lie inside the project.
 pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {

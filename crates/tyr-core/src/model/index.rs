@@ -247,17 +247,7 @@ const BELOW_DEPTH: usize = 3;
 /// directories, `target` and `node_modules`; a project's own sub-directories are not
 /// searched.
 pub fn projects_below(start: &Path) -> Vec<String> {
-    let mut walk = ignore::WalkBuilder::new(start);
-    walk.hidden(true)
-        .follow_links(false)
-        .git_ignore(true)
-        .git_global(false)
-        .git_exclude(false)
-        .require_git(false)
-        .ignore(false)
-        .parents(false)
-        .max_depth(Some(BELOW_DEPTH))
-        .sort_by_file_name(|a, b| a.cmp(b));
+    let mut walk = crate::store::walk_down(start, BELOW_DEPTH);
     let top = start.to_path_buf();
     walk.filter_entry(move |e| {
         if !e.file_type().is_some_and(|t| t.is_dir()) {

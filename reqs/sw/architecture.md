@@ -155,3 +155,17 @@ The server shall know the principal of every request, publish its changes under 
 <tyr-link type="refines" target="395de277-7eab-4559-88c5-5ad8f7e91057"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8677eac1-4314-4316-895c-c8c420021862" type="sw-req" status="implemented">
+```
+
+### Project files through one module
+
+The core library shall read, write, create, look at and walk the project's files and directories (items, documents, the model, the index, templates, the projects file) only through its store module, and record every write of a project file for the read after it, so that another storage can later be added in one place; only the write lock and the user's pins use the file system directly.
+
+```xml tyr
+<tyr-field name="key">SW-ARCH-12</tyr-field>
+<tyr-link type="refines" target="395de277-7eab-4559-88c5-5ad8f7e91057"/>
+</tyr-item>
+```

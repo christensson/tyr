@@ -1,0 +1,312 @@
+//! The project's files: every read, write, look and walk the core makes in a project, and
+//! in its model, index, templates and projects file, goes through here (ADR 0035). Each
+//! function is the one `std` or `ignore` call it wraps, so that another storage can later be
+//! added in one place. Nothing here records a write: a project file is written with
+//! [`crate::edit::write_atomic`] or removed with [`crate::edit::remove_file`], which record
+//! it for the read after the write (`Workspace::refresh_after_write`). [`crate::lock`] and
+//! [`crate::pins`] keep their own files, which are the user's, not the project's.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::disk::Stamp;
+use crate::err;
+use crate::error::{Context, Result};
+use crate::model::{MODEL_NAMES, Model};
+
+// Content
+
+/// The bytes of `path`, as they are.
+#[inline]
+pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    std::fs::read(path)
+}
+
+/// The text of `path`; fails with `InvalidData` when it is not UTF-8.
+#[inline]
+pub fn read_string(path: &Path) -> io::Result<String> {
+    std::fs::read_to_string(path)
+}
+
+/// The text of `path`; `Ok(None)` when it is not UTF-8.
+pub fn read_utf8(path: &Path) -> io::Result<Option<String>> {
+    let bytes = std::fs::read(path)?;
+    Ok(String::from_utf8(bytes).ok())
+}
+
+/// Read a file as UTF-8 (`None` when it is not), with its time and length taken from the
+/// open file before reading: a rewrite during the read leaves a later time on disk.
+pub(crate) fn read_stamped(path: &Path) -> io::Result<(Option<String>, Stamp)> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let m = f.metadata()?;
+    let stamp = m.modified().ok().map(|t| (t, m.len()));
+    let mut bytes = Vec::with_capacity(m.len() as usize);
+    f.read_to_end(&mut bytes)?;
+    Ok((String::from_utf8(bytes).ok(), stamp))
+}
+
+/// The text of `path`, `Ok(None)` when there is no such file; fails with `InvalidData`
+/// when it is not UTF-8.
+pub fn read_if_present(path: &Path) -> io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// Writes and directories
+
+/// Create the directory `path` lies in, and those above it, unless they are there.
+pub fn create_parent(path: &Path) -> Result<()> {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => create_dir(dir),
+        _ => Ok(()),
+    }
+}
+
+/// Create the directory `dir`, and those above it, unless they are there.
+pub fn create_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))
+}
+
+/// Write via a temporary file in the same directory and a rename, which replaces the target
+/// on Windows as well as on Unix, without recording the write: for a file outside every
+/// project (the user's pinned items), which a rescan must not read, and for `init`, after
+/// which the project is read whole. A project file is written with
+/// [`crate::edit::write_atomic`], which records it.
+pub(crate) fn replace_atomic(path: &Path, text: &[u8]) -> Result<()> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| err!(InvalidInput, "{} is not a file path", path.display()))?
+        .to_string_lossy();
+    let tmp = dir.join(format!(".{name}.tyr-{}.tmp", std::process::id()));
+    std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
+    if let Ok(meta) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&tmp, meta.permissions());
+    }
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            // On Windows another program (an editor, a virus scanner) may hold the file for a
+            // moment: try again briefly, then report a conflict rather than an I/O failure.
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                tries += 1;
+                if tries > 20 {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(err!(
+                        Conflict,
+                        "cannot replace {}: another program holds it ({e})",
+                        path.display()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(err!(Io, "cannot replace {}: {e}", path.display()));
+            }
+        }
+    }
+}
+
+/// Remove the file `path`, without recording it ([`crate::edit::remove_file`] records it).
+#[inline]
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
+    std::fs::remove_file(path)
+}
+
+// Looks
+
+/// Whether `path` is there, links followed.
+#[inline]
+pub fn exists(path: &Path) -> bool {
+    path.exists()
+}
+
+/// Whether `path` is a file, links followed.
+#[inline]
+pub fn is_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Whether `path` is a directory, links followed.
+#[inline]
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
+}
+
+/// The real path of `path`: absolute, links followed.
+#[inline]
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize()
+}
+
+/// Whether `path` is there, not following a link: a link that leads nowhere is.
+#[inline]
+pub fn present(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// When `path` last changed, links followed; `None` when it cannot be looked at.
+#[inline]
+pub fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// The stamp of `path` now, not following a link (as the walk does not).
+pub fn stamp(path: &Path) -> Stamp {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// The stamp of an entry of a walk: from the entry's own metadata, which on Unix costs no
+/// further look; on Windows the path's ([`stamp`]), as a look takes it, since a directory
+/// listing's times can lag the file's.
+pub(crate) fn entry_stamp(e: &ignore::DirEntry) -> Stamp {
+    if cfg!(windows) {
+        stamp(e.path())
+    } else {
+        (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())))
+    }
+}
+
+/// The entries of the directory `dir`.
+#[inline]
+pub fn list_dir(dir: &Path) -> io::Result<std::fs::ReadDir> {
+    std::fs::read_dir(dir)
+}
+
+// Walks
+
+/// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and
+/// `.tyrignore`d paths and nested projects (a directory with its own model) left out.
+pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
+    let root = model.root.clone();
+    let mut builder = ignore::WalkBuilder::new(&root);
+    builder
+        .hidden(true)
+        .follow_links(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(false)
+        .require_git(false)
+        .ignore(false)
+        .parents(false)
+        .add_custom_ignore_filename(".tyrignore");
+    builder.filter_entry(move |e| {
+        // Do not descend into a nested project with its own model.
+        if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root {
+            return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file());
+        }
+        true
+    });
+    builder
+}
+
+/// A walk down from `start`, at most `depth` deep, in name order: hidden and `.gitignore`d
+/// paths (with or without git) left out. The caller adds its own filter.
+pub(crate) fn walk_down(start: &Path, depth: usize) -> ignore::WalkBuilder {
+    let mut walk = ignore::WalkBuilder::new(start);
+    walk.hidden(true)
+        .follow_links(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(false)
+        .require_git(false)
+        .ignore(false)
+        .parents(false)
+        .max_depth(Some(depth))
+        .sort_by_file_name(|a, b| a.cmp(b));
+    walk
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tyr-store-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// <tyr-item id="d7f6c7ec-2fa8-4918-af77-605335fe7225" type="unittest">
+    /// The store reads and writes a file's bytes as they are (CRLF, a BOM, a lone CR,
+    /// invalid UTF-8), keeps its permissions, makes parent directories, and looks at a
+    /// symbolic link itself where a stamp is taken.
+    /// <tyr-link type="verifies" target="8677eac1-4314-4316-895c-c8c420021862"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn store_reads_and_writes_bytes_as_they_are() {
+        let dir = scratch("bytes");
+        let f = dir.join("a.md");
+        let texts: [&[u8]; 4] = [
+            b"one\r\ntwo\r\n",
+            b"\xEF\xBB\xBFbom\n",
+            b"lone\rcr\n",
+            b"bad \xFF utf-8\n",
+        ];
+        for bytes in texts {
+            replace_atomic(&f, bytes).unwrap();
+            assert_eq!(read(&f).unwrap(), bytes);
+        }
+        assert_eq!(read_utf8(&f).unwrap(), None);
+        let e = read_string(&f).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+        replace_atomic(&f, b"one\r\ntwo").unwrap();
+        assert_eq!(read_utf8(&f).unwrap().as_deref(), Some("one\r\ntwo"));
+        assert_eq!(read_string(&f).unwrap(), "one\r\ntwo");
+        assert_eq!(read_if_present(&f).unwrap().as_deref(), Some("one\r\ntwo"));
+        assert_eq!(read_if_present(&dir.join("none")).unwrap(), None);
+        let (text, s) = read_stamped(&f).unwrap();
+        assert_eq!(text.as_deref(), Some("one\r\ntwo"));
+        assert_eq!(s, stamp(&f));
+        // No temporary file is left beside it.
+        let names: Vec<_> = list_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.md"]);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o640)).unwrap();
+            replace_atomic(&f, b"x").unwrap();
+            let mode = std::fs::metadata(&f).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o640);
+        }
+
+        let deep = dir.join("x/y/z.md");
+        create_parent(&deep).unwrap();
+        assert!(is_dir(&dir.join("x/y")));
+        create_parent(&deep).unwrap();
+        create_parent(Path::new("z.md")).unwrap();
+        assert!(!exists(&deep) && !is_file(&deep));
+        remove(&f).unwrap();
+        assert!(!present(&f) && modified(&f).is_none() && stamp(&f).is_none());
+
+        #[cfg(unix)]
+        {
+            let target = dir.join("target.md");
+            replace_atomic(&target, b"a longer text than the link").unwrap();
+            let link = dir.join("link.md");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let (_, len) = stamp(&link).unwrap();
+            assert_ne!(len, 27, "the link's own length, not the target's");
+            assert_eq!(canonical(&link).unwrap(), canonical(&target).unwrap());
+            remove(&target).unwrap();
+            assert!(present(&link) && !exists(&link));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
