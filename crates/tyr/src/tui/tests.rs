@@ -2459,7 +2459,7 @@ fn actions_menu() {
     );
     answer(&mut app, "status");
     let s = screen(&app, 120, 40);
-    assert!(s.contains("status of SW-BRK-1: approved → ?"), "{s}");
+    assert!(s.contains("Status of SW-BRK-1: approved → ?"), "{s}");
     answer(&mut app, "review");
     // With what the write changed in the check: the overview's query lists it no more.
     assert_eq!(
@@ -4031,7 +4031,7 @@ fn quick_filters_and_rescan() {
     assert!(labels[0].starts_with("Write a query"), "{labels:?}");
     assert!(labels.contains(&"Items with a problem (2)"), "{labels:?}");
     assert!(labels.contains(&"Type: sw_req (2)"), "{labels:?}");
-    assert!(labels.contains(&"status: draft (1)"), "{labels:?}");
+    assert!(labels.contains(&"Status: draft (1)"), "{labels:?}");
     assert!(
         !labels.iter().any(|l| l.starts_with("Changed")),
         "no vcs: {labels:?}"
@@ -4046,7 +4046,7 @@ fn quick_filters_and_rescan() {
     assert_eq!(app.filter.as_deref(), Some("type == \"sw_req\""));
     assert!(app.quick.is_none());
     assert_eq!(app.tree.match_count(), Some(2));
-    pick(&mut app, "status: draft");
+    pick(&mut app, "Status: draft");
     assert_eq!(app.tree.match_count(), Some(1));
     pick(&mut app, "Remove");
     assert!(app.filter.is_none() && app.tree.match_count().is_none());
@@ -5313,7 +5313,7 @@ fn derived_and_long_fields_in_the_terminal() {
     app.handle_key(key(KeyCode::Char(' ')));
     app.handle_key(key(KeyCode::Char('s')));
     let s = screen(&app, 160, 40);
-    assert!(s.contains("budget_ms      (derived)"), "{s}");
+    assert!(s.contains("Budget ms      (derived)  budget_ms"), "{s}");
     assert!(s.contains("(in your editor)"), "{s}");
     typed(&mut app, "budget");
     app.handle_key(key(KeyCode::Enter));
@@ -5824,7 +5824,7 @@ fn document_in_the_tree() {
     eprintln!("{s}");
     assert!(s.contains(" Document "), "{s}");
     assert!(s.contains("Owner: ana"), "{s}");
-    assert!(s.contains("not set: status"), "{s}");
+    assert!(s.contains("not set: Status"), "{s}");
     assert!(s.contains("(documents have no links)"), "{s}");
     assert!(s.contains("2 reads the document"), "{s}");
     // Space s sets one of its fields.
@@ -6980,7 +6980,7 @@ fn checklist_for_multiple_fields() {
     open(&mut app);
     let s = screen(&app, 100, 30);
     assert!(
-        s.contains("market of R-1: uk  (space ticks, enter sets)"),
+        s.contains("Market of R-1: uk  (space ticks, enter sets)"),
         "{s}"
     );
     assert!(
@@ -8496,5 +8496,203 @@ fn names_and_values_in_plain_words() {
     assert!(
         all.contains("names sentence, values sentence, words ASIL"),
         "{all}"
+    );
+}
+
+/// <tyr-item id="b8aa92fb-1166-4dac-bde8-d4858101fcea" type="unittest">
+/// With text rendered, Space s, a checklist, the quick filter, Search's columns and the
+/// builder's pickers show names and values in plain words with the written text faint
+/// beside them where it fits, typing finds either, and what is written to the file and
+/// every query applied keep the written value; with the text as written (`v`) the
+/// pickers show only the written text.
+/// <tyr-link type="verifies" target="b8b5d5c3-de6b-4d07-9cad-c3ec46f38880"></tyr-link>
+/// </tyr-item>
+#[test]
+fn pickers_in_plain_words() {
+    use super::app::Mode;
+    let (d, mut app) = example();
+    let p = d.path();
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    let model = model
+        .replacen(
+            "field_types:\n",
+            "display: {values: sentence, words: [ASIL, EU]}\nfield_types:\n",
+            1,
+        )
+        .replacen(
+            "    values: [draft, review, approved]\n",
+            "    values: [draft, review, approved]\n    labels: {review: Under review}\n",
+            1,
+        )
+        .replacen(
+            "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+            concat!(
+                "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+                "      - {name: markets, type: {type: enum, values: [eu_only, worldwide]}, multiple: true}\n",
+            ),
+            1,
+        );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let file = p.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = text.replacen(
+        "latency_ms=\"10\"",
+        "latency_ms=\"10\" markets=\"eu_only\"",
+        1,
+    );
+    std::fs::write(&file, text).unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    app.load();
+    assert!(app.rendered);
+    let picker = |app: &App| -> super::app::Picker {
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Pick(p) => p.clone(),
+                _ => panic!("no picker"),
+            },
+            Mode::QuickFilter(p) | Mode::Columns(p) => p.clone(),
+            Mode::Builder(b) => match &b.sub {
+                Some(super::builder::Sub::Pick(p, _)) => p.clone(),
+                _ => panic!("no picker in the builder"),
+            },
+            _ => panic!("no picker"),
+        }
+    };
+    let set_field = |app: &mut App, field: &str| {
+        press(app, KeyCode::Char(' '));
+        press(app, KeyCode::Char('s'));
+        let s = screen(app, 160, 40);
+        // The field list: names shown, the written name beside one that reads otherwise.
+        typed(app, field);
+        press(app, KeyCode::Enter);
+        s
+    };
+    let s = set_field(&mut app, "latency_ms");
+    assert!(s.contains("Latency ms     10  latency_ms"), "{s}");
+    assert!(s.contains("Status         Approved"), "{s}");
+    assert!(!s.contains("status  "), "{s}");
+    press(&mut app, KeyCode::Esc);
+    set_field(&mut app, "status");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("Status of SW-BRK-1: Approved → ?"), "{s}");
+    assert!(s.contains("Under review  review"), "{s}");
+    assert!(s.contains("Approved  (now)"), "{s}");
+    // Typing finds the option by either text; it answers the written value.
+    for typed_text in ["under", "revi"] {
+        typed(&mut app, typed_text);
+        assert_eq!(
+            picker(&app).current().map(|o| o.value.as_str()),
+            Some("review"),
+            "{typed_text}"
+        );
+        for _ in typed_text.chars() {
+            press(&mut app, KeyCode::Backspace);
+        }
+    }
+    // At 70 columns an aside that does not fit whole is left out, the label kept whole.
+    {
+        let mut narrow = picker(&app);
+        narrow.options[0].label = "x".repeat(46);
+        narrow.options[0].aside = "y".repeat(10);
+        if let Mode::Wizard(w) = &mut app.mode {
+            w.prompt = super::app::Prompt::Pick(narrow);
+        }
+        let s = screen(&app, 70, 30);
+        assert!(s.contains(&"x".repeat(46)) && !s.contains("yyy"), "{s}");
+        let s = screen(&app, 160, 30);
+        assert!(
+            s.contains(&format!("{}  {}", "x".repeat(46), "y".repeat(10))),
+            "{s}"
+        );
+    }
+    press(&mut app, KeyCode::Esc);
+    set_field(&mut app, "status");
+    typed(&mut app, "under");
+    press(&mut app, KeyCode::Enter);
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains("status=\"review\" latency_ms=\"10\""),
+        "{written}"
+    );
+    assert!(app.status.contains("approved → review"), "{}", app.status);
+
+    // A multiple enum: ticked by the written values, shown in plain words.
+    set_field(&mut app, "markets");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("Markets of SW-BRK-1: EU only"), "{s}");
+    assert!(s.contains("[x] EU only  eu_only"), "{s}");
+    assert!(s.contains("[ ] Worldwide"), "{s}");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Enter);
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains("markets=\"eu_only, worldwide\""),
+        "{written}"
+    );
+
+    // The quick filter: in plain words, the query it applies as written.
+    press(&mut app, KeyCode::Char('f'));
+    let labels: Vec<String> = picker(&app)
+        .options
+        .iter()
+        .map(|o| o.label.clone())
+        .collect();
+    assert!(
+        labels.contains(&"Status: Under review (2)".to_string()),
+        "{labels:?}"
+    );
+    let s = screen(&app, 160, 40);
+    assert!(
+        s.contains("Status: Under review (2)  status: review"),
+        "{s}"
+    );
+    typed(&mut app, "status: review");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.filter.as_deref(), Some("status == \"review\""));
+
+    // Search's columns.
+    press(&mut app, KeyCode::Char('3'));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('z'));
+    press(&mut app, KeyCode::Char('c'));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("Latency ms  latency_ms"), "{s}");
+    typed(&mut app, "latency_ms");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.search.columns.contains(&"latency_ms".to_string()));
+
+    // The builder, from a query: its rows and words in plain words, the query as written.
+    app.search.text = "status == \"review\"".into();
+    press(&mut app, KeyCode::Char('b'));
+    let s = screen(&app, 160, 50);
+    assert!(s.contains("Status") && s.contains("Under review"), "{s}");
+    assert!(s.contains("finds: status is Under review"), "{s}");
+    assert!(s.contains("query: status == \"review\""), "{s}");
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Enter);
+    let s = screen(&app, 160, 50);
+    assert!(s.contains("Under review  review"), "{s}");
+    typed(&mut app, "draft");
+    press(&mut app, KeyCode::Enter);
+    match &app.mode {
+        Mode::Builder(b) => assert_eq!(b.cel(), "status == \"draft\""),
+        _ => panic!("no builder"),
+    }
+
+    // Text as written: the pickers show the written text only.
+    app.mode = Mode::Browse;
+    press(&mut app, KeyCode::Char('1'));
+    press(&mut app, KeyCode::Char('v'));
+    assert!(!app.rendered);
+    set_field(&mut app, "status");
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("status of SW-BRK-1: review → ?"), "{s}");
+    assert!(
+        s.contains("review  (now)") && !s.contains("Under review"),
+        "{s}"
     );
 }

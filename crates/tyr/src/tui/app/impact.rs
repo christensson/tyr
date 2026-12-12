@@ -71,6 +71,7 @@ impl App {
         let mark = |now: bool| if now { "● " } else { "  " };
         let now = |now: bool| if now { "  (now)" } else { "" };
         let mut options = vec![Opt {
+            aside: String::new(),
             label: format!(
                 "{}the last commit{}",
                 mark(base.is_none()),
@@ -91,12 +92,14 @@ impl App {
                 if n == 1 { "" } else { "s" }
             );
             options.push(Opt {
+                aside: String::new(),
                 label: format!("{}{text}{}", mark(here), now(here)),
                 search: text,
                 value: id.to_string(),
             });
         }
         options.push(Opt {
+            aside: String::new(),
             label: "  Type a branch, tag or commit…".into(),
             search: "type a branch tag or commit".into(),
             value: TYPE_BASE.into(),

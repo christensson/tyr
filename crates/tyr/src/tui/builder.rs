@@ -242,11 +242,7 @@ impl BuilderPopup {
         let Some(c) = self.condition(&path).cloned() else {
             return;
         };
-        let opt = |v: &str, label: String| Opt {
-            search: label.clone(),
-            label,
-            value: v.to_string(),
-        };
+        let opt = |v: &str, label: String| Opt::new(label, v.to_string());
         let Some(field) = self.catalog.field(&c.field).cloned() else {
             return;
         };
@@ -255,10 +251,18 @@ impl BuilderPopup {
                 let mut p = Picker::new(
                     "Field",
                     (self.catalog.fields.iter())
-                        .map(|f| Opt {
-                            search: format!("{} {}", f.label, f.section.label()),
-                            label: f.label.clone(),
-                            value: f.name.clone(),
+                        .map(|f| {
+                            // A field of the model, or of its documents: found by its name
+                            // as written too, shown beside it where it reads otherwise.
+                            let written = match f.section {
+                                Section::Item | Section::Document => f.name.as_str(),
+                                _ => f.label.as_str(),
+                            };
+                            Opt {
+                                search: format!("{} {}", f.label, f.section.label()),
+                                ..Opt::new(f.label.clone(), f.name.clone())
+                            }
+                            .written(&f.label, written)
                         })
                         .collect(),
                 );
@@ -285,14 +289,20 @@ impl BuilderPopup {
                 } else if values.is_empty() {
                     self.sub = Some(Sub::Text(c.values.first().cloned().unwrap_or_default()));
                     return;
-                } else if c.op.takes() == Takes::Several {
-                    Picker::checklist(
-                        "Values (space ticks)",
-                        values.iter().map(|v| opt(v, v.clone())).collect(),
-                        &c.values,
-                    )
                 } else {
-                    Picker::new("Value", values.iter().map(|v| opt(v, v.clone())).collect())
+                    // In plain words, found and shown beside them as written.
+                    let options = (values.iter())
+                        .map(|v| {
+                            let shown = self.catalog.value_label(&c.field, v);
+                            opt(v, shown.to_string()).written(shown, v)
+                        })
+                        .collect();
+                    match c.op.takes() {
+                        Takes::Several => {
+                            Picker::checklist("Values (space ticks)", options, &c.values)
+                        }
+                        _ => Picker::new("Value", options),
+                    }
                 }
             }
             _ => Picker::new(
@@ -720,7 +730,10 @@ pub fn draw(f: &mut Frame, area: Rect, b: &BuilderPopup) {
                                     Slot::Field => b.catalog.label(&c.field).to_string(),
                                     Slot::Op => c.op.label().to_string(),
                                     Slot::Value if c.values.is_empty() => "(choose)".into(),
-                                    Slot::Value => c.values.join(", "),
+                                    Slot::Value => (c.values.iter())
+                                        .map(|v| b.catalog.value_label(&c.field, v))
+                                        .collect::<Vec<_>>()
+                                        .join(", "),
                                     Slot::Link => match (&c.link, c.takes_link()) {
                                         (Some(l), _) => l.clone(),
                                         (None, Some(true)) => "(choose a link type)".into(),

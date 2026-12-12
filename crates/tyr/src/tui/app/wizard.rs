@@ -111,11 +111,7 @@ impl App {
                             "Link type",
                             names
                                 .iter()
-                                .map(|n| Opt {
-                                    label: n.to_string(),
-                                    search: n.to_string(),
-                                    value: n.to_string(),
-                                })
+                                .map(|n| Opt::new(n.to_string(), n.to_string()))
                                 .collect(),
                         ))))
                     }
@@ -196,6 +192,7 @@ impl App {
                             places
                                 .iter()
                                 .map(|p| Opt {
+                                    aside: String::new(),
                                     label: format!("{p} {name}"),
                                     search: p.to_string(),
                                     value: p.to_string(),
@@ -255,45 +252,53 @@ impl App {
                         .find(|r| r.name == f)
                         .map(|r| r.value.trim().to_string())
                 };
-                let opt = |label: String, value: &str| Opt {
-                    search: label.clone(),
-                    label,
-                    value: value.to_string(),
-                };
+                let opt = |label: String, value: &str| Opt::new(label, value.to_string());
                 match a.len() {
-                    0 => Ok(Some(Prompt::Pick(Picker::new(
-                        format!("Set a field of {name}"),
-                        def.fields
-                            .iter()
-                            .map(|f| {
-                                if f.derive.is_some() {
-                                    // Computed: choosing it says what to set instead.
-                                    return opt(format!("{:<14} (derived)", f.name), &f.name);
-                                }
-                                let now = current(&f.name).map_or_else(
-                                    || "(not set)".into(),
-                                    |v| crate::render::first_line_of(&v),
-                                );
-                                let req = if f.required { "  required" } else { "" };
-                                let long = if f.kind.is_long() {
-                                    "  (in your editor)"
-                                } else {
-                                    ""
-                                };
-                                opt(format!("{:<14} {now}{req}{long}", f.name), &f.name)
-                            })
-                            .collect(),
-                    )))),
+                    0 => {
+                        // The names in a column as wide as the widest, within 14..24.
+                        let names: Vec<String> =
+                            def.fields.iter().map(|f| self.name_shown(f)).collect();
+                        let w = (names.iter().map(|n| n.chars().count()).max())
+                            .unwrap_or(0)
+                            .clamp(14, 24);
+                        Ok(Some(Prompt::Pick(Picker::new(
+                            format!("Set a field of {name}"),
+                            def.fields
+                                .iter()
+                                .zip(&names)
+                                .map(|(f, shown)| {
+                                    if f.derive.is_some() {
+                                        // Computed: choosing it says what to set instead.
+                                        return opt(format!("{shown:<w$} (derived)"), &f.name)
+                                            .written(shown, &f.name);
+                                    }
+                                    let now = current(&f.name).map_or_else(
+                                        || "(not set)".into(),
+                                        |v| crate::render::first_line_of(&self.values_shown(f, &v)),
+                                    );
+                                    let req = if f.required { "  required" } else { "" };
+                                    let long = if f.kind.is_long() {
+                                        "  (in your editor)"
+                                    } else {
+                                        ""
+                                    };
+                                    opt(format!("{shown:<w$} {now}{req}{long}"), &f.name)
+                                        .written(shown, &f.name)
+                                })
+                                .collect(),
+                        ))))
+                    }
                     1 => {
                         let f = def
                             .field(&a[0])
                             .ok_or_else(|| anyhow::anyhow!("no field {}", a[0]))?;
                         tyr_core::derive::refuse_write(f)?;
                         let now = current(&f.name);
+                        let shown = self.name_shown(f);
+                        let now_shown = now.as_deref().map(|v| self.values_shown(f, v));
                         let title = format!(
-                            "{} of {name}: {} → ?",
-                            f.name,
-                            now.clone().unwrap_or_else(|| "(not set)".into())
+                            "{shown} of {name}: {} → ?",
+                            now_shown.as_deref().unwrap_or("(not set)")
                         );
                         let remove = (!f.required && now.is_some())
                             .then(|| opt("(remove the field)".into(), ""));
@@ -302,11 +307,10 @@ impl App {
                             return Ok(Some(match &f.kind {
                                 FieldKind::Enum(all) => Prompt::Pick(Picker::checklist(
                                     format!(
-                                        "{} of {name}: {}  (space ticks, enter sets)",
-                                        f.name,
-                                        now.as_deref().unwrap_or("(not set)")
+                                        "{shown} of {name}: {}  (space ticks, enter sets)",
+                                        now_shown.as_deref().unwrap_or("(not set)")
                                     ),
-                                    all.iter().map(|v| opt(v.clone(), v)).collect(),
+                                    all.iter().map(|v| self.value_opt(f, v, "")).collect(),
                                     &values,
                                 )),
                                 kind => Prompt::Input(Input {
@@ -324,19 +328,19 @@ impl App {
                                 }),
                             }));
                         }
+                        let mark = |v: &str| {
+                            if now.as_deref() == Some(v) {
+                                "  (now)"
+                            } else {
+                                ""
+                            }
+                        };
                         Ok(Some(match &f.kind {
                             FieldKind::Enum(values) => Prompt::Pick(Picker::new(
                                 title,
                                 values
                                     .iter()
-                                    .map(|v| {
-                                        let mark = if now.as_deref() == Some(v) {
-                                            "  (now)"
-                                        } else {
-                                            ""
-                                        };
-                                        opt(format!("{v}{mark}"), v)
-                                    })
+                                    .map(|v| self.value_opt(f, v, mark(v)))
                                     .chain(remove)
                                     .collect(),
                             )),
@@ -344,7 +348,7 @@ impl App {
                                 title,
                                 ["true", "false"]
                                     .iter()
-                                    .map(|v| opt(v.to_string(), v))
+                                    .map(|v| self.value_opt(f, v, mark(v)))
                                     .chain(remove)
                                     .collect(),
                             )),
@@ -389,11 +393,7 @@ impl App {
                                 Err(_) => format!("{} (not found)", l.target),
                             };
                             let label = format!("{} → {target}", l.link_type);
-                            Opt {
-                                search: label.clone(),
-                                label,
-                                value: format!("{}\t{reference}", l.link_type),
-                            }
+                            Opt::new(label, format!("{}\t{reference}", l.link_type))
                         })
                         .collect();
                     return Ok(Some(Prompt::Pick(Picker::new(
@@ -426,11 +426,7 @@ impl App {
                     };
                     return Ok(Some(Prompt::Pick(Picker::new(
                         title,
-                        vec![Opt {
-                            search: label.clone(),
-                            label,
-                            value: "yes".into(),
-                        }],
+                        vec![Opt::new(label, "yes")],
                     ))));
                 }
                 Ok(None)
@@ -448,11 +444,7 @@ impl App {
                         "Remove the {kind} on line {} of {}?",
                         shown.line, shown.file
                     ),
-                    vec![Opt {
-                        search: label.clone(),
-                        label,
-                        value: "yes".into(),
-                    }],
+                    vec![Opt::new(label, "yes")],
                 ))))
             }
             WizardKind::Child | WizardKind::Sibling => {
@@ -502,41 +494,27 @@ impl App {
                 if let Some(f) = required.get(k) {
                     return Ok(Some(match &f.kind {
                         FieldKind::Enum(values) if f.multiple => Prompt::Pick(Picker::checklist(
-                            format!("{} ({})  (space ticks, enter sets)", f.name, def.name),
-                            values
-                                .iter()
-                                .map(|v| Opt {
-                                    label: v.clone(),
-                                    search: v.clone(),
-                                    value: v.clone(),
-                                })
-                                .collect(),
+                            format!(
+                                "{} ({})  (space ticks, enter sets)",
+                                self.name_shown(f),
+                                def.name
+                            ),
+                            values.iter().map(|v| self.value_opt(f, v, "")).collect(),
                             &[],
                         )),
                         FieldKind::Enum(values) => Prompt::Pick(Picker::new(
-                            format!("{} ({})", f.name, def.name),
-                            values
-                                .iter()
-                                .map(|v| Opt {
-                                    label: v.clone(),
-                                    search: v.clone(),
-                                    value: v.clone(),
-                                })
-                                .collect(),
+                            format!("{} ({})", self.name_shown(f), def.name),
+                            values.iter().map(|v| self.value_opt(f, v, "")).collect(),
                         )),
                         FieldKind::Bool => Prompt::Pick(Picker::new(
-                            format!("{} ({})", f.name, def.name),
+                            format!("{} ({})", self.name_shown(f), def.name),
                             ["true", "false"]
                                 .iter()
-                                .map(|v| Opt {
-                                    label: v.to_string(),
-                                    search: v.to_string(),
-                                    value: v.to_string(),
-                                })
+                                .map(|v| self.value_opt(f, v, ""))
                                 .collect(),
                         )),
                         kind => Prompt::Input(Input {
-                            title: format!("{} ({})", f.name, def.name),
+                            title: format!("{} ({})", self.name_shown(f), def.name),
                             hint: kind.describe(),
                             // A unique key: the next free one after the sibling's prefix
                             // (a new child: the last item of the type in the file chosen,
@@ -572,6 +550,7 @@ impl App {
                 .items
                 .iter()
                 .map(|t| Opt {
+                    aside: String::new(),
                     label: t.name.clone(),
                     search: t.name.clone(),
                     value: format!("{}\t\t", t.name),
@@ -592,6 +571,7 @@ impl App {
                     for t in &model.items {
                         if rule.allows_from(&t.name) && !rule.from.is_empty() {
                             push(Opt {
+                                aside: String::new(),
                                 label: format!("{}  —{}→  this", t.name, rule.name),
                                 search: format!("{} {}", t.name, rule.name),
                                 value: format!("{}\t{}\tup", t.name, rule.name),
@@ -603,6 +583,7 @@ impl App {
                     for t in &model.items {
                         if rule.allows_to(&t.name) && !rule.to.is_empty() {
                             push(Opt {
+                                aside: String::new(),
                                 label: format!("{}  ←{}—  this", t.name, rule.name),
                                 search: format!("{} {}", t.name, rule.name),
                                 value: format!("{}\t{}\tdown", t.name, rule.name),
@@ -975,5 +956,38 @@ impl App {
                 ))
             }
         }
+    }
+
+    /// A field's name as pickers show it: in plain words, or as written with text as
+    /// written (`v`; ADR 0037).
+    pub(super) fn name_shown(&self, f: &tyr_core::model::FieldDef) -> String {
+        match self.rendered {
+            true => f.shown_name(&self.ws.project().model.display).into_owned(),
+            false => f.name.clone(),
+        }
+    }
+
+    /// The value `raw` (a multiple field's values separated by commas) of field `f` as
+    /// pickers show it.
+    pub(super) fn values_shown(&self, f: &tyr_core::model::FieldDef, raw: &str) -> String {
+        if !self.rendered || !matches!(f.kind, FieldKind::Enum(_) | FieldKind::Bool) {
+            return raw.to_string();
+        }
+        let d = &self.ws.project().model.display;
+        let one = |v: &str| f.shown_value(d, &serde_json::Value::String(v.into()));
+        match f.multiple {
+            true => (f.values(raw).unwrap_or_default().iter())
+                .map(|v| one(v))
+                .collect::<Vec<_>>()
+                .join(", "),
+            false => one(raw),
+        }
+    }
+
+    /// An option for the value `v` of field `f`: shown in plain words, `mark` after it,
+    /// found by either text and answering `v` as written.
+    pub(super) fn value_opt(&self, f: &tyr_core::model::FieldDef, v: &str, mark: &str) -> Opt {
+        let shown = self.values_shown(f, v);
+        Opt::new(format!("{shown}{mark}"), v.to_string()).written(&shown, v)
     }
 }

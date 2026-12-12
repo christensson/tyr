@@ -807,8 +807,12 @@ queries, `tyr set` and completion keep names and values as written.
   TUI with text rendered (`v` shows names and values as written), and the web UI's
   reading views, with the written text as a tooltip. A `<tyr-table>`'s headings follow the
   names' style in the file too once the model sets `display.names` or `display.words`
-  (before, they stay as tyr wrote them: `short_id` "Short id"); its cells stay as written. Item and link type names, forms
-  and pickers, diffs, `--plain`, piped output and JSON show them as written.
+  (before, they stay as tyr wrote them: `short_id` "Short id"); its cells stay as written. Item and link type names, the
+  web UI's forms and pickers, diffs, `--plain`, piped output and JSON show them as written.
+- **Choosing**: the TUI's pickers (Space s, the create wizards, `f`, Search's `z c` and the
+  query builder) show names and values in plain words with the written text faint beside
+  one that reads otherwise; typing finds either, and what is written to the file and every
+  query keep the written value. With `v` they show the written text only.
 - Two values of a type, or two fields of an item type, that would read the same are a
   model error: give one a label. Without `display.names` and `display.words` such fields
   show their names as written instead, so that an older model still loads.

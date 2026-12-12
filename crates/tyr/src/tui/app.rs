@@ -176,6 +176,32 @@ pub struct Opt {
     /// Text searched by the fuzzy filter.
     pub search: String,
     pub value: String,
+    /// The name or value as written, drawn faint after the label where the label shows it
+    /// otherwise (ADR 0037); empty: none.
+    pub aside: String,
+}
+
+impl Opt {
+    /// `label`, found by typing it, answering `value`.
+    pub fn new(label: impl Into<String>, value: impl Into<String>) -> Opt {
+        let label = label.into();
+        Opt {
+            search: label.clone(),
+            label,
+            value: value.into(),
+            aside: String::new(),
+        }
+    }
+
+    /// The option whose label shows `written` as `shown`: found by typing either, with
+    /// `written` beside the label where the two read apart.
+    pub fn written(mut self, shown: &str, written: &str) -> Opt {
+        if tyr_core::display::reads_apart(written, shown) {
+            self.search = format!("{} {written}", self.search);
+            self.aside = written.to_string();
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2436,11 +2462,7 @@ impl App {
             .map(|(name, l)| (format!("{name}: {}  {}", l.title, l.url), l.url.clone()))
             .chain(auto)
             .chain(refs)
-            .map(|(label, value)| Opt {
-                search: label.clone(),
-                label,
-                value,
-            })
+            .map(|(label, value)| Opt::new(label, value))
             .collect();
         match options.as_slice() {
             [] => {
@@ -2611,6 +2633,7 @@ impl App {
         files
             .into_iter()
             .map(|f| Opt {
+                aside: String::new(),
                 label: format!("doc  {f}"),
                 // `_`, `-` and `.` read as spaces too: "long name" finds Long_Name.md.
                 search: format!("{f} {} doc", f.replace(['_', '-', '.'], " ")),
@@ -2649,6 +2672,7 @@ impl App {
             None => String::new(),
         };
         Opt {
+            aside: String::new(),
             label: format!(
                 "{}{}  {}  {}{project}",
                 if key.is_empty() {

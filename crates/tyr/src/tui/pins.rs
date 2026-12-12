@@ -338,6 +338,7 @@ impl App {
                 // Found by no words: shown only while nothing is typed, the items
                 // themselves are below.
                 Opt {
+                    aside: String::new(),
                     label,
                     search: String::new(),
                     value,

@@ -679,10 +679,24 @@ The TUI shall show the model in a perspective of its own (Model, key `8`, also `
 
 ### Plain words in the terminal UI
 
-The terminal UI, with text rendered, shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them: in the item pane, the Document perspective's margins and field lines, Search's headings and cells, the tree's status and the Model perspective's field lists, which name the written name beside one that reads otherwise and a value's label beside it. Diffs, forms and pickers shall show them as written, as shall every view with the text as written (`v`).
+The terminal UI, with text rendered, shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them: in the item pane, the Document perspective's margins and field lines, Search's headings and cells, the tree's status and the Model perspective's field lists, which name the written name beside one that reads otherwise and a value's label beside it. Diffs shall show them as written, being the change made to the file, as shall every view with the text as written (`v`).
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-47</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b8b5d5c3-de6b-4d07-9cad-c3ec46f38880" type="sw-req" status="implemented">
+```
+
+### Choosing fields and values in plain words
+
+With text rendered, the terminal UI's pickers shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them, with the name or value as written faint beside one that reads otherwise where it fits whole: Space s (its field list, its value pickers and checklists, their titles), the create wizards' required fields, the tree's quick filter (`f`), Search's columns (`z c`) and the query builder's fields and values. Typing shall find an option by either text; what is written to the file, and the query a filter or the builder applies, shall keep the written value. With the text as written (`v`) the pickers shall show only the written text; the document pane's "not set:" list names fields as Space s does.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-48</tyr-field>
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```

@@ -232,12 +232,15 @@ impl App {
             }
             'o' => self.toggle_obsolete(),
             'c' if self.perspective == Perspective::Search => {
+                let model = &self.ws.project().model;
                 let opts = super::search::columns_offered(&self.ws)
                     .into_iter()
-                    .map(|c| Opt {
-                        label: c.clone(),
-                        search: c.clone(),
-                        value: c,
+                    .map(|c| {
+                        let shown = match self.rendered {
+                            true => model.column_name(&c).into_owned(),
+                            false => c.clone(),
+                        };
+                        Opt::new(shown.clone(), c.clone()).written(&shown, &c)
                     })
                     .collect();
                 // In the order shown: the ones added first, in their order.

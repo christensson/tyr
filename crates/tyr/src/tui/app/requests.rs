@@ -105,11 +105,7 @@ impl App {
                     tyr_core::api::activity::ago(r.asked, now),
                     r.headline().map(|m| format!(": {m}")).unwrap_or_default()
                 );
-                Opt {
-                    search: label.clone(),
-                    label,
-                    value: r.request.clone(),
-                }
+                Opt::new(label, r.request.clone())
             })
             .collect();
         self.mode = Mode::Requests(Picker::new(

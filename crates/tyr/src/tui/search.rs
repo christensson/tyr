@@ -1049,6 +1049,7 @@ impl App {
                 let it = &p.items[i];
                 let key = tyr_core::graph::key_or_short(p, it);
                 Opt {
+                    aside: String::new(),
                     label: format!("{key}  {}", it.title),
                     search: format!("{key} {}", it.title),
                     value: key,

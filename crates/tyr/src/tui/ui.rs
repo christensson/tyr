@@ -1226,10 +1226,14 @@ fn doc_lines(app: &App, k: usize, path: &str) -> Vec<Line<'static>> {
             false => field(k, value_text(v)),
         });
     }
-    // The fields the model declares and this document leaves unset, to be set with Space s.
-    let unset: Vec<&str> = (project.model.documents.fields.iter())
+    // The fields the model declares and this document leaves unset, to be set with Space s
+    // (which names them alike).
+    let unset: Vec<std::borrow::Cow<str>> = (project.model.documents.fields.iter())
         .filter(|f| !d.fields.contains_key(&f.name))
-        .map(|f| f.name.as_str())
+        .map(|f| match app.rendered {
+            true => f.shown_name(&project.model.display),
+            false => std::borrow::Cow::Borrowed(f.name.as_str()),
+        })
         .collect();
     if !unset.is_empty() {
         lines.push(Line::styled(
@@ -2905,7 +2909,7 @@ pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
                 selected += 1;
             }
         }
-        items.push(picker_row(p, i));
+        items.push(picker_row(p, i, list.width as usize, k == p.selected));
     }
     let l = List::new(items)
         .highlight_style(
@@ -2919,18 +2923,33 @@ pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
     f.render_stateful_widget(l, list, &mut state);
 }
 
-/// Option `i` of a picker: its label, with its box in a checklist.
-fn picker_row(p: &Picker, i: usize) -> ListItem<'static> {
-    match &p.checked {
-        Some(c) => ListItem::new(Line::from(vec![
-            Span::styled(
-                if c[i] { "[x] " } else { "[ ] " },
-                Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
-            ),
-            Span::raw(p.options[i].label.clone()),
-        ])),
-        None => ListItem::new(p.options[i].label.clone()),
+/// Option `i` of a picker: its label, with its box in a checklist, and the text as written
+/// faint after it where it fits whole in `width` columns (the selected row's in a lighter
+/// grey, on the highlight).
+fn picker_row(p: &Picker, i: usize, width: usize, selected: bool) -> ListItem<'static> {
+    let o = &p.options[i];
+    let mut spans = Vec::new();
+    if let Some(c) = &p.checked {
+        spans.push(Span::styled(
+            if c[i] { "[x] " } else { "[ ] " },
+            Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
+        ));
     }
+    spans.push(Span::raw(o.label.clone()));
+    // The highlight symbol, the box and the label come first; the aside goes whole or not.
+    let used = 2 + if p.checked.is_some() { 4 } else { 0 } + o.label.chars().count();
+    if !o.aside.is_empty() && used + 2 + o.aside.chars().count() <= width {
+        let grey = if selected {
+            Color::Gray
+        } else {
+            Color::DarkGray
+        };
+        spans.push(Span::styled(
+            format!("  {}", o.aside),
+            Style::new().fg(grey),
+        ));
+    }
+    ListItem::new(Line::from(spans))
 }
 
 /// The actions menu: each action with its key; one that cannot be used now is dimmed and

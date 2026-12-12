@@ -26,6 +26,17 @@ read plain words; scripts, agents and queries need the names as written.
 - **Rendered views only.** The CLI's `--plain` (and piped output) and the TUI's `v` show
   names and values as written; the web, which has no plain mode, gives the written text
   as a tooltip where it differs.
+- **Choosers too.** Pickers, forms and the query builder show a field name or a fixed
+  value in plain words with the written text faint beside it where the two read apart
+  (not for a change of case), hidden from screen readers; typing finds either; what is
+  written to the file and every query take the written value. The builder's catalog
+  names fields and values so (`query_builder::Catalog`), tells a query with them in lower
+  case, and writes its CEL with the names as written. With the text as written (`v`) the
+  TUI's pickers show the written text only.
+- **Diffs stay as written.** A diff shows the change made to the file: its text cannot be
+  converted, its field rows mirror `tyr diff`, which people paste and agents read, and an
+  older revision may hold a value the current model no longer has, which a later
+  `labels:` change would make history read differently.
 - **Decoding rules.** Text that is already readable (a space or another character, one
   all-caps word, digits, `tyr-…`) stays; otherwise split at `_`, `-` and case changes,
   digits staying with their word; all capitals in several words read as lower case;

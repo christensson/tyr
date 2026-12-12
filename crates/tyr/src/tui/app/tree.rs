@@ -101,11 +101,7 @@ impl App {
             return;
         }
         let p = self.ws.project();
-        let opt = |label: String, value: String| Opt {
-            search: label.clone(),
-            label,
-            value,
-        };
+        let opt = |label: String, value: String| Opt::new(label, value);
         let mut options = vec![opt(
             "Write a query…  (CEL, as in tyr list)".into(),
             "query".into(),
@@ -143,7 +139,11 @@ impl App {
             ));
         }
         let mut types: std::collections::BTreeMap<&str, usize> = Default::default();
-        let mut statuses: std::collections::BTreeMap<(String, String), usize> = Default::default();
+        // By field and value: the count and the field of the first item that has it.
+        let mut statuses: std::collections::BTreeMap<
+            (String, String),
+            (usize, &tyr_core::model::FieldDef),
+        > = Default::default();
         for it in p.items.iter().filter(|it| !it.obsolete) {
             *types.entry(it.item_type.as_str()).or_default() += 1;
             if let Some(def) = p.model.item_type(&it.item_type)
@@ -154,7 +154,7 @@ impl App {
                 && let Some(v) = it.fields.get(&f.name)
             {
                 let v = tyr_core::graph::value_text(v);
-                *statuses.entry((f.name.clone(), v)).or_default() += 1;
+                statuses.entry((f.name.clone(), v)).or_insert((0, f)).0 += 1;
             }
         }
         for (t, n) in types {
@@ -163,11 +163,14 @@ impl App {
                 format!("cel:type == \"{t}\""),
             ));
         }
-        for ((field, v), n) in statuses {
-            options.push(opt(
-                format!("{field}: {v} ({n})"),
-                format!("cel:{field} == \"{v}\""),
-            ));
+        // In plain words, the field and value as written beside them; the filter applied
+        // names them as written.
+        for ((field, v), (n, f)) in statuses {
+            let shown = format!("{}: {}", self.name_shown(f), self.values_shown(f, &v));
+            options.push(
+                opt(format!("{shown} ({n})"), format!("cel:{field} == \"{v}\""))
+                    .written(&shown, &format!("{field}: {v}")),
+            );
         }
         self.mode = Mode::QuickFilter(Picker::new("Filter the tree", options));
     }
