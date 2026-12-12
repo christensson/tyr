@@ -13,6 +13,7 @@ use crate::icons::{Icon, icon};
 use crate::state::{Persp, store};
 
 mod cards;
+mod diagram;
 pub(crate) mod rows;
 mod summary;
 

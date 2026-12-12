@@ -57,7 +57,7 @@ fn sections(m: Value, info: Counts) -> AnyView {
                 <a href=format!("#{at}") class:mono=mono>{label}</a>
             }).collect_view()}
         </nav>
-        {trace(&m)}
+        {trace(&m, info)}
         {coverage(&m, info)}
         {types(&m, info)}
     }
@@ -86,49 +86,116 @@ fn types_or_any(ts: &[String]) -> String {
     }
 }
 
-fn trace(m: &Value) -> AnyView {
+/// Where the choice of Diagram or Matrix is kept.
+const TRACE_KEY: &str = "tyr-model-trace";
+
+/// The diagram at first from 760 px, else the matrix; then as chosen.
+fn diagram_first() -> bool {
+    match crate::state::saved(TRACE_KEY).as_deref() {
+        Some("diagram") => true,
+        Some("matrix") => false,
+        _ => web_sys::window()
+            .and_then(|w| w.inner_width().ok())
+            .and_then(|w| w.as_f64())
+            .is_some_and(|w| w >= f64::from(crate::panes::STACKED)),
+    }
+}
+
+/// The trace matrix of model `m`: rows link to columns.
+fn matrix(m: &Value) -> AnyView {
     let s: Schema = rows::schema(m);
     let (sources, targets) = (s.sources(), s.targets());
+    let head: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
+    let body: Vec<(String, Vec<Vec<rows::CellLink>>)> = sources
+        .iter()
+        .map(|f| {
+            (
+                f.to_string(),
+                targets.iter().map(|t| rows::cell(m, &s, f, t)).collect(),
+            )
+        })
+        .collect();
+    view! {
+        <div class="mt-scroll">
+            <table class="mt-matrix">
+                <thead><tr>
+                    <th scope="col" class="corner"><span class="muted">"from ↓ to →"</span></th>
+                    {head.iter().map(|t| view! { <th scope="col">{type_name(t)}</th> }).collect_view()}
+                </tr></thead>
+                <tbody>
+                    {body.into_iter().map(|(f, cells)| view! {
+                        <tr>
+                            <th scope="row">{type_name(&f)}</th>
+                            {cells.into_iter().map(|links| if links.is_empty() {
+                                view! { <td class="off" aria-label="no link"></td> }.into_any()
+                            } else {
+                                view! { <td>{links.into_iter().map(cell_link).collect_view()}</td> }.into_any()
+                            }).collect_view()}
+                        </tr>
+                    }).collect_view()}
+                </tbody>
+            </table>
+        </div>
+    }
+    .into_any()
+}
+
+fn trace(m: &Value, info: Counts) -> AnyView {
+    let s: Schema = rows::schema(m);
+    let traced = !s.sources().is_empty();
     let open = rows::open_rules(m);
     let untraced: Vec<String> = s.untraced().into_iter().map(str::to_string).collect();
-    let table = (!sources.is_empty()).then(|| {
-        let head: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
-        let body: Vec<(String, Vec<Vec<rows::CellLink>>)> = sources
-            .iter()
-            .map(|f| (f.to_string(), targets.iter().map(|t| rows::cell(m, &s, f, t)).collect()))
-            .collect();
-        view! {
-            <div class="mt-scroll">
-                <table class="mt-matrix">
-                    <thead><tr>
-                        <th scope="col" class="corner"><span class="muted">"from ↓ to →"</span></th>
-                        {head.iter().map(|t| view! { <th scope="col">{type_name(t)}</th> }).collect_view()}
-                    </tr></thead>
-                    <tbody>
-                        {body.into_iter().map(|(f, cells)| view! {
-                            <tr>
-                                <th scope="row">{type_name(&f)}</th>
-                                {cells.into_iter().map(|links| if links.is_empty() {
-                                    view! { <td class="off" aria-label="no link"></td> }.into_any()
-                                } else {
-                                    view! { <td>{links.into_iter().map(cell_link).collect_view()}</td> }.into_any()
-                                }).collect_view()}
-                            </tr>
-                        }).collect_view()}
-                    </tbody>
-                </table>
-            </div>
+    let diagram = RwSignal::new(diagram_first());
+    let choose = move |d: bool| {
+        diagram.set(d);
+        crate::state::save(TRACE_KEY, if d { "diagram" } else { "matrix" });
+    };
+    let m = m.clone();
+    let shown = move || {
+        if !traced {
+            return None;
         }
-    });
+        Some(if diagram.get() {
+            let counts = info.get().flatten().and_then(Result::ok);
+            let count =
+                |t: &str| (counts.as_ref()).map(|v| v["items_by_type"][t].as_u64().unwrap_or(0));
+            let svg = super::diagram::svg(&rows::schema(&m), &count);
+            view! {
+                <div class="mt-scroll mt-diagram" inner_html=svg></div>
+                <p class="mt-legend muted">
+                    <span class="mt-key req"></span>"required "
+                    <span class="mt-key warn"></span>"wanted "
+                    <span class="mt-key plain"></span>"no coverage rule "
+                    <span class="mt-key rev"></span>"reviewed"
+                </p>
+                <p class="muted mt-note">"Each box leads to its type's card. The "
+                    <button class="link" on:click=move |_| choose(false)>"Matrix"</button>
+                    " gives the same as a table."</p>
+            }
+            .into_any()
+        } else {
+            matrix(&m)
+        })
+    };
     view! {
         <section id="trace">
-            <h3>"Traceability"</h3>
-            {if table.is_some() {
-                view! { <p class="muted mt-lead">"Which item types may link to which: rows link to columns, the most upstream first."</p> }.into_any()
+            <div class="mt-trace-head">
+                <h3>"Traceability"</h3>
+                {traced.then(|| view! {
+                    <div class="seg" role="group" aria-label="Trace shown as">
+                        <button class:active=move || diagram.get() aria-pressed=move || diagram.get().to_string() on:click=move |_| choose(true)
+                            title="The item types in layers, upstream at the top, with their links">"Diagram"</button>
+                        <button class:active=move || !diagram.get() aria-pressed=move || (!diagram.get()).to_string() on:click=move |_| choose(false)
+                            title="The same as a table: rows link to columns">"Matrix"</button>
+                    </div>
+                })}
+            </div>
+            {if traced {
+                view! { <p class="muted mt-lead">"Which item types may link to which, the most upstream first."</p> }.into_any()
             } else {
                 view! { <p class="muted">"No link rule names the types at both its ends: there is no trace to show."</p> }.into_any()
             }}
-            {table}
+            {shown}
             {open.into_iter().map(|(name, from, to, down)| view! {
                 <p class="muted mt-note"><code>{name}</code>{format!(
                     " links {} to {} ({}).",

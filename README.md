@@ -1603,9 +1603,11 @@ history was read, or that it reached the beginning.
 
 **Model** (`8`) shows what `tyr-model.yaml` allows in two views, **Summary | Source** (`v`
 switches them; the Source has an address of its own, `?view=source`). The **Summary** starts
-with a row of contents and the **traceability** matrix: which item types may link to which,
-the most upstream first, each link marked `required` or `wanted` when a coverage rule asks
-for it and `reviewed` when its links are reviewed. Under **Coverage and review** each
+with a row of contents and the **traceability**: which item types may link to which, the
+most upstream first, each link marked `required` or `wanted` when a coverage rule asks for
+it and `reviewed` when its links are reviewed, as a **Diagram** (boxes in layers with their
+items, each leading to its type's card; at first in a window of 760 px or more) or a
+**Matrix** (a table, the diagram's text alternative), the choice kept in the browser. Under **Coverage and review** each
 coverage rule reads as a sentence, such as "Every sw_req and every sys_req needs a verifies
 link from test", with how many items meet it ("none written yet" when there are none) and
 **N not covered** opening Search with a query that lists them (it takes a link from an

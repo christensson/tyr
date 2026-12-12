@@ -419,7 +419,25 @@ from tyr-core (`model::trace`), another project's types as `project:` muted and 
 a cell names each link in mono with pills, `required` (accent on `--accent-soft`), `wanted`
 (`--warn` on `--warn-soft`), `reviewed` (`--ok` on `--ok-soft`), its words in a tooltip; an
 empty cell is hatched with `aria-label` "no link". Rules with an open side and the types no
-rule traces are lines under it. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
+rule traces are lines under it. **Diagram | Matrix** (a `.seg` beside the heading, kept in
+`tyr-model-trace`; the Diagram at first from a 760 px window, else the Matrix; only the one
+chosen is in the page): the diagram (`model/diagram.rs`) is SVG text set with `inner_html`,
+every name escaped, classes only (no `style=`), so the theme colours it. A box per type
+(`.n`: name in the accent's 12 px mono, "N items" or "no items yet" in 11 px muted; another
+project's dashed on `--panel-2` with its project as caption; the untraced in a last row at
+.6 opacity), 7.3 px per character + 24 wide, 44 high, 28 apart, layers 72 apart and centred,
+upstream at the top (`trace::layers`), ordered in a layer by four barycentre sweeps. One
+edge per pair (`.e`): a cubic from the lower box's top to the upper's bottom, ports spread by
+the other end's x, an arrow at the link's target; `req` solid accent, `warn` dashed
+`--warn`, `plain` `--control`; an edge that skips a layer bends out right of the boxes
+between, each further one 12 px wider; a self link a loop at the box's right. Its label
+(link names, 11 px mono on a `--panel` rectangle, an `--ok` dot before it when reviewed)
+sits at the curve's middle, moved down where it would overlap another; edges into one box
+with the same label show it once, under that box. A legend (`.mt-legend`) and a note with a
+link to the Matrix follow. The svg is a `role="group"` named by its `<title>` and described
+by a `<desc>` listing every edge in words; this project's boxes are `<a href="#type-NAME">`
+(Tab, a focus ring on the box, the Summary's delegated click), another project's are not
+links. It keeps its size and scrolls sideways in `.mt-scroll`. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
 type names as links in the accent and link names in `code`, then the pill, `covered/total`
 in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to
 Search with the rule's query; under 760 px the counts go below the sentence. A rule that

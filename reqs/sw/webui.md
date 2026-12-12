@@ -187,6 +187,20 @@ The Model perspective's Summary shall open with a contents row that goes to each
 ```
 
 ```xml tyr
+<tyr-item id="7ef9c381-2dec-4e25-8917-f25a2838e3d2" type="sw-req" status="implemented">
+```
+
+### Draw the model's trace schema as a diagram
+
+The Model perspective's Summary shall draw the trace schema (SW-WEB-43) as a diagram: a box per item type with its number of items ("no items yet" for none) in layers, the most upstream at the top, another project's types in a dashed box captioned with the project, the types no rule names in a dimmed last row; one edge per pair of types naming its link types, solid in the accent when a coverage rule makes a link required, dashed in the warning colour when wanted, plain otherwise, marked when its links are reviewed, a link from a type to itself as a loop. Each box of this project shall lead to its item type's card and be reachable by Tab. The matrix shall be its text alternative, chosen with **Diagram | Matrix** (the Diagram at first in a window of 760 px or more, else the Matrix) and remembered in the browser; the diagram shall have a title and a description naming every edge in words.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-44</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5" type="sw-req" status="implemented">
 ```
 

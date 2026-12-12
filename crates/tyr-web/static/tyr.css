@@ -1058,6 +1058,36 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-types th[scope=row] code { font-weight: 600; }
 .mt-types .mono { font-size: var(--t-sm); }
 .mt-types table.grid th, .mt-types table.grid td, .mt-types table.grid .mt-type { white-space: nowrap; overflow-wrap: normal; }
+.mt-trace-head { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s2); }
+.mt-trace-head h3 { margin: 0; }
+.mt-diagram { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
+.mt-diagram svg { display: block; max-width: none; margin: 0 auto; }
+.mt-diagram .n rect { fill: var(--panel); stroke: var(--control); stroke-width: 1.25; }
+.mt-diagram a.n:hover rect { fill: var(--hover); }
+.mt-diagram a.n:focus { outline: none; }
+.mt-diagram a.n:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+.mt-diagram .n.ext rect { stroke-dasharray: 5 3; fill: var(--panel-2); }
+.mt-diagram .n.dim { opacity: .6; }
+.mt-diagram .n text { text-anchor: middle; }
+.mt-diagram .n .name { font: 600 12px var(--mono); fill: var(--accent); }
+.mt-diagram .n.ext .name, .mt-diagram .n.dim .name { fill: var(--text); }
+.mt-diagram .n .cap { font: 11px var(--sans); fill: var(--muted); }
+.mt-diagram .e { fill: none; stroke-width: 1.5; }
+.mt-diagram .e.req { stroke: var(--accent); }
+.mt-diagram .e.warn { stroke: var(--warn); stroke-dasharray: 6 4; }
+.mt-diagram .e.plain { stroke: var(--control); }
+.mt-diagram .m.req { fill: var(--accent); }
+.mt-diagram .m.warn { fill: var(--warn); }
+.mt-diagram .m.plain { fill: var(--control); }
+.mt-diagram .lbl rect { fill: var(--panel); }
+.mt-diagram .lbl text { font: 11px var(--mono); fill: var(--text); }
+.mt-diagram .lbl .rev { fill: var(--ok); }
+.mt-legend { font-size: var(--t-xs); margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mt-key { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--control); margin: 0 2px 0 8px; vertical-align: middle; }
+.mt-key:first-child { margin-left: 0; }
+.mt-key.req { border-top-color: var(--accent); }
+.mt-key.warn { border-top: 2px dashed var(--warn); }
+.mt-key.rev { width: 7px; height: 7px; border: 0; border-radius: 50%; background: var(--ok); }
 @media (max-width: 759.98px) {
   .mt-toc { position: static; }
 }
