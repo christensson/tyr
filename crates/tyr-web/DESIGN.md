@@ -191,7 +191,10 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   vertically, the whole rail a button that opens it. The choice is saved per pane
   (`tyr-open-*`), the tree's in Review, Search, Impact and Log each on its own
   (`tyr-open-nav-review`, `-search`, `-impact`, `-log`), and these start with the tree
-  closed: their list and what it shows need the width.
+  closed: their list and what it shows need the width. Model keeps its own choice of
+  both the tree and the item pane (`tyr-open-nav-model`, `tyr-open-insp-model`), both
+  closed at first: it needs the width and uses neither. The rails stay, so a click or
+  `t`/`i` opens them.
   A window without room for a pane at its default width beside a 360 px perspective closes
   it on its own (the inspector first, then the tree, then the outline), not saved; opened
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click

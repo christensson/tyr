@@ -85,13 +85,14 @@ pub fn clamp_width(w: i32, min: i32, max: i32, room: i32) -> i32 {
 }
 
 /// What the user chose for each pane, `None` leaving it to the perspective: the tree,
-/// the item pane, the outline, and the tree in Review, Search, Impact and Log (which have
-/// their own).
-pub type Choices = [Option<bool>; 7];
+/// the item pane, the outline, the tree in Review, Search, Impact and Log (which have
+/// their own), and Model's tree and item pane.
+pub type Choices = [Option<bool>; 9];
 
 /// The perspectives that keep their own choice of the tree, closed at first: they need
 /// the width for their two parts (a list and what it shows), as the TUI shows there only
-/// the list and what it changed.
+/// the list and what it changed. Model keeps its own choice of the item pane too, also
+/// closed at first: it needs the width and uses neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnTree {
     No,
@@ -99,6 +100,7 @@ pub enum OwnTree {
     Search,
     Impact,
     Log,
+    Model,
 }
 
 impl OwnTree {
@@ -108,6 +110,7 @@ impl OwnTree {
             Persp::Search => OwnTree::Search,
             Persp::Impact => OwnTree::Impact,
             Persp::Log => OwnTree::Log,
+            Persp::Model => OwnTree::Model,
             _ => OwnTree::No,
         }
     }
@@ -119,11 +122,13 @@ fn choice_at(p: Pane, own: OwnTree) -> usize {
         (Pane::Nav, OwnTree::Search) => 4,
         (Pane::Nav, OwnTree::Impact) => 5,
         (Pane::Nav, OwnTree::Log) => 6,
+        (Pane::Nav, OwnTree::Model) => 7,
+        (Pane::Inspector, OwnTree::Model) => 8,
         _ => p.index(),
     }
 }
 
-const CHOICE_KEYS: [&str; 7] = [
+const CHOICE_KEYS: [&str; 9] = [
     "tyr-open-nav",
     "tyr-open-insp",
     "tyr-open-outline",
@@ -131,12 +136,15 @@ const CHOICE_KEYS: [&str; 7] = [
     "tyr-open-nav-search",
     "tyr-open-nav-impact",
     "tyr-open-nav-log",
+    "tyr-open-nav-model",
+    "tyr-open-insp-model",
 ];
 
-/// Whether the user wants `p` open: as chosen, else every pane but the tree in the
-/// perspectives with their own (`OwnTree`).
+/// Whether the user wants `p` open: as chosen, else every pane but those with a choice
+/// of their own in the perspective (`OwnTree`).
 pub fn wanted(c: &Choices, p: Pane, own: OwnTree) -> bool {
-    c[choice_at(p, own)].unwrap_or(!(own != OwnTree::No && p == Pane::Nav))
+    let at = choice_at(p, own);
+    c[at].unwrap_or(at < Pane::ALL.len())
 }
 
 /// The panes as laid out: which are open, and how wide each is when open.
@@ -446,8 +454,8 @@ impl Panes {
     }
 }
 
-/// The perspective shown: whether its tree has its own choice (Review, Search), and
-/// whether it is Document (the outline).
+/// The perspective shown: which panes have its own choice (`OwnTree`), and whether it is
+/// Document (the outline).
 fn persp() -> (OwnTree, bool) {
     store()
         .route
@@ -926,8 +934,9 @@ mod tests {
 
     /// <tyr-item id="5d91316c-f990-43fb-9b99-951495099ed3" type="unittest">
     /// Each pane is open as the user chose, else as the perspective likes (the tree closed
-    /// in Review, Search, Impact and Log, each keeping its own choice, at a place of its
-    /// own among the stored keys); a window without room closes the item pane
+    /// in Review, Search, Impact and Log, the tree and the item pane in Model, each
+    /// keeping its own choice, at a place of its own among the stored keys); a window
+    /// without room closes the item pane
     /// first, then the tree, then the outline (only in Document), not under 760 px, and a
     /// closed pane leaves its rail.
     /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
@@ -939,20 +948,28 @@ mod tests {
             OwnTree::Search,
             OwnTree::Impact,
             OwnTree::Log,
+            OwnTree::Model,
         ];
-        let none: Choices = [None; 7];
+        let none: Choices = [None; 9];
         assert!(wanted(&none, Pane::Nav, OwnTree::No));
         for own in owns {
             assert!(
                 !wanted(&none, Pane::Nav, own),
                 "{own:?} starts without the tree"
             );
-            assert!(wanted(&none, Pane::Inspector, own));
+            assert_eq!(
+                wanted(&none, Pane::Inspector, own),
+                own != OwnTree::Model,
+                "{own:?}'s item pane"
+            );
+            assert!(wanted(&none, Pane::Outline, own));
         }
         assert_eq!(OwnTree::of(Persp::Impact), OwnTree::Impact);
         assert_eq!(OwnTree::of(Persp::Log), OwnTree::Log);
+        assert_eq!(OwnTree::of(Persp::Model), OwnTree::Model);
         assert_eq!(OwnTree::of(Persp::Check), OwnTree::No);
-        let chosen: Choices = [Some(false), None, None, Some(true), Some(true), None, None];
+        let mut chosen: Choices = [None; 9];
+        chosen[..5].copy_from_slice(&[Some(false), None, None, Some(true), Some(true)]);
         assert!(!wanted(&chosen, Pane::Nav, OwnTree::No));
         assert!(
             wanted(&chosen, Pane::Nav, OwnTree::Review),
@@ -970,12 +987,24 @@ mod tests {
             "Log keeps its own"
         );
         assert!(!wanted(&impact, Pane::Nav, OwnTree::Review));
+        // Model's item pane opened is Model's alone; the others' choices are not Model's.
+        let mut model = none;
+        model[8] = Some(true);
+        assert!(wanted(&model, Pane::Inspector, OwnTree::Model));
+        assert!(!wanted(&model, Pane::Nav, OwnTree::Model));
+        let mut shared = none;
+        shared[0] = Some(true);
+        shared[1] = Some(false);
+        assert!(!wanted(&shared, Pane::Inspector, OwnTree::No));
+        assert!(!wanted(&shared, Pane::Nav, OwnTree::Model));
+        assert!(!wanted(&shared, Pane::Inspector, OwnTree::Model));
         // Every perspective's tree is stored apart, each at a key of its own.
         let mut at: Vec<usize> = [OwnTree::No]
             .into_iter()
             .chain(owns)
             .map(|own| choice_at(Pane::Nav, own))
             .chain([Pane::Inspector, Pane::Outline].map(|p| choice_at(p, OwnTree::No)))
+            .chain([choice_at(Pane::Inspector, OwnTree::Model)])
             .collect();
         at.sort();
         at.dedup();
