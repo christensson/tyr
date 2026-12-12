@@ -128,6 +128,9 @@ fn choice_at(p: Pane, own: OwnTree) -> usize {
     }
 }
 
+/// The stored choices, at the places `choice_at` gives: the panes as every perspective
+/// shares them first (open at first), then a perspective's own (closed at first, see
+/// `wanted`).
 const CHOICE_KEYS: [&str; 9] = [
     "tyr-open-nav",
     "tyr-open-insp",
@@ -144,6 +147,7 @@ const CHOICE_KEYS: [&str; 9] = [
 /// of their own in the perspective (`OwnTree`).
 pub fn wanted(c: &Choices, p: Pane, own: OwnTree) -> bool {
     let at = choice_at(p, own);
+    // The shared choices come first in `CHOICE_KEYS`; a perspective's own start closed.
     c[at].unwrap_or(at < Pane::ALL.len())
 }
 
@@ -465,8 +469,8 @@ fn persp() -> (OwnTree, bool) {
 /// The panes as laid out now (tracked).
 pub fn layout() -> Layout {
     let p = &store().panes;
-    let (review, doc) = persp();
-    let want = p.choices.with(|c| Pane::ALL.map(|q| wanted(c, q, review)));
+    let (own, doc) = persp();
+    let want = p.choices.with(|c| Pane::ALL.map(|q| wanted(c, q, own)));
     lay_out(want, p.widths.get(), p.win.get(), doc)
 }
 
@@ -529,14 +533,14 @@ pub fn toggle(p: Pane) {
         ps.drawer.set(None);
         return;
     }
-    let (review, doc) = untrack(persp);
+    let (own, doc) = untrack(persp);
     if p == Pane::Outline && !doc {
         store().toast("The outline is in the Document perspective", false);
         return;
     }
     let mut want = ps
         .choices
-        .with_untracked(|c| Pane::ALL.map(|q| wanted(c, q, review)));
+        .with_untracked(|c| Pane::ALL.map(|q| wanted(c, q, own)));
     let now = untrack(layout);
     let open = !now.open[p.index()];
     want[p.index()] = open;
@@ -547,7 +551,7 @@ pub fn toggle(p: Pane) {
         return;
     }
     ps.drawer.set(None);
-    let at = choice_at(p, review);
+    let at = choice_at(p, own);
     ps.choices.update(|c| c[at] = Some(open));
     save(CHOICE_KEYS[at], if open { "1" } else { "0" });
 }
