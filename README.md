@@ -224,6 +224,8 @@ Built-in formats (the `syntax` of a file type, and the name of its built-in file
 String literals are skipped (including raw, template and triple-quoted strings), so a
 comment marker inside a string does not start a comment. Any other comment-based language
 is declared in the model with `comments:` (see below).
+Files of other extensions are not read: add an extension to a file type in the model
+(`files:`, see [the model](#the-model-tyr-modelyaml)).
 
 New items in source files are written in line comments (`// …` on each line) or in one
 block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with `comment:`
@@ -398,7 +400,10 @@ tyr walks up from the current directory to the first `tyr-model.yaml` (or
 `.tyr-model.yaml`, or a `tyr-index.yaml` naming one below, see below). The model's
 directory is the project root: everything below it is scanned, except hidden files, paths
 in `.gitignore` and `.tyrignore` files, and subdirectories that contain their own model (a
-separate project).
+separate project). Only files whose extension belongs to a file type an item type may live
+in are read (every file type when some item type lists no `files`); a `<tyr-item>` in any
+other file is ignored, without a word. To have such files read, add their extension to a
+file type (`files:`, below), or list the file type in the item type's `files`.
 
 When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
 repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,

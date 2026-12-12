@@ -314,7 +314,8 @@ The controller shall command the actuator within 10 ms of a pedal press.
   tag; in Markdown the ```` ```xml tyr ```` fences lie just outside them. Read those lines,
   edit them, and keep the tags' order: the opening tag, the text, then fields, links and
   the closing tag.
-- A new item goes in a file its type allows (the model's `files` and `paths` for it).
+- A new item goes in a file its type allows (the model's `files` and `paths` for it), with
+  an extension the model reads: an item in any other file is ignored without a word.
 - Then run `tyr check --fix` (`tyr_assign_ids` over MCP). It gives a new item its `id`, turns a link `target` written by
   key, unique field value or short id into the target's id (adding `project="…"` for another
   project's item), writes what references, lists and tables show, and with `link_text: true`
