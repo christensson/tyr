@@ -107,7 +107,8 @@ fn budget(jobs: Option<usize>) -> Result<(usize, String), String> {
 
 /// The test threads a lane gets at least, unless `TYR_TEST_THREADS` says otherwise.
 /// Tests mostly wait, so threads beyond the lane's jobs cost little CPU: at 4 jobs, a
-/// warm `verify`'s tests took about half the time with 8 threads as with 2.
+/// warm `verify`'s tests took about half the time with 8 threads as with 2. The number
+/// is also in `usage`, README.md and the skill `tyr-change` §3.
 const TEST_THREADS: usize = 8;
 
 /// `TYR_TEST_THREADS`, the test threads of every lane, if set.
@@ -165,11 +166,11 @@ pub fn usage() -> &'static str {
      target/cross, when rustup has their targets); with --web the app's\n            \
      clippy on that Rust too, its release build and its size budgets, 4 MB\n            \
      and 1.6 MB gzipped (it needs CI's wasm-opt), instead of the quick build\n  \
-     --jobs N  the run's jobs (cargo's -j), split over the lanes; env TYR_VERIFY_JOBS;\n            \
-     default 70 % of the cores. Leave it at the default unless several runs\n            \
-     share the machine: then cores / runs each. The tests of each lane run on\n            \
-     8 threads, or the lane's jobs if more (most tests wait); env\n            \
-     TYR_TEST_THREADS sets them"
+     --jobs N  the run's jobs (cargo's -j), split over the lanes; env\n            \
+     TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default\n            \
+     unless several runs share the machine: then cores / runs each. Each\n            \
+     lane's tests run on 8 threads, or its jobs if more (most tests wait);\n            \
+     env TYR_TEST_THREADS sets them"
 }
 
 /// What a step does: a command, or a check in this process.
@@ -1033,6 +1034,13 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tests_take_8_threads_or_the_lanes_jobs_unless_told() {
+        assert_eq!(threads_for(2, None), 8);
+        assert_eq!(threads_for(12, None), 12);
+        assert_eq!(threads_for(12, Some(3)), 3);
+    }
 
     #[test]
     fn a_package_with_other_features_under_dev_dependencies_is_named() {
