@@ -1513,7 +1513,7 @@ mod tests {
         assert!(all.contains("color: var(--text)"), "{all}");
         let small = rule(".md h4, .md h5, .md h6");
         assert!(small.contains("font-size: 1em;"), "{small}");
-        // No other rule gives a level 4–6 heading in `.md` a size of its own.
+        // No other rule naming `.md h4`–`h6` gives it a size of its own.
         for line in css.lines().filter(|l| l.contains("font-size")) {
             let sel = line.split('{').next().unwrap_or("");
             for h in [".md h4", ".md h5", ".md h6"] {
