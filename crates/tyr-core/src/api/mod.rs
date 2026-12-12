@@ -547,7 +547,7 @@ impl Workspace {
             .into_iter()
             .find(|p| {
                 let p = crate::edit::normalize(p);
-                p.starts_with(&root) && p.parent().is_some_and(Path::is_dir)
+                p.starts_with(&root) && p.parent().is_some_and(crate::store::is_dir)
             })
             .unwrap_or_else(|| self.cwd.join(raw))
     }

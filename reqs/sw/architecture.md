@@ -162,7 +162,7 @@ The server shall know the principal of every request, publish its changes under 
 
 ### Project files through one module
 
-The core library shall read, write, create, look at and walk the project's files and directories (items, documents, the model, the index, templates, the projects file) only through its store module, and record every write of a project file for the read after it, so that another storage can later be added in one place; only the write lock and the user's pins use the file system directly.
+The core library shall read, write, create, look at and walk the project's files and directories (items, documents, the model, the index, templates, the projects file) only through its store module, and record every write of a project file for the read after it (except `init`'s, after which the project is read whole), so that another storage can later be added in one place; only the write lock and the user's pins use the file system directly.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-12</tyr-field>

@@ -93,7 +93,7 @@ mod tests {
                 rest.iter().position(|c| *c == b'\n').unwrap_or(rest.len())
             } else if rest.starts_with(b"/*") {
                 (rest.windows(2).position(|w| w == b"*/")).map_or(rest.len(), |p| p + 2)
-            } else if rest[0] == b'"' || rest.starts_with(b"r\"") || rest.starts_with(b"r#") {
+            } else if rest[0] == b'"' || raw_string(rest) {
                 // A string, raw (`r"…"`, `r#"…"#`) or with escapes.
                 let hashes = rest.iter().skip(1).take_while(|c| **c == b'#').count();
                 if rest[0] == b'r' {
@@ -135,6 +135,20 @@ mod tests {
             i += end;
         }
         out
+    }
+
+    /// Whether `s` starts with a raw string (`r"…"`, `r#"…"#`), not a raw identifier
+    /// (`r#type`).
+    fn raw_string(s: &[u8]) -> bool {
+        s.first() == Some(&b'r') && s[1..].iter().find(|c| **c != b'#') == Some(&b'"')
+    }
+
+    /// Whether `pattern` occurs in `line` not as the end of a longer name (`fs::` in
+    /// `refs::`).
+    fn names(line: &str, pattern: &str) -> bool {
+        let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        line.match_indices(pattern)
+            .any(|(i, _)| !ident(pattern.as_bytes()[0]) || i == 0 || !ident(line.as_bytes()[i - 1]))
     }
 
     /// The length of the character literal `s` starts with (`'x'`, `'…'`, `'\''`), if it
@@ -291,7 +305,7 @@ mod tests {
     #[test]
     fn project_files_only_through_the_store() {
         const ACCESS: &[&str] = &[
-            "std::fs",
+            "fs::",
             "File::open",
             "OpenOptions",
             "read_dir(",
@@ -302,11 +316,20 @@ mod tests {
             ".try_exists(",
             ".is_file()",
             ".is_dir()",
+            "Path::exists",
+            "Path::is_file",
+            "Path::is_dir",
             "WalkBuilder",
             "walkdir",
         ];
         const OWN_FILES: &[&str] = &["store.rs", "lock.rs", "pins.rs"];
-        const UNRECORDED: &[&str] = &["replace_atomic", "store::remove("];
+        // The stripper keeps code after a raw identifier, a lifetime and quote characters.
+        let tricky = "let r#type = '\\''; f::<'a>(r#\"x\"#, b\"y\", '\"'); p.is_dir() // q";
+        assert_eq!(
+            code_only(tricky),
+            "let r#type =     ; f::<'a>(      , b   ,    ); p.is_dir()     "
+        );
+        const UNRECORDED: &[&str] = &["replace_atomic", "store::remove"];
         const UNRECORDED_IN: &[&str] = &["store.rs", "edit/io.rs", "pins.rs", "api/init.rs"];
         let mut found = Vec::new();
         let mut used = vec![false; NOT_PATHS.len()];
@@ -315,10 +338,17 @@ mod tests {
             for (n, (line, src)) in code.lines().zip(text.lines()).enumerate() {
                 let mut bad: Vec<&str> = Vec::new();
                 if !OWN_FILES.contains(&rel.as_str()) {
-                    bad.extend(ACCESS.iter().filter(|a| line.contains(**a)));
+                    bad.extend(ACCESS.iter().filter(|a| names(line, a)));
+                    // `use std::{fs, …}`, then `fs::read(…)`.
+                    if line.contains("std::{") && names(line, "fs") {
+                        bad.push("std::{fs}");
+                    }
                 }
                 if !UNRECORDED_IN.contains(&rel.as_str()) {
-                    bad.extend(UNRECORDED.iter().filter(|a| line.contains(**a)));
+                    bad.extend(UNRECORDED.iter().filter(|a| names(line, a)));
+                    if line.contains("store::{") && names(line, "remove") {
+                        bad.push("store::{remove}");
+                    }
                 }
                 if bad.is_empty() {
                     continue;

@@ -25,21 +25,27 @@ silently not be read back.
   `read_if_present`; `create_parent`, `create_dir`, `replace_atomic`, `remove`; `exists`,
   `is_file`, `is_dir`, `canonical`, `present`, `modified`, `stamp`, `entry_stamp`,
   `list_dir`; `walker`, `walk_down`). Callers keep their own error text. No look is
-  added or dropped: a walk entry's stamp is taken from the entry, an open file's from the
-  file.
+  added or dropped (but for `init`'s, below): a walk entry's stamp is taken from the
+  entry, an open file's from the file.
 - **The journal stays in `edit::io`.** A project file is written with
   `edit::write_atomic` and removed with `edit::remove_file`, which record it and call
   the store. `store::replace_atomic` and `store::remove` write unrecorded, and only
   `edit::io`, `pins.rs` (the user's pins, outside every project) and `api/init.rs` (the
-  project is read whole after `init`) call them. `init` writes atomically too.
+  project is read whole after `init`) call them. `init` writes atomically too: a
+  `--force` overwrite is never left half written, a model or index that is a symbolic
+  link is replaced by a file rather than written through, and a failed write names the
+  temporary file beside it.
 - **`disk.rs` keeps its logic** (the racy rule, `look`, `changes`, `after_write`): it
   compares stamps and paths, and calls the store for its stamps, listing and real paths.
 - **`lock.rs` and `pins.rs` keep `std::fs`**: their files are the user's, not the
   project's.
 - **A test holds it** (`project_files_only_through_the_store`, in `lib.rs`): outside
-  `store.rs`, `lock.rs` and `pins.rs` no code line names `std::fs`, `File::open`,
-  `OpenOptions`, `read_dir`, `metadata`, `canonicalize`, `exists`, `is_file`, `is_dir`,
-  `WalkBuilder` or `walkdir`; comments, strings and test code left out. Its exemption list
+  `store.rs`, `lock.rs` and `pins.rs` no code line names `fs::` (or `fs` in a
+  `use std::{…}`), `File::open`, `OpenOptions`, `read_dir(`, `.metadata(`,
+  `symlink_metadata(`, `canonicalize`, `.exists()`, `.try_exists(`, `.is_file()`,
+  `.is_dir()`, `Path::exists`, `Path::is_file`, `Path::is_dir`, `WalkBuilder` or
+  `walkdir`; comments, strings and test code left out. Outside `edit::io`, `pins.rs` and
+  `api/init.rs` none names `replace_atomic` or `store::remove`. Its exemption list
   names the lines that call `is_file`/`is_dir` on a walk entry's file type or a
   `disk::Entry`, each with why; an entry no line matches fails, so the list stays
   current. It names each file and line it finds.
@@ -66,4 +72,5 @@ silently not be read back.
   run over `ignore::DirEntry` (the `ignore` types appear in the store's signatures).
 - `lock` and `pins` stay on the local disk whatever the project's storage.
 - The wrappers are `#[inline]` and the walk builders are the same builders: the system
-  calls of `tyr info` and `tyr set` stay the same, call for call.
+  calls of `tyr info` and `tyr set` stay the same, call for call. Only `init` adds one
+  look, at the file it replaces, to keep its permissions.
