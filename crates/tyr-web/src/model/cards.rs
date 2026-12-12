@@ -398,9 +398,9 @@ mod tests {
     use serde_json::json;
 
     /// <tyr-item id="6c68118c-883a-4991-90e6-2974988f8531" type="unittest">
-    /// The cards' labels hidden for screen readers (`.vh`, placed absolutely) are placed in
-    /// the Model view, which is positioned, so that they scroll with its pane and never
-    /// make the page itself scroll.
+    /// The cards' labels for screen readers only (`.vh`, placed absolutely) are placed in
+    /// the Model view, which wraps the cards and is positioned, so that they scroll with
+    /// its pane and never make the page itself scroll.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -413,6 +413,7 @@ mod tests {
             .find(|l| l.starts_with(".model-view {"))
             .unwrap_or_default();
         assert!(rule.contains("position: relative"), "{rule}");
+        assert!(include_str!("../model.rs").contains("<div class=\"pad model-view\">"));
     }
 
     /// <tyr-item id="6e2f4b9a-3c71-4d08-8a5e-0b9d1c7f2e64" type="unittest">
