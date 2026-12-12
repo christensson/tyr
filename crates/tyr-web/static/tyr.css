@@ -758,6 +758,13 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .dialog h3 { margin-top: var(--s4); }
 dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--s4); font-size: var(--t-ui); }
 dl.keys dd { margin: 0; }
+/* The help: a key of its own for each alternative, the words between them muted, the
+   context as a label; the column only as wide as the keys need, at most 11em, wrapping
+   between keys (a kbd never breaks). */
+.dialog dl.keys { grid-template-columns: fit-content(11em) 1fr; }
+.dialog dl.keys dt { line-height: 1.9; }
+.key-sep { color: var(--muted); font-size: var(--t-sm); }
+.key-ctx { display: block; font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); line-height: 1.5; }
 ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: var(--t-ui); padding: 2px 0; }
 .side-stack { position: fixed; right: var(--s3); top: 56px; width: min(400px, 94vw); max-height: calc(100vh - 72px); overflow: auto; display: flex; flex-direction: column; gap: var(--s2); z-index: 18; pointer-events: none; }
 .feed { flex: none; max-height: 70vh; }
@@ -780,9 +787,12 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .feed:focus { outline: none; }
 .feed-new { margin-left: var(--s2); font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
 .feed-foot { margin: 0; padding: var(--s2) var(--s4); font-size: var(--t-sm); color: var(--muted); }
-/* Under 760 px the header wraps: the title and Close, then the buttons. */
+/* Under 760 px the header wraps: the title and Close, then the buttons; the help's key
+   stands above its text. */
 @media (max-width: 759.98px) {
   .feed-head { flex-wrap: wrap; }
+  .dialog dl.keys { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .dialog dl.keys dd { margin-bottom: var(--s3); }
   .feed-head h2 { flex: 1 0 calc(100% - var(--h-sm) - var(--s2)); }
   .feed-head .feed-close { order: 1; }
   .feed-head .sm.ghost { order: 2; }

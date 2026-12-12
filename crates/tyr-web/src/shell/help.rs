@@ -73,6 +73,55 @@ pub const KEYS: &[(&str, &str)] = &[
     ("?", "this help"),
 ];
 
+/// A part of a help row's keys: what is pressed for one alternative (a key, a combination
+/// or a pair such as `↑ ↓`), or the words between two of them.
+#[derive(Debug, PartialEq)]
+pub(super) enum KeyPart<'a> {
+    Key(&'a str),
+    Sep(&'a str),
+}
+
+/// A help row's keys as its context (`Tree` of `Tree: ↑ ↓ …`) and its parts, split at `, `
+/// and ` or `: each part is drawn as a key of its own, the separators as text between them.
+pub(super) fn key_parts(keys: &str) -> (Option<&str>, Vec<KeyPart<'_>>) {
+    let (ctx, mut rest) = match keys.split_once(": ") {
+        Some((word, rest)) if !word.is_empty() && word.chars().all(char::is_alphabetic) => {
+            (Some(word), rest)
+        }
+        _ => (None, keys),
+    };
+    let mut parts = Vec::new();
+    loop {
+        let next = [", ", " or "]
+            .iter()
+            .filter_map(|sep| rest.find(sep).map(|at| (at, sep.len())))
+            .min();
+        let Some((at, len)) = next else { break };
+        parts.push(KeyPart::Key(&rest[..at]));
+        parts.push(KeyPart::Sep(&rest[at..at + len]));
+        rest = &rest[at + len..];
+    }
+    parts.push(KeyPart::Key(rest));
+    (ctx, parts)
+}
+
+/// A help row's keys: the context as a label, a `kbd` for each alternative.
+fn key_cell(keys: &'static str) -> impl IntoView {
+    let (ctx, parts) = key_parts(keys);
+    view! {
+        <dt>
+            {ctx.map(|c| view! { <span class="key-ctx">{c}":"</span> })}
+            {parts
+                .into_iter()
+                .map(|p| match p {
+                    KeyPart::Key(k) => view! { <kbd>{k}</kbd> }.into_any(),
+                    KeyPart::Sep(s) => view! { <span class="key-sep">{s}</span> }.into_any(),
+                })
+                .collect_view()}
+        </dt>
+    }
+}
+
 #[component]
 pub(super) fn Help() -> impl IntoView {
     let s = store();
@@ -88,7 +137,7 @@ pub(super) fn Help() -> impl IntoView {
             <div class="overlay" on:click=move |_| s.help.set(false)>
                 <div class="dialog" role="dialog" aria-modal="true" aria-label="Keys" tabindex="-1" node_ref=help_box on:click=|ev| ev.stop_propagation()>
                     <h2>"Keys"</h2>
-                    <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { <dt><kbd>{*k}</kbd></dt><dd>{*d}</dd> }).collect_view()}</dl>
+                    <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { {key_cell(k)}<dd>{*d}</dd> }).collect_view()}</dl>
                     <h3>"Marks"</h3>
                     <ul class="legend">
                         <li><span class="mark err">{icon(Icon::Error)}</span>"an error"</li>

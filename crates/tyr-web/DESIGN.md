@@ -399,6 +399,11 @@ size, then what is read, a `role="status"`; `--spin-*` tokens: shown after `--sp
 200 ms, a turn in `--spin-time` .7 s with `--spin-ease` `cubic-bezier(.65, 0, .35, 1)`, a
 rest of `--spin-pause` .7 s, the name's cycle `--spin-name` 2.075 s, `--spin-lg` 40 px for
 the page loader).
+The keys help (`?`) draws a `kbd` chip for each alternative (a key, a combination such as
+`Ctrl+K`, or a pair such as `↑ ↓` or `Alt+← →`), the `, ` and ` or ` between them as muted
+text and a row's context (`Tree:`) as a label above them; its key column is only as wide as
+the keys need, at most 11em, wrapping between chips, never inside one; under 760 px the
+key stands above its text.
 
 ## Behaviour
 

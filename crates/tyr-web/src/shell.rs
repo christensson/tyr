@@ -1627,4 +1627,58 @@ mod tests {
         }
         assert!(misses.is_empty(), "{}", misses.join("\n"));
     }
+
+    /// <tyr-item id="348775b4-78c3-47aa-b697-0f2ba4c5429a" type="unittest">
+    /// The help shows each alternative key or combination as a key of its own (`Alt+← →`
+    /// one key), the separators between them as text and the context as a label, which put
+    /// together read as the row's keys did; no key is empty or holds a separator, and none
+    /// is longer than 12 characters, so that the key column of at most 11em wraps only
+    /// between keys; under 760 px the key stands above its text.
+    /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn help_keys_are_chips() {
+        let mut contexts = Vec::new();
+        for (keys, _) in KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS) {
+            let (ctx, parts) = help::key_parts(keys);
+            contexts.extend(ctx);
+            let mut again = ctx.map(|c| format!("{c}: ")).unwrap_or_default();
+            for p in &parts {
+                match p {
+                    help::KeyPart::Key(k) => {
+                        assert!(!k.is_empty(), "{keys}");
+                        assert!(!k.contains(", ") && !k.contains(" or "), "{keys}");
+                        assert!(k.chars().count() <= 12, "{k} in {keys}");
+                        again.push_str(k);
+                    }
+                    help::KeyPart::Sep(s) => again.push_str(s),
+                }
+            }
+            assert_eq!(again, *keys);
+        }
+        assert_eq!(contexts, ["Search", "Tree", "Current", "Pinned"]);
+        assert_eq!(
+            help::key_parts("Alt+← →"),
+            (None, vec![help::KeyPart::Key("Alt+← →")])
+        );
+        assert_eq!(
+            help::key_parts("Pinned: Delete or p, J K").1,
+            [
+                help::KeyPart::Key("Delete"),
+                help::KeyPart::Sep(" or "),
+                help::KeyPart::Key("p"),
+                help::KeyPart::Sep(", "),
+                help::KeyPart::Key("J K"),
+            ]
+        );
+
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains(".dialog dl.keys { grid-template-columns: fit-content(11em) 1fr;"));
+        let narrow = css
+            .split("@media (max-width: 759.98px) {")
+            .skip(1)
+            .map(|b| b.split("\n}").next().unwrap_or(""))
+            .collect::<String>();
+        assert!(narrow.contains(".dialog dl.keys { grid-template-columns: minmax(0, 1fr);"));
+    }
 }
