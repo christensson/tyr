@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ use tyr_core::api::point::{
 use tyr_core::api::wire::{Event, Source};
 
 use crate::hub::Hub;
-use crate::{App, auth, refused, status_of};
+use crate::{App, Principal, auth, refused, status_of};
 
 /// A request and what the server knows of it besides what the windows get.
 struct Kept {
@@ -79,9 +79,11 @@ pub fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Run a read operation, its error as the refusal to answer.
+/// Run a read operation, its error as the refusal to answer. The server's own read for the
+/// windows (checking and marking places), run as the local user whoever asked.
 async fn read(hub: &Arc<Hub>, project: &str, op: &str, args: Value) -> Result<Value, Response> {
-    let (out, _) = hub.run(project, op, args, Source::Web, "you").await;
+    let local = Principal::local();
+    let (out, _) = hub.run(project, op, args, Source::Web, &local).await;
     out.map_err(|e| refused(status_of(e.kind), e.kind.name(), e.message))
 }
 
@@ -208,8 +210,14 @@ async fn check_target(
 }
 
 /// `POST /api/v1/point`: point the user at places (`tyr point`), or with `status` say what
-/// became of a request, or with `withdraw` take one back.
-pub(crate) async fn point(State(app): State<App>, body: axum::body::Bytes) -> Response {
+/// became of a request, or with `withdraw` take one back. The requests are the server's,
+/// shown to every window whoever asked: a filter by principal would go where windows
+/// get them, as [`Points::for_new_window`] (ADR 0020).
+pub(crate) async fn point(
+    State(app): State<App>,
+    Extension(_who): Extension<Principal>,
+    body: axum::body::Bytes,
+) -> Response {
     let args: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
@@ -402,8 +410,13 @@ fn status_of_kept(k: &Kept) -> Status {
 }
 
 /// `POST /api/v1/point/answer {request, seen?, answer?}`: a window went to place `seen`,
-/// or answered `later`, `dismissed` or `done`. Every window gets the request again.
-pub(crate) async fn answer(State(app): State<App>, body: axum::body::Bytes) -> Response {
+/// or answered `later`, `dismissed` or `done`. Every window gets the request again,
+/// whoever answered.
+pub(crate) async fn answer(
+    State(app): State<App>,
+    Extension(_who): Extension<Principal>,
+    body: axum::body::Bytes,
+) -> Response {
     let a = serde_json::from_slice::<Value>(&body).unwrap_or_default();
     match answer_to(&app.hub, &a) {
         Ok(()) => axum::Json(json!({})).into_response(),
@@ -563,9 +576,10 @@ async fn remark(hub: &Arc<Hub>, project: &str) -> Vec<PointRequest> {
             let mut settled = false;
             for (item, hash) in &hashes[k] {
                 if !hash_now.contains_key(item) {
-                    let (out, _) = hub
-                        .run(project, "show", json!({"item": item}), Source::Web, "you")
-                        .await;
+                    // The server's own read, as `read`'s.
+                    let local = Principal::local();
+                    let args = json!({"item": item});
+                    let (out, _) = hub.run(project, "show", args, Source::Web, &local).await;
                     let h = match out {
                         Ok(v) => v["hash"].as_str().map(str::to_string),
                         Err(e) if e.kind == tyr_core::ErrorKind::NotFound => None,

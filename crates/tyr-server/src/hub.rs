@@ -113,8 +113,9 @@ impl Project {
 pub struct By<'a> {
     /// Where the change comes from, in its `changed` event.
     pub source: Source,
-    /// Who made it, in words (`you`, `the agent (MCP)`).
-    pub actor: &'a str,
+    /// Who asks: the principal the request authenticated as. Its name is the change's
+    /// actor (`you`, `the agent (MCP)`).
+    pub who: &'a crate::Principal,
     /// A read looks at the files first ([`Hub::run_then`]).
     pub look: bool,
 }
@@ -375,19 +376,19 @@ impl Hub {
         self.projects[0].clone()
     }
 
-    /// Run a registry operation in a project: a read on a clone of its workspace; a write
-    /// under the gate, publishing what it wrote as a change from `source`.
+    /// Run a registry operation in a project for `who`: a read on a clone of its workspace;
+    /// a write under the gate, publishing what it wrote as a change from `source` by `who`.
     pub async fn run(
         self: &Arc<Self>,
         project: &str,
         name: &str,
         args: serde_json::Value,
         source: Source,
-        actor: &str,
+        who: &crate::Principal,
     ) -> (tyr_core::Result<serde_json::Value>, u64) {
         let by = By {
             source,
-            actor,
+            who,
             look: false,
         };
         self.run_then(project, name, args, &by, |o| o.to_json())
@@ -434,7 +435,7 @@ impl Hub {
             None
         };
         let hub = self.clone();
-        let (source, actor) = (by.source, by.actor.to_string());
+        let (source, actor) = (by.source, by.who.name.clone());
         let done = tokio::task::spawn_blocking(move || {
             let _as = tyr_core::lock::trace_as(tag);
             // The gate is held until the write is published, also when the request that

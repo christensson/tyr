@@ -291,7 +291,7 @@ async fn changes_become_events() {
             "set",
             serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"}),
             Source::Web,
-            "you",
+            &Principal::local(),
         )
         .await;
     out.unwrap();
@@ -341,6 +341,57 @@ async fn changes_become_events() {
         projects.push(project);
     }
     assert_eq!(projects.len(), 2, "{projects:?}");
+}
+
+/// <tyr-item id="09f2558e-2a62-4a74-9a22-863fd067fe38" type="unittest">
+/// A write a browser sends with its session cookie is published under the name of the
+/// principal the request authenticated as (`you`), and hello names the same user.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_names_its_principal() {
+    let (_d, root) = example();
+    let (port, _, auth, hub) = serve(&root).await;
+    let code = auth.new_code();
+    let r = blocking(move || http(port, "GET", &format!("/auth?code={code}"), &[], "")).await;
+    let cookie = (r.head.lines())
+        .find_map(|l| l.strip_prefix("set-cookie: "))
+        .and_then(|c| c.split(';').next())
+        .unwrap()
+        .to_string();
+    let mut rx = hub.events.subscribe();
+    let origin = format!("http://127.0.0.1:{port}");
+    let c = cookie.clone();
+    let r = blocking(move || {
+        http(
+            port,
+            "POST",
+            "/api/v1/projects/_/ops/set",
+            &[
+                ("Cookie", &c),
+                ("Origin", &origin),
+                ("Content-Type", "application/json"),
+            ],
+            r#"{"item":"SW-BRK-1","title":"Brake fast"}"#,
+        )
+    })
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let actor = loop {
+        match rx.recv().await {
+            Ok(Event::Changed { actor, source, .. }) => {
+                assert_eq!(source, Source::Web);
+                break actor;
+            }
+            Ok(_) => continue,
+            Err(e) => panic!("no changed event: {e}"),
+        }
+    };
+    assert_eq!(actor, "you");
+    let r = blocking(move || http(port, "GET", "/api/v1/hello", &[("Cookie", &cookie)], "")).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let hello: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(hello["user"], "you");
 }
 
 /// <tyr-item id="2d487cdb-f908-4f9d-9d6a-840fca63f5e4" type="unittest">
@@ -448,7 +499,13 @@ async fn a_write_into_an_external_names_the_served_projects_links() {
     let ext = hub.project("brake-customer-reqs").unwrap().id.clone();
     let set = |from: &str, to: &str| serde_json::json!({"item": "CUS-BRK-2", "replace": from, "with": to});
     let (out, _) = hub
-        .run(&ext, "set", set("150 ms", "120 ms"), Source::Web, "web")
+        .run(
+            &ext,
+            "set",
+            set("150 ms", "120 ms"),
+            Source::Web,
+            &Principal::local(),
+        )
         .await;
     let findings = out.unwrap()["findings"].to_string();
     assert!(
@@ -461,7 +518,13 @@ async fn a_write_into_an_external_names_the_served_projects_links() {
     );
     // Already said: not again.
     let (out, _) = hub
-        .run(&ext, "set", set("120 ms", "100 ms"), Source::Web, "web")
+        .run(
+            &ext,
+            "set",
+            set("120 ms", "100 ms"),
+            Source::Web,
+            &Principal::local(),
+        )
         .await;
     let findings = out.unwrap()["findings"].to_string();
     assert!(!findings.contains("suspect"), "{findings}");
@@ -488,7 +551,9 @@ async fn a_readonly_external_is_served_read_only() {
     let p = hub.project("brake-customer-reqs").unwrap();
     assert!(p.readonly_here && p.served().readonly);
     let set = serde_json::json!({"item": "CUS-BRK-2", "replace": "150 ms", "with": "120 ms"});
-    let (out, _) = hub.run(&p.id, "set", set, Source::Web, "web").await;
+    let (out, _) = hub
+        .run(&p.id, "set", set, Source::Web, &Principal::local())
+        .await;
     let e = out.unwrap_err();
     assert_eq!(e.kind, tyr_core::ErrorKind::ReadOnly);
     assert!(
@@ -523,7 +588,9 @@ async fn a_write_without_items_is_no_disk_change() {
     let mut rx = hub.events.subscribe();
     let id = hub.home().id.clone();
     let args = serde_json::json!({"file": "requirements/overview.md", "replace": "holds no requirement of its own", "with": "holds no requirements"});
-    let (out, _) = hub.run(&id, "edit_doc", args, Source::Web, "web").await;
+    let (out, _) = hub
+        .run(&id, "edit_doc", args, Source::Web, &Principal::local())
+        .await;
     out.unwrap();
     let Ok(Event::Changed { files, source, .. }) = rx.try_recv() else {
         panic!("the write was not sent")
@@ -571,7 +638,9 @@ async fn a_write_is_not_read_again() {
     for ((op, args), file) in ["set", "create"].into_iter().zip(writes).zip(files) {
         // Times may not move within one tick: wait a little.
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let (out, _) = hub.run(&home.id, op, args, Source::Web, "you").await;
+        let (out, _) = hub
+            .run(&home.id, op, args, Source::Web, &Principal::local())
+            .await;
         out.unwrap();
         let look = crate::hub::Scan::Look(Default::default());
         hub.rescan_one_by(&home, Source::Disk, &look, &|| read.set(true));
@@ -603,7 +672,9 @@ async fn a_write_is_not_read_again() {
     )
     .unwrap();
     let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake faster"});
-    let (out, _) = hub.run(&home.id, "set", args, Source::Web, "you").await;
+    let (out, _) = hub
+        .run(&home.id, "set", args, Source::Web, &Principal::local())
+        .await;
     out.unwrap();
     let (ws, _) = home.workspace().unwrap();
     assert!(
@@ -662,7 +733,9 @@ async fn a_write_is_checked_once() {
     {
         let runs = tyr_core::check::runs(&top);
         let args = serde_json::json!({"item": "SW-BRK-1", "title": title});
-        let (out, _) = hub.run(&home.id, "set", args, Source::Web, "you").await;
+        let (out, _) = hub
+            .run(&home.id, "set", args, Source::Web, &Principal::local())
+            .await;
         out.unwrap();
         if k > 0 {
             assert_eq!(tyr_core::check::runs(&top) - runs, 1, "{title}");
@@ -708,7 +781,8 @@ async fn reads_do_not_wait_for_a_publish() {
     let write = tokio::spawn(async move {
         let id = h.home().id.clone();
         let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
-        h.run(&id, "set", args, Source::Web, "you").await
+        h.run(&id, "set", args, Source::Web, &Principal::local())
+            .await
     });
     let home = hub.home();
     let h = hub.clone();
@@ -879,7 +953,7 @@ async fn requests_are_kept_and_marked() {
             "set",
             serde_json::json!({"item": "SW-BRK-2", "title": "Brake later"}),
             Source::Web,
-            "you",
+            &Principal::local(),
         )
         .await;
     out.unwrap();
@@ -905,7 +979,7 @@ async fn requests_are_kept_and_marked() {
             "review",
             serde_json::json!({"items": [from], "to": to}),
             Source::Web,
-            "you",
+            &Principal::local(),
         )
         .await;
     out.unwrap();
@@ -920,7 +994,7 @@ async fn requests_are_kept_and_marked() {
             "review",
             serde_json::json!({"items": [from2], "to": to2}),
             Source::Web,
-            "you",
+            &Principal::local(),
         )
         .await;
     out.unwrap();
@@ -1790,7 +1864,9 @@ async fn a_write_waiting_for_the_lock_says_so() {
         drop(held);
     });
     let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake later"});
-    let (out, _) = hub.run(&home.id, "set", args, Source::Web, "you").await;
+    let (out, _) = hub
+        .run(&home.id, "set", args, Source::Web, &Principal::local())
+        .await;
     out.unwrap();
     release.join().unwrap();
     let mut said = None;
@@ -1871,9 +1947,10 @@ async fn a_read_that_looks_first_sees_a_named_file() {
     .unwrap();
     let show = || serde_json::json!({ "item": id });
     let home = hub.home().id.clone();
+    let agent = Principal::agent();
     let by = |look| crate::By {
         source: Source::Mcp,
-        actor: "the agent (MCP)",
+        who: &agent,
         look,
     };
     // Not looked at: the snapshot as published.
@@ -1937,7 +2014,9 @@ async fn pins_become_events() {
         std::collections::BTreeMap::from([(home.clone(), v(h)), (ext.to_string(), v(e))])
     };
     let args = serde_json::json!({"items": ["SW-BRK-1"]});
-    let (out, rev) = hub.run(&home, "pin", args, Source::Web, "you").await;
+    let (out, rev) = hub
+        .run(&home, "pin", args, Source::Web, &Principal::local())
+        .await;
     out.unwrap();
     assert_eq!(rev, 1);
     assert_eq!(sent(), both(&["SW-BRK-1"], &["tyr/brake-example:SW-BRK-1"]));
@@ -1945,7 +2024,9 @@ async fn pins_become_events() {
     assert!(sent().is_empty(), "an echo of the pin");
     // Pinned while looking at the external project: the same list.
     let args = serde_json::json!({"items": ["CUS-BRK-2"]});
-    let (out, _) = hub.run(ext, "pin", args, Source::Web, "you").await;
+    let (out, _) = hub
+        .run(ext, "pin", args, Source::Web, &Principal::local())
+        .await;
     out.unwrap();
     assert_eq!(
         sent(),
@@ -1983,7 +2064,9 @@ async fn pins_become_events() {
     look().await;
     assert!(sent().is_empty(), "sent twice");
     let args = serde_json::json!({"all": true});
-    let (out, _) = hub.run(ext, "unpin", args, Source::Web, "you").await;
+    let (out, _) = hub
+        .run(ext, "unpin", args, Source::Web, &Principal::local())
+        .await;
     out.unwrap();
     assert_eq!(sent(), both(&[], &[]));
 }
@@ -2014,7 +2097,7 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
         let id = hub.home().id.clone();
         let by = crate::By {
             source: Source::Mcp,
-            actor: "the agent (MCP)",
+            who: &Principal::agent(),
             look: true,
         };
         let args = serde_json::json!({ "item": "SW-BRK-1" });

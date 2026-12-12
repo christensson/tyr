@@ -20,7 +20,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::{Extension, Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -287,8 +287,9 @@ fn plain(status: StatusCode, msg: &str) -> Response {
 }
 
 /// Every request: an exact `Host`; for the API, a session or a token; for a write sent with
-/// a session cookie, proof that the page sending it is ours.
-async fn guard(State(app): State<App>, req: Request<Body>, next: Next) -> Response {
+/// a session cookie, proof that the page sending it is ours. The principal the request
+/// authenticated as goes with it to the handler (an [`axum::Extension`]).
+async fn guard(State(app): State<App>, mut req: Request<Body>, next: Next) -> Response {
     let headers = req.headers();
     let host = headers
         .get(header::HOST)
@@ -307,12 +308,12 @@ async fn guard(State(app): State<App>, req: Request<Body>, next: Next) -> Respon
             Some(t) => app.auth.by_token(t),
             None => app.auth.by_cookie(headers),
         };
-        if principal.is_none() {
+        let Some(principal) = principal else {
             return plain(
                 StatusCode::UNAUTHORIZED,
                 "not logged in: open the address `tyr webui` printed",
             );
-        }
+        };
         let browser = bearer.is_none();
         let upgrade = headers.contains_key(header::UPGRADE);
         if browser && (req.method() != Method::GET || upgrade) && !same_origin(headers, host) {
@@ -330,6 +331,7 @@ async fn guard(State(app): State<App>, req: Request<Body>, next: Next) -> Respon
                 "send the arguments as application/json",
             );
         }
+        req.extensions_mut().insert(principal);
     }
     next.run(req).await
 }
@@ -418,19 +420,19 @@ async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
     axum::Json(serde_json::json!({"code": app.auth.new_code(), "port": app.port})).into_response()
 }
 
-fn hello_of(app: &App) -> Hello {
+fn hello_of(app: &App, who: &Principal) -> Hello {
     Hello {
         instance: app.hub.instance.clone(),
         build: build_id().to_string(),
         projects: app.hub.projects.iter().map(|p| p.served()).collect(),
-        user: "you".into(),
+        user: who.name.clone(),
         mcp: app.mcp_url.clone(),
         requests: app.hub.points.all(),
     }
 }
 
-async fn hello(State(app): State<App>) -> Response {
-    axum::Json(hello_of(&app)).into_response()
+async fn hello(State(app): State<App>, Extension(who): Extension<Principal>) -> Response {
+    axum::Json(hello_of(&app, &who)).into_response()
 }
 
 /// The HTTP status of an error kind (the table in `docs/architecture.md`).
@@ -449,6 +451,7 @@ pub fn status_of(kind: tyr_core::ErrorKind) -> StatusCode {
 
 async fn run_op(
     State(app): State<App>,
+    Extension(who): Extension<Principal>,
     UrlPath((project, name)): UrlPath<(String, String)>,
     body: axum::body::Bytes,
 ) -> Response {
@@ -470,7 +473,7 @@ async fn run_op(
             }
         }
     };
-    let (out, revision) = app.hub.run(&project, &name, args, Source::Web, "you").await;
+    let (out, revision) = app.hub.run(&project, &name, args, Source::Web, &who).await;
     match out {
         Ok(result) => axum::Json(OpAnswer {
             result: Some(result),
@@ -528,15 +531,19 @@ impl Drop for Window {
     }
 }
 
-async fn events(State(app): State<App>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| send_events(app, socket))
+async fn events(
+    State(app): State<App>,
+    Extension(who): Extension<Principal>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    ws.on_upgrade(move |socket| send_events(app, who, socket))
 }
 
-async fn send_events(app: App, mut socket: WebSocket) {
+async fn send_events(app: App, who: Principal, mut socket: WebSocket) {
     let mut rx = app.hub.events.subscribe();
     // A window: requests reach it from now on, and those kept are shown in it.
     let _window = Window::open(&app.hub);
-    let mut hello = hello_of(&app);
+    let mut hello = hello_of(&app, &who);
     hello.requests = app.hub.points.for_new_window();
     let hello = Event::Hello(hello);
     if let Ok(t) = serde_json::to_string(&hello)
@@ -566,7 +573,7 @@ async fn send_events(app: App, mut socket: WebSocket) {
                 }
                 // Too slow to keep up: say hello again, so the client loads everything.
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    let Ok(t) = serde_json::to_string(&Event::Hello(hello_of(&app))) else { continue };
+                    let Ok(t) = serde_json::to_string(&Event::Hello(hello_of(&app, &who))) else { continue };
                     if socket.send(Message::Text(t.into())).await.is_err() {
                         return;
                     }

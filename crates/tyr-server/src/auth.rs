@@ -15,6 +15,24 @@ pub struct Principal {
     pub name: String,
 }
 
+impl Principal {
+    /// The user who started the server, on this computer.
+    pub fn local() -> Principal {
+        Principal {
+            id: "local".into(),
+            name: "you".into(),
+        }
+    }
+
+    /// An assistant reaching the server's MCP endpoint with its token.
+    pub fn agent() -> Principal {
+        Principal {
+            id: "agent".into(),
+            name: "the agent (MCP)".into(),
+        }
+    }
+}
+
 /// Tells who sent a request.
 pub trait Authenticator: Send + Sync {
     fn by_cookie(&self, headers: &HeaderMap) -> Option<Principal>;
@@ -77,13 +95,6 @@ impl LocalSession {
             .insert(session.clone());
         Some(session)
     }
-
-    fn local() -> Principal {
-        Principal {
-            id: "local".into(),
-            name: "you".into(),
-        }
-    }
 }
 
 impl Authenticator for LocalSession {
@@ -97,11 +108,11 @@ impl Authenticator for LocalSession {
             .flat_map(|v| v.split(';'))
             .filter_map(|c| c.trim().split_once('='))
             .any(|(k, v)| k == name && sessions.contains(v))
-            .then(LocalSession::local)
+            .then(Principal::local)
     }
 
     fn by_token(&self, token: &str) -> Option<Principal> {
-        (token == self.token).then(LocalSession::local)
+        (token == self.token).then(Principal::local)
     }
 }
 

@@ -104,7 +104,8 @@ pub enum Event {
         project: String,
         revision: u64,
         source: Source,
-        /// Who made it, when known ("you", "MCP").
+        /// Who made it: the name of the principal the request authenticated as ("you",
+        /// "the agent (MCP)"); empty for the disk.
         actor: String,
         /// The project's files that changed, relative to its root.
         files: Vec<String>,

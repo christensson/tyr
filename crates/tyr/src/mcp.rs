@@ -49,10 +49,6 @@ pub struct TyrServer {
     hub: Option<Arc<tyr_server::Hub>>,
 }
 
-/// Who an MCP write is, in the UIs' activity.
-#[cfg(feature = "mcp-http")]
-const AGENT: &str = "the agent (MCP)";
-
 /// What a call is routed to by its `project` ([`TyrServer::route`]).
 struct Route {
     /// The project's directory, for a call run on its own.
@@ -327,7 +323,7 @@ impl TyrServer {
         }
         let by = tyr_server::By {
             source: Source::Mcp,
-            actor: AGENT,
+            who: &tyr_server::Principal::agent(),
             look: true,
         };
         let files = self.files;

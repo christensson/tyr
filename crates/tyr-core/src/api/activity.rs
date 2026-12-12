@@ -22,6 +22,10 @@ pub enum By {
     Disk,
 }
 
+/// Every write from the web is taken as the user's, and every one through MCP as the
+/// agent's: the server has one user. A server of several users makes this
+/// `By::of(source, actor, hello.user)`, telling the user's own writes from another
+/// person's by the change's actor against the user the server's hello names (ADR 0020).
 impl From<Source> for By {
     fn from(s: Source) -> By {
         match s {
