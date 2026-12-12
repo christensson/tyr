@@ -127,6 +127,22 @@ impl Authenticator for LocalSession {
     }
 }
 
+/// The agent's token for the MCP endpoint (`tyr mcp` printed it): a request bearing it is
+/// [`Principal::agent`]. No cookie: a browser never reaches the agent's tools.
+pub struct AgentToken {
+    pub token: String,
+}
+
+impl Authenticator for AgentToken {
+    fn by_cookie(&self, _headers: &HeaderMap) -> Option<Principal> {
+        None
+    }
+
+    fn by_token(&self, token: &str) -> Option<Principal> {
+        (token == self.token).then(Principal::agent)
+    }
+}
+
 /// The bearer token of a request.
 pub fn bearer(headers: &HeaderMap) -> Option<String> {
     headers

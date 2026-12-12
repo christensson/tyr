@@ -171,7 +171,7 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, look: Duration, walk: Duration,
                 Scan::Look(paths) => paths.clone(),
                 Scan::Walk => (hub.pending.lock().unwrap_or_else(|e| e.into_inner())).clone(),
             };
-            hub.rescan_by(Source::Disk, scan).await;
+            hub.rescan_by(Source::Disk, "", scan).await;
             let mut p = hub.pending.lock().unwrap_or_else(|e| e.into_inner());
             p.retain(|f| !looked.contains(f));
             drop(p);

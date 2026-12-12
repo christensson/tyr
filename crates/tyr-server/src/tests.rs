@@ -343,6 +343,42 @@ async fn changes_become_events() {
     assert_eq!(projects.len(), 2, "{projects:?}");
 }
 
+/// <tyr-item id="d4638d04-63e0-4d7b-a33d-271907c8b3a4" type="unittest">
+/// A write through MCP that the hub could not run, found by the rescan after it, is
+/// published as the agent's, by the name it is given; a rescan of a change on disk names
+/// no one.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fallback_mcp_write_names_the_agent() {
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    let h = hub.clone();
+    blocking(move || h.settle()).await;
+    let mut rx = hub.events.subscribe();
+    let f = root.join("requirements/software/brake-sw.md");
+    let edit = |from: &str, to: &str| {
+        // Times may not move within one tick.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(&f, text.replace(from, to)).unwrap();
+    };
+    let mut changed = || match rx.try_recv() {
+        Ok(Event::Changed { source, actor, .. }) => (source, actor),
+        other => panic!("no changed event: {other:?}"),
+    };
+    edit("within 10 ms", "within 8 ms");
+    hub.rescan_as(Source::Mcp, "the agent (MCP)").await;
+    assert_eq!(changed(), (Source::Mcp, "the agent (MCP)".to_string()));
+    edit("within 8 ms", "within 6 ms");
+    hub.rescan(Source::Disk).await;
+    assert_eq!(changed(), (Source::Disk, String::new()));
+}
+
 /// <tyr-item id="5c3e8a14-7d2f-4b69-a0e1-6f9b2d4c8a37" type="unittest">
 /// The local sessions give every principal the access the project is served with; a
 /// principal the authenticator gives only read access is refused a write in a project
@@ -694,10 +730,10 @@ async fn a_write_is_not_read_again() {
             .await;
         out.unwrap();
         let look = crate::hub::Scan::Look(Default::default());
-        hub.rescan_one_by(&home, Source::Disk, &look, &|| read.set(true));
+        hub.rescan_one_by(&home, Source::Disk, "", &look, &|| read.set(true));
         assert!(!read.get(), "{op}: its write was read again by a look");
         let named = crate::hub::Scan::Look([root.join(file)].into());
-        hub.rescan_one_by(&home, Source::Disk, &named, &|| read.set(true));
+        hub.rescan_one_by(&home, Source::Disk, "", &named, &|| read.set(true));
         assert!(
             !read.get(),
             "{op}: its write was read again by the watcher's look"
@@ -1723,9 +1759,9 @@ async fn looks_at_known_files_and_walks_for_new_ones() {
     // A file without tags gains one in place: a look misses it, unless named.
     let id_a = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a01";
     std::fs::write(&a, tagged(id_a)).unwrap();
-    hub.rescan_by(Source::Disk, look(&[])).await;
+    hub.rescan_by(Source::Disk, "", look(&[])).await;
     assert_eq!(added(&mut rx), None, "a look stats no file without tags");
-    hub.rescan_by(Source::Disk, look(&[&a])).await;
+    hub.rescan_by(Source::Disk, "", look(&[&a])).await;
     assert_eq!(
         added(&mut rx),
         Some(vec![id_a.to_string()]),
@@ -1735,21 +1771,21 @@ async fn looks_at_known_files_and_walks_for_new_ones() {
     // Another one, found by the walk.
     let id_b = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a02";
     std::fs::write(&b, tagged(id_b)).unwrap();
-    hub.rescan_by(Source::Disk, look(&[])).await;
+    hub.rescan_by(Source::Disk, "", look(&[])).await;
     assert_eq!(added(&mut rx), None);
-    hub.rescan_by(Source::Disk, Scan::Walk).await;
+    hub.rescan_by(Source::Disk, "", Scan::Walk).await;
     assert_eq!(added(&mut rx), Some(vec![id_b.to_string()]), "the walk");
 
     // Now known: an edit shows at the next look.
     std::fs::write(&b, tagged(id_b).replace("seen", "seen at once")).unwrap();
-    hub.rescan_by(Source::Disk, look(&[])).await;
+    hub.rescan_by(Source::Disk, "", look(&[])).await;
     assert!(added(&mut rx).is_some(), "a known file edited");
 
     // A new file: its directory changed, so the look walks.
     std::thread::sleep(std::time::Duration::from_millis(50));
     let id_c = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a03";
     std::fs::write(reqs.join("c.md"), tagged(id_c)).unwrap();
-    hub.rescan_by(Source::Disk, Scan::Look(BTreeSet::new()))
+    hub.rescan_by(Source::Disk, "", Scan::Look(BTreeSet::new()))
         .await;
     assert_eq!(added(&mut rx), Some(vec![id_c.to_string()]), "a new file");
 
@@ -1758,13 +1794,13 @@ async fn looks_at_known_files_and_walks_for_new_ones() {
     {
         let d = reqs.join("d.md");
         std::fs::write(&d, "# D\n").unwrap();
-        hub.rescan_by(Source::Disk, Scan::Walk).await;
+        hub.rescan_by(Source::Disk, "", Scan::Walk).await;
         let alias = root.parent().unwrap().join("alias");
         std::os::unix::fs::symlink(&root, &alias).unwrap();
         let id_d = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a05";
         std::fs::write(&d, tagged(id_d)).unwrap();
         let named = alias.join("requirements/d.md");
-        hub.rescan_by(Source::Disk, look(&[&named])).await;
+        hub.rescan_by(Source::Disk, "", look(&[&named])).await;
         assert_eq!(
             added(&mut rx),
             Some(vec![id_d.to_string()]),
@@ -1860,7 +1896,7 @@ async fn a_rescan_reads_only_changed_files() {
     std::fs::write(&f, text.replacen("### ", "### Then ", 1)).unwrap();
     past(&f, 30);
     let mut rx = hub.events.subscribe();
-    hub.rescan_by(Source::Disk, Scan::Look(Default::default()))
+    hub.rescan_by(Source::Disk, "", Scan::Look(Default::default()))
         .await;
     assert!(matches!(rx.try_recv(), Ok(Event::Changed { .. })));
     let (ws, _) = hub.home().workspace().unwrap();
@@ -1887,7 +1923,7 @@ async fn a_rescan_reads_only_changed_files() {
     let text = std::fs::read_to_string(&sys).unwrap();
     std::fs::write(&sys, text.replacen("### ", "### Now ", 1)).unwrap();
     past(&sys, 20);
-    hub.rescan_by(Source::Disk, Scan::Look(Default::default()))
+    hub.rescan_by(Source::Disk, "", Scan::Look(Default::default()))
         .await;
     assert!(matches!(rx.try_recv(), Ok(Event::Changed { .. })));
     let (ws, _) = hub.home().workspace().unwrap();
@@ -2046,7 +2082,7 @@ async fn pins_become_events() {
     let mut rx = hub.events.subscribe();
     let home = hub.home().id.clone();
     let ext = "tyr/brake-customer-reqs";
-    let look = || hub.rescan_by(Source::Disk, crate::hub::Scan::Look(Default::default()));
+    let look = || hub.rescan_by(Source::Disk, "", crate::hub::Scan::Look(Default::default()));
     // The `pins` events sent now: each project's list, by name.
     let mut sent = || {
         let mut out = std::collections::BTreeMap::new();
@@ -2173,7 +2209,7 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
     let publish = || {
         let (h, p) = (hub.clone(), home.clone());
         let look = crate::hub::Scan::Look(Default::default());
-        blocking(move || h.rescan_one_by(&p, Source::Mcp, &look, &|| {}))
+        blocking(move || h.rescan_one_by(&p, Source::Mcp, "the agent (MCP)", &look, &|| {}))
     };
     // A write published; the next one holds the gate. Its temporary file, gone, is still
     // named by the watcher: passed over.

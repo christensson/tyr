@@ -49,6 +49,9 @@ pub struct TyrServer {
     hub: Option<Arc<tyr_server::Hub>>,
 }
 
+/// Who an MCP call is without a principal (on stdio), in the UIs' activity and requests.
+const AGENT: &str = "the agent (MCP)";
+
 /// What a call is routed to by its `project` ([`TyrServer::route`]).
 struct Route {
     /// The project's directory, for a call run on its own.
@@ -170,11 +173,16 @@ impl TyrServer {
     }
 
     /// Run one tool on its own, scanning the project: (structured result, text). `Err` is
-    /// a tool error shown to the model.
-    pub fn call(&self, name: &str, mut args: Value) -> tyr_core::Result<(Value, String)> {
+    /// a tool error shown to the model. A request to point at places is made as `actor`.
+    pub fn call(
+        &self,
+        name: &str,
+        mut args: Value,
+        #[cfg_attr(not(feature = "webui"), allow(unused_variables))] actor: &str,
+    ) -> tyr_core::Result<(Value, String)> {
         #[cfg(feature = "webui")]
         if name == POINT {
-            return crate::webui::point(&self.dir, args, "the agent (MCP)")
+            return crate::webui::point(&self.dir, args, actor)
                 .map(|(v, text)| (v, for_tools(&text)));
         }
         let op = find(name)?;
@@ -273,6 +281,7 @@ impl TyrServer {
         hub: &Arc<tyr_server::Hub>,
         name: &str,
         args: Value,
+        who: &tyr_server::Principal,
     ) -> tyr_core::Result<(Value, String)> {
         use tyr_core::api::wire::Source;
         let op = find(name)?;
@@ -298,14 +307,15 @@ impl TyrServer {
         let Some(project) = served else {
             let server = self.clone();
             let name = name.to_string();
+            let actor = who.name.clone();
             let out = blocking(move || {
                 let _as = tyr_core::lock::trace_as("http");
-                server.call(&name, args)
+                server.call(&name, args, &actor)
             })
             .await;
             if writes && out.is_ok() {
-                let hub = hub.clone();
-                tokio::spawn(async move { hub.rescan(Source::Mcp).await });
+                let (hub, actor) = (hub.clone(), who.name.clone());
+                tokio::spawn(async move { hub.rescan_as(Source::Mcp, &actor).await });
             }
             return out;
         };
@@ -323,7 +333,7 @@ impl TyrServer {
         }
         let by = tyr_server::By {
             source: Source::Mcp,
-            who: &tyr_server::Principal::agent(),
+            who,
             look: true,
             access: None,
         };
@@ -700,18 +710,28 @@ impl ServerHandler for TyrServer {
         // this server among them, as on stdio.
         #[cfg(feature = "mcp-http")]
         let hub = self.hub.as_ref().filter(|_| !is_point(&name));
+        // Over HTTP, the principal the server's guard authenticated the request as.
         #[cfg(feature = "mcp-http")]
-        let called = match hub {
-            Some(hub) => self.call_in_hub(hub, &name, args).await,
-            None => {
+        let who = (context.extensions)
+            .get::<tyr_server::axum::http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<tyr_server::Principal>())
+            .cloned();
+        #[cfg(feature = "mcp-http")]
+        let called = match (hub, who) {
+            (Some(hub), who) => {
+                let who = who.unwrap_or_else(tyr_server::Principal::agent);
+                self.call_in_hub(hub, &name, args, &who).await
+            }
+            (None, who) => {
                 let server = self.clone();
-                blocking(move || server.call(&name, args)).await
+                let actor = who.map_or_else(|| AGENT.to_string(), |w| w.name);
+                blocking(move || server.call(&name, args, &actor)).await
             }
         };
         #[cfg(not(feature = "mcp-http"))]
         let called = {
             let server = self.clone();
-            blocking(move || server.call(&name, args)).await
+            blocking(move || server.call(&name, args, AGENT)).await
         };
         let result = match called {
             Ok((value, text)) => {

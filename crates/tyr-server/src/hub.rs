@@ -568,7 +568,7 @@ impl Hub {
             let p = p.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 let _gate = gate;
-                hub.rescan_one_by(&p, Source::Disk, &Scan::Look(named), &|| {});
+                hub.rescan_one_by(&p, Source::Disk, "", &Scan::Look(named), &|| {});
             })
             .await;
             return;
@@ -651,23 +651,30 @@ impl Hub {
     }
 
     /// Walk the files of every project: rescan and publish those whose files changed, and
-    /// send `vcs` for those whose version control state changed. `source` says who is
-    /// thought to have changed them (a write through MCP, or the disk).
+    /// send `vcs` for those whose version control state changed. `source` says where the
+    /// change is thought to come from; no one is named as having made it.
     pub async fn rescan(self: &Arc<Self>, source: Source) {
-        self.rescan_by(source, Scan::Walk).await
+        self.rescan_by(source, "", Scan::Walk).await
     }
 
-    /// [`Hub::rescan`], finding what changed as `scan` says.
-    pub(crate) async fn rescan_by(self: &Arc<Self>, source: Source, scan: Scan) {
+    /// [`Hub::rescan`] after a write the hub could not run itself, published as made by
+    /// `actor` (a principal's name: the agent's, for a write through MCP).
+    pub async fn rescan_as(self: &Arc<Self>, source: Source, actor: &str) {
+        self.rescan_by(source, actor, Scan::Walk).await
+    }
+
+    /// [`Hub::rescan_as`], finding what changed as `scan` says.
+    pub(crate) async fn rescan_by(self: &Arc<Self>, source: Source, actor: &str, scan: Scan) {
         #[cfg(test)]
         self.rescans
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let gate = self.enter().await;
         let hub = self.clone();
+        let actor = actor.to_string();
         let _ = tokio::task::spawn_blocking(move || {
             let _gate = gate;
             for p in &hub.projects {
-                hub.rescan_one_by(p, source, &scan, &|| {});
+                hub.rescan_one_by(p, source, &actor, &scan, &|| {});
             }
             hub.look_at_pins();
         })
@@ -720,11 +727,19 @@ impl Hub {
     /// there).
     #[cfg(test)]
     pub(crate) fn rescan_one(&self, p: &Project, source: Source, read: &dyn Fn()) {
-        self.rescan_one_by(p, source, &Scan::Walk, read)
+        self.rescan_one_by(p, source, "", &Scan::Walk, read)
     }
 
-    /// Rescan one project, finding what changed as `scan` says.
-    pub(crate) fn rescan_one_by(&self, p: &Project, source: Source, scan: &Scan, read: &dyn Fn()) {
+    /// Rescan one project, finding what changed as `scan` says, and publish what changed as
+    /// made by `actor`.
+    pub(crate) fn rescan_one_by(
+        &self,
+        p: &Project,
+        source: Source,
+        actor: &str,
+        scan: &Scan,
+        read: &dyn Fn(),
+    ) {
         let (ws, disk, vcs_disk, unavailable) = {
             let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -802,10 +817,6 @@ impl Hub {
             return;
         }
         read();
-        let actor = match source {
-            Source::Mcp => "the agent (MCP)",
-            _ => "",
-        };
         self.publish(p, ws, now, source, actor);
     }
 

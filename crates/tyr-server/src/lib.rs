@@ -123,6 +123,9 @@ pub(crate) struct App {
     local: Arc<LocalSession>,
     /// Who a request is and what they may do: the same object as `local`.
     auth: Arc<dyn Authenticator>,
+    /// Who a request to the MCP endpoint is: the agent, by its own token. Never the UI's
+    /// token, and `auth` never takes this one.
+    mcp_auth: Option<Arc<dyn Authenticator>>,
     hosts: Arc<Vec<String>>,
     port: u16,
     mcp_url: Option<String>,
@@ -199,10 +202,16 @@ impl Server {
         }
         let auth = Arc::new(LocalSession::new(port));
         let mcp_url = mcp.as_ref().map(|_| format!("http://127.0.0.1:{port}/mcp"));
+        let mcp_auth = mcp.as_ref().map(|(_, token)| {
+            Arc::new(auth::AgentToken {
+                token: token.clone(),
+            }) as Arc<dyn Authenticator>
+        });
         let app = App {
             hub: hub.clone(),
             local: auth.clone(),
             auth: auth.clone(),
+            mcp_auth,
             hosts: Arc::new(hosts),
             port,
             mcp_url,
@@ -226,17 +235,8 @@ impl Server {
         if opts.web || opts.point {
             point::watch(hub.clone());
         }
-        if let Some((mcp, token)) = mcp {
-            let token = Arc::new(token);
-            router = router.nest_service(
-                "/mcp",
-                mcp(hub.clone()).layer(middleware::from_fn(
-                    move |req: Request<Body>, next: Next| {
-                        let token = token.clone();
-                        async move { mcp_guard(&token, req, next).await }
-                    },
-                )),
-            );
+        if let Some((mcp, _)) = mcp {
+            router = router.nest_service("/mcp", mcp(hub.clone()));
         }
         let router = router
             .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -290,9 +290,10 @@ fn plain(status: StatusCode, msg: &str) -> Response {
     (status, msg.to_string()).into_response()
 }
 
-/// Every request: an exact `Host`; for the API, a session or a token; for a write sent with
-/// a session cookie, proof that the page sending it is ours. The principal the request
-/// authenticated as goes with it to the handler (an [`axum::Extension`]).
+/// Every request: an exact `Host`; for MCP, the agent's token and no foreign `Origin`; for
+/// the API, a session or a token, and for a write sent with a session cookie, proof that
+/// the page sending it is ours. The principal the request authenticated as goes with it
+/// to the handler (an [`axum::Extension`]), MCP's tools included.
 async fn guard(State(app): State<App>, mut req: Request<Body>, next: Next) -> Response {
     let headers = req.headers();
     let host = headers
@@ -304,6 +305,22 @@ async fn guard(State(app): State<App>, mut req: Request<Body>, next: Next) -> Re
     }
     let path = req.uri().path();
     if path.starts_with("/mcp") {
+        let Some(agent) = &app.mcp_auth else {
+            return next.run(req).await;
+        };
+        let Some(principal) = auth::bearer(headers).and_then(|t| agent.by_token(&t)) else {
+            return plain(
+                StatusCode::UNAUTHORIZED,
+                "send the token `tyr mcp` printed as Authorization: Bearer TOKEN",
+            );
+        };
+        // A browser page of another site must not reach the agent's tools.
+        if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok())
+            && origin != format!("http://{host}")
+        {
+            return plain(StatusCode::FORBIDDEN, "cross-origin request refused");
+        }
+        req.extensions_mut().insert(principal);
         return next.run(req).await;
     }
     if path.starts_with("/api/") {
@@ -349,31 +366,6 @@ fn same_origin(headers: &HeaderMap, host: &str) -> bool {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v == "same-origin"),
     }
-}
-
-async fn mcp_guard(token: &str, req: Request<Body>, next: Next) -> Response {
-    if auth::bearer(req.headers()).as_deref() != Some(token) {
-        return plain(
-            StatusCode::UNAUTHORIZED,
-            "send the token `tyr mcp` printed as Authorization: Bearer TOKEN",
-        );
-    }
-    // A browser page of another site must not reach the agent's tools.
-    if let Some(origin) = req
-        .headers()
-        .get(header::ORIGIN)
-        .and_then(|o| o.to_str().ok())
-    {
-        let host = req
-            .headers()
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or("");
-        if origin != format!("http://{host}") {
-            return plain(StatusCode::FORBIDDEN, "cross-origin request refused");
-        }
-    }
-    next.run(req).await
 }
 
 #[derive(serde::Deserialize)]

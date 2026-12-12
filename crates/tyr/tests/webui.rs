@@ -981,9 +981,10 @@ impl Mcp {
 
 /// <tyr-item id="14b7f20d-ceb9-404f-95d5-880e1d40ff98" type="integrationtest">
 /// A write through `tyr webui --mcp`'s MCP endpoint is published once, as the agent's:
-/// one `changed` event from `mcp` by "the agent (MCP)", at the next revision, with the
-/// file it wrote, and no echo from the disk, also when the write takes longer than the
-/// watcher waits for more events (a project of a few thousand items).
+/// one `changed` event from `mcp` by "the agent (MCP)", the name of the principal the MCP
+/// token authenticates as, at the next revision, with the file it wrote, and no echo
+/// from the disk, also when the write takes longer than the watcher waits for more
+/// events (a project of a few thousand items).
 /// <tyr-link type="verifies" target="6081e63c-c3ef-40d4-a435-26414bd6395e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1019,6 +1020,45 @@ fn mcp_writes_are_published_once_as_the_agents() {
         serde_json::json!(["requirements/software/brake-sw.md"]),
         "{ev}"
     );
+}
+
+/// <tyr-item id="3e47e82e-cb5d-4370-851d-15c9daab0aab" type="integrationtest">
+/// `tyr webui --mcp`'s two tokens reach only their own routes: the MCP token is refused
+/// by the web API, the web API's token by the MCP endpoint, which says which token to
+/// send, and the MCP token sent from a page of another site is refused too.
+/// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn tokens_reach_only_their_routes() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, web) = webui_with_mcp(d.path(), runtime.path(), &[]);
+    let mcp = format!("Bearer {token}");
+    let (status, answer) = http(port, "GET", "/api/v1/hello", &[("Authorization", &web)], "");
+    assert_eq!(status, 200, "{answer}");
+    let (status, answer) = http(port, "GET", "/api/v1/hello", &[("Authorization", &mcp)], "");
+    assert_eq!(status, 401, "{answer}");
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
+    let to_mcp = |bearer: &str, origin: Option<&str>| {
+        let mut h = vec![
+            ("Authorization", bearer),
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json, text/event-stream"),
+        ];
+        h.extend(origin.map(|o| ("Origin", o)));
+        http(port, "POST", "/mcp", &h, init)
+    };
+    let (status, answer) = to_mcp(&web, None);
+    assert_eq!(status, 401, "{answer}");
+    assert!(
+        answer.ends_with("send the token `tyr mcp` printed as Authorization: Bearer TOKEN"),
+        "{answer}"
+    );
+    let (status, answer) = to_mcp(&mcp, Some("http://evil.example"));
+    assert_eq!(status, 403, "{answer}");
+    let own = format!("http://127.0.0.1:{port}");
+    let (status, answer) = to_mcp(&mcp, Some(&own));
+    assert_eq!(status, 200, "{answer}");
 }
 
 /// <tyr-item id="76e6acac-05f2-4dc3-b15c-1ce50236bc51" type="integrationtest">
