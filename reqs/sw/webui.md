@@ -163,11 +163,26 @@ Unless served read-only, the web UI's text editor shall offer the item's text as
 
 ### Show and edit the model
 
-The web UI shall show the model in a perspective of its own (Model, key 7): each item type with the files and paths its items are written in and its fields with their values or pattern and whether they are required, unique or several, each link type with its source and target types and the rules it carries (coverage, review), and tyr-model.yaml as written. Unless served read-only, it shall edit the file as text with `edit_model`: **Check** validates without writing and shows the error with its line, **Save** writes only a valid model and is refused when the file changed since it was opened, offering **Keep mine** and **Use theirs**. Edit shall start from the file as it is on disk, and a model left invalid on disk shall be shown as written and be repairable there. `tyr point --perspective model` shall open it.
+The web UI shall show the model in a perspective of its own (Model, key 8) in two views, each with its own address: a Summary (SW-WEB-43), the default, and the Source (`?view=source`), switched by **Summary | Source** or `v`. The Summary shall show each item type with the files and paths its items are written in and its fields with their values or pattern and whether they are required, unique or several, each link type with its source and target types and the rules it carries (coverage, review); the Source shows tyr-model.yaml as written. Unless served read-only, **Edit** shall open the Source and edit the file as text with `edit_model`: **Check** validates without writing and shows the error with its line, **Save** writes only a valid model and is refused when the file changed since it was opened, offering **Keep mine** and **Use theirs**. Edit shall start from the file as it is on disk, and an edit not saved shall be kept while the Summary is shown. A model left invalid on disk shall be shown as written in the Source and be repairable there; the Summary shall then show the error with a link to the Source. `tyr point --perspective model` shall open its Summary.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-11</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7db55cd7-720e-4f7a-b2b4-9b006a0bde18" type="sw-req" status="implemented">
+```
+
+### Read the model's traceability and coverage rules
+
+The Model perspective's Summary shall open with a contents row that goes to each of its sections, then show the trace schema (SW-CHECK-23) as a matrix of the item types that write links (rows) and those they link to (columns), both in trace order, the most upstream first, another project's types named with the project; each cell shall name the link types allowed between the two, rules of one name merged, with whether a coverage rule makes the link required or wanted and whether it is reviewed, and an empty cell shall read as no link; the link types allowed from or to any type shall be named under it, and the item types no rule names as not traced. It shall then show each coverage rule as a sentence, required or wanted, with how many of its items have the link out of how many and a bar, none written yet when there are none, and how many are not covered as a link to Search with the query that lists them; without coverage rules it shall say that `tyr check` reports no missing links. Last, the reviewed link types and the fields whose changes do not make a link suspect.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-43</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
 

@@ -405,6 +405,26 @@ text and a row's context (`Tree:`) as a label above them; its key column is only
 the keys need, at most 11em, wrapping between chips, never inside one; under 760 px the
 key stands above its text.
 
+**Model perspective.** A head with **Summary | Source** (a `.seg`, `v`; the Source has its
+own address, `?view=source`, the Summary none), then **Edit** or Read-only; an edit not
+saved shows a `--warn` dot on Source while the Summary is shown, and its text, check and
+conflict stay. The Summary: name, id and version control muted; a contents row
+(`.mt-toc`, a `<nav>`, sticky at the pane's top from 760 px, static below; type names in
+mono) whose anchors and the type names in the sections scroll the pane, not the window,
+through one delegated click (`summary::follow`), the target below the row; then
+**Traceability**, **Coverage and review**, the item and link types and autolinks. The
+matrix (`.mt-matrix` in `.mt-scroll`, which scrolls sideways; the row headers sticky at its
+left): rows are the types that write links, columns those they link to, both in trace order
+from tyr-core (`model::trace`), another project's types as `project:` muted and the type;
+a cell names each link in mono with pills, `required` (accent on `--accent-soft`), `wanted`
+(`--warn` on `--warn-soft`), `reviewed` (`--ok` on `--ok-soft`), its words in a tooltip; an
+empty cell is hatched with `aria-label` "no link". Rules with an open side and the types no
+rule traces are lines under it. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
+type names as links in the accent and link names in `code`, then the pill, `covered/total`
+in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to
+Search with the rule's query; under 760 px the counts go below the sentence. A model that
+does not load shows its error and a link to the Source.
+
 ## Behaviour
 
 - **Click to select.** A row or card that stands for an item selects it when clicked

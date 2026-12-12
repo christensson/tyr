@@ -1493,7 +1493,7 @@ opening in a new tab; the editors show the text as written.
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
 | Space or `m`, Ctrl+A or `*`, Esc, `b` | In Search: add or take away the row, choose every match (`*` again: none), let every chosen row go (**Clear selection**), build a query; rows a narrower search let go come back when its words are deleted again |
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
-| `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first |
+| `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first. In Model, the summary or the source |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `L` | Show the selected item again in Document: scrolled back into view, a third down, when you read elsewhere |
 | `y`, `Y` | Copy the item's key, its id |
@@ -1577,11 +1577,21 @@ document with the document's fields.
 history** under the list adds the next page, and the note beside it says how far back the
 history was read, or that it reached the beginning.
 
-**Model** (`8`) shows what `tyr-model.yaml` allows: each item type with where its items are
-written and its fields, each link type with its rules, and the file as written. **Edit**
-changes the file as text: **Check** validates it without writing, and **Save** writes only
-a valid model, refused when the file changed since you opened it, with **Keep mine** and
-**Use theirs** (`tyr model --replace`). A model left broken on disk can be repaired here.
+**Model** (`8`) shows what `tyr-model.yaml` allows in two views, **Summary | Source** (`v`
+switches them; the Source has an address of its own, `?view=source`). The **Summary** starts
+with a row of contents and the **traceability** matrix: which item types may link to which,
+the most upstream first, each link marked `required` or `wanted` when a coverage rule asks
+for it and `reviewed` when its links are reviewed. Under **Coverage and review** each
+coverage rule reads as a sentence, such as "Every sw_req and every sys_req needs a verifies
+link from test", with how many items meet it ("none written yet" when there are none) and
+**N not covered** opening Search with the query that lists them; then the reviewed link
+types and the fields whose changes do not count. Each item type with where its items are
+written and its fields, each link type with its rules, follow. The **Source** is the file as
+written. **Edit** changes it as text: **Check** validates it without writing, and **Save**
+writes only a valid model, refused when the file changed since you opened it, with **Keep
+mine** and **Use theirs** (`tyr model --replace`). An edit not saved stays while you look at
+the Summary (a dot on **Source** says so). A model left broken on disk can be repaired
+there; the Summary shows the error with a link to it.
 
 **Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the
 browser remembers your choice). As rich text, paragraphs, headings, lists and quotes are

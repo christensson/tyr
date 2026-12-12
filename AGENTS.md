@@ -39,7 +39,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `check.rs` `Checked`, a snapshot's check computed once),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
-  `changes.rs` for diff/log, `starter.rs` `init`'s model; `index`: tyr-index.yaml, ADR
+  `changes.rs` for diff/log, `starter.rs` `init`'s model, `trace.rs` the trace schema
+  and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
@@ -74,7 +75,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (perspective switch, shared cards; one file per perspective in `views/`: `browse.rs`
   `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
   `review.rs` `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
-  `model.rs` (Model), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
+  `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
+  Summary), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading
   view), `builder.rs` (its query builder), `panes.rs` (pane widths, rails, drawers),
   `tree.rs` (the navigator's rows and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),

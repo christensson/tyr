@@ -136,7 +136,7 @@ TUI shows, with the same words, rows and keys where a browser allows:
 - **Same perspectives and keys.** 1–8 (the TUI's seven, then Model 8), `j` `k` / ↑ ↓
   through the tree (in Search, Log, Impact and Review the list's rows), `f` filter, `y` `Y`, `e` edit, `R`
   mark reviewed, `r`, `A` activity (`a` too), `p` pin, `'` the pins, `s` a diff inline or
-  side by side, `v` its text as rich text or Markdown, `?`, Ctrl+K or `/` Go to (the
+  side by side, `v` its text as rich text or Markdown (in Model: Summary or Source), `?`, Ctrl+K or `/` Go to (the
   palette: items, documents, commands). `t` `i` `o` open or close the tree, the
   item pane and the Document outline (`t` as in the TUI). Every key is in the help
   (`shell/help.rs` `KEYS`), the README's web keys table (a test checks) and the palette where it is a command. No AltGr

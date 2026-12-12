@@ -1,6 +1,7 @@
-//! The Model perspective: what `tyr-model.yaml` allows (item types with their fields,
-//! link types with their rules), and the file as written, edited with `edit_model`:
-//! checked before it is written, and refused when the file changed meanwhile.
+//! The Model perspective, in two views with their own addresses: the Summary of what
+//! `tyr-model.yaml` allows (`summary.rs`: the trace, the coverage rules, item and link
+//! types) and the Source, the file as written, edited with `edit_model`: checked before
+//! it is written, and refused when the file changed meanwhile.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -8,7 +9,10 @@ use serde_json::{Value, json};
 
 use crate::api;
 use crate::icons::{Icon, icon};
-use crate::state::store;
+use crate::state::{Persp, store};
+
+mod rows;
+mod summary;
 
 /// An item type as the Model perspective lists it.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +32,27 @@ pub struct LinkRow {
     pub to: String,
     /// What the rule asks beyond allowing the link: coverage, review.
     pub rules: Vec<&'static str>,
+}
+
+/// Show the Summary, or the Source (`?view=source`), as a step in the history.
+pub fn show_view(source: bool) {
+    let s = store();
+    let mut r = s.route.get_untracked();
+    if r.persp != Persp::Model {
+        r.persp = Persp::Model;
+        r.file = None;
+        r.q = None;
+    }
+    r.view = source.then(|| "source".to_string());
+    s.go(r);
+}
+
+/// `v` and the palette: the Source from the Summary (or elsewhere), else the Summary.
+pub fn toggle_view() {
+    let shown = store()
+        .route
+        .with_untracked(|r| r.persp == Persp::Model && r.view.as_deref() == Some("source"));
+    show_view(!shown);
 }
 
 fn list(v: &Value) -> Vec<String> {
@@ -163,16 +188,25 @@ fn checked(r: &Result<Value, api::ApiError>) -> (String, bool) {
 
 pub fn model() -> AnyView {
     let s = store();
+    // Not the route: switching the view reads nothing again.
+    let project = Memo::new(move |_| s.route.with(|r| r.project.clone()));
+    let source = Memo::new(move |_| s.route.with(|r| r.view.as_deref() == Some("source")));
     let structured = LocalResource::new(move || {
-        let p = s.route.with(|r| r.project.clone());
+        let p = project.get();
         let _ = s.rev.get();
         async move { api::read(&p, "model", json!({})).await }
+    });
+    // The coverage counts the Summary shows beside each rule.
+    let info = LocalResource::new(move || {
+        let p = project.get();
+        let _ = s.rev.get();
+        async move { api::read(&p, "info", json!({})).await }
     });
     // `again` reads the file again on demand: a model left broken on disk publishes no
     // change of the project.
     let again = RwSignal::new(0u32);
     let raw = LocalResource::new(move || {
-        let p = s.route.with(|r| r.project.clone());
+        let p = project.get();
         let _ = (s.rev.get(), again.get());
         async move { api::read(&p, "model", json!({"raw": true})).await }
     });
@@ -196,8 +230,9 @@ pub fn model() -> AnyView {
             }
         });
     };
-    // Edit starts from the file as it is now, not as last shown.
+    // Edit starts from the file as it is now, not as last shown, in the Source.
     let start = move || {
+        show_view(true);
         fetch_raw(Box::new(move |text, hash| {
             let _ = verdict.try_set(None);
             let _ = theirs.try_set(None);
@@ -271,75 +306,29 @@ pub fn model() -> AnyView {
     };
     view! {
         <div class="pad model-view">
-            <div>
+            <div class="toolbar mt-head">
                 <h2>"Model"</h2>
-                {move || match structured.get() {
-                    None => crate::shell::loading_block("Loading…"),
-                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                    Some(Ok(m)) => {
-                        let (types, links) = rows(&m);
-                        let autolinks = autolink_rows(&m);
-                        let id = m["id"].as_str().unwrap_or("").to_string();
-                        let vcs = m["vcs"].as_str().unwrap_or("none").to_string();
-                        view! {
-                            <p class="muted">{format!("{} · id {} · version control: {vcs}", m["name"].as_str().unwrap_or(""), if id.is_empty() { "(none)".into() } else { id })}</p>
-                            <h3>"Item types"</h3>
-                            <table class="grid">
-                                <thead><tr><th scope="col">"Type"</th><th scope="col">"Written in"</th><th scope="col">"Fields"</th></tr></thead>
-                                <tbody>
-                                    {types.into_iter().map(|t| view! {
-                                        <tr>
-                                            <th scope="row"><code>{t.name}</code></th>
-                                            <td>{t.place}</td>
-                                            <td><ul class="plain">{t.fields.into_iter().map(|f| view! { <li>{f}</li> }).collect_view()}</ul></td>
-                                        </tr>
-                                    }).collect_view()}
-                                </tbody>
-                            </table>
-                            <h3>"Link types"</h3>
-                            <table class="grid">
-                                <thead><tr><th scope="col">"Link"</th><th scope="col">"From"</th><th scope="col">"To"</th><th scope="col">"Rules"</th></tr></thead>
-                                <tbody>
-                                    {links.into_iter().map(|l| view! {
-                                        <tr>
-                                            <th scope="row"><code>{l.name}</code></th>
-                                            <td>{l.from}</td>
-                                            <td>{l.to}</td>
-                                            <td>{l.rules.join("; ")}</td>
-                                        </tr>
-                                    }).collect_view()}
-                                </tbody>
-                            </table>
-                            {(!autolinks.is_empty()).then(|| view! {
-                                <h3 title="Mentions of other tools' items shown as links where text is read">"Autolinks"</h3>
-                                <table class="grid">
-                                    <thead><tr><th scope="col">"Autolink"</th><th scope="col">"Matches"</th><th scope="col">"Links to"</th><th scope="col">"Shows"</th></tr></thead>
-                                    <tbody>
-                                        {autolinks.into_iter().map(|[name, m, url, text]| view! {
-                                            <tr>
-                                                <th scope="row"><code>{name}</code></th>
-                                                <td><code>{m}</code></td>
-                                                <td><code>{url}</code></td>
-                                                <td>{text}</td>
-                                            </tr>
-                                        }).collect_view()}
-                                    </tbody>
-                                </table>
-                            })}
-                        }.into_any()
-                    }
-                }}
+                <div class="seg" role="group" aria-label="Model view">
+                    <button class:active=move || !source.get() aria-pressed=move || (!source.get()).to_string() on:click=move |_| show_view(false)
+                        title="What the model allows, in brief: traceability, coverage rules, item and link types (v)">{icon(Icon::Table)}"Summary"</button>
+                    <button class:active=move || source.get() aria-pressed=move || source.get().to_string() on:click=move |_| show_view(true)
+                        title="tyr-model.yaml as written (v)">{icon(Icon::Code)}"Source"
+                        {move || (editing.get() && !source.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> })}</button>
+                </div>
+                {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
+                {move || (crate::edit::writable() && !editing.get()).then(|| view! {
+                    <button class="sm ghost" on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
+                })}
             </div>
+            {move || if !source.get() {
+                summary::summary(structured, info)
+            } else { view! {
             <div class="model-file">
                 <div class="toolbar">
                     <h3>{move || match raw.get() {
                         Some(Ok(v)) => v["path"].as_str().unwrap_or("tyr-model.yaml").to_string(),
                         _ => "tyr-model.yaml".to_string(),
                     }}</h3>
-                    {move || (!crate::edit::writable()).then(crate::edit::read_only_badge)}
-                    {move || (crate::edit::writable() && !editing.get()).then(|| view! {
-                        <button class="sm ghost" on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
-                    })}
                     {move || (!editing.get()).then(|| view! {
                         <button class="sm ghost" on:click=move |_| again.update(|n| *n += 1) title="Read tyr-model.yaml again">{icon(Icon::Reload)}"Read again"</button>
                     })}
@@ -397,6 +386,7 @@ pub fn model() -> AnyView {
                     }
                 }}
             </div>
+            }.into_any() }}
         </div>
     }
     .into_any()

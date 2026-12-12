@@ -26,7 +26,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("s", "a diff inline or side by side (Log, Impact, Review)"),
     (
         "v",
-        "a diff's text as rich text or as Markdown (Log, Impact, Review)",
+        "a diff's text as rich text or as Markdown (Log, Impact, Review); the model's summary or its source (Model)",
     ),
     (
         "t, i, o",

@@ -267,6 +267,7 @@ impl Store {
                 item: None,
                 file: None,
                 q: None,
+                view: None,
             }),
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
@@ -507,6 +508,10 @@ impl Store {
 
     pub fn persp(&self, p: Persp) {
         let mut r = self.route.get_untracked();
+        // Model opens on its Summary, and stays on the view shown when chosen again.
+        if !(p == Persp::Model && r.persp == Persp::Model) {
+            r.view = None;
+        }
         r.persp = p;
         if p == Persp::Document && r.file.is_none() {
             r.file = r.item.as_ref().and_then(|i| {

@@ -88,6 +88,7 @@ pub fn place_route(
         item: None,
         file: None,
         q: None,
+        view: None,
     };
     let name = |i: &str| index.find(i).map_or_else(|| i.to_string(), Row::name);
     let in_doc = |r: &mut Route, item: &str| {
@@ -195,7 +196,7 @@ pub fn place_route(
 
 /// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
 /// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
-/// adds what was searched, `&q=…`.
+/// adds what was searched, `&q=…`; Model its Source, `?view=source`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Route {
     pub project: String,
@@ -204,6 +205,8 @@ pub struct Route {
     pub file: Option<String>,
     /// What Search searches for (only in Search).
     pub q: Option<String>,
+    /// Model's view other than the Summary: `source` (only in Model).
+    pub view: Option<String>,
 }
 
 impl Route {
@@ -226,6 +229,11 @@ impl Route {
             u.push_str("q=");
             u.push_str(&encode(q));
         }
+        if let Some(v) = self.view.as_ref().filter(|_| self.persp == Persp::Model) {
+            u.push(sep);
+            u.push_str("view=");
+            u.push_str(&encode(v));
+        }
         u
     }
 
@@ -237,6 +245,7 @@ impl Route {
             item: None,
             file: None,
             q: None,
+            view: None,
         };
         let param = |name: &str| {
             search
@@ -269,6 +278,9 @@ impl Route {
             r.persp = p;
             if p != Persp::Search {
                 r.q = None;
+            }
+            if p == Persp::Model {
+                r.view = param("view=");
             }
             if !more.is_empty() {
                 r.file = Some(more.to_string());
@@ -309,4 +321,50 @@ pub fn encode(s: &str) -> String {
         }
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="a44e7ec2-a789-47f3-8500-bfab9fa1a230" type="unittest">
+    /// Model's Source has an address of its own (`?view=source`) that reads back the
+    /// same; the Summary's address has no view, and another perspective drops it.
+    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn model_view_in_the_address() {
+        let ids = ["tyr/brake".to_string()];
+        let source = Route {
+            project: "tyr/brake".into(),
+            persp: Persp::Model,
+            item: Some("SW-1".into()),
+            view: Some("source".into()),
+            ..Route::default()
+        };
+        let url = source.url();
+        assert_eq!(url, "/p/tyr/brake/model?item=SW-1&view=source");
+        let (path, query) = url.split_at(url.find('?').unwrap());
+        assert_eq!(Route::parse(path, query, &ids, "x"), source);
+        let summary = Route {
+            view: None,
+            ..source.clone()
+        };
+        assert_eq!(summary.url(), "/p/tyr/brake/model?item=SW-1");
+        let browse = Route {
+            persp: Persp::Browse,
+            ..source.clone()
+        };
+        assert!(!browse.url().contains("view="), "{}", browse.url());
+        assert_eq!(
+            Route::parse("/p/tyr/brake/browse", "?view=source", &ids, "x").view,
+            None
+        );
+        assert_eq!(
+            Route::parse("/p/tyr/brake/model", "?view=source", &ids, "x")
+                .view
+                .as_deref(),
+            Some("source")
+        );
+    }
 }

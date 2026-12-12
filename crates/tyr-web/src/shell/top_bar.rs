@@ -156,7 +156,7 @@ pub(super) fn TopBar() -> impl IntoView {
             <a class="brand yaw" class:busy=move || turning.get() href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
                 ev.prevent_default();
                 let project = s.route.with_untracked(|r| r.project.clone());
-                s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None });
+                s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None, view: None });
             }>{crate::icons::mark()}<span class="vh">"tyr"</span><span class="word" aria-hidden="true"><span>"t"</span><span>"y"</span><span>"r"</span></span></a>
             <span class="select-wrap">
             <select class="project" aria-label="Project" title=move || {
@@ -168,7 +168,7 @@ pub(super) fn TopBar() -> impl IntoView {
                 all.iter().find(|p| p.id == cur).map(|p| project_title(p, &home, server_readonly)).unwrap_or_default()
             } on:change=move |ev| {
                 let id = event_target_value(&ev);
-                s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None });
+                s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None, view: None });
             }>
                 {move || {
                     let cur = s.route.with(|r| r.project.clone());

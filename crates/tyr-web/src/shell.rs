@@ -287,6 +287,7 @@ pub fn other_route(project: &str, name: &str) -> crate::state::Route {
         item: Some(name.to_string()),
         file: None,
         q: None,
+        view: None,
     }
 }
 
@@ -549,6 +550,10 @@ fn keys() {
             }) =>
             {
                 views::set_diff_rich(!s.diff_rich.get_untracked());
+            }
+            // Model: the Summary or the Source, as a diff's two forms.
+            "v" if s.route.with_untracked(|r| r.persp == Persp::Model) => {
+                crate::model::toggle_view();
             }
             "t" => crate::panes::toggle(Pane::Nav),
             "i" => crate::panes::toggle(Pane::Inspector),

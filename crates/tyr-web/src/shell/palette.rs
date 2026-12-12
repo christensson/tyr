@@ -156,7 +156,7 @@ pub(super) fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 27] = [
+    const COMMANDS: [(&str, &str); 28] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -169,7 +169,11 @@ pub(super) fn Palette() -> impl IntoView {
         ("log", "Log: commits and their changes (7)"),
         (
             "model",
-            "Model: item and link types, and tyr-model.yaml (8)",
+            "Model: traceability, coverage rules, item and link types (8)",
+        ),
+        (
+            "model-source",
+            "Model: the summary or tyr-model.yaml as written (v)",
         ),
         ("theme", "Theme: light, dark or as the system"),
         ("files", "Tree by files (else by trace)"),
@@ -257,6 +261,7 @@ pub(super) fn Palette() -> impl IntoView {
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
                 "pin" => crate::pins::toggle_focused(),
+                "model-source" => crate::model::toggle_view(),
                 "pins-search" => crate::pins::read_together(),
                 "diff-side" => views::set_diff_side(!views::diff_side_now()),
                 "diff-text" => views::set_diff_rich(!s.diff_rich.get_untracked()),
