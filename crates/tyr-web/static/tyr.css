@@ -637,6 +637,9 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 /* Only the problems near the view are laid out: a check of thousands steps quickly. */
 .check-view .diag { cursor: pointer; border-radius: 0; content-visibility: auto; contain-intrinsic-size: auto 34px; }
 .check-view .diag:hover { background: var(--hover); }
+.check-view .diag.reviews { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
+.diag .to-review { gap: 4px; }
+.diag .to-review svg.i { width: 13px; height: 13px; }
 .coverage td.num { font-family: var(--mono); text-align: right; }
 .bar { width: 120px; height: 6px; background: var(--err-soft); border-radius: 3px; overflow: hidden; }
 .fill { height: 100%; background: var(--warn); }

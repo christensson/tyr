@@ -1782,7 +1782,8 @@ control (`history` false in `tyr review --list --format json`). Links another pr
 writes to items here are reviewed there: under the list's intro a line says "1 link from
 PROJECT waits for review there." with **Review there →**, which opens that project's
 Review on the link. In the item pane a link's `suspect` or `unreviewed` goes to its row in
-Review, in the project it is written in.
+Review, in the project it is written in. In Check, a `suspect-link` or `unreviewed-link`
+warning has a **Review** button that opens Review at its item.
 
 A diff's text (Log, Impact, Review) reads as **Rich text** at first, as the terminal UI's
 rendered diff: each heading, paragraph, list item, table row and line of code compared as

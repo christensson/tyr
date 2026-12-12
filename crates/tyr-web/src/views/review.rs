@@ -89,7 +89,7 @@ pub fn elsewhere(v: &Value, served: &[ServedProject]) -> Vec<Elsewhere> {
 }
 
 /// Review in `project` with `item` focused.
-fn review_at(project: &str, item: String) -> crate::state::Route {
+pub(crate) fn review_at(project: &str, item: String) -> crate::state::Route {
     crate::state::Route {
         project: project.to_string(),
         persp: Persp::Review,

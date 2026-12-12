@@ -522,7 +522,9 @@ shows its error and a link to the Source.
   anywhere: tree rows, document items, the inspector's links, check, coverage and impact
   rows, activity rows. Its own controls (chips, links, ×, buttons) stop the click. A click
   that ends a text selection does not select (`selecting()`). A file row opens its document;
-  a check row without an item opens its file.
+  a check row without an item opens its file. A `suspect-link` or `unreviewed-link` row
+  has a `button.mini` **Review** (`Icon::Review`) between its message and its place: it
+  opens Review at the row's item (`review_at`), titled "Open KEY in Review (5)".
 - **The tree is folded around the focus.** Groups start folded; the focused item's path is
   unfolded for it alone (`Folds::shown`, folded again when the focus moves on from outside the tree unless the
   user unfolded it; a group the user folds or unfolds becomes the user's) on every focus

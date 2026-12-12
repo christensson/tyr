@@ -85,9 +85,20 @@ pub(super) fn check() -> AnyView {
                                 let target = item.as_ref().map(|r| r.name());
                                 let file = x.file.clone();
                                 let at = format!("{}:{}", x.file, x.line);
+                                // A link to review: Review at its item, the link's source.
+                                let review = target.clone().filter(|_| to_review(&x.code)).map(|n| {
+                                    let title = format!("Open {n} in Review (5)");
+                                    view! {
+                                        <button class="mini to-review" title=title on:click=move |ev| {
+                                            ev.stop_propagation();
+                                            s.go(review_at(&s.project(), n.clone()));
+                                        }>{icon(Icon::Review)}"Review"</button>
+                                    }
+                                });
+                                let class = format!("diag {}{}", x.severity, if review.is_some() { " reviews" } else { "" });
                                 // The row goes to its item, else to its file.
                                 view! {
-                                    <li class=format!("diag {}", x.severity) on:click=move |_| {
+                                    <li class=class on:click=move |_| {
                                         if !selecting() { return; }
                                         match &target {
                                             Some(n) => s.focus_row(n),
@@ -96,6 +107,7 @@ pub(super) fn check() -> AnyView {
                                     }>
                                         <span class="sev">{icon(if x.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
                                         <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{x.message.clone()}</span>
+                                        {review}
                                         <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
                                     </li>
                                 }
@@ -107,6 +119,12 @@ pub(super) fn check() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// Whether a problem of this code is a link waiting for review, which its row offers to
+/// review.
+pub(super) fn to_review(code: &str) -> bool {
+    matches!(code, "suspect-link" | "unreviewed-link")
 }
 
 fn coverage_view(v: Value) -> AnyView {

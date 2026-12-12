@@ -1735,4 +1735,33 @@ mod tests {
             .expect("the bar");
         assert!(bar.contains("position: sticky; top: 0;"));
     }
+
+    /// <tyr-item id="ff712509-0b7a-42a9-8fab-2e0167909584" type="unittest">
+    /// In Check, only a suspect-link or unreviewed-link row offers Review: its button
+    /// stops the row's click and opens Review at the row's item, its title naming 5.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn check_offers_review_on_link_warnings() {
+        assert!(to_review("suspect-link"));
+        assert!(to_review("unreviewed-link"));
+        for code in ["dangling-link", "link-to-obsolete", "stale-ref"] {
+            assert!(!to_review(code), "{code}");
+        }
+        let views = crate::views::SOURCE;
+        let views = &views[..views.find("#[cfg(test)]").expect("the tests")];
+        let at = views
+            .find("<button class=\"mini to-review\"")
+            .expect("the button");
+        let button = &views[at..at + views[at..].find("</button>").expect("its end")];
+        assert!(button.contains("ev.stop_propagation();"));
+        assert!(button.contains("s.go(review_at(&s.project(), n.clone()));"));
+        assert!(button.contains("\"Review\""));
+        assert!(views.contains("format!(\"Open {n} in Review (5)\")"));
+        assert!(views.contains("target.clone().filter(|_| to_review(&x.code))"));
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains(
+            ".check-view .diag.reviews { grid-template-columns: 18px minmax(0, 1fr) auto auto; }"
+        ));
+    }
 }
