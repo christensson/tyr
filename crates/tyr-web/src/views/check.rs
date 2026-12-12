@@ -86,8 +86,10 @@ pub(super) fn check() -> AnyView {
                                 let file = x.file.clone();
                                 let at = format!("{}:{}", x.file, x.line);
                                 // A link to review: Review at its item, the link's source.
-                                let review = target.clone().filter(|_| to_review(&x.code)).map(|n| {
-                                    let title = format!("Open {n} in Review (5)");
+                                // By id while the item is not in the index yet (just created).
+                                let shown = target.clone().or_else(|| x.item.as_ref().and_then(|o| o["key"].as_str()).map(str::to_string));
+                                let review = target.clone().or_else(|| x.item_name()).filter(|_| to_review(&x.code)).map(|n| {
+                                    let title = format!("Open {} in Review (5)", shown.unwrap_or_else(|| n.clone()));
                                     view! {
                                         <button class="mini to-review" title=title on:click=move |ev| {
                                             ev.stop_propagation();

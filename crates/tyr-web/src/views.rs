@@ -1738,7 +1738,8 @@ mod tests {
 
     /// <tyr-item id="ff712509-0b7a-42a9-8fab-2e0167909584" type="unittest">
     /// In Check, only a suspect-link or unreviewed-link row offers Review: its button
-    /// stops the row's click and opens Review at the row's item, its title naming 5.
+    /// stops the row's click and opens Review at the row's item (by id while the index lacks
+    /// it), its title naming 5; under 760 px the row's place goes to a line of its own.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1757,11 +1758,31 @@ mod tests {
         assert!(button.contains("ev.stop_propagation();"));
         assert!(button.contains("s.go(review_at(&s.project(), n.clone()));"));
         assert!(button.contains("\"Review\""));
-        assert!(views.contains("format!(\"Open {n} in Review (5)\")"));
-        assert!(views.contains("target.clone().filter(|_| to_review(&x.code))"));
+        assert!(
+            views
+                .contains("format!(\"Open {} in Review (5)\", shown.unwrap_or_else(|| n.clone()))")
+        );
+        // By key from the index, else by id while the item is not in it yet.
+        assert!(
+            views.contains(
+                "target.clone().or_else(|| x.item_name()).filter(|_| to_review(&x.code))"
+            )
+        );
+        // Between the message and the place.
+        let row = &views[views
+            .find("<span class=\"msg\">{item.map")
+            .expect("the message")..];
+        assert!(
+            row.find("{review}").expect("the button")
+                < row.find("<span class=\"where\"").expect("the place")
+        );
         let css = include_str!("../static/tyr.css");
         assert!(css.contains(
             ".check-view .diag.reviews { grid-template-columns: 18px minmax(0, 1fr) auto auto; }"
+        ));
+        // Narrow, the place goes to a line of its own.
+        assert!(css.contains(
+            "@media (max-width: 759.98px) { .check-view .diag.reviews .where { grid-column: 2 / -1; max-width: none; } }"
         ));
     }
 }

@@ -640,6 +640,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .check-view .diag.reviews { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
 .diag .to-review { gap: 4px; }
 .diag .to-review svg.i { width: 13px; height: 13px; }
+@media (max-width: 759.98px) { .check-view .diag.reviews .where { grid-column: 2 / -1; max-width: none; } }
 .coverage td.num { font-family: var(--mono); text-align: right; }
 .bar { width: 120px; height: 6px; background: var(--err-soft); border-radius: 3px; overflow: hidden; }
 .fill { height: 100%; background: var(--warn); }
