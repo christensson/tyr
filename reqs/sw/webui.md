@@ -627,3 +627,17 @@ The web UI shall read the links to review, also after every change, without thei
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="54bc24c9-040d-4004-b714-ebfa9a32a705" type="sw-req" status="implemented">
+```
+
+### Plain words in the web UI
+
+The web UI shall show field names and the fixed values of enum and bool fields as the model's `display:` gives them wherever it shows them to be read: item cards and the item pane, the Document perspective, Search's headings and cells and the Model perspective's type cards (the written name beside one that reads otherwise); where the text shown differs from the text written, the written text shall be its tooltip. Diffs, forms and the query builder shall show names and values as written.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-45</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

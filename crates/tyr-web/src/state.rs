@@ -49,6 +49,9 @@ pub struct Store {
     /// The model's autolinks, read from it with it (ADR 0031): what reading views show
     /// as links, never the editors.
     pub autolinks: StoredValue<Option<std::sync::Arc<tyr_core::autolink::ModelLinks>>>,
+    /// How the model shows field names and fixed values (ADR 0037), read from it with
+    /// it: what reading views show, never the editors.
+    pub display: Memo<std::sync::Arc<tyr_core::display::ModelDisplay>>,
     /// The names of the other served projects' items, which autolinks leave as written
     /// too ([`Store::read_others`]).
     pub others: StoredValue<Vec<Names>>,
@@ -258,6 +261,10 @@ impl Store {
         let index = RwSignal::new(Index::default());
         let diags = RwSignal::new(Vec::new());
         let problems = Memo::new(move |_| index.with(|i| diags.with(|d| problem_map(i, d))));
+        let model = RwSignal::new(Value::Null);
+        let display = Memo::new(move |_| {
+            std::sync::Arc::new(model.with(tyr_core::display::ModelDisplay::from_model_json))
+        });
         Store {
             hello: RwSignal::new(None),
             fatal: RwSignal::new(None),
@@ -273,8 +280,9 @@ impl Store {
             vcs_rev: RwSignal::new(0),
             shown: RwSignal::new(None),
             index,
-            model: RwSignal::new(Value::Null),
+            model,
             autolinks: StoredValue::new(None),
+            display,
             others: StoredValue::new(Vec::new()),
             others_reading: StoredValue::new(HashMap::new()),
             others_rev: RwSignal::new(0),

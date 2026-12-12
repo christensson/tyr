@@ -160,6 +160,8 @@ pub(super) fn document() -> AnyView {
 /// its name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Laid {
+    /// The item's type, for its names and values as the model shows them (ADR 0037).
+    pub ty: String,
     pub left: Vec<(String, Value)>,
     pub right: Vec<(String, Value)>,
     /// With the kind of a value of several lines (`text`, `markdown`): a block.
@@ -195,6 +197,7 @@ impl From<&Value> for Laid {
                 .collect()
         };
         Laid {
+            ty: String::new(),
             left: place("left"),
             right: place("right"),
             before: blocks("before"),
@@ -203,15 +206,31 @@ impl From<&Value> for Laid {
     }
 }
 
+impl Laid {
+    /// With the item's type.
+    pub fn typed(mut self, ty: &str) -> Laid {
+        self.ty = ty.to_string();
+        self
+    }
+
+    /// The left margin's values, as the model shows them.
+    pub fn left_text(&self) -> String {
+        (self.left.iter())
+            .map(|(n, v)| crate::words::value_text(&self.ty, n, v))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
 /// A value at an item's right edge: a status as its pill, a web link as its title, anything
-/// else as text.
-fn laid_value(name: &str, v: &Value) -> AnyView {
+/// else as text; a fixed value as the model shows it (ADR 0037).
+fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
     match v.as_str() {
-        Some(st) if name == "status" => {
-            let c = format!("status s-{st}");
-            view! { <span class=c title=format!("status {st}")>{st.to_string()}</span> }.into_any()
+        Some(st) if name == "status" => crate::words::status_pill(ty, st),
+        _ => {
+            let title = crate::words::name_text(ty, name);
+            view! { <span class="laid-value" title=title>{crate::words::value_view(ty, name, v)}</span> }.into_any()
         }
-        _ => view! { <span class="laid-value" title=name.to_string()>{crate::edit::field_view(v)}</span> }.into_any(),
     }
 }
 
@@ -220,6 +239,7 @@ fn laid_value(name: &str, v: &Value) -> AnyView {
 /// `before` or `after`; `id` the item's, for the blocks' Edit.
 pub(crate) fn laid_line(
     values: &[(String, Value, Option<String>)],
+    ty: &str,
     place: &'static str,
     id: &str,
 ) -> Option<AnyView> {
@@ -230,12 +250,12 @@ pub(crate) fn laid_line(
             {(!line.is_empty()).then(|| view! {
                 <div class=format!("laid-line {place}")>
                     {line.iter().map(|(n, v, _)| view! {
-                        <span class="laid-pair"><span class="laid-name">{n.clone()}</span>" "{crate::edit::field_view(v)}</span>
+                        <span class="laid-pair"><span class="laid-name">{crate::words::name_view(ty, n)}</span>" "{crate::words::value_view(ty, n, v)}</span>
                     }).collect_view()}
                 </div>
             })}
             {(!blocks.is_empty()).then(|| view! {
-                <div class=format!("laid-blocks {place}")>{field_blocks(&blocks, id)}</div>
+                <div class=format!("laid-blocks {place}")>{field_blocks(&blocks, ty, id)}</div>
             })}
         }
         .into_any()
@@ -248,7 +268,7 @@ pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool, id: &str) -> 
     let right = (!laid.right.is_empty() || obsolete).then(|| {
         view! {
             <div class="laid-right">
-                {laid.right.iter().map(|(n, v)| laid_value(n, v)).collect_view()}
+                {laid.right.iter().map(|(n, v)| laid_value(&laid.ty, n, v)).collect_view()}
                 {obsolete.then(|| view! { <span class="laid-value">"obsolete"</span> })}
             </div>
         }
@@ -261,7 +281,7 @@ pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool, id: &str) -> 
             } else {
                 view! { <div class="md" inner_html=html></div> }.into_any()
             }}
-            {laid_line(&laid.after, "after", id)}
+            {laid_line(&laid.after, &laid.ty, "after", id)}
         </div>
     }
     .into_any()
@@ -894,7 +914,7 @@ fn doc_body(
                             });
                             return view! { <div class="doc-table" id=format!("l{line}")>
                                 {remove}
-                                <div class="md" inner_html=table_html(t)></div>
+                                <div class="md" inner_html=table_html(t, &store().display.get())></div>
                                 {unlist}
                             </div> }.into_any();
                         }
@@ -912,9 +932,9 @@ fn doc_body(
                         // The values the document's layout places, as `doc` gives them.
                         // The margin is empty, as in the TUI, when the layout places the id
                         // elsewhere and nothing on the left; the key when `doc` gives none.
-                        let laid = Laid::from(&it["placed"]);
+                        let laid = Laid::from(&it["placed"]).typed(&ty);
                         let label = if it.get("placed").is_some() {
-                            laid.left.iter().map(|(_, v)| crate::edit::value_text(v)).collect::<Vec<_>>().join(" · ")
+                            laid.left_text()
                         } else {
                             name.clone()
                         };
@@ -956,7 +976,7 @@ fn doc_body(
                                         .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                                     if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
                                 }>
-                                {laid_line(&before, "before", &id)}
+                                {laid_line(&before, &ty, "before", &id)}
                                 <div class="margin">
                                     <span class="key" title=tip>{label}</span>
                                     {(!id.is_empty()).then(|| marks(&id))}
@@ -1060,8 +1080,9 @@ pub(super) fn doc_item_id(it: &Value) -> String {
 /// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns and rows): a
 /// heading per column, a row per item, its key (or else first) cell a link to the item, a
 /// broken reference's row marked; a note where no item matches or the columns are not
-/// valid, as in the TUI.
-pub(super) fn table_html(t: &Value) -> String {
+/// valid, as in the TUI. Headings as the model shows the names, as the table's text writes
+/// them (ADR 0037).
+pub(super) fn table_html(t: &Value, display: &tyr_core::display::ModelDisplay) -> String {
     use crate::md::escape;
     let columns: Vec<&str> = t["columns"]
         .as_array()
@@ -1082,7 +1103,7 @@ pub(super) fn table_html(t: &Value) -> String {
         .unwrap_or(0);
     let mut out = String::from("<div class=\"table-wrap\"><table><thead><tr>");
     for c in &columns {
-        out.push_str(&format!("<th>{}</th>", escape(&tyr_core::refs::heading(c))));
+        out.push_str(&format!("<th>{}</th>", escape(&display.column(c))));
     }
     out.push_str("</tr></thead><tbody>");
     for r in &rows {

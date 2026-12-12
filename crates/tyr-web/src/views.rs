@@ -181,7 +181,7 @@ fn card(r: &Row, rel: Option<String>) -> AnyView {
         <button class="card" on:click=move |_| s.focus(&n)>
             <div class="card-head">
                 <span class="key">{r.name()}</span>
-                {status.map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
+                {status.map(|st| crate::words::status_pill(&r.ty, &st))}
                 {marks(&r.id)}
                 {rel.map(|l| view! { <span class="ltype">{l}</span> })}
             </div>
@@ -229,18 +229,19 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
         .map(|f| (f.name.clone(), f.ty.clone()))
         .collect();
     let long2 = long.clone();
+    let (ty, ty2) = (row.ty.clone(), row.ty.clone());
     view! {
         <div class="item-head">
             <div class="item-meta">
                 <span class="key">{row.name()}</span>
                 <span class="type">{row.ty.clone()}</span>
-                {row.status.clone().map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
+                {row.status.clone().map(|st| crate::words::status_pill(&row.ty, &st))}
                 {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
                 {move || detail.with(|d| d.as_ref().map(|d| {
                     (d.fields.iter())
                         .filter(|(k, v)| *k != "key" && !(*k == "status" && v.is_string()))
                         .filter(|(k, _)| !long.iter().any(|(n, _)| n == *k))
-                        .map(|(k, v)| view! { <span class="field"><span class="muted">{k.clone()}</span>{crate::edit::field_view(v)}</span> })
+                        .map(|(k, v)| view! { <span class="field"><span class="muted">{crate::words::name_view(&ty, k)}</span>{crate::words::value_view(&ty, k, v)}</span> })
                         .collect_view()
                 }))}
             </div>
@@ -255,7 +256,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
             let values: Vec<(String, Value, Option<String>)> = (long2.iter())
                 .filter_map(|(n, k)| Some((n.clone(), d.fields.get(n)?.clone(), Some(k.clone()))))
                 .collect();
-            field_blocks(&values, &id2)
+            field_blocks(&values, &ty2, &id2)
         }))}
     }
     .into_any()
@@ -263,7 +264,11 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
 
 /// Values of several lines below an item's text, each under its name: Markdown drawn as the
 /// text is, plain text with its line breaks, and an Edit for Markdown (ADR 0027).
-pub(crate) fn field_blocks(values: &[(String, Value, Option<String>)], id: &str) -> AnyView {
+pub(crate) fn field_blocks(
+    values: &[(String, Value, Option<String>)],
+    ty: &str,
+    id: &str,
+) -> AnyView {
     values
         .iter()
         .filter_map(|(n, v, k)| Some((n, v, k.as_deref()?)))
@@ -280,7 +285,7 @@ pub(crate) fn field_blocks(values: &[(String, Value, Option<String>)], id: &str)
             };
             view! {
                 <section class="field-block">
-                    <h4 class="laid-name">{n.clone()}{edit}</h4>
+                    <h4 class="laid-name">{crate::words::name_view(ty, n)}{edit}</h4>
                     {body}
                 </section>
             }
@@ -693,7 +698,9 @@ mod tests {
     /// A table part of `doc` is drawn as a table: a heading per column, each row's cells,
     /// the key cell a link to its item (not for another project's item), a broken
     /// reference's row marked, its text escaped; and a note when no row or no valid column.
+    /// Headings read as the model shows the names: its style, words and labels.
     /// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
+    /// <tyr-link type="verifies" target="54bc24c9-040d-4004-b714-ebfa9a32a705"></tyr-link>
     /// </tyr-item>
     #[test]
     fn document_tables_show_their_rows() {
@@ -707,7 +714,8 @@ mod tests {
                 {"text": "9c3ce621", "cells": ["9c3ce621", "", ""]},
             ]
         });
-        let html = table_html(&t);
+        let d = tyr_core::display::ModelDisplay::default();
+        let html = table_html(&t, &d);
         assert!(
             html.contains("<th>Key</th><th>Title</th><th>Safety level</th>"),
             "{html}"
@@ -715,9 +723,22 @@ mod tests {
         assert!(html.contains("data-item=\"SYS-BRK-1\">SYS-BRK-1</a></td><td>Stop &lt;fast&gt;</td><td>ASIL-D</td>"), "{html}");
         assert!(html.contains("<td>CUS-1</td>"), "{html}");
         assert!(html.contains("<tr class=\"broken\""), "{html}");
-        let none = table_html(&json!({"columns": ["key"], "rows": []}));
+        // Headings as the model shows the names: its style, words and labels.
+        let m = json!({"display": {"words": ["ASIL"]}, "items": [{"name": "req", "fields": [
+            {"name": "latencyMs", "type": "float", "label": "Latency (ms)"}]}]});
+        let shown = tyr_core::display::ModelDisplay::from_model_json(&m);
+        let t2 = json!({"columns": ["key", "latencyMs", "asil_level"],
+            "rows": [{"item": {"item": "R-1"}, "cells": ["R-1", "2", "x"]}]});
+        let html = table_html(&t2, &shown);
+        assert!(
+            html.contains("<th>Key</th><th>Latency (ms)</th><th>ASIL level</th>"),
+            "{html}"
+        );
+        let none = table_html(&json!({"columns": ["key"], "rows": []}), &d);
         assert!(none.contains("No item matches the table"));
-        assert!(table_html(&json!({"columns": [], "rows": []})).contains("without valid columns"));
+        assert!(
+            table_html(&json!({"columns": [], "rows": []}), &d).contains("without valid columns")
+        );
     }
 
     /// <tyr-item id="0f4bec86-6521-481c-8868-a8bb03060e6a" type="unittest">

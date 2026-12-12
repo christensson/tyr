@@ -560,10 +560,8 @@ fn shown_now(id: String) -> AnyView {
         Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
         Some(Ok(v)) => {
             let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
-            let status = v["fields"]["status"].as_str().map(|st| {
-                let c = format!("status s-{st}");
-                view! { <span class=c>{st.to_string()}</span> }
-            });
+            let status = (v["fields"]["status"].as_str())
+                .map(|st| crate::words::status_pill(v["type"].as_str().unwrap_or(""), st));
             let name = v["key"]
                 .as_str()
                 .map_or_else(|| text("short_id"), str::to_string);

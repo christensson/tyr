@@ -305,6 +305,9 @@ fn mark(word: &str, kind: &'static str, tip: &'static str) -> Mark {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldRow {
     pub name: String,
+    /// The name as the model shows it, when that reads apart from the written name
+    /// (ADR 0037): the card shows both.
+    pub shown: Option<String>,
     pub value: FieldValue,
     /// tyr-core's (`describe::field_marks`) in its order with the terminal UI's words,
     /// then derived and autolinks.
@@ -315,12 +318,19 @@ fn number(v: &Value) -> String {
     v.as_f64().map(|n| n.to_string()).unwrap_or_default()
 }
 
-/// The fields of the model's JSON `fields` list.
-pub fn field_rows(fields: &Value) -> Vec<FieldRow> {
+/// The fields of the model's JSON `fields` list, names shown as `display` says (ADR 0037).
+pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<FieldRow> {
     (fields.as_array().into_iter().flatten())
         .map(|f| {
             let ty = f["type"].as_str().unwrap_or("");
-            let values = list(&f["values"]);
+            // A value with a label: the label after it.
+            let labels = &f["labels"];
+            let values: Vec<String> = (list(&f["values"]).into_iter())
+                .map(|v| match labels[v.as_str()].as_str() {
+                    Some(l) => format!("{v} ({l})"),
+                    None => v,
+                })
+                .collect();
             let value = if let Some(d) = f["derive"].as_str() {
                 // Computed, never written (ADR 0026).
                 FieldValue::Derived(d.to_string())
@@ -370,8 +380,23 @@ pub fn field_rows(fields: &Value) -> Vec<FieldRow> {
                     tip: "mentions of other tools' items shown as links",
                 });
             }
+            if let Some(c) = f["display"].as_str() {
+                marks.push(Mark {
+                    word: format!("values {c}"),
+                    kind: "dim",
+                    tip: "how its values read in tyr's views",
+                });
+            }
+            let name = f["name"].as_str().unwrap_or("?").to_string();
+            let shown = match f["label"].as_str() {
+                Some(l) => l.to_string(),
+                None => {
+                    tyr_core::display::styled(&name, display.names, &display.words).into_owned()
+                }
+            };
             FieldRow {
-                name: f["name"].as_str().unwrap_or("?").to_string(),
+                shown: tyr_core::display::reads_apart(&name, &shown).then_some(shown),
+                name,
                 value,
                 marks,
             }
@@ -437,6 +462,7 @@ fn reach(out: &mut Vec<Reach>, link: &str, t: &str, need: Option<Severity>) {
 /// The cards of the model's item types, in its order, with the links of the trace schema.
 pub fn type_cards(m: &Value) -> Vec<TypeCard> {
     let s = schema(m);
+    let display = tyr_core::display::ModelDisplay::from_model_json(m).display;
     let open: Vec<Rule> = (rules(m).into_iter())
         .filter(|r| r.from.is_empty() || r.to.is_empty())
         .collect();
@@ -516,7 +542,7 @@ pub fn type_cards(m: &Value) -> Vec<TypeCard> {
                 template: t["template"].as_str().map(str::to_string),
                 wording: (!wording.is_empty()).then(|| wording.join("; ")),
                 autolinks: t.get("autolinks").map(autolink_names),
-                fields: field_rows(&t["fields"]),
+                fields: field_rows(&t["fields"], &display),
                 name,
             }
         })

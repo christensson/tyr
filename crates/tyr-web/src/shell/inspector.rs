@@ -177,8 +177,16 @@ fn doc_about(v: &Value) -> Option<AnyView> {
     let d = &v["doc"];
     let fields = d["fields"].as_object().filter(|f| !f.is_empty())?;
     let title = d["title"].as_str().unwrap_or("").to_string();
+    // Named and valued as the model shows them (ADR 0037).
+    let t = crate::edit::DOC_TYPE;
     let about = (fields.iter())
-        .map(|(k, v)| format!("{k}={}", crate::edit::value_text(v)))
+        .map(|(k, v)| {
+            format!(
+                "{}: {}",
+                crate::words::name_text(t, k),
+                crate::words::value_text(t, k, v)
+            )
+        })
         .collect::<Vec<_>>()
         .join("  ");
     Some(

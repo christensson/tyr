@@ -45,10 +45,22 @@ fn broken(message: String) -> AnyView {
 fn sections(m: Value, info: Counts) -> AnyView {
     let id = m["id"].as_str().unwrap_or("(no id)").to_string();
     let vcs = m["vcs"].as_str().unwrap_or("none").to_string();
-    let about = format!(
+    let mut about = format!(
         "{} · {id} · version control: {vcs}",
         m["name"].as_str().unwrap_or("")
     );
+    // How names and values read, where the model sets it (ADR 0037).
+    if m.get("display").is_some() {
+        let d = tyr_core::display::ModelDisplay::from_model_json(&m).display;
+        about.push_str(&format!(
+            " · names {}, values {}",
+            d.names.name(),
+            d.values.name()
+        ));
+        if !d.words.is_empty() {
+            about.push_str(&format!(", words {}", d.words.join(", ")));
+        }
+    }
     let toc = rows::contents(&m);
     view! {
         <p class="muted">{about}</p>

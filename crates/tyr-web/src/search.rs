@@ -1178,7 +1178,7 @@ fn grid() -> AnyView {
                     let c2 = c.clone();
                     view! {
                         <span class="sgrid-col">
-                            <span class="sgrid-col-name" title=c.clone()>{c.clone()}</span>
+                            <span class="sgrid-col-name" title=c.clone()>{crate::words::column_text(&c)}</span>
                             <button class="icon xs ghost" aria-label=format!("Remove the column {c}") title=format!("Remove the column {c}")
                                 on:click=move |_| {
                                     st.columns.update(|cs| cs.retain(|x| *x != c2));
@@ -1247,9 +1247,14 @@ fn grid_row(i: usize, id: String) -> AnyView {
                 .get()
                 .into_iter()
                 .map(|c| {
+                    // A fixed value as the model shows it, written as its tooltip (ADR 0037).
                     let v = column_value(&row, &c, read.as_ref());
                     let text = v.as_ref().map(crate::edit::value_text).unwrap_or_default();
-                    view! { <span class="sgrid-cell" title=text.clone()>{text.clone()}</span> }
+                    let shown = v
+                        .as_ref()
+                        .map(|v| crate::words::value_text(&row.ty, &c, v))
+                        .unwrap_or_default();
+                    view! { <span class="sgrid-cell" title=text>{shown}</span> }
                 })
                 .collect_view()
         }
@@ -1590,6 +1595,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let laid = Memo::new(move |_| read.with(|r| r.as_ref().map(|r| r.laid.clone())));
     let name = row.name();
     let tip = format!("{name} · {} · {}:{}", row.ty, row.file, row.line);
+    let (ty, ty2, ty3) = (row.ty.clone(), row.ty.clone(), row.ty.clone());
     let obsolete = row.obsolete;
     let n2 = name.clone();
     let (id5, id6, id7) = (id.clone(), id.clone(), id.clone());
@@ -1614,12 +1620,11 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                 if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
             }>
-            {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, "before", &id5))}
+            {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, &ty, "before", &id5))}
             <div class="margin">
                 <span class="key" title=tip>{move || match laid.get() {
                     Some(v) => {
-                        let l = Laid::from(&v);
-                        let label = l.left.iter().map(|(_, v)| crate::edit::value_text(v)).collect::<Vec<_>>().join(" · ");
+                        let label = Laid::from(&v).typed(&ty2).left_text();
                         if label.is_empty() { name.clone() } else { label }
                     }
                     None => name.clone(),
@@ -1630,7 +1635,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
             // While an editor is open the item's reading is not followed: the editor
             // follows changes itself (its banner), and is not built again.
             {move || ed.editor().unwrap_or_else(|| match read.get() {
-                Some(r) => laid_body(crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6)), &Laid::from(&r.laid), obsolete, &id6),
+                Some(r) => laid_body(crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6)), &Laid::from(&r.laid).typed(&ty3), obsolete, &id6),
                 None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
             })}
         </div>

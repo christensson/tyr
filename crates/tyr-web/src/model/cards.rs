@@ -97,6 +97,13 @@ fn fields(o: &mut String, fs: &[FieldRow]) {
     o.push_str("<table class=\"mt-fields\"><thead><tr><th scope=\"col\">Field</th><th scope=\"col\">Values</th><th scope=\"col\"><span class=\"vh\">Marks</span></th></tr></thead><tbody>");
     for f in fs {
         o.push_str("<tr><th scope=\"row\">");
+        // The name as the model shows it, the written name beside it (ADR 0037).
+        if let Some(shown) = &f.shown {
+            o.push_str(&format!(
+                "<span class=\"mt-shown\">{}</span> ",
+                escape(shown)
+            ));
+        }
         code(o, "", &f.name);
         o.push_str("</th><td>");
         match &f.value {
@@ -308,7 +315,8 @@ fn externals(o: &mut String, m: &Value, info: Option<&Value>) {
 
 fn documents(o: &mut String, m: &Value) {
     let d = &m["documents"];
-    let fs = rows::field_rows(&d["fields"]);
+    let display = tyr_core::display::ModelDisplay::from_model_json(m).display;
+    let fs = rows::field_rows(&d["fields"], &display);
     if fs.is_empty() {
         return;
     }
@@ -460,5 +468,44 @@ mod tests {
         // Before `info` is read: no counts yet.
         let h = html(&m, None, &search);
         assert!(!h.contains("no items yet") && !h.contains("items</a>"));
+    }
+
+    /// <tyr-item id="d7b3f9e2-6a4c-4b1d-8e5f-2c9a7d3b6e41" type="unittest">
+    /// The web UI's reading views show names and fixed values as the model's `display:`
+    /// gives them: a type card names a field as shown with the written name beside it
+    /// where they read apart, and a value's label after it.
+    /// <tyr-link type="verifies" target="54bc24c9-040d-4004-b714-ebfa9a32a705"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn names_shown_in_cards_and_tables() {
+        let m = json!({
+            "display": {"names": "sentence", "values": "sentence", "words": ["ASIL"]},
+            "items": [{"name": "req", "fields": [
+                {"name": "status", "type": "enum", "values": ["draft", "in_review"],
+                 "labels": {"in_review": "Under <review>"}, "display": "title"},
+                {"name": "latencyMs", "type": "float", "label": "Latency (ms)"},
+                {"name": "asil", "type": "string"}]}]
+        });
+        let h = html(&m, None, &|q: &str| q.to_string());
+        assert!(
+            h.contains("<span class=\"mt-shown\">Latency (ms)</span> <code>latencyMs</code>"),
+            "{h}"
+        );
+        assert!(h.contains("<th scope=\"row\"><code>status</code>"), "{h}");
+        assert!(h.contains("<th scope=\"row\"><code>asil</code>"), "{h}");
+        assert!(
+            h.contains("<span class=\"mt-val\">in_review (Under &lt;review&gt;)</span>"),
+            "{h}"
+        );
+        assert!(h.contains(">values title</span>"), "{h}");
+        let d = tyr_core::display::ModelDisplay::from_model_json(&m);
+        assert_eq!(
+            d.value("req", "status", &json!("in_review")).as_deref(),
+            Some("Under <review>")
+        );
+        assert_eq!(
+            d.value("req", "status", &json!("draft")).as_deref(),
+            Some("Draft")
+        );
     }
 }

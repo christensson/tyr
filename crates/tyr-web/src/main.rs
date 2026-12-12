@@ -22,6 +22,7 @@ mod topbar;
 mod tree;
 mod views;
 mod wdiff;
+mod words;
 mod wysiwyg;
 
 use std::rc::Rc;

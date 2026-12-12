@@ -31,17 +31,7 @@ impl FieldDef {
             return crate::graph::value_text(v);
         }
         let case = self.value_case.unwrap_or(d.values);
-        let one = |v: &Value| -> String {
-            let text = crate::graph::value_text(v);
-            match self.labels.get(&text) {
-                Some(l) => l.clone(),
-                None => styled(&text, case, &d.words).into_owned(),
-            }
-        };
-        match v {
-            Value::Array(a) => a.iter().map(one).collect::<Vec<_>>().join(", "),
-            v => one(v),
-        }
+        crate::display::value_shown(v, case, &self.labels, &d.words)
     }
 }
 
@@ -141,6 +131,27 @@ mod tests {
         assert_eq!(value("grade", json!("asil_b")), "asil_b");
         assert_eq!(value("asil_level", json!("some_text")), "some_text");
         assert_eq!(value("latencyMs", json!(2.5)), "2.5");
+
+        // The web UI's reading of the model's JSON agrees with the model.
+        let md = crate::display::ModelDisplay::from_model_json(&m.to_json());
+        for n in ["latencyMs", "safety_relevant", "asil_level", "key", "id"] {
+            assert_eq!(md.name("sw_req", n), m.field_name("sw_req", n), "{n}");
+        }
+        assert_eq!(md.column("latencyMs"), "Latency (ms)");
+        for (n, v) in [
+            ("status", json!("in_review")),
+            ("safety_relevant", json!(false)),
+            ("markets", json!(["eu", "uk"])),
+            ("grade", json!("asil_b")),
+            ("asil_level", json!("x_y")),
+        ] {
+            let want = m.value_shown("sw_req", n, &v);
+            let got = md
+                .value("sw_req", n, &v)
+                .unwrap_or_else(|| crate::graph::value_text(&v));
+            assert_eq!(got, want, "{n}");
+        }
+        assert_eq!(md.value("sw_req", "grade", &json!("asil_b")), None);
 
         let text = m.describe();
         assert!(

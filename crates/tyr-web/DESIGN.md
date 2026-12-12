@@ -469,6 +469,15 @@ shows its error and a link to the Source.
 
 ## Behaviour
 
+- **Names and values in plain words** (ADR 0037). Reading views (cards, the item pane's
+  fields, Document's lines, margins and pills, Search's headings and cells, tables, the
+  Model's type cards) show field names, and enum and bool values where the model asks,
+  through `words.rs` (`name_view`, `value_view`, `status_pill`, `column_text`), which reads
+  the model's `display` (`Store::display`, tracked: a view drawn before the model comes
+  draws again). Where the text shown differs, the text as written is its tooltip; a type
+  card puts the written name in code beside a name that reads apart. A status pill keeps
+  its colour class by the value as written (`s-review`). Forms, pickers, the query builder
+  and diffs show names and values as written.
 - **Click to select.** A row or card that stands for an item selects it when clicked
   anywhere: tree rows, document items, the inspector's links, check, coverage and impact
   rows, activity rows. Its own controls (chips, links, ×, buttons) stop the click. A click

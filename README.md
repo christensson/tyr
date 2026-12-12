@@ -1543,7 +1543,9 @@ reports it at once (it does on local disks). The browser reads only what its tre
 shown, and after a change only the files it touched, so a large project opens at once;
 `?perf` in the address logs timings to the browser console. A second `tyr webui` for the
 same project opens the running server. [Autolinks](#autolinks) are links where text is read,
-opening in a new tab; the editors show the text as written.
+opening in a new tab; the editors show the text as written. Field names, and enum and bool
+values where the model asks, read [in plain words](#names-in-plain-words), the text as
+written as their tooltip; forms, the query builder and diffs keep them as written.
 
 | Key | Does |
 |---|---|

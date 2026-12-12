@@ -163,6 +163,129 @@ pub fn styled<'a>(s: &'a str, case: Case, words: &[String]) -> Cow<'a, str> {
     }
 }
 
+/// A fixed value `v` (one, or a multiple field's list) as views show it: each by its label,
+/// else in `case`, joined as [`crate::graph::value_text`] joins them.
+pub fn value_shown(
+    v: &serde_json::Value,
+    case: Case,
+    labels: &std::collections::BTreeMap<String, String>,
+    words: &[String],
+) -> String {
+    let one = |v: &serde_json::Value| -> String {
+        let text = crate::graph::value_text(v);
+        match labels.get(&text) {
+            Some(l) => l.clone(),
+            None => styled(&text, case, words).into_owned(),
+        }
+    };
+    match v {
+        serde_json::Value::Array(a) => a.iter().map(one).collect::<Vec<_>>().join(", "),
+        v => one(v),
+    }
+}
+
+/// How a field reads, as [`ModelDisplay`] keeps it.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct FieldDisplay {
+    label: Option<String>,
+    /// Enum or bool: its values are fixed.
+    fixed: bool,
+    case: Option<Case>,
+    labels: std::collections::BTreeMap<String, String>,
+}
+
+/// A model's names and fixed values as views show them, read from the model's JSON
+/// (`tyr model --format json`): what a front end without the model itself (the web UI)
+/// needs to call [`styled`] as [`crate::model::Model::field_name`] and
+/// [`crate::model::Model::value_shown`] do.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ModelDisplay {
+    pub display: Display,
+    /// By item type ([`crate::model::DOC_TYPE`] for documents), then by field, in model
+    /// order.
+    types: Vec<(String, Vec<(String, FieldDisplay)>)>,
+}
+
+impl ModelDisplay {
+    /// From the model's JSON; a key it lacks keeps its default.
+    pub fn from_model_json(m: &serde_json::Value) -> ModelDisplay {
+        let mut display = Display::default();
+        let d = &m["display"];
+        if let Some(c) = d["names"].as_str().and_then(Case::parse) {
+            display.names = c;
+        }
+        if let Some(c) = d["values"].as_str().and_then(Case::parse) {
+            display.values = c;
+        }
+        display.words = (d["words"].as_array().into_iter().flatten())
+            .filter_map(|w| w.as_str().map(str::to_string))
+            .collect();
+        let fields = |t: &serde_json::Value| -> Vec<(String, FieldDisplay)> {
+            (t["fields"].as_array().into_iter().flatten())
+                .filter_map(|f| {
+                    let name = f["name"].as_str()?.to_string();
+                    let labels = (f["labels"].as_object().into_iter().flatten())
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                        .collect();
+                    Some((
+                        name,
+                        FieldDisplay {
+                            label: f["label"].as_str().map(str::to_string),
+                            fixed: matches!(f["type"].as_str(), Some("enum" | "bool")),
+                            case: f["display"].as_str().and_then(Case::parse),
+                            labels,
+                        },
+                    ))
+                })
+                .collect()
+        };
+        let mut types: Vec<(String, Vec<(String, FieldDisplay)>)> =
+            (m["items"].as_array().into_iter().flatten())
+                .filter_map(|t| Some((t["name"].as_str()?.to_string(), fields(t))))
+                .collect();
+        types.push((crate::model::DOC_TYPE.to_string(), fields(&m["documents"])));
+        ModelDisplay { display, types }
+    }
+
+    fn field(&self, item_type: &str, name: &str) -> Option<&FieldDisplay> {
+        let (_, fields) = self.types.iter().find(|(t, _)| t == item_type)?;
+        fields.iter().find(|(n, _)| n == name).map(|(_, f)| f)
+    }
+
+    /// The name of `item_type`'s field (or of a built-in property) as views show it.
+    pub fn name<'a>(&self, item_type: &str, name: &'a str) -> Cow<'a, str> {
+        match self.field(item_type, name).and_then(|f| f.label.clone()) {
+            Some(l) => Cow::Owned(l),
+            None => styled(name, self.display.names, &self.display.words),
+        }
+    }
+
+    /// A table column's or a search column's heading: the label of the first item type's
+    /// field of that name, else the name styled.
+    pub fn column<'a>(&self, name: &'a str) -> Cow<'a, str> {
+        let label = (self.types.iter())
+            .flat_map(|(_, f)| f)
+            .find(|(n, _)| n == name)
+            .and_then(|(_, f)| f.label.clone());
+        match label {
+            Some(l) => Cow::Owned(l),
+            None => styled(name, self.display.names, &self.display.words),
+        }
+    }
+
+    /// The value `v` of `item_type`'s field `name` as views show it, when that differs
+    /// from [`crate::graph::value_text`]'s; `None` for a value that reads as written.
+    pub fn value(&self, item_type: &str, name: &str, v: &serde_json::Value) -> Option<String> {
+        let f = self.field(item_type, name).filter(|f| f.fixed)?;
+        let case = f.case.unwrap_or(self.display.values);
+        if case == Case::Off && f.labels.is_empty() {
+            return None;
+        }
+        let shown = value_shown(v, case, &f.labels, &self.display.words);
+        (shown != crate::graph::value_text(v)).then_some(shown)
+    }
+}
+
 /// The spelling `words` (or [`WORDS`]) gives `w`, compared in any case.
 fn spelling<'w>(w: &str, words: &'w [String]) -> Option<&'w str> {
     let same = |x: &str| {

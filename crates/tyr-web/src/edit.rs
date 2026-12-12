@@ -661,6 +661,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
     let item = v["id"].as_str().unwrap_or("").to_string();
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
+    let ty_read = ty.clone();
     let title = v["title"].as_str().unwrap_or("").to_string();
     let is_doc = ty == DOC_TYPE;
     let current = v["fields"].as_object().cloned().unwrap_or_default();
@@ -785,7 +786,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
             } else if shown.is_empty() {
                 view! { <p class="muted">"No fields."</p> }.into_any()
             } else {
-                view! { <dl class="fields">{shown.iter().map(|(k, v, f)| field_row(k, v.as_ref(), f.as_ref(), &model, &current, &id)).collect_view()}</dl> }.into_any()
+                view! { <dl class="fields">{shown.iter().map(|(k, v, f)| field_row(&ty_read, k, v.as_ref(), f.as_ref(), &model, &current, &id)).collect_view()}</dl> }.into_any()
             }}
         </section>
     }
@@ -793,8 +794,10 @@ pub fn fields_editor(v: &Value) -> AnyView {
 }
 
 /// A field in the item pane: a derived one marked with its template, one of several lines
-/// below its name across the pane.
+/// below its name across the pane; its name, and a fixed value, as the model shows them
+/// (ADR 0037).
 fn field_row(
+    ty: &str,
     name: &str,
     v: Option<&Value>,
     spec: Option<&FieldSpec>,
@@ -805,7 +808,7 @@ fn field_row(
     if let Some(src) = spec.and_then(|f| f.derive.clone()) {
         let tip = format!("Derived: {src}");
         let value = match v {
-            Some(v) => field_view(v),
+            Some(v) => crate::words::value_view(ty, name, v),
             None => {
                 let n = needs(&src, model, fields);
                 let why = if n.is_empty() {
@@ -817,7 +820,7 @@ fn field_row(
             }
         };
         return view! {
-            <dt class="derived" title=tip.clone()>{name.to_string()}<span class="derived-mark" aria-label="derived">{icon(Icon::Sigma)}</span></dt>
+            <dt class="derived" title=tip.clone()>{crate::words::name_text(ty, name)}<span class="derived-mark" aria-label="derived">{icon(Icon::Sigma)}</span></dt>
             <dd class="derived" title=tip>{value}</dd>
         }
         .into_any();
@@ -828,12 +831,12 @@ fn field_row(
                 .then(|| edit_field_button(id, name))
                 .flatten();
             view! {
-                <dt class="long">{name.to_string()}{edit}</dt>
+                <dt class="long">{crate::words::name_view(ty, name)}{edit}</dt>
                 <dd class="long">{long_view(&f.ty, v, id, name)}</dd>
             }
             .into_any()
         }
-        _ => view! { <dt>{name.to_string()}</dt><dd>{v.map(field_view)}</dd> }.into_any(),
+        _ => view! { <dt>{crate::words::name_view(ty, name)}</dt><dd>{v.map(|v| crate::words::value_view(ty, name, v))}</dd> }.into_any(),
     }
 }
 
@@ -2186,7 +2189,7 @@ mod tests {
         assert!(tall(&"word ".repeat(200)));
         // The Model perspective shows how a derived field is computed.
         use crate::model::rows::{FieldValue, field_rows};
-        let rows = field_rows(&m["items"][0]["fields"]);
+        let rows = field_rows(&m["items"][0]["fields"], &Default::default());
         assert_eq!(
             rows[2].value,
             FieldValue::Derived("BRK-{doc.domain}-{pad(sequence, 3)}-{weight * 2}".into())
