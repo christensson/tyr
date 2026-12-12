@@ -194,7 +194,8 @@ fn rules(list: Vec<Value>) -> AnyView {
             {list.into_iter().map(|row| {
                 let o = rows::obligation(&row);
                 let (covered, total) = (row["covered"].as_u64().unwrap_or(0), row["total"].as_u64().unwrap_or(0));
-                let pct = row["percent"].as_f64().unwrap_or(100.0);
+                // No percent: nothing of the rule could be checked.
+                let pct = row["percent"].as_f64();
                 let missing = total - covered.min(total);
                 let to = o.uncovered_query().map(|q| {
                     let mut r = here.clone();
@@ -204,7 +205,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                     r.q = Some(q.clone());
                     (r.url(), q)
                 });
-                let unavailable = super::list(&row["unavailable"]);
+                let unchecked = super::not_checked(&row);
                 let required = o.severity_word() == "required";
                 view! {
                     <li>
@@ -216,21 +217,19 @@ fn rules(list: Vec<Value>) -> AnyView {
                         <div class="mt-stat">
                             <span class=if required { "mt-pill req" } else { "mt-pill warn" }
                                 title=if required { "tyr check reports a missing link as an error" } else { "tyr check warns about a missing link" }>{o.severity_word()}</span>
-                            {if total == 0 {
-                                view! { <span class="muted">"none written yet"</span> }.into_any()
-                            } else {
-                                view! {
+                            {match pct {
+                                None => view! { <span class="mt-num warn">"not checked"</span> }.into_any(),
+                                Some(_) if total == 0 => view! { <span class="muted">"none written yet"</span> }.into_any(),
+                                Some(pct) => view! {
                                     <span class="mt-num">{format!("{covered}/{total}")}</span>
                                     <div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div>
-                                }.into_any()
+                                }.into_any(),
                             }}
                             {(missing > 0).then(|| match to {
                                 Some((href, q)) => view! { <a href=href data-q=q.clone() title=q>{format!("{missing} not covered")}</a> }.into_any(),
                                 None => view! { <span>{format!("{missing} not covered")}</span> }.into_any(),
                             })}
-                            {(!unavailable.is_empty()).then(|| view! {
-                                <span class="muted">{format!("{} not available: not counted", unavailable.join(", "))}</span>
-                            })}
+                            {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
                     </li>
                 }

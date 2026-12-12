@@ -77,10 +77,24 @@ A link shall name the project of its target with a `project` attribute holding t
 
 ### Coverage across projects
 
-A `require_incoming` rule that names an external item type shall count each such item of an available external project and report those that no item of this project links to, in `check` and `coverage`; a `require_outgoing` rule shall accept a link into an external project, and one into an unavailable project shall count as given.
+A `require_incoming` rule that names an external item type shall count each such item of an available external project and report those that no item of this project links to, in `check` and `coverage`; a `require_outgoing` rule shall accept a link into an external project, and one into an unavailable project shall count as given by `check` (SW-PROJ-10 says how coverage counts it).
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-6</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ff826de4-29e9-4d40-833f-e30b578626fb" type="sw-req" status="implemented">
+```
+
+### Coverage without an external project
+
+Coverage (`coverage`, `info`, the terminal UI's and the web UI's Check and Model views) shall not count as covered what it could not check because an external project is not available: a `require_incoming` rule on that project's item types shall not count its items, and an item whose only link a `require_outgoing` rule counts goes into such a project shall be left out of the rule's covered and total items (`unchecked` in JSON). Such a rule shall name the projects (`unavailable`) and say `not checked: links into PROJECT (not available)`, with the number of items left out when any; a rule nothing of which could be checked shall read `not checked` instead of a count and have no `percent`, and the last line of `coverage` shall not count it among the rules met but end with what was not checked.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-10</tyr-field>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```

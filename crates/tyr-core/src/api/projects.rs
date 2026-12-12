@@ -778,8 +778,11 @@ mod tests {
     /// <tyr-item id="af3b96fa-031c-46c3-9923-9c5180ab2022" type="unittest">
     /// Coverage across projects: a `require_incoming` rule on an external type counts that
     /// project's items, not the obsolete ones, and reports those nothing here links to;
-    /// a `require_outgoing` link into an unavailable project counts as given.
+    /// a `require_outgoing` link into an unavailable project counts as given by `check`,
+    /// but coverage leaves its item out as not checked; without the external project, the
+    /// rule on its types is not checked at all (no percent), its project named.
     /// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"></tyr-link>
+    /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
     /// </tyr-item>
     #[test]
     fn coverage_across_projects() {
@@ -794,10 +797,12 @@ mod tests {
         assert_eq!(c.uncovered.len(), 1);
         assert_eq!(c.uncovered[0].id, U2);
         assert_eq!(c.uncovered[0].project.as_deref(), Some("up"));
-        // R1 links into the missing project; R2 has no such link.
+        // R1 links into the missing project: not checked, so left out; R2 has no such link.
         let c = &cov.rules[1];
         assert_eq!(c.rule, "req → needs to gone:*");
-        assert_eq!((c.covered, c.total), (1, 2));
+        assert_eq!((c.covered, c.total, c.unchecked), (0, 1, 1));
+        assert_eq!(c.percent, Some(0.0));
+        assert_eq!(c.unavailable, ["gone"]);
         assert_eq!(c.uncovered[0].id, R2);
 
         let r = crate::api::check::run(&mut ws, &Default::default()).unwrap();
@@ -866,5 +871,8 @@ mod tests {
             (c.total, c.unavailable.as_slice()),
             (0, &["up".to_string()][..])
         );
+        assert!(c.not_checked() && c.percent.is_none());
+        // A rule with items here but none to count is no such rule: it is checked.
+        assert_eq!(cov.rules[1].percent, Some(0.0));
     }
 }

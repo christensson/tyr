@@ -115,14 +115,24 @@ fn coverage_view(v: Value) -> AnyView {
         <table class="coverage">
             <thead><tr><th>"Rule"</th><th>"Covered"</th><th></th><th>"Not covered"</th></tr></thead>
             <tbody>{rules.into_iter().map(|r| {
-                let pct = r["percent"].as_f64().unwrap_or(100.0);
+                // No percent: nothing of the rule could be checked.
+                let pct = r["percent"].as_f64();
                 let missing = r["uncovered"].as_array().cloned().unwrap_or_default();
+                let unchecked = crate::model::not_checked(&r);
                 view! {
                     <tr>
                         <td>{r["rule"].as_str().unwrap_or("").to_string()}</td>
-                        <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
-                        <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
-                        <td>{missing.iter().map(|m| item_chip(name_of(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}</td>
+                        {match pct {
+                            Some(pct) => view! {
+                                <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
+                                <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
+                            }.into_any(),
+                            None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),
+                        }}
+                        <td>
+                            {missing.iter().map(|m| item_chip(name_of(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}
+                            {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
+                        </td>
                     </tr>
                 }
             }).collect_view()}</tbody>

@@ -2845,6 +2845,41 @@ fn coverage_in_check() {
     assert!(e.contains("unknown link type 'nope'"), "{e}");
 }
 
+/// <tyr-item id="2dcdcb74-a301-4b1b-9684-9d6b04e34ea8" type="unittest">
+/// Without the customer project, the Check's coverage shows its rule as `not checked`,
+/// with no ✓, and the status line ends with what was not checked, as `tyr coverage` does.
+/// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_not_checked_in_check() {
+    use super::check::Options;
+    let (d, _) = example();
+    std::fs::remove_dir_all(d.path().join("../brake-customer-reqs")).unwrap();
+    let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(s, Some("SYS-BRK-1")).unwrap();
+    begin(
+        &mut app,
+        Start::Check(Options {
+            coverage: true,
+            ..Options::default()
+        }),
+    );
+    let s = screen(&app, 160, 30);
+    let line = s
+        .lines()
+        .find(|l| l.contains("tyr/brake-customer-reqs:customer"))
+        .unwrap_or_else(|| panic!("{s}"));
+    assert!(line.contains("not checked") && !line.contains('✓'), "{s}");
+    assert!(!s.contains("0/0"), "{s}");
+    view(&mut app, 'c');
+    view(&mut app, 'c');
+    assert_eq!(
+        app.status,
+        "covered: 2 rules, every item has its links; not checked: 1 rule, links into \
+         tyr/brake-customer-reqs (not available)"
+    );
+}
+
 /// <tyr-item id="54cffd51-0e2e-4271-a234-936742582357" type="unittest">
 /// The views commands open with --tui: `list`'s flags as one query that finds what
 /// `tyr list` finds; the tree with obsolete items and a list selected (`trace --up`);

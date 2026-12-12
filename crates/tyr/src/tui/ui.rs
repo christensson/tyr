@@ -670,20 +670,29 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
             }
             check::Row::Rule(k) => {
                 let r = &app.check.coverage[*k];
-                let full = r.covered == r.total;
+                let full = r.covered == r.total && !r.not_checked();
                 let color = if full {
                     Color::Green
-                } else if r.severity == tyr_core::diagnostic::Severity::Error {
-                    Color::Red
-                } else {
+                } else if r.not_checked() || r.severity == tyr_core::diagnostic::Severity::Warning {
                     Color::Yellow
+                } else {
+                    Color::Red
                 };
-                let mut right = vec![Span::styled(
-                    format!("{}/{}", r.covered, r.total),
-                    Style::new().fg(color),
-                )];
+                let count = if r.not_checked() {
+                    "not checked".to_string()
+                } else {
+                    format!("{}/{}", r.covered, r.total)
+                };
+                let mut right = vec![Span::styled(count, Style::new().fg(color))];
                 if full {
                     right.push(Span::styled(" ✓", Style::new().fg(color)));
+                }
+                if !r.unavailable.is_empty() && !r.not_checked() {
+                    // Part of it lies in a project that is not available.
+                    right.push(Span::styled(
+                        " (not all checked)",
+                        Style::new().fg(Color::Yellow),
+                    ));
                 }
                 ListItem::new(row(
                     vec![Span::styled(

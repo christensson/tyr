@@ -546,3 +546,42 @@ fn a_readonly_external_is_written_only_in_its_own_directory() {
     let after = std::fs::read_to_string(ext.join("requirements/customer.md")).unwrap();
     assert!(after.contains("Braking, now"));
 }
+
+/// <tyr-item id="bfc5d145-bfd0-4ecd-819a-be531f632eef" type="integrationtest">
+/// Without the customer project, `coverage` and `info` do not show its rule as covered:
+/// it reads `not checked`, has no percent in JSON, is not counted as met in the last
+/// line, and `check --strict` fails on the unavailable project.
+/// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_without_an_external_project() {
+    let d = example();
+    let p = d.path();
+    std::fs::remove_dir_all(d.top().join("brake-customer-reqs")).unwrap();
+    let r = tyr(p, &["coverage"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        concat!(
+            "  tyr/brake-customer-reqs:customer_req ← satisfies from sys_req: not checked\n",
+            "    not checked: links into tyr/brake-customer-reqs (not available)\n",
+            "  sw_req → refines to sys_req: 2/2 (100%)\n",
+            "  sw_req|sys_req ← verifies from test: 4/4 (100%)\n",
+            "covered: 2 rules, every item has its links; not checked: 1 rule, links into ",
+            "tyr/brake-customer-reqs (not available)\n",
+        )
+    );
+    let j = tyr(p, &["coverage", "--format", "json"]).json();
+    let rule = &j["rules"][0];
+    assert!(rule.get("percent").is_none(), "{rule}");
+    assert_eq!(rule["unavailable"][0], "tyr/brake-customer-reqs", "{rule}");
+    assert_eq!(j["rules"][1]["percent"], 100.0, "{j}");
+    let info = tyr(p, &["info"]).stdout;
+    assert!(
+        info.contains("customer_req ← satisfies from sys_req: not checked\n"),
+        "{info}"
+    );
+    assert!(!info.contains("0/0"), "{info}");
+    assert_eq!(tyr(p, &["check"]).code, 0);
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 1);
+}

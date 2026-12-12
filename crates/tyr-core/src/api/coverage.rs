@@ -41,14 +41,29 @@ pub struct RuleCoverage {
     pub other_types: Vec<String>,
     pub covered: usize,
     pub total: usize,
-    pub percent: f64,
+    /// `covered` of `total`; left out when nothing of the rule could be checked (its items,
+    /// or its links' targets, lie in projects that are not available: `unavailable`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f64>,
     /// The items without the link; left out with `summary`, and when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uncovered: Vec<ItemSummary>,
-    /// External projects whose items the rule covers but that are not available: their
-    /// items are not counted.
+    /// External projects that are not available, so that links into them were not checked:
+    /// their items the rule covers are not counted, nor `unchecked`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unavailable: Vec<String>,
+    /// Items of this project whose link the rule counts goes into a project that is not
+    /// available: not counted in `covered` or `total`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unchecked: usize,
+}
+
+impl RuleCoverage {
+    /// Nothing of the rule could be checked: every item it would count is in, or links
+    /// into, a project that is not available.
+    pub fn not_checked(&self) -> bool {
+        self.percent.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -161,9 +176,9 @@ pub(crate) fn rules(
                 covered,
                 total: c.total,
                 percent: if c.total == 0 {
-                    100.0
+                    c.unavailable.is_empty().then_some(100.0)
                 } else {
-                    (covered as f64 * 1000.0 / c.total as f64).round() / 10.0
+                    Some((covered as f64 * 1000.0 / c.total as f64).round() / 10.0)
                 },
                 uncovered: if !uncovered {
                     Vec::new()
@@ -175,9 +190,14 @@ pub(crate) fn rules(
                         .collect()
                 },
                 unavailable: c.unavailable.clone(),
+                unchecked: c.unchecked.len(),
             }
         })
         .collect()
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn is_error(s: &crate::diagnostic::Severity) -> bool {

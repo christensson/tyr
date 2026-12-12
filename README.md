@@ -804,7 +804,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr check [--fix] [--strict] [--require-externals] [--summary] [--tui] [--readonly] [--no-mouse] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors, and with `--strict` on warnings too. With suspect links, a last line names the `tyr trace KEY --down` command that lists the items further down. `--summary` counts them per code instead, with the first three of each and the keys of up to 20 items. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables, and writes self-closing tags in documentation comments paired, and with `plain_keys: fix` writes keys typed as plain text as references. `--strict` also requires a title on every item and applies the item types' wording rules: one of `required_words` in the text, none of `forbidden_words`, a paragraph starting with each of `required_paragraphs` and, with `one_requirement`, only one sentence holding a required word (the required paragraphs, and a list right after one ending in `:`, left out), not counting code or text inside alerts such as `> [!NOTE]`; and makes warnings fail too (suspect and unreviewed links, missing links of `warn` rules, an unavailable external project), so that CI can gate on them. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. `--tui` opens the terminal UI's Check perspective with the same paths and options (fix first: not with `--fix`). |
-| `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--tui] [--readonly] [--no-mouse] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it: covered and total items per `require_*` rule, then the items without the link, and a last line with the rules met and the items without their link (`--summary`: the numbers only). `--rule` keeps the rules of those link names (and those whose `any_of` lists one), `--type` the items of those types and the rules they are subject to. Exit status 0 whatever the coverage: `tyr check` fails on missing links. `--tui` opens the terminal UI's Check perspective showing the same coverage (`C` there switches to the problems). |
+| `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--tui] [--readonly] [--no-mouse] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it: covered and total items per `require_*` rule, then the items without the link, and a last line with the rules met and the items without their link (`--summary`: the numbers only). `--rule` keeps the rules of those link names (and those whose `any_of` lists one), `--type` the items of those types and the rules they are subject to. A rule on the item types of an external project that is not available reads `not checked` instead of a count, and items whose link goes into one are left out of the counts (`not checked: links into PROJECT (not available)`). Exit status 0 whatever the coverage: `tyr check` fails on missing links. `--tui` opens the terminal UI's Check perspective showing the same coverage (`C` there switches to the problems). |
 
 **Change**
 
@@ -1373,8 +1373,11 @@ allowed), and a `require_incoming` rule on an external type counts that project'
 so `check` and `coverage` report those that nothing here links to.
 
 When a project is not available, `check` gives one `external-unavailable` warning with the
-number of links it could not check. Use `tyr check --require-externals` in CI and for
-releases, where every link must have been checked.
+number of links it could not check (`--strict` fails on it). `coverage` and `info` do not
+count what lies there as covered: a rule on that project's item types reads `not checked`,
+items whose link goes into it are left out of the counts, and each such rule and the last
+line say `not checked: links into PROJECT (not available)`. Use `tyr check
+--require-externals` in CI and for releases, where every link must have been checked.
 
 `examples/brake` and `examples/brake-customer-reqs` show this: two projects with different
 models side by side, the first linking into the second.

@@ -61,4 +61,7 @@ Rejected alternatives:
 - An unavailable project gives one `external-unavailable` warning with the number of
   unchecked links; `--require-externals` makes it an error. A `require_outgoing` link
   into an unavailable project counts as given: the warning already says it was not checked.
+  `coverage` and `info` do not count it as covered, though: such an item, and a
+  `require_incoming` rule's items in that project, are left out and reported as not
+  checked, so that a report made without the project never reads complete (2026-12).
 - Suspect links (ADR 0006) are the planned way to notice that an external target changed.

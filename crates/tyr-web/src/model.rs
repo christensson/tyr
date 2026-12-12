@@ -65,6 +65,24 @@ fn list(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What a coverage rule (a `RuleCoverage` row) could not check, in `tyr coverage`'s words:
+/// "not checked: links into P from 2 items (not available)"; None when it checked all.
+pub fn not_checked(row: &Value) -> Option<String> {
+    let unavailable = list(&row["unavailable"]);
+    if unavailable.is_empty() {
+        return None;
+    }
+    let from = match row["unchecked"].as_u64().unwrap_or(0) {
+        0 => String::new(),
+        1 => " from 1 item".into(),
+        n => format!(" from {n} items"),
+    };
+    Some(format!(
+        "not checked: links into {}{from} (not available)",
+        unavailable.join(", ")
+    ))
+}
+
 /// A link rule without types allows every type.
 fn any(s: String) -> String {
     if s.is_empty() { "any type".into() } else { s }
@@ -403,6 +421,28 @@ pub fn model() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="bfa54c69-ea0d-460d-900a-9f4f09a2e664" type="unittest">
+    /// A coverage rule that could not check links into a project that is not available
+    /// says so in `tyr coverage`'s words, with the items left out; one that checked all
+    /// says nothing.
+    /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn coverage_not_checked() {
+        assert_eq!(
+            not_checked(&json!({"unavailable": ["up"]})).as_deref(),
+            Some("not checked: links into up (not available)")
+        );
+        assert_eq!(
+            not_checked(&json!({"unavailable": ["up", "gone"], "unchecked": 2})).as_deref(),
+            Some("not checked: links into up, gone from 2 items (not available)")
+        );
+        assert_eq!(
+            not_checked(&json!({"covered": 1, "total": 1, "percent": 100.0})),
+            None
+        );
+    }
 
     /// <tyr-item id="92de7b2f-056f-4295-8fb6-fc12ad32fe1a" type="unittest">
     /// The Model perspective lists each item type with where its items are written and

@@ -1738,14 +1738,19 @@ pub struct Coverage {
     pub item_types: Vec<String>,
     /// Item types at the other end of the link.
     pub other_types: Vec<String>,
-    /// Subjects counted: items of this project and of loaded external ones.
+    /// Subjects counted: items of this project and of loaded external ones, without the
+    /// `unchecked` ones.
     pub total: usize,
     /// Items of this project that lack the link.
     pub missing: Vec<usize>,
     /// Items of external projects that lack a link from this project.
     pub missing_external: Vec<ItemRef>,
-    /// External projects whose items the rule covers but that are not loaded.
+    /// External projects whose items the rule covers, or into which an `unchecked` item's
+    /// link goes, but that are not loaded.
     pub unavailable: Vec<String>,
+    /// Items of this project whose only link the rule counts goes into a project that is not
+    /// loaded: taken as given by `check`, but not counted as covered (nor in `total`).
+    pub unchecked: Vec<usize>,
 }
 
 impl Coverage {
@@ -1841,6 +1846,7 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
             let mut missing = Vec::new();
             let mut missing_external = Vec::new();
             let mut unavailable: Vec<String> = Vec::new();
+            let mut unchecked = Vec::new();
             for (i, it) in items.iter().enumerate() {
                 if !applies(&it.item_type) || !keep(i) || it.obsolete {
                     continue;
@@ -1876,17 +1882,31 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                                     &it.item_type,
                                     &w.type_name(t, 0),
                                 )
-                        })
-                        || it.links.iter().any(|l| {
-                            names.contains(&l.link_type.as_str())
-                                && l.project.as_deref().is_some_and(|p| {
-                                    counted.iter().any(|r| {
+                        });
+                    // One into a project that is not loaded: given, but not checked.
+                    let into = (!ok)
+                        .then(|| {
+                            it.links.iter().find_map(|l| {
+                                let p = l.project.as_deref()?;
+                                (names.contains(&l.link_type.as_str())
+                                    && counted.iter().any(|r| {
                                         r.name == l.link_type
                                             && r.allows_from(&it.item_type)
                                             && r.external_projects().contains(&p)
-                                    }) && w.index_of(p).is_some_and(|k| w.member(k).is_none())
-                                })
-                        });
+                                    })
+                                    && w.index_of(p).is_some_and(|k| w.member(k).is_none()))
+                                .then_some(p)
+                            })
+                        })
+                        .flatten();
+                    if let Some(p) = into {
+                        total -= 1;
+                        unchecked.push(i);
+                        if !unavailable.iter().any(|u| u == p) {
+                            unavailable.push(p.to_string());
+                        }
+                        continue;
+                    }
                 }
                 if !ok {
                     missing.push(i);
@@ -1896,7 +1916,9 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                 for p in rule.external_projects() {
                     let Some(k) = w.index_of(p) else { continue };
                     let Some(m) = w.member(k) else {
-                        unavailable.push(p.to_string());
+                        if !unavailable.iter().any(|u| u == p) {
+                            unavailable.push(p.to_string());
+                        }
                         continue;
                     };
                     for (i, it) in m.project.items.iter().enumerate() {
@@ -1943,6 +1965,7 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                 missing,
                 missing_external,
                 unavailable,
+                unchecked,
             });
         }
     }
