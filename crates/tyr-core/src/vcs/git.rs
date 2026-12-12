@@ -253,6 +253,39 @@ impl Git {
             .collect())
     }
 
+    /// The newest commit, from the last one, that changed how often `-S` argument `search`
+    /// (a regular expression with `regex`) occurs in file `path`; `None` when there is
+    /// none, no commit yet, or the history ends before it (a shallow clone).
+    fn pickaxe(&self, path: &str, search: &str, regex: bool) -> Result<Option<String>> {
+        let file = format!("./{path}");
+        let mut args = vec![
+            "log",
+            "HEAD",
+            search,
+            // A file renamed shows as written where it got its name: the caller checks
+            // the commit it gets, and goes on from there.
+            "--no-renames",
+            "--no-textconv",
+            "--no-ext-diff",
+            "-n1",
+            "--format=%H",
+        ];
+        if regex {
+            args.push("--pickaxe-regex");
+        }
+        args.extend(["--", &file]);
+        let out = self.run_raw(&args)?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        Ok(text
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(str::to_string))
+    }
+
     /// A blob through the shared `cat-file` process, started on first use.
     fn cat(&self, spec: &str) -> Result<Option<String>> {
         if spec.contains(['\n', '\r']) {
@@ -443,6 +476,51 @@ impl Vcs for Git {
         }))
     }
 
+    fn last_written(
+        &self,
+        path: &str,
+        texts: &[&str],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let mut found = std::collections::HashMap::new();
+        // Plain texts only: each goes into one argument, several into one expression.
+        let mut left: Vec<&str> = texts.iter().copied().filter(|t| searchable(t)).collect();
+        left.sort_unstable();
+        left.dedup();
+        // One search for all, then again for those the commit found did not write: one
+        // run per commit that wrote some of them.
+        while let [first, rest @ ..] = left.as_slice() {
+            let commit = if rest.is_empty() {
+                self.pickaxe(path, &format!("-S{first}"), false)?
+            } else {
+                let any: Vec<String> = left.iter().map(|t| escaped(t)).collect();
+                self.pickaxe(path, &format!("-S({})", any.join("|")), true)?
+            };
+            let Some(commit) = commit else {
+                break;
+            };
+            if rest.is_empty() {
+                found.insert(first.to_string(), commit);
+                break;
+            }
+            // Which of them it wrote: those it changed the count of, against the commit
+            // before it (none before the first commit).
+            let now = self.cat(&format!("{commit}:./{path}"))?.unwrap_or_default();
+            let before = (self.cat(&format!("{commit}^:./{path}"))?).unwrap_or_default();
+            let (wrote, others): (Vec<&str>, Vec<&str>) = left
+                .iter()
+                .partition(|t| now.matches(**t).count() != before.matches(**t).count());
+            if wrote.is_empty() {
+                // Cannot tell which: the others are not found.
+                break;
+            }
+            for t in wrote {
+                found.insert(t.to_string(), commit.clone());
+            }
+            left = others;
+        }
+        Ok(found)
+    }
+
     fn history_from<'a>(
         &'a self,
         paths: &[String],
@@ -507,6 +585,19 @@ fn followable(id: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Whether `last_written` can search for `text`: letters, digits and `:._+/=-`, not
+/// starting with `-` (a fingerprint written by another tool may be anything).
+fn searchable(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('-')
+        && (text.bytes()).all(|b| b.is_ascii_alphanumeric() || b":._+/=-".contains(&b))
+}
+
+/// A [`searchable`] text as a part of an extended regular expression matching it alone.
+fn escaped(text: &str) -> String {
+    text.replace('.', "\\.").replace('+', "\\+")
 }
 
 /// How many commits page `k` (from 0) of [`ItemPages`] asks for: 4, 32, 256, 2048, …
@@ -1098,5 +1189,78 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         );
         // Not in the file there: nothing.
         assert_eq!(g.item_commits("o.md", id, None).unwrap().count(), 0);
+    }
+
+    /// <tyr-item id="32a367f4-1d99-42f0-8ec8-ec77f3278b18" type="unittest">
+    /// The commits that last wrote texts into a file are found with one search for all of
+    /// them and one more run per other commit; a file renamed since gives the commit that
+    /// renamed it, a text no commit wrote is left out, and one with a space or a leading
+    /// `-` is not searched for.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn last_written_finds_the_commits_that_wrote_texts() {
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        git(root, &["init", "-q"]);
+        let (a, b, c) = ("sha256:00aa11bb", "sha256:22cc33dd", "sha256:44ee55ff");
+        let file = |n: usize, texts: &[&str]| {
+            let mut t = format!("Line {n}.\n");
+            for x in texts {
+                t += &format!("<tyr-link reviewed=\"{x}\"/>\n");
+            }
+            ("s.md".to_string(), t)
+        };
+        let commits: Vec<(String, Vec<(String, String)>)> = [
+            file(1, &[]),
+            file(2, &[]),
+            file(3, &[a, b]),
+            file(4, &[a, b]),
+            file(5, &[a, b, c]),
+            file(6, &[a, b, c]),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(n, f)| (format!("C{}", n + 1), vec![f]))
+        .collect();
+        commit_all(root, &commits);
+        let id = |rev: &str| git(root, &["rev-parse", rev]).trim().to_string();
+        let g = Git::open(root).unwrap();
+        let _ = crate::vcs::take_runs();
+        let found = g
+            .last_written("s.md", &[a, b, c, a, "sha256:66667777"])
+            .unwrap();
+        let want: std::collections::HashMap<String, String> = [
+            (a.to_string(), id("HEAD~3")),
+            (b.to_string(), id("HEAD~3")),
+            (c.to_string(), id("HEAD~1")),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(found, want);
+        let searches = |runs: Vec<Vec<String>>| {
+            (runs.into_iter())
+                .filter(|r| r.iter().any(|a| a.starts_with("-S")))
+                .count()
+        };
+        // C5, which wrote c, then C3 for the others; the absent one ends the search.
+        assert_eq!(searches(crate::vcs::take_runs()), 3);
+
+        // Renamed: the commit that gave the file its name.
+        git(root, &["mv", "s.md", "t.md"]);
+        git(root, &["commit", "-qm", "Rename"]);
+        let found = g.last_written("t.md", &[a]).unwrap();
+        assert_eq!(found.get(a), Some(&id("HEAD")));
+        let _ = crate::vcs::take_runs();
+        assert!(
+            g.last_written("t.md", &["a b", "-S", ""])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(searches(crate::vcs::take_runs()), 0);
     }
 }

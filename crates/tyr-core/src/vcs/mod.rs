@@ -147,6 +147,16 @@ pub trait Vcs {
         let (commits, _) = self.item_history_from(path, id, usize::MAX, from.as_ref())?;
         Ok(Box::new(commits.into_iter().map(Ok)))
     }
+    /// For each of `texts`, the newest commit, from the last one, that wrote it into file
+    /// `path` (changed how often it occurs there), by text. A text no commit wrote, and one
+    /// this backend cannot search for, is left out.
+    fn last_written(
+        &self,
+        _path: &str,
+        _texts: &[&str],
+    ) -> Result<std::collections::HashMap<String, String>> {
+        Ok(std::collections::HashMap::new())
+    }
     /// [`Vcs::item_history`] from a position an earlier reading reached (else from the
     /// last commit), and where this reading starts: a later one continues from it.
     fn item_history_from(
