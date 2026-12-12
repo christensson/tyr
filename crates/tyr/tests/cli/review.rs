@@ -479,6 +479,82 @@ fn review_reviewed_version() {
     assert_eq!(r.stderr.matches(&hint).count(), 1, "{}", r.stderr);
 }
 
+/// <tyr-item id="33c07080-7ac8-4aac-9504-9dbbd1e0810d" type="integrationtest">
+/// `tyr review --list --no-reviewed-version` lists the suspect links without the version
+/// each was reviewed against and without the diff hints, in text and JSON (`history`
+/// still given), while the one-link form names the version; without version control the
+/// flag changes nothing.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_list_without_versions() {
+    let d = example();
+    let p = d.path();
+    let sys = "requirements/system/brake.md";
+    let edit = |from: &str, to: &str| {
+        let text = read(p, sys);
+        assert!(text.contains(from), "no '{from}'");
+        std::fs::write(path(p, sys), text.replacen(from, to, 1)).unwrap();
+    };
+    // Without version control: the same output with and without the flag.
+    edit("when the driver presses", "once the driver presses");
+    let plain = tyr(p, &["review", "--list"]);
+    let bare = tyr(p, &["review", "--list", "--no-reviewed-version"]);
+    assert_eq!((plain.code, &plain.stdout), (bare.code, &bare.stdout));
+    edit("once the driver presses", "when the driver presses");
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    edit("when the driver presses", "once the driver presses");
+    assert!(git(p, &["commit", "-q", "-am", "Second"]));
+
+    let r = tyr(p, &["review", "--list", "--no-reviewed-version"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("Brake on pedal press (suspect)\n")
+            && !r.stdout.contains("reviewed against"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stderr.contains("tyr diff"), "{}", r.stderr);
+    let j = tyr(
+        p,
+        &[
+            "review",
+            "--list",
+            "--no-reviewed-version",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let links = j["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2, "{j}");
+    for l in links {
+        assert!(l.get("reviewed_version").is_none(), "{j}");
+        assert_eq!(l["history"], true, "{j}");
+    }
+    let one = [
+        "review",
+        "--list",
+        "SW-BRK-1",
+        "--to",
+        "SYS-BRK-1",
+        "--link",
+        "refines",
+        "--format",
+        "json",
+    ];
+    let j = tyr(p, &one).json();
+    assert_eq!(j["links"][0]["reviewed_version"]["summary"], "First", "{j}");
+}
+
 /// <tyr-item id="7a2fa12c-f339-483c-87bf-cc5734adfd15" type="integrationtest">
 /// `tyr review --list --format json` says of each link whether its target's history can
 /// be read (`history`): true for a target in this project's repository, false for a

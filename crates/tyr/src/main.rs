@@ -1879,6 +1879,7 @@ fn run_project(
             link,
             to,
             list,
+            no_reviewed_version,
             ..
         }) => {
             for t in &targets {
@@ -1896,6 +1897,7 @@ fn run_project(
                 link_type: link,
                 to,
                 list: list || bare,
+                reviewed_version: !no_reviewed_version,
             };
             let r = review::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;

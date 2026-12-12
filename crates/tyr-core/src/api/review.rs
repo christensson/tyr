@@ -17,9 +17,9 @@ use crate::review::{LinkReview, fingerprint_in, link_review};
 use crate::vcs::Commit;
 use crate::{Result, bail};
 
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct ReviewArgs {
-    /// Items and paths whose links to mark reviewed (`.`: all). Without: list them.
+    /// Items and paths whose links to mark (`.`: all). Without: list them.
     #[serde(default)]
     pub items: Vec<String>,
     /// Only links of this reviewed type.
@@ -28,9 +28,28 @@ pub struct ReviewArgs {
     /// Only links to this item.
     #[serde(default)]
     pub to: Option<String>,
-    /// List the links to review instead of marking them.
+    /// List instead of marking.
     #[serde(default)]
     pub list: bool,
+    /// False: no `reviewed_version`, no history read.
+    #[serde(default = "yes")]
+    pub reviewed_version: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for ReviewArgs {
+    fn default() -> Self {
+        ReviewArgs {
+            items: Vec::new(),
+            link_type: None,
+            to: None,
+            list: false,
+            reviewed_version: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -237,7 +256,8 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         .collect();
     // Where the walk for each reviewed version starts: the commit that wrote the
     // fingerprint, found once per link file for all its links, only when listed.
-    let written = if list {
+    let versions = list && args.reviewed_version;
+    let written = if versions {
         written(ws, &pending)?
     } else {
         HashMap::new()
@@ -255,7 +275,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     for p in &pending {
         let link = &ws.item(p.item).links[p.link];
         let reviewed_version = match &link.reviewed {
-            Some(recorded) if list && p.state == LinkReview::Suspect => {
+            Some(recorded) if versions && p.state == LinkReview::Suspect => {
                 let file = &ws.item(p.item).file;
                 let c = written.get(&(file.clone(), recorded.clone())).cloned();
                 let key = (p.target, recorded.clone(), c);
@@ -926,6 +946,75 @@ mod tests {
                 .count()
         };
         assert_eq!((from_head(3), from_head(4)), (1, 4));
+    }
+
+    /// <tyr-item id="6a7ef424-6f14-452e-8afb-84bad2d7503d" type="unittest">
+    /// Listing with `reviewed_version: false` gives no suspect link its reviewed version
+    /// and runs no `git log`, though it still says that the target's history can be read;
+    /// the same link listed alone, with its version, names it.
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn listing_without_versions_reads_no_history() {
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        git(dir, &["init", "-q"]);
+        let files = |target: &str| {
+            vec![
+                ("tyr-model.yaml".to_string(), MODEL.to_string()),
+                ("t.md".to_string(), item(1, target, &[])),
+            ]
+        };
+        let mut first = files("First.");
+        first.push((
+            "s.md".into(),
+            item(11, "Source.", &[1]) + &item(12, "Other.", &[1]),
+        ));
+        commit_all(dir, &[("First".into(), first)]);
+        let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        run(&mut ws, &all).unwrap();
+        git(dir, &["commit", "-qam", "Review"]);
+        commit_all(dir, &[("Second".into(), files("Second."))]);
+
+        let mut ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let _ = crate::vcs::take_runs();
+        let bare = ReviewArgs {
+            list: true,
+            reviewed_version: false,
+            ..Default::default()
+        };
+        let r = run(&mut ws, &bare).unwrap();
+        assert_eq!(r.links.len(), 2);
+        for l in &r.links {
+            assert_eq!(l.state, "suspect");
+            assert!(
+                l.reviewed_version.is_none() && l.history == Some(true),
+                "{l:?}"
+            );
+            assert_eq!(l.no_diff_reason(), Some(NOT_IN_HISTORY));
+        }
+        let runs = crate::vcs::take_runs();
+        assert!(!runs.iter().any(|r| r[0] == "log"), "{runs:?}");
+        let one = ReviewArgs {
+            list: true,
+            items: vec!["R-12".into()],
+            to: Some("R-1".into()),
+            link_type: Some("refines".into()),
+            ..Default::default()
+        };
+        let r = run(&mut ws, &one).unwrap();
+        let [l] = r.links.as_slice() else {
+            panic!("{r:?}")
+        };
+        assert_eq!(l.reviewed_version.as_ref().unwrap().summary, "First");
     }
 
     /// <tyr-item id="062a90b9-d574-41f7-b0f7-1ec18d5eb073" type="unittest">

@@ -166,7 +166,7 @@ impl App {
             items: vec![l.item.id.clone()],
             link_type: Some(l.link_type.clone()),
             to: Some(l.target.id.clone()),
-            list: false,
+            ..Default::default()
         };
         let done = self.locked(|app| {
             tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)

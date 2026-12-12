@@ -102,6 +102,8 @@ async fn suspects(hub: &Arc<Hub>, project: &str) -> Option<Vec<(String, String, 
     let (mut ws, _) = hub.project(project).ok()?.workspace().ok()?;
     let args = tyr_core::api::review::ReviewArgs {
         list: true,
+        // Which links wait, not the versions they were reviewed against.
+        reviewed_version: false,
         ..Default::default()
     };
     let r = tokio::task::spawn_blocking(move || tyr_core::api::review::run(&mut ws, &args))

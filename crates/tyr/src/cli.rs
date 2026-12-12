@@ -1073,6 +1073,9 @@ pub struct ReviewCli {
     /// List the links to review instead of marking them reviewed.
     #[arg(long)]
     pub list: bool,
+    /// List the links without the version each was reviewed against: no history is read.
+    #[arg(long)]
+    pub no_reviewed_version: bool,
     /// Open the terminal UI in its Review perspective: the links to review, of the paths
     /// given with --list, or of the item given with --list focused (not with --link or
     /// --to; R there marks a link reviewed).
