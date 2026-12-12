@@ -105,7 +105,7 @@ pub struct Registry {
 impl Registry {
     /// Read `file`; a missing file is an empty registry.
     pub fn load(file: &Path) -> Result<Registry> {
-        let text = match std::fs::read_to_string(file) {
+        let text = match crate::store::read_string(file) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => bail!(Io, "cannot read {}: {e}", file.display()),
@@ -173,10 +173,7 @@ impl Registry {
             let quoted = serde_json::to_string(path).unwrap_or_else(|_| format!("{path:?}"));
             text.push_str(&format!("  {id}: {quoted}\n"));
         }
-        if let Some(dir) = self.file.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)
-                .with_context(|| format!("cannot create {}", dir.display()))?;
-        }
+        crate::store::create_parent(&self.file)?;
         crate::edit::write_atomic(&self.file, &text)
     }
 }

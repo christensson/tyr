@@ -588,7 +588,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     ws.refresh_written()?;
     // The references just written: they stand together from `at` on, so they are the first
     // ones there in the file's order, the order of `RefFix::nth` and of `Project::refs`.
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = crate::store::read_string(&path).unwrap_or_default();
     let scan = crate::scan::scan_text(&model, &path, &rel, &text);
     let written: Vec<usize> = scan
         .as_ref()

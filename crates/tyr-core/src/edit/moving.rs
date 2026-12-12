@@ -246,10 +246,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         }
         if from != to {
             write_source(&src, &rest, model, left)?;
-            if let Some(parent) = to.parent() {
-                std::fs::create_dir_all(parent)
-                    .with_context(|| format!("cannot create {}", parent.display()))?;
-            }
+            crate::store::create_parent(to)?;
             write_checked(model, to, &out, check)?;
         } else {
             src.save_checked(&out, model, check)?;
@@ -534,10 +531,7 @@ pub fn move_section(
     }
     if from != to {
         write_source(&src, &rest, model, Some(left))?;
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("cannot create {}", parent.display()))?;
-        }
+        crate::store::create_parent(to)?;
         write_checked(model, to, &out, check)?;
     } else {
         src.save_checked(&out, model, check)?;

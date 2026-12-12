@@ -217,10 +217,7 @@ pub fn watch_state(
 ) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
     paths
         .iter()
-        .map(|p| {
-            let t = std::fs::metadata(p).and_then(|m| m.modified()).ok();
-            (p.clone(), t)
-        })
+        .map(|p| (p.clone(), crate::store::modified(p)))
         .collect()
 }
 

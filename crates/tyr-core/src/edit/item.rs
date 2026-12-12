@@ -353,10 +353,7 @@ pub fn insert_item(
                 nl,
             );
             out.push_str(&block);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .with_context(|| format!("cannot create {}", parent.display()))?;
-            }
+            crate::store::create_parent(path)?;
             // Verify the result parses back to the new item before writing.
             let check = Doc::from_text(model, path, out.clone())?;
             let line = open_line(&out, written(model, &check, item, problems)?);

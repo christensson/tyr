@@ -67,7 +67,7 @@ pub fn placeholder_body(
 pub fn reads_fields(def: &ItemType) -> bool {
     def.template
         .as_ref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::store::read_string(p).ok())
         .is_some_and(|t| t.contains("fields"))
 }
 
@@ -93,7 +93,7 @@ const DEFAULT_CODE: &str = "{{ title }}\n{% if text %}\n{{ text }}\n{% endif %}"
 pub fn render(def: &ItemType, markdown: bool, ctx: &TemplateContext) -> Result<String> {
     let (source, name) = match &def.template {
         Some(path) => (
-            std::fs::read_to_string(path)
+            crate::store::read_string(path)
                 .with_context(|| format!("cannot read template {}", path.display()))?,
             path.display().to_string(),
         ),

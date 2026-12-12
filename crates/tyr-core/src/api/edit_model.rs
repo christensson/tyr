@@ -69,7 +69,7 @@ pub struct RawModel {
 /// The model file as text, read even when it is not a valid model.
 pub fn raw(dir: &Path) -> Result<RawModel> {
     let path = Model::find(dir)?;
-    let text = std::fs::read_to_string(&path)
+    let text = crate::store::read_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let path = path
         .file_name()
@@ -99,7 +99,7 @@ fn replace_once(text: &str, r: &str, w: &str) -> Result<String> {
 
 pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<EditModelResult> {
     let path = Model::find(dir)?;
-    let old = std::fs::read_to_string(&path)
+    let old = crate::store::read_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     if let Some(e) = args.expected.as_deref().filter(|e| !e.is_empty()) {
         let now = crate::scan::text_hash(&old);

@@ -321,11 +321,8 @@ impl Vcs for Git {
 
     fn read_at(&self, rev: Option<&str>, path: &str) -> Result<Option<String>> {
         let Some(rev) = rev else {
-            return match std::fs::read_to_string(self.root.join(path)) {
-                Ok(t) => Ok(Some(t)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(err!(Io, "cannot read {path}: {e}")),
-            };
+            return crate::store::read_if_present(&self.root.join(path))
+                .map_err(|e| err!(Io, "cannot read {path}: {e}"));
         };
         if rev.starts_with('-') {
             bail!(InvalidInput, "invalid revision '{rev}'");

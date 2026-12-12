@@ -56,10 +56,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 );
             }
             out = format!("{}\n", text.trim_end());
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .with_context(|| format!("cannot create {}", parent.display()))?;
-            }
+            crate::store::create_parent(path)?;
             write_atomic(path, &out)?;
             return Ok(true);
         }

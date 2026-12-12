@@ -117,7 +117,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let mut keep = |p: &std::path::Path| -> Result<()> {
         if !saved.iter().any(|(q, _)| q == p) {
             let text = if p.exists() {
-                Some(std::fs::read_to_string(p)?)
+                Some(crate::store::read_string(p)?)
             } else {
                 None
             };

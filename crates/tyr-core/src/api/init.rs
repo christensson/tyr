@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::index::{self, INDEX_NAME};
 use crate::model::{MODEL_NAMES, Model, starter_model};
-use crate::{Context, Result, bail};
+use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct InitArgs {
@@ -85,7 +85,7 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
         .into_iter()
         .next()
         .unwrap_or_else(|| dir.join(MODEL_NAMES[0]));
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    crate::store::create_dir(dir)?;
     if let Some(id) = &args.id
         && !crate::model::is_project_id(id)
     {
@@ -95,7 +95,7 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
         );
     }
     let text = starter_model(dir, args.id.as_deref());
-    std::fs::write(&path, &text).with_context(|| format!("cannot write {}", path.display()))?;
+    crate::store::replace_atomic(&path, text.as_bytes())?;
     Ok(InitResult {
         path: Some(path.display().to_string()),
         index: None,
@@ -170,7 +170,7 @@ fn with_index(dir: &Path, entry: &str, args: &InitArgs) -> Result<InitResult> {
          # (`tyr -C DIR` opens another; see `tyr init --help`).\n\
          projects:\n  - {quoted}\n"
     );
-    std::fs::write(&file, text).with_context(|| format!("cannot write {}", file.display()))?;
+    crate::store::replace_atomic(&file, text.as_bytes())?;
     out.index = Some(file.display().to_string());
     Ok(out)
 }

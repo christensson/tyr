@@ -933,7 +933,7 @@ impl Model {
     }
 
     pub fn load(model_path: &Path) -> Result<Model> {
-        let text = std::fs::read_to_string(model_path)
+        let text = crate::store::read_string(model_path)
             .with_context(|| format!("cannot read {}", model_path.display()))?;
         let root = model_path
             .parent()

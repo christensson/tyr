@@ -223,7 +223,7 @@ fn title_then_text(
     }
     // All or nothing: the file as it was, put back when the text cannot be written.
     let path = it.path.clone();
-    let saved = std::fs::read(&path)?;
+    let saved = crate::store::read(&path)?;
     let first = match title {
         Some(title) => Some(
             apply(
@@ -387,7 +387,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
         plan.push((name, Some(value)));
     }
     let path = model.root.join(key);
-    let saved = std::fs::read(&path)?;
+    let saved = crate::store::read(&path)?;
     let mut changed = Vec::new();
     for (name, value) in plan {
         let old = (raw_fields.iter())
@@ -655,7 +655,8 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             .map_err(|e| first_failed(old, e))?;
     }
     // The file as it was, put back when a later part cannot be written: all or nothing.
-    let before = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let before =
+        crate::store::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
     let old_text = it.data.clone();
     let mut changed = Vec::new();
     let mut text_changed = false;

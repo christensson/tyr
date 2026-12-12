@@ -139,7 +139,7 @@ fn quoted(p: &str) -> String {
 
 /// Read the index file `index` and return the directory of the project it names.
 pub fn read(index: &Path) -> Result<PathBuf> {
-    let text = std::fs::read_to_string(index)
+    let text = crate::store::read_string(index)
         .map_err(|e| err!(Io, "cannot read {}: {e}", index.display()))?;
     let raw: RawIndex = serde_saphyr::from_str(&text).map_err(|e| {
         err!(

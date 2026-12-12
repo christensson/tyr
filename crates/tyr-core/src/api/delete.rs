@@ -184,7 +184,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     let mut saved: Vec<(std::path::PathBuf, String)> = Vec::new();
     for (path, _, _) in &targets {
         if !saved.iter().any(|(p, _)| p == path) {
-            saved.push((path.clone(), std::fs::read_to_string(path)?));
+            saved.push((path.clone(), crate::store::read_string(path)?));
         }
     }
     let model = ws.project().model.clone();

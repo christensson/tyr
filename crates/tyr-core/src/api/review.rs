@@ -315,7 +315,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             let it = ws.item(*i);
             if !saved.iter().any(|(p, _)| *p == it.path)
                 // Unread, it is not written: the edit says why.
-                && let Ok(bytes) = std::fs::read(&it.path)
+                && let Ok(bytes) = crate::store::read(&it.path)
             {
                 saved.push((it.path.clone(), bytes));
             }
