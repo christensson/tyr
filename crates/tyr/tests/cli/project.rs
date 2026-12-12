@@ -198,7 +198,10 @@ fn paths_limit_commands() {
         c.starts_with("Scope requirements/software/ (3 of 8 items)\n"),
         "{c}"
     );
-    assert!(s.contains("sw_req → refines to sys_req: 2/2 (100%)"), "{s}");
+    assert!(
+        s.contains("Every sw_req needs a refines link to sys_req: 2/2 (100%)"),
+        "{s}"
+    );
     let j = tyr(&sw, &["info", "--format", "json", "../system"]).json();
     assert_eq!(
         j["scope"]["paths"],

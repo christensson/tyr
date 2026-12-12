@@ -121,7 +121,10 @@ fn obsolete_items_still_checked() {
         r.stdout
     );
     let s = tyr(p, &["info"]).stdout;
-    assert!(s.contains("verifies from test: 3/4 (75%)"), "{s}");
+    assert!(
+        s.contains("needs a verifies link from test: 3/4 (75%)"),
+        "{s}"
+    );
     assert_eq!(tyr(p, &["obsolete", "4a31d54d", "--undo"]).code, 0);
 
     // An obsolete item needs no links, but its key stays taken.

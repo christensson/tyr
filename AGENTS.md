@@ -239,7 +239,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   has is refused.
 - `/**` in Java/JS/C# also gets the table fence and paired tags, though classic Javadoc
   does not render Markdown.
-- `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
+- `info`/`coverage` limited to paths show rules on external types as `none in scope`.
 - Decided, don't plan: `tyr edit`/the TUI's `e` losing a write made while `$EDITOR` is
   open (README "Editing behaviour"); TUI Search not paged, and without an item pane under
   110 columns.

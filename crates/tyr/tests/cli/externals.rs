@@ -19,7 +19,7 @@ fn links_into_another_project() {
     assert_eq!(tyr(&customer, &["check"]).code, 0);
     let s = tyr(p, &["info"]).stdout;
     assert!(
-        s.contains("tyr/brake-customer-reqs:customer_req ← satisfies from sys_req: 3/3 (100%)"),
+        s.contains("Every tyr/brake-customer-reqs:customer_req needs a satisfies link from sys_req: 3/3 (100%)"),
         "{s}"
     );
 
@@ -563,10 +563,10 @@ fn coverage_without_an_external_project() {
     assert_eq!(
         r.stdout,
         concat!(
-            "  tyr/brake-customer-reqs:customer_req ← satisfies from sys_req: not checked\n",
+            "  Every tyr/brake-customer-reqs:customer_req needs a satisfies link from sys_req: not checked\n",
             "    not checked: links into tyr/brake-customer-reqs (not available)\n",
-            "  sw_req → refines to sys_req: 2/2 (100%)\n",
-            "  sw_req|sys_req ← verifies from test: 4/4 (100%)\n",
+            "  Every sw_req needs a refines link to sys_req: 2/2 (100%)\n",
+            "  Every sw_req and every sys_req needs a verifies link from test: 4/4 (100%)\n",
             "covered: 2 rules, every item has its links; not checked: 1 rule, links into ",
             "tyr/brake-customer-reqs (not available)\n",
         )
@@ -578,7 +578,7 @@ fn coverage_without_an_external_project() {
     assert_eq!(j["rules"][1]["percent"], 100.0, "{j}");
     let info = tyr(p, &["info"]).stdout;
     assert!(
-        info.contains("customer_req ← satisfies from sys_req: not checked\n"),
+        info.contains("customer_req needs a satisfies link from sys_req: not checked\n"),
         "{info}"
     );
     assert!(!info.contains("0/0"), "{info}");
@@ -589,7 +589,7 @@ fn coverage_without_an_external_project() {
     );
     assert!(
         r.stdout
-            .contains("customer_req ← satisfies from sys_req: not checked\n")
+            .contains("customer_req needs a satisfies link from sys_req: not checked\n")
             && r.stdout.ends_with(
                 "not checked: 1 rule, links into tyr/brake-customer-reqs (not available)\n"
             ),

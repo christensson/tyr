@@ -683,11 +683,13 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 };
                 let count = if r.not_checked() {
                     "not checked".to_string()
+                } else if r.total == 0 {
+                    "none written yet".to_string()
                 } else {
                     format!("{}/{}", r.covered, r.total)
                 };
                 let mut right = vec![Span::styled(count, Style::new().fg(color))];
-                if full {
+                if full && r.total > 0 {
                     right.push(Span::styled(" ✓", Style::new().fg(color)));
                 }
                 if !r.unavailable.is_empty() && !r.not_checked() {
@@ -699,7 +701,7 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 }
                 ListItem::new(row(
                     vec![Span::styled(
-                        r.rule.clone(),
+                        r.sentence.clone(),
                         Style::new().fg(color).add_modifier(Modifier::BOLD),
                     )],
                     right,
@@ -3135,9 +3137,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
             "                to problem with the item beside it, enter goes to its links;\n",
             "                z c shows the coverage of each rule instead, as tyr coverage:\n",
-            "                covered/total (✓ when every item has its link; not checked\n",
-            "                when it lies in an external project that is not available),\n",
-            "                the items without it below, and z c again the problems\n",
+            "                its sentence, covered/total (✓ when every item has its link,\n",
+            "                none written yet without items, not checked when it lies in\n",
+            "                an external project that is not available), the items without\n",
+            "                it below, and z c again the problems\n",
             "  5             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
             "                it is written in and what changed in the target since review\n",

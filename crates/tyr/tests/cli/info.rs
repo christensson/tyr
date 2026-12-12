@@ -49,7 +49,7 @@ fn check_info_and_coverage_on_example() {
         "{s}"
     );
     assert!(
-        s.contains("  sw_req → refines to sys_req: 2/2 (100%)\n"),
+        s.contains("  Every sw_req needs a refines link to sys_req: 2/2 (100%)\n"),
         "{s}"
     );
     assert!(!s.contains("missing:"), "{s}");
@@ -76,7 +76,7 @@ fn check_info_and_coverage_on_example() {
     assert_eq!(
         r.stdout,
         concat!(
-            "  sw_req|sys_req ← verifies from test: 2/2 (100%)\n",
+            "  Every sw_req and every sys_req needs a verifies link from test: 2/2 (100%)\n",
             "covered: 1 rule, every item has its links\n"
         ),
         "{}",
@@ -106,7 +106,12 @@ fn check_info_and_coverage_on_example() {
     )
     .unwrap();
     let r = tyr(p, &["cov", "-t", "note", "--summary"]);
-    assert!(r.stdout.starts_with("  any → relates: "), "{}", r.stdout);
+    assert!(
+        r.stdout
+            .starts_with("  Every item needs a relates link to any item: "),
+        "{}",
+        r.stdout
+    );
     std::fs::write(&model, &m).unwrap();
     let r = tyr(p, &["coverage", "--type", "frob"]);
     assert!(

@@ -63,14 +63,25 @@ fn not_checked_into(rules: &[RuleCoverage]) -> Option<String> {
     (!projects.is_empty()).then(|| format!("links into {} (not available)", projects.join(", ")))
 }
 
-/// One line per coverage rule: `rule: covered/total (percent)`, or `rule: not checked`, and
-/// with `missing` the items without the link under it.
-pub(super) fn coverage_lines(s: &Styles, rules: &[RuleCoverage], missing: bool) -> String {
+/// One line per coverage rule, said as a sentence: `sentence: covered/total (percent)`,
+/// `none written yet` when it has no items (`none in scope` with paths: `scoped`), or
+/// `not checked`, and with `missing` the items without the link under it.
+pub(super) fn coverage_lines(
+    s: &Styles,
+    rules: &[RuleCoverage],
+    missing: bool,
+    scoped: bool,
+) -> String {
     let mut out = String::new();
     for c in rules {
         let warn = c.severity == Severity::Warning;
         let count = match c.percent {
             None => s.warn("not checked"),
+            Some(_) if c.total == 0 => s.dim(if scoped {
+                "none in scope"
+            } else {
+                "none written yet"
+            }),
             Some(p) => {
                 let pct = format!("{p:.0}%");
                 let pct = if c.covered == c.total {
@@ -85,8 +96,8 @@ pub(super) fn coverage_lines(s: &Styles, rules: &[RuleCoverage], missing: bool) 
         };
         out.push_str(&format!(
             "  {}: {count}{}\n",
-            c.rule,
-            if warn { " (warn)" } else { "" }
+            c.sentence,
+            if warn { " (wanted)" } else { "" }
         ));
         if !c.unavailable.is_empty() {
             let from = match c.unchecked {
@@ -128,7 +139,7 @@ impl Text for CoverageResult {
             ));
         }
         if !self.rules.is_empty() {
-            out.push_str(&coverage_lines(s, &self.rules, true));
+            out.push_str(&coverage_lines(s, &self.rules, true, self.scope.is_some()));
         }
         out.push_str(&coverage_verdict(s, &self.rules, self.narrowed));
         out

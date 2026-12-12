@@ -159,6 +159,13 @@ impl Model {
                 flags.join(", ")
             ));
         }
+        let rules = m.obligations();
+        if !rules.is_empty() {
+            s.push_str("coverage rules:\n");
+            for o in &rules {
+                s.push_str(&format!("  {} ({})\n", o.sentence(), o.severity_word()));
+            }
+        }
         if !m.layouts.is_empty() {
             s.push_str("layouts (document view):\n");
             for l in &m.layouts {
@@ -286,6 +293,10 @@ impl Model {
                 ],
             );
         }
+        let rules = self.obligations();
+        if !rules.is_empty() {
+            v["coverage_rules"] = rules.iter().map(obligation_json).collect();
+        }
         if let Some(o) = v.as_object_mut() {
             drop(
                 o,
@@ -399,29 +410,76 @@ pub fn wording(i: &ItemType) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
+/// A coverage rule as `tyr model --format json` gives it, with `tyr coverage`'s keys.
+fn obligation_json(o: &super::trace::Obligation) -> Value {
+    let mut v = json!({
+        "sentence": o.sentence(),
+        "link": o.links[0],
+        "direction": if o.incoming { "incoming" } else { "outgoing" },
+        "severity": o.severity,
+        "item_types": if o.subjects.is_empty() { vec!["any".to_string()] } else { o.subjects.clone() },
+        "other_types": o.others,
+    });
+    if o.links.len() > 1 {
+        v["any_of"] = json!(o.links[1..]);
+    }
+    v
+}
+
+/// A mark on a field, in the order every front end shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldMark {
+    Required,
+    Unique,
+    Shown,
+    Multiple,
+    /// `suspect: false`: a change to the field does not make a reviewed link suspect.
+    NotSuspect,
+}
+
+impl FieldMark {
+    /// The word `tyr model` prints: the model file's word.
+    pub fn word(self) -> &'static str {
+        match self {
+            FieldMark::Required => "required",
+            FieldMark::Unique => "unique",
+            FieldMark::Shown => "shown",
+            FieldMark::Multiple => "multiple",
+            FieldMark::NotSuspect => "not in review fingerprints",
+        }
+    }
+
+    /// The word the terminal and web UIs show: "several" for `multiple: true`.
+    pub fn ui_word(self) -> &'static str {
+        match self {
+            FieldMark::Multiple => "several",
+            m => m.word(),
+        }
+    }
+}
+
+/// The marks of a field, in order (its autolinks apart).
+pub fn field_marks(f: &FieldDef) -> Vec<FieldMark> {
+    [
+        (f.required, FieldMark::Required),
+        (f.unique, FieldMark::Unique),
+        (f.show, FieldMark::Shown),
+        (f.multiple, FieldMark::Multiple),
+        (!f.suspect, FieldMark::NotSuspect),
+    ]
+    .into_iter()
+    .filter_map(|(on, m)| on.then_some(m))
+    .collect()
+}
+
 /// One line per field: its name, type and flags.
 fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model) {
     for f in fields {
-        let mut flags = Vec::new();
         let links = f
             .autolinks
             .as_ref()
             .map(|l| format!("autolinks: {}", m.autolink_names(l)));
-        if f.required {
-            flags.push("required");
-        }
-        if f.unique {
-            flags.push("unique");
-        }
-        if f.show {
-            flags.push("shown");
-        }
-        if f.multiple {
-            flags.push("multiple");
-        }
-        if !f.suspect {
-            flags.push("not in review fingerprints");
-        }
+        let mut flags: Vec<&str> = field_marks(f).into_iter().map(FieldMark::word).collect();
         if let Some(l) = &links {
             flags.push(l);
         }

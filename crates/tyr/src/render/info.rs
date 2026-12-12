@@ -232,7 +232,12 @@ impl Text for InfoResult {
                 heading(s, "Coverage"),
                 s.dim(&s.cmd("(`tyr coverage` lists the items without the link)"))
             ));
-            out.push_str(&coverage_lines(s, &self.coverage, false));
+            out.push_str(&coverage_lines(
+                s,
+                &self.coverage,
+                false,
+                self.scope.is_some(),
+            ));
         }
         let t = &self.timing;
         out.push_str(&format!(

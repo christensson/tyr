@@ -2899,7 +2899,7 @@ fn coverage_not_checked_in_check() {
     let s = screen(&app, 160, 30);
     let line = s
         .lines()
-        .find(|l| l.contains("tyr/brake-customer-reqs:customer"))
+        .find(|l| l.contains("Every tyr/brake-customer-reqs"))
         .unwrap_or_else(|| panic!("{s}"));
     assert!(line.contains("not checked") && !line.contains('✓'), "{s}");
     assert!(!s.contains("0/0"), "{s}");

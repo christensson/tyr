@@ -180,6 +180,64 @@ fn model_command_and_bad_model() {
     );
 }
 
+/// <tyr-item id="715761f6-10a7-4125-9cf6-803f95f56035" type="integrationtest">
+/// `model` lists the coverage rules as sentences, required or wanted, in text and JSON;
+/// `coverage` and `info` say each rule as that sentence, and a rule over no items as none
+/// written yet, not as 100 %.
+/// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_rules_in_words() {
+    let d = example();
+    let s = tyr(d.path(), &["model"]).stdout;
+    assert!(
+        s.contains(concat!(
+            "coverage rules:\n",
+            "  Every tyr/brake-customer-reqs:customer_req needs a satisfies link from sys_req ",
+            "(required)\n",
+            "  Every sw_req needs a refines link to sys_req (required)\n",
+            "  Every sw_req and every sys_req needs a verifies link from test (required)\n",
+        )),
+        "{s}"
+    );
+    let j = tyr(d.path(), &["model", "--format", "json"]).json();
+    assert_eq!(
+        j["coverage_rules"][2],
+        json!({
+            "sentence": "Every sw_req and every sys_req needs a verifies link from test",
+            "link": "verifies",
+            "direction": "incoming",
+            "severity": "error",
+            "item_types": ["sw_req", "sys_req"],
+            "other_types": ["test"],
+        })
+    );
+    // The same sentence in coverage's JSON, beside the rule as before.
+    let c = tyr(d.path(), &["coverage", "--format", "json"]).json();
+    assert_eq!(
+        c["rules"][2]["sentence"],
+        j["coverage_rules"][2]["sentence"]
+    );
+    assert_eq!(c["rules"][2]["rule"], "sw_req|sys_req ← verifies from test");
+
+    // A rule over no items yet.
+    let e = tempfile::tempdir().unwrap();
+    assert_eq!(tyr(e.path(), &["init"]).code, 0);
+    let line = "  Every sw_req needs a verifies link from test: none written yet\n";
+    let r = tyr(e.path(), &["coverage"]);
+    assert!(r.stdout.starts_with(line), "{}", r.stdout);
+    assert!(tyr(e.path(), &["info"]).stdout.contains(line));
+    // Limited to paths: none in scope.
+    std::fs::create_dir(e.path().join("reqs")).unwrap();
+    let r = tyr(e.path(), &["coverage", "reqs"]);
+    assert!(
+        r.stdout
+            .contains("  Every sw_req needs a verifies link from test: none in scope\n"),
+        "{}",
+        r.stdout
+    );
+}
+
 /// <tyr-item id="f68c267d-ee70-4829-90a7-51388cd06d9b" type="integrationtest">
 /// `tyr schema` prints every operation with its kind and JSON Schemas, and the API version.
 /// <tyr-link type="verifies" target="89ca6405-c79f-4dd0-8696-cd188ba604cf"></tyr-link>
