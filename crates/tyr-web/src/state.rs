@@ -1042,7 +1042,13 @@ impl Store {
         if s.served().is_some_and(|p| p.review) {
             let p = project.to_string();
             spawn_local(async move {
-                let r = api::read(&p, "review", json!({"list": true})).await;
+                // Without the reviewed versions: Review looks up the chosen link's.
+                let r = api::read(
+                    &p,
+                    "review",
+                    json!({"list": true, "reviewed_version": false}),
+                )
+                .await;
                 if s.project() == p && s.check_asked.get_value() == n {
                     if let Ok(v) = &r {
                         s.review_count

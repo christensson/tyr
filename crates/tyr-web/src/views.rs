@@ -533,6 +533,47 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="0abe9d6c-3c80-4f0c-b48b-7b6e8b5ef972" type="unittest">
+    /// The links to review are read without their reviewed versions, and the chosen
+    /// link's is looked up alone: only for a suspect link whose target has a history, by
+    /// the link (a target of another project named with its project), and the answer
+    /// gives the link its version and history, matched by item, type and target; an
+    /// answer without the link leaves it as it is.
+    /// <tyr-link type="verifies" target="9d7ec1d1-6475-46d8-b595-906c9ec57c09"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_looks_up_the_chosen_links_version() {
+        let state = include_str!("state.rs");
+        assert!(
+            state.contains(r#"json!({"list": true, "reviewed_version": false})"#),
+            "the list read"
+        );
+        let l = |state: &str, history: bool, target: Value| json!({"item": {"id": "i1"}, "type": "refines", "target": target, "state": state, "history": history});
+        let home = json!({"id": "t1", "key": "SYS-1"});
+        let other = json!({"id": "t2", "key": "CUS-1", "project": "customer"});
+        assert_eq!(version_read(&l("unreviewed", true, home.clone())), None);
+        assert_eq!(version_read(&l("suspect", false, home.clone())), None);
+        assert_eq!(
+            version_read(&l("suspect", true, home.clone())),
+            Some(json!({"list": true, "items": ["i1"], "to": "t1", "link": "refines"}))
+        );
+        assert_eq!(
+            version_read(&l("suspect", true, other.clone())).unwrap()["to"],
+            "customer:t2"
+        );
+        let link = l("suspect", true, home.clone());
+        let v = json!({"id": "abc", "summary": "First"});
+        let mut found = link.clone();
+        found["reviewed_version"] = v.clone();
+        let other_link = l("suspect", true, other);
+        let answer = json!({"links": [other_link, found]});
+        let shown = with_version(&link, &answer);
+        assert_eq!(shown["reviewed_version"], v);
+        assert_eq!(shown["history"], true);
+        assert_eq!(review_heading(&shown), "SYS-1 since the review");
+        assert_eq!(with_version(&link, &json!({"links": []})), link);
+    }
+
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">
     /// When no change of a link's target can be shown, Review's card gives the TUI's
     /// reason as a sentence instead of reading a diff, from what `review --list` says of

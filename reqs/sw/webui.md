@@ -584,3 +584,17 @@ The web UI's Document perspective shall show an outline of the document's headin
 <tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9d7ec1d1-6475-46d8-b595-906c9ec57c09" type="sw-req" status="implemented">
+```
+
+### Review reads no history for a change
+
+The web UI shall read the links to review, also after every change, without their reviewed versions, and look up the version of the chosen link alone, when it is chosen and again when its target changed or a commit was made; until it is known the target's card shall say Finding the version reviewed… rather than a reason that holds only without a version.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-42</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

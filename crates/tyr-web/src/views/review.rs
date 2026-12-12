@@ -14,6 +14,38 @@ pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<
     Some(left)
 }
 
+/// The read that looks up the version link `l` (as `review --list` gives it, without
+/// versions) was reviewed against: the link alone, with its version. `None` for a link
+/// that is not suspect, or whose target's history cannot be read.
+pub fn version_read(l: &Value) -> Option<Value> {
+    if l["state"] != "suspect" || l["history"] != true {
+        return None;
+    }
+    let id = l["target"]["id"].as_str()?;
+    let to = match l["target"]["project"].as_str() {
+        Some(p) => format!("{p}:{id}"),
+        None => id.to_string(),
+    };
+    Some(json!({"list": true, "items": [l["item"]["id"]], "to": to, "link": l["type"]}))
+}
+
+/// Link `l` with the `reviewed_version` and `history` that `answer` (to its
+/// [`version_read`]) gives the same link; `l` as it is when the answer does not list it.
+pub fn with_version(l: &Value, answer: &Value) -> Value {
+    let same = |a: &Value| {
+        a["item"]["id"] == l["item"]["id"]
+            && a["type"] == l["type"]
+            && a["target"]["id"] == l["target"]["id"]
+    };
+    let Some(a) = (answer["links"].as_array().into_iter().flatten()).find(|a| same(a)) else {
+        return l.clone();
+    };
+    let mut out = l.clone();
+    out["reviewed_version"] = a["reviewed_version"].clone();
+    out["history"] = a["history"].clone();
+    out
+}
+
 /// What waits for review in another project, as `review --list` gives it in `elsewhere`:
 /// the line the Review list shows, the command that lists it there (the link's title), and
 /// where the link goes, to that project's Review with the first link chosen; none when the
@@ -245,6 +277,48 @@ pub(super) fn review() -> AnyView {
         scroll_active("review-list");
         true
     });
+    // The diff is read again when the target changed (its hash, or its file), not for
+    // every change to the project, such as the write marking a link. A target the
+    // project's items do not hold follows every change.
+    let keyed = Memo::new(move |_| {
+        let Some(t) = chosen.with(|c| {
+            c.as_ref()
+                .and_then(|l| l["target"]["id"].as_str().map(str::to_string))
+        }) else {
+            return String::new();
+        };
+        s.index.with(|i| diff_key(i.find(&t), s.rev.get()))
+    });
+    // The list is read without the reviewed versions: the chosen link's is looked up
+    // alone, when it is chosen, and again when its target changed or a commit was made.
+    let project = Memo::new(move |_| s.route.with(|r| r.project.clone()));
+    let read = Memo::new(move |_| chosen.with(|c| c.as_ref().and_then(version_read)));
+    let looked = LocalResource::new(move || {
+        let (p, read) = (project.get(), read.get());
+        let _ = (keyed.get(), s.vcs_rev.get());
+        async move {
+            let r = read?;
+            let answer = api::read(&p, "review", r.clone()).await;
+            Some((r, answer))
+        }
+    });
+    // The chosen link with its version once looked up: `None` while it is looked for.
+    // A lookup that failed leaves it without one.
+    let shown = Memo::new(move |_| {
+        let l = chosen.get()?;
+        let Some(r) = read.get() else {
+            return Some(l);
+        };
+        looked.with(|a| match a {
+            Some(Some((asked, answer))) if *asked == r => Some(match answer {
+                Ok(v) => with_version(&l, v),
+                Err(_) => l.clone(),
+            }),
+            _ => None,
+        })
+    });
+    let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
+    let finding = Memo::new(move |_| has_chosen.get() && shown.with(Option::is_none));
     // The target as it is now: in place of a diff with no change, else folded under it.
     // Taken from the arguments the diff was read with, so the two always match.
     let target_shown = move |a: &Value, d: &Value| {
@@ -258,34 +332,21 @@ pub(super) fn review() -> AnyView {
     // Why no change can be shown, with the target then shown as it is now: the TUI's words
     // (`no_diff_reason`), not a diff's error. The same reason for another target shows it.
     let why = Memo::new(move |_| {
-        chosen.with(|c| {
+        shown.with(|c| {
             let l = c.as_ref()?;
             let t = l["target"]["id"].as_str().unwrap_or("").to_string();
             no_diff_why(l).map(|w| (w, t))
         })
     });
-    let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
     // A memo: the same link read again from the list is not compared again.
     let args = Memo::new(move |_| {
-        chosen.get().map(|l| {
+        shown.get().map(|l| {
             let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
             if let Some(c) = l["reviewed_version"]["id"].as_str() {
                 a["base"] = json!(c);
             }
             a
         })
-    });
-    // The diff shows the target since the review: read again when the target changed
-    // (its hash, or its file), not for every change to the project, such as the write
-    // marking a link. A target the project's items do not hold follows every change.
-    let keyed = Memo::new(move |_| {
-        let Some(t) = args.with(|a| {
-            a.as_ref()
-                .and_then(|a| a["item"].as_str().map(str::to_string))
-        }) else {
-            return String::new();
-        };
-        s.index.with(|i| diff_key(i.find(&t), s.rev.get()))
     });
     view! {
         <div class="split" style=crate::panes::Share::ReviewList.style()>
@@ -368,10 +429,14 @@ pub(super) fn review() -> AnyView {
                             l["type"].as_str().unwrap_or("").to_string(),
                         );
                         let busy = RwSignal::new(false);
+                        // The heading's words once the version is known: until then, the target.
+                        let target = name_of(&l["target"]);
+                        let heading = move || shown.with(|v| v.as_ref().map(review_heading)).unwrap_or_else(|| target.clone());
+                        let at = move || shown.with(|v| v.as_ref().and_then(|v| v["reviewed_version"]["summary"].as_str().map(str::to_string)));
                         view! {
                             <div class="rcard-head">
-                                <h3 class="rcard-what">{review_heading(&l)}</h3>
-                                {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
+                                <h3 class="rcard-what">{heading}</h3>
+                                {move || at().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
                                 {(!writable).then(crate::edit::read_only_badge)}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| {
@@ -400,14 +465,16 @@ pub(super) fn review() -> AnyView {
                             })}
                         }
                     })}
-                    <div class="rcard-body" tabindex="0">{move || match why.get() {
+                    <div class="rcard-body" tabindex="0">{move || if finding.get() {
+                        crate::shell::loading_block("Finding the version reviewed…")
+                    } else { match why.get() {
                         Some((w, t)) => view! {
                             <p class="warn why">{sentence(w)}</p>
                             <p class="muted">"The target as it is now:"</p>
                             {target_now(t)}
                         }.into_any(),
                         None => diff_panel_with(args.into(), keyed.into(), waiting, target_shown),
-                    }}</div>
+                    }}}</div>
                 </section>
             </div>
         </div>
