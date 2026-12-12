@@ -43,6 +43,20 @@
 ```
 
 ```xml tyr
+<tyr-item id="8d5a5016-424c-4389-884a-a12fa95eed7e" type="sw-req" status="implemented">
+```
+
+### Coverage rules in words
+
+The coverage of each rule (`coverage`, `info`) shall also give the rule as a sentence that names the types whose items need the link, the link and the other link names that meet it, and the types at the link's other end, or any item (`Every sw_req and every sys_req needs a verifies link from test`), with those other types (`other_types`, empty for any). The core shall say the model's coverage rules the same way, in the order `check` applies them and without rules switched off, each required (an error) or wanted (a warning) and with the query (as `tyr list --query` takes it) for this project's items without a link of its names, so that every front end uses the same words; and the model's trace schema: which item types may link to which, rules of one link name merged, and the types in trace order, the most upstream first.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-23</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="eea2e843-2d28-4208-836c-5250d4fcc6df" type="sw-req" status="implemented">
 ```
 

@@ -828,6 +828,7 @@ pub mod describe;
 pub mod index;
 mod raw;
 mod starter;
+pub mod trace;
 mod validate;
 
 pub use changes::model_changes;

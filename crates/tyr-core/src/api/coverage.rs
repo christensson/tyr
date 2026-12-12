@@ -26,6 +26,8 @@ pub struct CoverageArgs {
 pub struct RuleCoverage {
     /// e.g. "sw_req ← verifies from test"
     pub rule: String,
+    /// The rule in words: "Every sw_req needs a verifies link from test".
+    pub sentence: String,
     pub link: String,
     /// Other link names that meet the rule (its `any_of`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -35,6 +37,8 @@ pub struct RuleCoverage {
     #[serde(skip_serializing_if = "is_error")]
     pub severity: crate::diagnostic::Severity,
     pub item_types: Vec<String>,
+    /// The item types at the link's other end; empty when any type counts.
+    pub other_types: Vec<String>,
     pub covered: usize,
     pub total: usize,
     pub percent: f64,
@@ -147,11 +151,13 @@ pub(crate) fn rules(
                     c.links_text(),
                     others
                 ),
+                sentence: c.obligation().sentence(),
                 link: c.link.clone(),
                 any_of: c.any_of.clone(),
                 direction: if c.incoming { "incoming" } else { "outgoing" },
                 severity: c.severity,
                 item_types: c.item_types.clone(),
+                other_types: c.other_types.clone(),
                 covered,
                 total: c.total,
                 percent: if c.total == 0 {
@@ -176,4 +182,96 @@ pub(crate) fn rules(
 
 fn is_error(s: &crate::diagnostic::Severity) -> bool {
     *s == crate::diagnostic::Severity::Error
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Access;
+    use crate::api::list::{ListArgs, list};
+
+    /// <tyr-item id="2f956380-7acb-4748-a6d3-7f00ba344dad" type="unittest">
+    /// Each rule's coverage carries the rule as a sentence and the types at the other end,
+    /// in the order of the model's coverage rules, and the query of a rule lists the same
+    /// items as its uncovered ones: an obsolete item is no subject.
+    /// <tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn coverage_carries_sentence() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            concat!(
+                "items:\n  - name: sys\n  - name: sw\n  - name: test\n",
+                "links:\n",
+                "  - {name: refines, from: sw, to: sys, direction: up, require_outgoing: true}\n",
+                "  - {name: verifies, from: test, to: [sw, sys], direction: up, require_incoming: warn}\n",
+            ),
+        )
+        .unwrap();
+        let item = |n: u8, ty: &str, more: &str, links: &str| {
+            let id =
+                format!("{n:x}{n:x}{n:x}{n:x}{n:x}{n:x}{n:x}{n:x}-1111-4111-8111-111111111111");
+            format!("<tyr-item id=\"{id}\" type=\"{ty}\"{more}>\nText {n}.\n{links}</tyr-item>\n\n")
+        };
+        let to = |ty: &str, n: u8| {
+            format!(
+                "<tyr-link type=\"{ty}\" target=\"{n:x}{n:x}{n:x}{n:x}{n:x}{n:x}{n:x}{n:x}-1111-4111-8111-111111111111\"/>\n"
+            )
+        };
+        let text = [
+            item(1, "sys", "", ""),
+            item(2, "sys", "", ""),
+            item(3, "sw", "", &to("refines", 1)),
+            item(4, "sw", "", ""),
+            item(5, "sw", " obsolete=\"true\"", ""),
+            item(6, "test", "", &(to("verifies", 1) + &to("verifies", 3))),
+        ]
+        .concat();
+        std::fs::write(d.path().join("r.md"), text).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let r = run(&ws, &CoverageArgs::default()).unwrap();
+        let said: Vec<(&str, &[String])> = (r.rules.iter())
+            .map(|c| (c.sentence.as_str(), c.other_types.as_slice()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "Every sw needs a refines link to sys",
+                    &["sys".to_string()][..]
+                ),
+                (
+                    "Every sw and every sys needs a verifies link from test",
+                    &["test".to_string()][..]
+                ),
+            ]
+        );
+        let obligations = ws.project().model.obligations();
+        assert_eq!(
+            (r.rules.iter()).map(|c| &c.sentence).collect::<Vec<_>>(),
+            (obligations.iter())
+                .map(|o| o.sentence())
+                .collect::<Vec<_>>()
+                .iter()
+                .collect::<Vec<_>>()
+        );
+        for (c, o) in r.rules.iter().zip(&obligations) {
+            let q = o.uncovered_query().unwrap();
+            let listed = list(
+                &ws,
+                &ListArgs {
+                    query: Some(q.clone()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let mut found: Vec<&str> = listed.items.iter().map(|i| i.summary.id.as_str()).collect();
+            let mut want: Vec<&str> = c.uncovered.iter().map(|i| i.id.as_str()).collect();
+            found.sort();
+            want.sort();
+            assert_eq!(found, want, "{q}");
+            assert!(!want.is_empty(), "{q}");
+        }
+    }
 }

@@ -1757,6 +1757,24 @@ impl Coverage {
             .join(" or ")
     }
 
+    /// The rule as an obligation, to say it in words.
+    pub fn obligation(&self) -> crate::model::trace::Obligation {
+        crate::model::trace::Obligation {
+            subjects: if self.item_types == ["any"] {
+                Vec::new()
+            } else {
+                self.item_types.clone()
+            },
+            links: std::iter::once(&self.link)
+                .chain(&self.any_of)
+                .cloned()
+                .collect(),
+            others: self.other_types.clone(),
+            incoming: self.incoming,
+            severity: self.severity,
+        }
+    }
+
     /// As [`Coverage::links_text`], each name quoted: `'satisfies' or 'complies_with'`.
     pub fn links_quoted(&self) -> String {
         std::iter::once(&self.link)
@@ -1814,29 +1832,7 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                     .any(|r| r.name == name && r.allows_from(from) && r.allows_to(to))
             };
             // The other end's types, of the rules that can reach the rule's items.
-            let mut others: Vec<String> = Vec::new();
-            let fits = |r: &crate::model::LinkRule| {
-                subjects.is_empty()
-                    || subjects.iter().any(|t| {
-                        if incoming {
-                            r.allows_to(t)
-                        } else {
-                            r.allows_from(t)
-                        }
-                    })
-            };
-            for r in counted.iter().filter(|r| fits(r)) {
-                let side = if incoming { &r.from } else { &r.to };
-                if side.is_empty() {
-                    others = Vec::new();
-                    break;
-                }
-                for t in side {
-                    if !others.contains(t) {
-                        others.push(t.clone());
-                    }
-                }
-            }
+            let others = crate::model::trace::other_types(model, rule, incoming);
             let applies = |t: &str| {
                 model.item_type(t).is_some()
                     && (subjects.is_empty() || subjects.iter().any(|s| s == t))
