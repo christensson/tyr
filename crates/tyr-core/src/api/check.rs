@@ -17,8 +17,8 @@ pub struct CheckArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub fix: bool,
-    /// Also apply the wording rules (titles, the types' word and paragraph rules); `notes`
-    /// names the types that have none.
+    /// Also apply the wording rules (titles, the types' word and paragraph rules) and fail
+    /// on warnings too; `notes` names the types without wording rules.
     #[serde(default)]
     pub strict: bool,
     /// Only diagnostics in these files, directories or globs (model errors always).
@@ -90,6 +90,7 @@ fn is_zero(n: &usize) -> bool {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CheckResult {
+    /// No errors, and with `strict` no warnings either.
     pub ok: bool,
     pub files_scanned: usize,
     pub items: usize,
@@ -770,7 +771,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         (Some(diagnostics), None)
     };
     Ok(CheckResult {
-        ok: errors == 0,
+        ok: errors == 0 && !(args.strict && warnings > 0),
         files_scanned: ws.project().files_scanned,
         items: ws
             .project()

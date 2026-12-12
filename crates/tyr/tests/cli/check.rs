@@ -1079,3 +1079,36 @@ fn forbidden_links_written_by_key() {
     assert!(!r.stdout.contains("wrote the target's id"), "{}", r.stdout);
     assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
 }
+
+/// <tyr-item id="1c499df0-538d-4e43-b92e-a2394f7c89b2" type="integrationtest">
+/// A suspect link is a warning: `check` passes, `check --strict` fails (exit status 1,
+/// `failed:`, `ok` false in JSON).
+/// <tyr-link type="verifies" target="42212ede-3b50-45c3-9f68-a364464a6708"></tyr-link>
+/// </tyr-item>
+#[test]
+fn strict_fails_on_warnings() {
+    let d = example();
+    let p = d.path();
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    let r = tyr(
+        p,
+        &["set", "SYS-BRK-1", "--replace", "shall", "--with", "must"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(r.stdout.contains("ok: "), "{}", r.stdout);
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("[suspect-link]"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("failed: 8 items") && r.stdout.contains("0 errors, 2 warnings"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["check", "--strict", "--format", "json"]).json();
+    assert_eq!(j["ok"], false, "{j}");
+    assert_eq!(j["errors"], 0, "{j}");
+    let j = tyr(p, &["check", "--format", "json"]).json();
+    assert_eq!(j["ok"], true, "{j}");
+}

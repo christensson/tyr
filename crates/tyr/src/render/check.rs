@@ -184,11 +184,7 @@ impl Text for CheckResult {
         for n in &self.notes {
             out.push_str(&format!("{}\n", s.dim(&s.cmd(&format!("note: {n}")))));
         }
-        let status = if self.errors == 0 {
-            s.ok("ok")
-        } else {
-            s.err("failed")
-        };
+        let status = if self.ok { s.ok("ok") } else { s.err("failed") };
         let place = match &self.scope {
             Some(paths) => paths.join(", "),
             None => format!("{} file{}", self.files_scanned, plural(self.files_scanned)),

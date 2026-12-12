@@ -520,7 +520,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model: diagnostics (file, line, code, message) and counts. `strict` adds the wording rules; `summary` gives counts per code instead of every diagnostic.",
+            description: "Validate every item against the model: diagnostics (file, line, code, message) and counts. `strict` adds the wording rules and fails on warnings too; `summary` gives counts per code instead of every diagnostic.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,

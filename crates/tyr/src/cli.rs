@@ -287,7 +287,7 @@ pub enum Command {
     /// Validate items against the model.
     ///
     /// Fields, links and the coverage the link rules require. Exits with status 1 when
-    /// there are errors.
+    /// there are errors, and with --strict when there are warnings too.
     Check(CheckCli),
 
     /// Show what the project holds, at a glance.
@@ -620,7 +620,9 @@ pub struct CheckCli {
     /// paragraph starting with each of `required_paragraphs` (e.g. Acceptance:), and with
     /// `one_requirement` one sentence holding a required word. Text in alerts
     /// (> [!NOTE]) and code does not count. A note names the item types without wording
-    /// rules, whose text it does not check; `tyr model` shows each type's rules.
+    /// rules, whose text it does not check; `tyr model` shows each type's rules. Warnings
+    /// then fail the check too (exit status 1), such as suspect and unreviewed links,
+    /// missing links of `warn` rules and an unavailable external project: a gate for CI.
     #[arg(long)]
     pub strict: bool,
     /// Fail when an external project is not available, instead of warning that links

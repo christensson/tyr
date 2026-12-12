@@ -158,6 +158,20 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
+<tyr-item id="42212ede-3b50-45c3-9f68-a364464a6708" type="sw-req" status="implemented">
+```
+
+### Strict check fails on warnings
+
+`tyr check --strict` (and the `check` operation with `strict`) shall fail on warnings as it does on errors: `ok` false and exit status 1 when any warning is reported, such as a suspect or unreviewed link, a missing link of a `warn` rule or an unavailable external project, so that CI can gate on them; without `--strict` warnings shall not fail the check.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-24</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented">
 ```
 

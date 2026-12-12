@@ -31,7 +31,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
    out of date). Fix them as you go. `tyr_delete` refuses an item that a reference, list
    or table names; remove those with `tyr_ref {remove}` first (`force` deletes anyway and
    leaves them dangling).
-4. `tyr_check` (with `strict` for wording rules) once at the end, and fix what it reports.
+4. `tyr_check` (with `strict` for wording rules; it then fails on warnings too) once at the
+   end, and fix what it reports.
 
 ## The model
 

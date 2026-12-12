@@ -378,7 +378,9 @@ fn review_command() {
     // Each link says where it stands now and where it stood before.
     assert_eq!(j["links"][0]["state"], "reviewed", "{j}");
     assert_eq!(j["links"][0]["was"], "unreviewed", "{j}");
-    let r = tyr(p, &["check", "--strict"]);
+    // --fix rewrites the overview's query, which an earlier edit left stale: --strict
+    // fails on that warning too.
+    let r = tyr(p, &["check", "--strict", "--fix"]);
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert_eq!(ok(&["review", "."]), "nothing to review\n");
 
