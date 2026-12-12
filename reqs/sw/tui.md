@@ -644,3 +644,17 @@ The TUI shall pin the focused item with `p` (on a file row of the tree, its docu
 <tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="802800b7-a812-49c8-9cf5-519643955393" type="sw-req" status="implemented">
+```
+
+### Review looks up the selected link's version
+
+The Review perspective shall read its list without the reviewed versions, also after a change on disk or in the history, and look up the selected link's version when it is selected, once until the list is read again, its target pane saying `finding the version reviewed…` meanwhile.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-45</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

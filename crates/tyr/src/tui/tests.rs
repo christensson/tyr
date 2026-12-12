@@ -3204,6 +3204,50 @@ fn review_rows(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// <tyr-item id="8e6bc122-8064-4902-ae58-ea8537e88c61" type="unittest">
+/// The Review perspective reads its list without the reviewed versions and looks up the
+/// selected link's alone: the other links have none until selected, the target pane says
+/// `finding the version reviewed…` meanwhile, a link looked up is not looked up again,
+/// and the list read again looks up only the selected link's.
+/// <tyr-link type="verifies" target="802800b7-a812-49c8-9cf5-519643955393"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_looks_up_the_selected_links_version() {
+    let Some((_d, mut app)) = with_history() else {
+        return;
+    };
+    press(&mut app, KeyCode::Char('5'));
+    let r = rev(&app);
+    assert_eq!(r.sel, 1);
+    assert_eq!(
+        (r.current().unwrap().reviewed_version.as_ref()).map(|c| c.summary.as_str()),
+        Some("First")
+    );
+    let unread = |app: &App| {
+        (rev(app).links.iter())
+            .filter(|l| l.reviewed_version.is_none())
+            .count()
+    };
+    assert_eq!((unread(&app), rev(&app).looked.len()), (1, 1));
+    // The next link: looked up once no key waits, its pane saying so until then.
+    assert_eq!(app.handle_key(key(KeyCode::Down)), Action::Load);
+    assert!(app.pending() && rev(&app).version_pending);
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("finding the version reviewed…"), "{s}");
+    app.load();
+    assert!(!app.pending());
+    assert_eq!((unread(&app), rev(&app).looked.len()), (0, 2));
+    assert!(screen(&app, 160, 40).contains("the reviewed version"));
+    // Back: known already.
+    press(&mut app, KeyCode::Up);
+    assert!(!rev(&app).version_pending && !app.pending());
+    // Read again: the selected link's version only.
+    press(&mut app, KeyCode::Char('r'));
+    assert!(app.pending());
+    app.load();
+    assert_eq!((unread(&app), rev(&app).looked.len()), (1, 1));
+}
+
 /// <tyr-item id="948dd674-1b69-478f-a8da-8eabd91dd48f" type="unittest">
 /// The Review perspective: no tab without `review: true`, and 4 says how to turn it
 /// on; with it the tab counts the links to review, the list groups the suspect links by

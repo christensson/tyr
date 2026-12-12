@@ -4,6 +4,7 @@
 //! a link type with `review: true`.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 
 use tyr_core::api::Workspace;
 use tyr_core::api::review::{self, ReviewArgs, ReviewElsewhere, ReviewLink};
@@ -52,6 +53,11 @@ pub struct ReviewView {
     pub want_link: Option<(String, String, String)>,
     /// The links other projects write to this one's items that wait for review there.
     pub elsewhere: Vec<ReviewElsewhere>,
+    /// The links whose reviewed version was looked up since the list was read: the list
+    /// is read without them (`look_up`).
+    pub looked: HashSet<(String, String, String)>,
+    /// The selected link's reviewed version is still to be looked up.
+    pub version_pending: bool,
 }
 
 impl Default for ReviewView {
@@ -76,6 +82,8 @@ impl ReviewView {
             want: None,
             want_link: None,
             elsewhere: Vec::new(),
+            looked: HashSet::new(),
+            version_pending: false,
         }
     }
 
@@ -89,7 +97,9 @@ impl ReviewView {
 
     /// Read the links to review, keeping the selection on the same link, else on another
     /// link of its group (to the same target), else on the one now at its place. Only the
-    /// links of items in `paths` (the tree's scope), as `tyr review --list PATH`.
+    /// links of items in `paths` (the tree's scope), as `tyr review --list PATH`. Read
+    /// without their reviewed versions: the selected link's is looked up alone
+    /// (`look_up`).
     pub fn load(&mut self, ws: &mut Workspace, paths: &[String]) -> tyr_core::Result<()> {
         self.loading = false;
         let before = self.current().map(key);
@@ -103,9 +113,11 @@ impl ReviewView {
             &ReviewArgs {
                 list: true,
                 items: paths.to_vec(),
+                reviewed_version: false,
                 ..ReviewArgs::default()
             },
         )?;
+        self.looked.clear();
         self.links = r.links;
         self.elsewhere = r.elsewhere;
         self.rows = rows(&self.links);
@@ -217,11 +229,51 @@ impl ReviewView {
         }
     }
 
+    /// Look up the selected link's reviewed version (`version_pending`), once until the
+    /// list is read again, and compare its target since.
+    pub fn look_up(&mut self, ws: &mut Workspace) -> tyr_core::Result<()> {
+        if !std::mem::take(&mut self.version_pending) {
+            return Ok(());
+        }
+        let Some(Row::Link(i)) = self.rows.get(self.sel).cloned() else {
+            return Ok(());
+        };
+        let l = &self.links[i];
+        self.looked.insert(key(l));
+        let to = match &l.target.project {
+            Some(p) => format!("{p}:{}", l.target.id),
+            None => l.target.id.clone(),
+        };
+        let args = ReviewArgs {
+            list: true,
+            items: vec![l.item.id.clone()],
+            link_type: Some(l.link_type.clone()),
+            to: Some(to),
+            ..ReviewArgs::default()
+        };
+        let r = review::run(ws, &args)?;
+        let k = key(l);
+        if let Some(found) = r.links.into_iter().find(|f| key(f) == k) {
+            let l = &mut self.links[i];
+            l.reviewed_version = found.reviewed_version;
+            l.history = found.history;
+        }
+        self.follow();
+        Ok(())
+    }
+
     /// Compare the selected link's target since its reviewed version, keeping the diff's
-    /// layout and parts.
+    /// layout and parts; for a suspect link whose version is not looked up yet, mark it
+    /// to be (`look_up`).
     pub fn follow(&mut self) {
         self.item_scroll = 0;
         self.target_scroll = 0;
+        self.version_pending = self.current().is_some_and(|l| {
+            l.state == "suspect"
+                && l.history == Some(true)
+                && l.reviewed_version.is_none()
+                && !self.looked.contains(&key(l))
+        });
         let old = self.diff.take();
         self.diff = self.current().and_then(|l| {
             let c = l.reviewed_version.as_ref()?;
@@ -243,14 +295,18 @@ impl ReviewView {
         });
     }
 
-    /// Why the target is shown as it is now, when it is: `None` when its change is shown.
+    /// Why the target is shown as it is now, when it is: `None` when its change is shown,
+    /// and while its reviewed version is looked for.
     pub fn no_diff_reason(&self) -> Option<&'static str> {
+        if self.version_pending {
+            return None;
+        }
         self.current()?.no_diff_reason()
     }
 
     /// Whether something slow is still to be read.
     pub fn pending(&self) -> bool {
-        self.loading || self.diff.as_ref().is_some_and(|d| d.loading)
+        self.loading || self.version_pending || self.diff.as_ref().is_some_and(|d| d.loading)
     }
 }
 

@@ -1792,8 +1792,9 @@ impl App {
             || matches!(&self.mode, Mode::BasePicker(p) if p.options.is_empty())
     }
 
-    /// Read the links to review, and what changed in the selected one's target. A list
-    /// that cannot be read closes the perspective with the reason.
+    /// Read the links to review, the selected one's reviewed version, and what changed in
+    /// its target since. A list that cannot be read closes the perspective with the
+    /// reason.
     fn load_review(&mut self) {
         let Some(r) = &mut self.rev else {
             return;
@@ -1808,6 +1809,14 @@ impl App {
             }
             if self.status == "reading links to review…" {
                 self.status.clear();
+            }
+            self.follow_review();
+        }
+        if let Some(r) = &mut self.rev
+            && r.version_pending
+        {
+            if let Err(e) = r.look_up(&mut self.ws) {
+                self.status = e.message;
             }
             self.follow_review();
         }

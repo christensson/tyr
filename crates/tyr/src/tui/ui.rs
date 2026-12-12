@@ -2058,12 +2058,18 @@ fn draw_review_target(
     let title = format!(" Target: {} ", review::name(&l.target));
     let b = block(title, active);
     let inner = b.inner(area);
-    let why = r.no_diff_reason();
-    let mut lines = vec![
-        Line::styled(
+    let why = match r.no_diff_reason() {
+        _ if r.version_pending => Line::styled(
+            "finding the version reviewed…",
+            Style::new().fg(Color::DarkGray),
+        ),
+        why => Line::styled(
             why.unwrap_or_default().to_string(),
             Style::new().fg(Color::Yellow),
         ),
+    };
+    let mut lines = vec![
+        why,
         Line::styled("The target as it is now:", Style::new().fg(Color::DarkGray)),
         Line::raw(""),
     ];
