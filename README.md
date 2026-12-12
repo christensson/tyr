@@ -1586,10 +1586,12 @@ a valid model, refused when the file changed since you opened it, with **Keep mi
 **Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the
 browser remembers your choice). As rich text, paragraphs, headings, lists and quotes are
 edited as they look; type `# `, `## `, `- `, `1. ` or `> ` at the start of a line to make
-that block, `/` on an empty line for a block menu, and Ctrl+K or `@` to insert a reference
-to an item (written with its text when you save; Ctrl+K on selected text, such as a key,
+that block, three backticks alone on a line and then Enter or a space for a code block (what
+you type after them is its language), `/` on an empty line for a block menu, and Ctrl+K or
+`@` to insert a reference to an item (written with its text when you save; Ctrl+K on selected text, such as a key,
 searches for it). Ctrl+B and Ctrl+I mark bold and
-italic. In a list, Tab nests an item and Shift+Tab moves it out; Enter on an empty item or
+italic. The toolbar's **Code block** turns the paragraph at the caret, or the selected ones,
+into a code block. In a list, Tab nests an item and Shift+Tab moves it out; Enter on an empty item or
 Backspace at an item's start moves it out too, and at the top level ends the list with a
 paragraph. What it cannot show as written (tables, code blocks, HTML, footnotes) stays
 as it is, as a block whose Markdown you edit with **Edit source**, a block you leave

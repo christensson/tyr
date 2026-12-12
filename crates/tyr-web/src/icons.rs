@@ -44,6 +44,7 @@ pub enum Icon {
     List,
     ListOrdered,
     Quote,
+    CodeBlock,
     Reference,
     Trace,
     Files,
@@ -122,6 +123,7 @@ impl Icon {
         Icon::List,
         Icon::ListOrdered,
         Icon::Quote,
+        Icon::CodeBlock,
         Icon::Reference,
         Icon::Trace,
         Icon::Files,
@@ -257,6 +259,10 @@ impl Icon {
             }
             // code
             Icon::Code => r#"<path d="m16 18 6-6-6-6"/> <path d="m8 6-6 6 6 6"/>"#,
+            // square-code
+            Icon::CodeBlock => {
+                r#"<path d="m10 9-3 3 3 3"/> <path d="m14 15 3-3-3-3"/> <rect x="3" y="3" width="18" height="18" rx="2"/>"#
+            }
             // pilcrow
             Icon::Paragraph => {
                 r#"<path d="M13 4v16"/> <path d="M17 4v16"/> <path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/>"#

@@ -480,6 +480,12 @@ the page loader).
   capitals (`field_blocks`), Markdown in the text's serif. Its Edit opens the text editor
   for the field (`text_editor` with `field`), in place in Document and Search, else in
   Browse (`Store::field_edit`, `edit::edits_in_place`); the rich editor then offers no references.
+- **The rich editor's toolbar** has three groups: inline marks (Bold, Italic, Inline code) |
+  blocks (Paragraph, Heading, lists, Quote, Code block) | Reference, then the hint. Its
+  buttons never shrink: the toolbar wraps, and the hint gives way with an ellipsis. Code
+  block (`wysiwyg/code.rs`, also `/` and ```` ``` ```` then Enter or a space) makes an atom
+  with its source open, the caret at the end of the opening fence (after a typed language,
+  on Enter, at the code).
 - **Derived values are marked, never edited.** A derived field (ADR 0026) carries Lucide
   `sigma` after its name, its template as the tooltip on name and value; the field form
   leaves it out and names the derived fields under the inputs. Without a value it shows

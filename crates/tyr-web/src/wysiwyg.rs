@@ -6,8 +6,8 @@
 //! Atoms (code, tables, tyr blocks…) are shown rendered and edited as source.
 //!
 //! Keys: Ctrl+K (or `@`) inserts a reference, `/` in an empty line opens the block menu,
-//! `# `, `- `, `1. `, `> ` start a heading, a list or a quote, Ctrl+B and Ctrl+I mark
-//! text, Ctrl+Enter saves. A key of an item written as plain text is underlined (the
+//! `# `, `- `, `1. `, `> ` start a heading, a list or a quote, ```` ``` ```` alone on a
+//! line then Enter or a space a code block, Ctrl+B and Ctrl+I mark text, Ctrl+Enter saves. A key of an item written as plain text is underlined (the
 //! check's `plain-key`), with "Make a reference".
 
 use leptos::prelude::*;
@@ -19,8 +19,11 @@ use crate::md::escape;
 use crate::rich::{self, Edited, Inline, Kind, ReadBack};
 use crate::state::store;
 
+mod code;
+
 /// The editor's keys, for the help. None needs AltGr on a Nordic keyboard (`@` does, so
-/// Ctrl+K does the same).
+/// Ctrl+K does the same; ```` ``` ```` is typed text, and the toolbar's Code block does
+/// the same).
 pub const EDITOR_KEYS: &[(&str, &str)] = &[
     ("Ctrl+K, @", "in the editor: insert a reference to an item"),
     (
@@ -29,8 +32,9 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
     ),
     ("Ctrl+B, Ctrl+I", "in the editor: bold, italic"),
     (
-        "# - 1. >",
-        "in the editor, at a line's start, then a space: heading, list, quote",
+        "# - 1. > ```",
+        "in the editor, at a line's start, then a space: heading, list, quote; ``` alone, \
+         then Enter or a space: code block",
     ),
     (
         "Tab, Shift+Tab",
@@ -1012,34 +1016,18 @@ pub fn rich_editor(
             "quote" => exec("formatBlock", "blockquote"),
             "ul" => exec("insertUnorderedList", ""),
             "ol" => exec("insertOrderedList", ""),
-            "code" | "table" => {
-                let src = if what == "code" {
-                    "```\n\n```"
-                } else {
-                    "| Column | Column |\n| --- | --- |\n|  |  |"
-                };
+            "code" => {
+                code::code_block_at(&r);
+            }
+            "table" => {
+                let src = "| Column | Column |\n| --- | --- |\n|  |  |";
                 if let Some(b) = caret_block(&r)
-                    && let Some(d) = document()
-                    && let Ok(div) = d.create_element("div")
+                    && let Some(div) = code::atom(src)
                 {
-                    let _ = div.set_attribute("class", "atom");
-                    let _ = div.set_attribute("contenteditable", "false");
-                    let _ = div.set_attribute("data-src", src);
-                    div.set_inner_html(&format!(
-                        "<textarea class=\"atom-src\" rows=\"4\">{}</textarea><button type=\"button\" class=\"mini atom-done\">Done</button>",
-                        escape(src)
-                    ));
                     if let Some(parent) = b.parent_node() {
                         let _ = parent.replace_child(&div, &b);
                     }
-                    if let Some(t) = div
-                        .query_selector("textarea")
-                        .ok()
-                        .flatten()
-                        .and_then(|t| t.dyn_into::<HtmlElement>().ok())
-                    {
-                        let _ = t.focus();
-                    }
+                    code::focus_source(&div, 0);
                 }
             }
             "ref" => {
@@ -1113,6 +1101,19 @@ pub fn rich_editor(
                 return;
             }
         }
+        // A paragraph holding only a fence (and a language): a code block.
+        if ev.key() == "Enter"
+            && !ctrl
+            && !ev.shift_key()
+            && !ev.alt_key()
+            && !ev.is_composing()
+            && let Some(r) = root.get_untracked()
+            && code::fence_typed(&r, true)
+        {
+            ev.prevent_default();
+            emit();
+            return;
+        }
         if !refs && (ev.key() == "@" || ctrl && ev.key().eq_ignore_ascii_case("k")) {
             // Typed as it is: a field holds no references.
         } else if ctrl && ev.key().eq_ignore_ascii_case("k") {
@@ -1140,7 +1141,8 @@ pub fn rich_editor(
             plain_key.set(None);
         }
     };
-    // Input rules: `# `, `## `, `### `, `- `, `* `, `1. `, `> ` at the start of a line.
+    // Input rules: `# `, `## `, `### `, `- `, `* `, `1. `, `> ` at the start of a line;
+    // ```` ``` ```` alone on a line, then a space (or Enter, in `on_key`): a code block.
     let on_input = move |ev: web_sys::Event| {
         let typed_space = ev
             .dyn_ref::<web_sys::InputEvent>()
@@ -1148,6 +1150,13 @@ pub fn rich_editor(
             .is_some_and(|d| d.ends_with(' '));
         if let Some(r) = root.get_untracked() {
             unnest(&r);
+        }
+        if typed_space
+            && let Some(r) = root.get_untracked()
+            && code::fence_typed(&r, false)
+        {
+            emit();
+            return;
         }
         if typed_space
             && let Some(r) = root.get_untracked()
@@ -1254,11 +1263,7 @@ pub fn rich_editor(
             ev.prevent_default();
             if let Ok(Some(atom)) = b.closest(".atom") {
                 let src = atom.get_attribute("data-src").unwrap_or_default();
-                let rows = src.lines().count().clamp(2, 24) + 1;
-                atom.set_inner_html(&format!(
-                    "<textarea class=\"atom-src\" rows=\"{rows}\" aria-label=\"Markdown of this block\">{}</textarea><button type=\"button\" class=\"mini atom-done\">Done</button>",
-                    escape(&src)
-                ));
+                atom.set_inner_html(&code::source_html(&src));
                 if let Some(ta) = atom
                     .query_selector("textarea")
                     .ok()
@@ -1352,6 +1357,11 @@ pub fn rich_editor(
                             }
                         }
                         "ref" => open(Popup::Picker { at: false }),
+                        "codeblock" => {
+                            if let Some(r) = root.get_untracked() {
+                                code::code_block_at(&r);
+                            }
+                        }
                         "h2" => exec("formatBlock", "h2"),
                         "p" => exec("formatBlock", "p"),
                         "quote" => exec("formatBlock", "blockquote"),
@@ -1366,13 +1376,14 @@ pub fn rich_editor(
             <div class="toolbar rich-tools" role="toolbar" aria-label="Format">
                 {tool("bold", Icon::Bold, "", "Bold (Ctrl+B)")}
                 {tool("italic", Icon::Italic, "", "Italic (Ctrl+I)")}
-                {tool("code", Icon::Code, "", "Code")}
+                {tool("code", Icon::Code, "", "Inline code")}
                 <span class="sep" aria-hidden="true"></span>
                 {tool("p", Icon::Paragraph, "", "Paragraph")}
                 {tool("h2", Icon::Heading, "", "Heading")}
                 {tool("insertUnorderedList", Icon::List, "", "Bulleted list")}
                 {tool("insertOrderedList", Icon::ListOrdered, "", "Numbered list")}
                 {tool("quote", Icon::Quote, "", "Quote")}
+                {tool("codeblock", Icon::CodeBlock, "", "Code block")}
                 <span class="sep" aria-hidden="true"></span>
                 {refs.then(|| tool("ref", Icon::Reference, "Reference", "Insert a reference to an item (Ctrl+K)"))}
                 <span class="muted small hint">"Type / on an empty line for more"</span>
@@ -1563,7 +1574,9 @@ mod tests {
     fn rich_tools_wrap_and_never_shrink() {
         let css = include_str!("../static/tyr.css");
         let rule = |sel: &str| {
-            let at = css.find(&format!("\n{sel} {{")).unwrap_or_else(|| panic!("{sel}"));
+            let at = css
+                .find(&format!("\n{sel} {{"))
+                .unwrap_or_else(|| panic!("{sel}"));
             let r = &css[at + 1..];
             r[..r.find('}').unwrap()].to_string()
         };
@@ -1577,10 +1590,31 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="df72000d-b46a-409d-8735-5c71b74e497c" type="unittest">
+    /// The toolbar's block group ends with Code block (its own icon, after Quote), and the
+    /// inline code button is named Inline code.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn toolbar_names_the_code_block() {
+        let src = include_str!("wysiwyg.rs");
+        let quote = src
+            .find(r#"{tool("quote", Icon::Quote, "", "Quote")}"#)
+            .unwrap();
+        let block = src
+            .find(r#"{tool("codeblock", Icon::CodeBlock, "", "Code block")}"#)
+            .unwrap();
+        let sep = quote + src[quote..].find(r#"<span class="sep""#).unwrap();
+        assert!(quote < block && block < sep);
+        assert!(src.contains(r#"{tool("code", Icon::Code, "", "Inline code")}"#));
+        assert!(crate::icons::Icon::ALL.contains(&crate::icons::Icon::CodeBlock));
+    }
+
     /// <tyr-item id="9723f38f-ca53-4a50-834c-2236151947bd" type="unittest">
     /// No key of the web UI or its editor needs AltGr on a Swedish, Norwegian, Danish or
-    /// Finnish keyboard, except `@`, which Ctrl+K stands in for; none is one the browser
-    /// keeps (Ctrl+L, T, W, N, R).
+    /// Finnish keyboard, except `@`, which Ctrl+K stands in for, and the typed fence
+    /// ```` ``` ````, which the toolbar's Code block stands in for; none is one the
+    /// browser keeps (Ctrl+L, T, W, N, R).
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1592,7 +1626,9 @@ mod tests {
         for (keys, _) in crate::shell::KEYS.iter().chain(EDITOR_KEYS) {
             for c in keys.chars() {
                 assert!(
-                    !altgr.contains(&c) || (c == '@' && keys.contains("Ctrl+K")),
+                    !altgr.contains(&c)
+                        || (c == '@' && keys.contains("Ctrl+K"))
+                        || (c == '`' && keys.ends_with("```")),
                     "{keys}"
                 );
             }
