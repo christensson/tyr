@@ -83,11 +83,13 @@ changes for the local user.
   server's own reads for the windows (checking and marking the places of a request) run
   as the local user.
 - **Access per principal.** `Authenticator::access(who, project)` says what a principal
-  may do in a served project; by default what the project is served for, so the local
-  session writes nothing. The handler asks it and passes it in `By.access`; the hub
+  may do in a served project; by default what the project is served for, so nothing
+  changes for the local session. The handler asks it and passes it in `By.access`; the hub
   refuses a write when it is read-only though the project is served for writing ("'set'
   changes files, but NAME may only read this project", kind `read-only`). The hub needs
-  no authenticator, and MCP passes none.
+  no authenticator. MCP passes none: its one principal, the agent, has the default
+  access, and the MCP endpoint's own `--readonly` and `--write-externals` still apply; a
+  server of several agents asks their authenticator as the web API does.
 - **MCP authenticated as the agent.** The MCP token is an authenticator of its own
   (`AgentToken`), checked in the same guard (Host, then token, then a foreign `Origin`,
   with the texts as before). MCP's tools read the principal from the request's HTTP

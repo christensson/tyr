@@ -148,7 +148,7 @@ The core shall keep each user's pinned items and documents of a project, in the 
 
 ### Who asks, in every request
 
-The server shall know the principal of every request, publish its changes under the principal's name, and ask its authenticator for the principal's access to the project before a write, so that a service with several users can be added without changing the operations or the HTTP API.
+The server shall know the principal of every request, publish its changes under the principal's name, and ask its authenticator for the principal's access to the project before a write through the web API (MCP's one principal, the agent, keeps the endpoint's own access), so that a service with several users can be added without changing the operations or the HTTP API.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-11</tyr-field>

@@ -304,7 +304,7 @@ async fn guard(State(app): State<App>, mut req: Request<Body>, next: Next) -> Re
         return plain(StatusCode::MISDIRECTED_REQUEST, "unknown host");
     }
     let path = req.uri().path();
-    if path.starts_with("/mcp") {
+    if path == "/mcp" || path.starts_with("/mcp/") {
         let Some(agent) = &app.mcp_auth else {
             return next.run(req).await;
         };

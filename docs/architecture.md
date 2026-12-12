@@ -363,8 +363,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
   the name of the principal the request authenticated as, "you" for the browser and
-  the web API, "the agent (MCP)" for the MCP endpoint, empty for the disk; items added, changed and removed, check counts), `vcs`, `point` (a request to point the
-  user at places, sent again whenever its answer or marks change;
+  the web API, "the agent (MCP)" for the MCP endpoint, empty for the disk; items added,
+  changed and removed, check counts), `vcs`, `point` (a request to point the user at
+  places, sent again whenever its answer or marks change;
   [ADR 0023](adr/0023-point-requests.md)), `waiting`, and `pins` (the user's pinned
   items, the opened project's list sent for every served project as it names them, when a
   window pinned or the 2 s look found the opened project's pins file changed; no revision: [ADR 0032](adr/0032-pinned-items.md)). Every response and
