@@ -1604,37 +1604,28 @@ mod tests {
     }
 
     /// <tyr-item id="20e8b74f-0a7d-4773-9acb-da378aad6b5b" type="unittest">
-    /// Scanning one file of 4,000 items takes less than 40 times as long as one of 250
-    /// (16 times as many), best of five each, taken in turn: no step compares every tag,
-    /// heading or item with every other, which made it grow with the square of the items.
+    /// Scanning one file of 4,000 items takes less than 64 times as long as one of 250
+    /// (16 times as many; quadratic: 256 times as long), best of nine each, taken in turn:
+    /// no step compares every tag, heading or item with every other, which made it grow
+    /// with the square of the items.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_large_file_scans_in_linear_time() {
-        let texts: Vec<(usize, String)> =
-            [250, 4000].map(|n| (n, (0..n).map(item).collect())).into();
-        let time = |(n, text): &(usize, String)| {
-            let t = std::time::Instant::now();
-            assert_eq!(scan(text).items.len(), *n);
-            t.elapsed()
-        };
-        // In turn, so that a burst of load elsewhere slows both sizes alike.
-        let (mut small, mut large) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..5 {
-            small = small.min(time(&texts[0]));
-            large = large.min(time(&texts[1]));
-        }
-        let ratio = large.as_secs_f64() / small.as_secs_f64();
-        eprintln!("250 items {small:?}, 4000 items {large:?}: {ratio:.1}");
-        assert!(
-            ratio < 40.0,
-            "250 items {small:?}, 4000 items {large:?}: {ratio:.1}"
+        let [small, large] = [250, 4000].map(|n| (0..n).map(item).collect::<String>());
+        let ratio = growth(
+            || assert_eq!(scan(&small).items.len(), 250),
+            || assert_eq!(scan(&large).items.len(), 4000),
         );
+        eprintln!("250 items, 4000 items: {ratio:.1}");
+        // Measured: median 15 to 20, at most 25 under load; a look at the whole text per
+        // item: 124 to 243.
+        assert!(ratio < LIMIT, "250 items, 4000 items: {ratio:.1}");
     }
 
     /// <tyr-item id="e8c18169-1fbc-4a6c-9984-2bedc9f8568a" type="unittest">
     /// Scanning a C file of 4,000 items in `/** … */` comments, each with a self-closing
-    /// link, takes less than 40 times as long as one of 250, best of five: finding the
+    /// link, takes less than 64 times as long as one of 250, best of nine: finding the
     /// comment that holds each tag does not search the text before it (quadratic: 256).
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
@@ -1662,8 +1653,10 @@ mod tests {
             || assert_eq!(self_closing(&large), 4000),
         );
         eprintln!("self-closing tags in block comments: {ratio:.1}");
+        // Measured: median 17 to 20, at most 25 under load; a search of the text before each
+        // tag: 133 to 291.
         assert!(
-            ratio < 40.0,
+            ratio < LIMIT,
             "self-closing tags in block comments: {ratio:.1}"
         );
     }
@@ -1701,8 +1694,13 @@ mod tests {
         }
     }
 
-    /// How many times longer `large` takes than `small`, best of five each, taken in turn so
-    /// that a burst of load elsewhere slows both alike.
+    /// The bound on [`growth`] for 16 times as much: linear is 16, quadratic 256, and 64
+    /// lies midway between them (their geometric mean), clear of both load and a slip.
+    const LIMIT: f64 = 64.0;
+
+    /// How many times longer `large` takes than `small`, best of nine each, taken in turn so
+    /// that a burst of load elsewhere slows both alike; nine, as a burst more often catches
+    /// the longer run.
     fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> f64 {
         let time = |f: &mut dyn FnMut()| {
             let t = std::time::Instant::now();
@@ -1710,7 +1708,7 @@ mod tests {
             t.elapsed()
         };
         let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..5 {
+        for _ in 0..9 {
             s = s.min(time(&mut small));
             l = l.min(time(&mut large));
         }
@@ -1721,7 +1719,7 @@ mod tests {
     /// Each lookup a scan makes per tag or item grows with the file, not with its square:
     /// for 16 times as many items (quadratic: 256 times as long), asking for the tag block
     /// of every tag and giving every item its heading's anchor each take less than 64
-    /// times as long, best of five.
+    /// times as long, best of nine.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1739,8 +1737,9 @@ mod tests {
         };
         let ratio = growth(|| blocks(0), || blocks(1));
         eprintln!("tag blocks: {ratio:.1}");
-        // A bisection each: 16 times as many, each a little dearer (measured: 20).
-        assert!(ratio < 64.0, "tag blocks: {ratio:.1}");
+        // A bisection each: 16 times as many, each a little dearer (measured: median 19,
+        // up to 60 under heavy load); a look at every block per tag: 290.
+        assert!(ratio < LIMIT, "tag blocks: {ratio:.1}");
 
         // Each call sets every item's anchor anew: the same items serve every round.
         let [mut a, mut b] = [&small, &large].map(|t| scan(t).items);
@@ -1750,8 +1749,9 @@ mod tests {
         };
         let ratio = growth(|| anchors(&mut a, &small), || anchors(&mut b, &large));
         eprintln!("anchors: {ratio:.1}");
-        // Measured: 17.
-        assert!(ratio < 64.0, "anchors: {ratio:.1}");
+        // Measured: median 16, at most 23 under load; a look at the whole text per item:
+        // 243 to 352.
+        assert!(ratio < LIMIT, "anchors: {ratio:.1}");
     }
 
     /// <tyr-item id="6ffee02c-fc1e-4144-b259-050bb1d3c427" type="unittest">

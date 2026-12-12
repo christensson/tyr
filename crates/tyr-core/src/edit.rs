@@ -1596,8 +1596,8 @@ mod tests {
     /// <tyr-item id="24b1c883-b8ef-4cd1-bdf0-5fc33e3d86af" type="unittest">
     /// Missing ids are given in one pass: each item without an id gets its own, in the
     /// order of the file, with the rest of the file (CRLF included) as it was; and writing
-    /// the ids into 16 times as many items takes less than 40 times as long, best of
-    /// five, not a copy of the rest of the file per item.
+    /// the ids into 16 times as many items takes less than 64 times as long (quadratic:
+    /// 256), best of nine, not a copy of the rest of the file per item.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1627,8 +1627,10 @@ mod tests {
         assert!(assign_ids(&m, &p).unwrap().is_empty());
 
         // Writing the ids into 16 times as many items of a 16 times larger text takes less
-        // than 40 times as long (linear: 16), not a copy of the rest of the text per item
-        // (quadratic: 256). In turn, best of five, so that load elsewhere slows both alike.
+        // than 64 times as long (linear: 16), not a copy of the rest of the text per item
+        // (quadratic: 256); 64 lies midway between them (their geometric mean). In turn,
+        // so that load elsewhere slows both alike; best of nine, as a burst more often
+        // catches the longer run.
         let texts: Vec<(String, Vec<usize>)> = [1000, 16000]
             .map(|n| {
                 let text: String = (0..n).map(item).collect();
@@ -1649,14 +1651,16 @@ mod tests {
             e
         };
         let (mut small, mut large) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..5 {
+        for _ in 0..9 {
             small = small.min(time(&texts[0]));
             large = large.min(time(&texts[1]));
         }
         let ratio = large.as_secs_f64() / small.as_secs_f64();
         eprintln!("1000 items {small:?}, 16000 items {large:?}: {ratio:.1}");
+        // Measured: median 16 to 18, up to 43 under load; a copy of the rest of the text
+        // per item: 152 to 229.
         assert!(
-            ratio < 40.0,
+            ratio < 64.0,
             "1000 items {small:?}, 16000 items {large:?}: {ratio:.1}"
         );
     }
