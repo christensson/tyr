@@ -1031,7 +1031,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-pill.dim { background: transparent; box-shadow: inset 0 0 0 1px var(--border); }
 .mt-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--s3) var(--s4); margin: 0 0 var(--s3); }
 .mt-card-head { display: flex; align-items: baseline; gap: 4px var(--s3); flex-wrap: wrap; }
-.mt-card-head h4 { margin: 0; font-size: 16px; }
+.mt-card-head h4 { margin: 0; font-size: var(--t-lg); }
 .mt-card-head h4 code { color: var(--accent); font-weight: 600; background: none; border: 0; padding: 0; }
 .mt-count { font-size: var(--t-sm); }
 .mt-where { margin-left: auto; font: var(--t-xs) var(--mono); color: var(--muted); overflow-wrap: anywhere; }
@@ -1069,6 +1069,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-diagram .n.ext rect { stroke-dasharray: 5 3; fill: var(--panel-2); }
 .mt-diagram .n.dim { opacity: .6; }
 .mt-diagram .n text { text-anchor: middle; }
+/* 12 and 11 px: the sizes CHAR and label_width in model/diagram.rs measure. */
 .mt-diagram .n .name { font: 600 12px var(--mono); fill: var(--accent); }
 .mt-diagram .n.ext .name, .mt-diagram .n.dim .name { fill: var(--text); }
 .mt-diagram .n .cap { font: 11px var(--sans); fill: var(--muted); }
@@ -1099,6 +1100,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
   .mt-fields th, .mt-fields td { border: 0; padding: 1px 0; }
   .mt-fields td.mt-marks { text-align: left; }
   .mt-fields td.mt-marks .mt-pill:first-child { margin-left: 0; }
+  .mt-marks .mt-pill { white-space: normal; }
   .mt-where { margin-left: 0; width: 100%; }
 }
 .skip { position: absolute; left: var(--s2); top: -40px; z-index: 50; background: var(--panel); border: 1px solid var(--control); border-radius: var(--r); padding: 4px 10px; }

@@ -104,6 +104,7 @@ fn diagram_first() -> bool {
 /// The trace matrix of model `m`: rows link to columns.
 fn matrix(m: &Value) -> AnyView {
     let s: Schema = rows::schema(m);
+    let rules = rows::rules(m);
     let (sources, targets) = (s.sources(), s.targets());
     let head: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
     let body: Vec<(String, Vec<Vec<rows::CellLink>>)> = sources
@@ -111,7 +112,10 @@ fn matrix(m: &Value) -> AnyView {
         .map(|f| {
             (
                 f.to_string(),
-                targets.iter().map(|t| rows::cell(m, &s, f, t)).collect(),
+                targets
+                    .iter()
+                    .map(|t| rows::cell(&rules, &s, f, t))
+                    .collect(),
             )
         })
         .collect();

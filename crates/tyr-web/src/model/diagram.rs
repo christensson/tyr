@@ -168,6 +168,19 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
                 .collect()
         })
         .collect();
+    // A box with a link to its own type keeps room at its right for the loop and its label.
+    let room = |t: usize| {
+        (s.edges.iter())
+            .find(|e| e.from == s.types[t] && e.to == s.types[t])
+            .map_or(0.0, |e| {
+                let label: Vec<&str> = e.links.iter().map(|l| l.name.as_str()).collect();
+                let review = e.links.iter().any(|l| l.review);
+                30.0 + label_width(&label.join(", "), review)
+            })
+    };
+    let widths: Vec<Vec<f32>> = (rows.iter().zip(widths))
+        .map(|(r, w)| r.iter().zip(w).map(|(&t, w)| w + room(t)).collect())
+        .collect();
     let span = |w: &Vec<f32>| w.iter().sum::<f32>() + GAP_X * w.len().saturating_sub(1) as f32;
     let inner = widths.iter().map(span).fold(0.0, f32::max);
     let mut out = Vec::new();
@@ -180,7 +193,7 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
                     ty,
                     x,
                     y,
-                    w,
+                    w: w - room(ty),
                     untraced: l >= traced,
                 };
                 x += w + GAP_X;
@@ -250,7 +263,10 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
     let port = |t: usize, i: usize, top: bool| -> f32 {
         let n = lay.node(t).expect("a node");
         let mut here: Vec<(f32, usize)> = (ends.iter())
-            .filter(|&&(_, lo, hi)| lo != hi && if top { lo == t } else { hi == t })
+            .filter(|&&(_, lo, hi)| {
+                let level = lay.node(lo).map(|n| n.y) == lay.node(hi).map(|n| n.y);
+                !level && if top { lo == t } else { hi == t }
+            })
             .map(|&(j, lo, hi)| (centre(if top { hi } else { lo }), j))
             .collect();
         here.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -309,7 +325,7 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
                     f(x),
                     f(y + BOX_H - 12.0)
                 ),
-                x + 30.0 + label.chars().count() as f32 * 3.4,
+                x + 30.0 + label_width(&label, review) / 2.0,
                 y + BOX_H / 2.0,
             )
         } else if (n_lo.y - n_hi.y).abs() < 1.0 {
@@ -338,11 +354,22 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
             // An edge that skips a layer bends out to the right of the boxes between, its
             // label clear of them.
             let lw = label_width(&label, review);
-            let between = (lay.rows.iter().flatten())
-                .filter(|n| n.y < y0 - 1.0 && n.y + BOX_H > y3 + 1.0)
-                .filter(|n| n.x < x0.max(x3) + lw && n.x + n.w > x0.min(x3) - lw)
-                .map(|n| n.x + n.w)
-                .fold(f32::MIN, f32::max);
+            // The boxes in the way: those of the layers between whose x range meets the
+            // edge's, widened to the bend until no further box is met.
+            let mut between = f32::MIN;
+            let mut right = x0.max(x3) + lw;
+            for _ in 0..8 {
+                let b = (lay.rows.iter().flatten())
+                    .filter(|n| n.y < y0 - 1.0 && n.y + BOX_H > y3 + 1.0)
+                    .filter(|n| n.x < right && n.x + n.w > x0.min(x3) - lw)
+                    .map(|n| n.x + n.w)
+                    .fold(f32::MIN, f32::max);
+                if b <= between {
+                    break;
+                }
+                between = b;
+                right = b + 12.0 + lw;
+            }
             let (x1, x2) = if between > f32::MIN {
                 let need = between + 12.0 + lw / 2.0;
                 let ends = (x0 + x3) / 2.0;
@@ -420,15 +447,21 @@ pub fn svg(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> String {
     }
 
     // Wide enough for labels and bends right of the boxes.
-    let width = (drawn.iter().filter(|d| d.shown))
+    let labels = || drawn.iter().filter(|d| d.shown);
+    let width = labels()
         .map(|d| d.lx + lw(d) / 2.0 + 12.0)
         .fold(lay.width, f32::max);
+    let left = labels()
+        .map(|d| d.lx - lw(d) / 2.0 - 12.0)
+        .fold(0.0, f32::min);
+    let height = labels().map(|d| d.ly + 20.0).fold(lay.height, f32::max);
     let types = lay.rows.iter().flatten().count();
     let mut o = String::with_capacity(4096);
     o.push_str(&format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"mt-svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" role=\"group\" aria-labelledby=\"mt-dt\" aria-describedby=\"mt-dd\">",
-        w = f(width),
-        h = f(lay.height)
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"mt-svg\" width=\"{w}\" height=\"{h}\" viewBox=\"{x} 0 {w} {h}\" role=\"group\" aria-labelledby=\"mt-dt\" aria-describedby=\"mt-dd\">",
+        x = f(left),
+        w = f(width - left),
+        h = f(height)
     ));
     o.push_str(&format!(
         "<title id=\"mt-dt\">Trace diagram of {types} item types</title><desc id=\"mt-dd\">{}</desc>",
@@ -555,8 +588,9 @@ mod tests {
 
     /// <tyr-item id="a7d37f92-f5d8-4b25-a6ab-480499ef0f1f" type="unittest">
     /// The diagram puts the most upstream types at the top, layer under layer, the untraced
-    /// ones in a last row; a box is as wide as its name or caption; ordering by barycentres
-    /// takes out the crossings of a crafted case.
+    /// ones in a last row; a box is as wide as its name or caption, with room at its right
+    /// for a loop; no label is left of the drawing; ordering by barycentres takes out the
+    /// crossings of a crafted case.
     /// <tyr-link type="verifies" target="7ef9c381-2dec-4e25-8917-f25a2838e3d2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -578,6 +612,30 @@ mod tests {
         assert_eq!((ys[3].0.as_str(), ys[3].2), ("note", true));
         assert_eq!(box_width("sw", "2 items"), 7.0 * CHAR + PAD);
         assert_eq!(box_width("a_long_name", "2 items"), 11.0 * CHAR + PAD);
+
+        // A box with a loop keeps room at its right for it and its label: the next box in
+        // its row starts after both.
+        let s = schema(
+            &["up", "a", "b"],
+            &[
+                ("refines", "a", "a", None, false),
+                ("x", "a", "up", None, false),
+                ("x", "b", "up", None, false),
+            ],
+        );
+        let l = layout(&s, &count);
+        let (a, b) = (&l.rows[1][0], &l.rows[1][1]);
+        assert!(
+            b.x >= a.x + a.w + 30.0 + label_width("refines", false),
+            "{l:?}"
+        );
+        // No label left of the drawing: the view box starts where the leftmost does.
+        let out = svg(&s, &count);
+        let vb = &out[out.find("viewBox=\"").unwrap() + 9..];
+        let left: f32 = vb[..vb.find(' ').unwrap()].parse().unwrap();
+        for x in out.split("<rect x=\"").skip(1) {
+            assert!(x[..x.find('"').unwrap()].parse::<f32>().unwrap() >= left);
+        }
 
         // Two layers: a0 a1 a2 over b0 b1 b2, joined a0-b2, a1-b1, a2-b0: three crossings in
         // the model's order, none after the sweeps.

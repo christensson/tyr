@@ -430,7 +430,8 @@ upstream at the top (`trace::layers`), ordered in a layer by four barycentre swe
 edge per pair (`.e`): a cubic from the lower box's top to the upper's bottom, ports spread by
 the other end's x, an arrow at the link's target; `req` solid accent, `warn` dashed
 `--warn`, `plain` `--control`; an edge that skips a layer bends out right of the boxes
-between, each further one 12 px wider; a self link a loop at the box's right. Its label
+between, each further one 12 px wider; a self link a loop at the box's right, the box
+keeping room for it and its label before the next one. The view box takes in every label. Its label
 (link names, 11 px mono on a `--panel` rectangle, an `--ok` dot before it when reviewed)
 sits at the curve's middle, moved down where it would overlap another; edges into one box
 with the same label show it once, under that box. A legend (`.mt-legend`) and a note with a
@@ -449,9 +450,10 @@ lead to): the name in the accent's mono, "N items" linking to Search (`type == "
 with its `required` or `wanted` pill, Template, Wording, Text (its autolinks); then its
 fields (`.mt-fields`: name | values | marks): enum values as mono chips (`.mt-val`), a
 pattern or a derive template (`= …`) as code, another type in mono with a number's range;
-the marks as pills in `tyr model`'s order, `required` (accent), `unique` and `derived`
-(outlined on `--panel-2`), `several` (tooltip "multiple: true") and `shown` plain, `not
-reviewed` and `autolinks: …` outlined. In a pane under 760 px a field's name, values and
+the marks as pills in tyr-core's order and the terminal UI's words (`describe::FieldMark`),
+`required` (accent), `unique` (outlined on `--panel-2`), `shown` and `several` (tooltip
+"multiple: true") plain, `not in review fingerprints` outlined, then `derived` (outlined on
+`--panel-2`) and `autolinks: …` outlined. In a pane under 760 px a field's name, values and
 marks stack and the column heads hide. Then tables: link types (direction `↑ up` / `↓
 down`, a repeated name "″ same", coverage pills, `reviewed`, the number of links), external
 projects (path, items, links from here, `read-only`, `unavailable` in `--warn`), the

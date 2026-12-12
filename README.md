@@ -1615,13 +1615,14 @@ obsolete item as given); then the reviewed link
 types and the fields whose changes do not count. A card per item type follows: its items
 (**N items** opens Search with them), where they are written, the key pattern, the links it
 makes and receives, its template and wording rules, and its fields with their values and
-marks (`required`, `unique`, `derived` with its template, `several`, `shown`, `not
-reviewed`). Then the link types with their direction, coverage, review and number of links,
+marks as the terminal UI words them (`required`, `unique`, `shown`, `several`, `not in
+review fingerprints`, `derived` with its template). Then the link types with their direction, coverage, review and number of links,
 the external projects with their items and the links from here, the documents' fields,
 autolinks and layouts. The **Source** is the file as written. **Edit** changes it as
 text: **Check** validates it without writing, and **Save** writes only a valid model,
 refused when the file changed since you opened it, with **Keep mine** and **Use theirs**
-(`tyr model --replace`). An edit not saved stays while you look at the Summary (a dot on **Source** says so). A model left broken on disk can be repaired
+(`tyr model --replace`). An edit not saved stays while you look at the Summary (a dot on
+**Source** says so). A model left broken on disk can be repaired
 there; the Summary shows the error with a link to it.
 
 **Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the

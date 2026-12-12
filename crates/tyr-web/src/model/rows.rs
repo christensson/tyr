@@ -4,13 +4,14 @@
 
 use serde_json::Value;
 use tyr_core::diagnostic::Severity;
+use tyr_core::model::describe::FieldMark;
 use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Obligation, RuleView, Schema};
 
 use super::list;
 
 /// A link rule as the model's JSON gives it, owned, for [`RuleView`].
-struct Rule {
+pub struct Rule {
     name: String,
     from: Vec<String>,
     to: Vec<String>,
@@ -43,7 +44,7 @@ fn requirement(v: &Value, own: &str) -> (Option<Severity>, Vec<String>) {
     }
 }
 
-fn rules(m: &Value) -> Vec<Rule> {
+pub fn rules(m: &Value) -> Vec<Rule> {
     (m["links"].as_array().into_iter().flatten())
         .map(|l| {
             let name = l["name"].as_str().unwrap_or("?").to_string();
@@ -142,20 +143,19 @@ fn alternatives(rules: &[Rule], link: &str, from: &str, to: &str, outgoing: bool
     out
 }
 
-/// The links of the cell from `from` (row) to `to` (column) of the model `m`'s schema `s`;
-/// empty for no link.
-pub fn cell(m: &Value, s: &Schema, from: &str, to: &str) -> Vec<CellLink> {
+/// The links of the cell from `from` (row) to `to` (column) of the schema `s` of the model
+/// whose rules are `rules`; empty for no link.
+pub fn cell(rules: &[Rule], s: &Schema, from: &str, to: &str) -> Vec<CellLink> {
     let Some(e) = s.edge(from, to) else {
         return Vec::new();
     };
-    let rules = rules(m);
     e.links
         .iter()
         .map(|l| {
             let mut tip = vec![format!("{from} {} {to}", l.name)];
             for (sev, whose, outgoing) in [(l.outgoing, from, true), (l.incoming, to, false)] {
                 let Some(sev) = sev else { continue };
-                let also = alternatives(&rules, &l.name, from, to, outgoing);
+                let also = alternatives(rules, &l.name, from, to, outgoing);
                 let or = if also.is_empty() {
                     String::new()
                 } else {
@@ -306,8 +306,8 @@ fn mark(word: &str, kind: &'static str, tip: &'static str) -> Mark {
 pub struct FieldRow {
     pub name: String,
     pub value: FieldValue,
-    /// In `tyr model`'s order: required, unique, derived, several, shown, not reviewed,
-    /// autolinks.
+    /// tyr-core's (`describe::field_marks`) in its order with the terminal UI's words,
+    /// then derived and autolinks.
     pub marks: Vec<Mark>,
 }
 
@@ -333,32 +333,34 @@ pub fn field_rows(fields: &Value) -> Vec<FieldRow> {
             } else {
                 FieldValue::Kind(ty.to_string())
             };
-            let yes = |k: &str| f[k] == true;
-            let mut marks = Vec::new();
-            if yes("required") {
-                marks.push(mark("required", "req", "every item needs it"));
-            }
-            if yes("unique") {
-                marks.push(mark("unique", "uni", "no two items have the same value"));
-            }
+            // tyr-core's marks in its order and the terminal UI's words, then derived.
+            let on = [
+                (f["required"] == true, FieldMark::Required),
+                (f["unique"] == true, FieldMark::Unique),
+                (f["show"] == true, FieldMark::Shown),
+                (f["multiple"] == true, FieldMark::Multiple),
+                (f["suspect"] == false, FieldMark::NotSuspect),
+            ];
+            let mut marks: Vec<Mark> = (on.into_iter())
+                .filter(|(yes, _)| *yes)
+                .map(|(_, m)| {
+                    let (kind, tip) = match m {
+                        FieldMark::Required => ("req", "every item needs it"),
+                        FieldMark::Unique => ("uni", "no two items have the same value"),
+                        FieldMark::Shown => ("", "shown beside the item's title"),
+                        FieldMark::Multiple => ("", "multiple: true"),
+                        FieldMark::NotSuspect => {
+                            ("dim", "a change to it does not make links suspect")
+                        }
+                    };
+                    mark(m.ui_word(), kind, tip)
+                })
+                .collect();
             if f.get("derive").is_some() {
                 marks.push(mark(
                     "derived",
                     "der",
                     "computed from the template, never written",
-                ));
-            }
-            if yes("multiple") {
-                marks.push(mark("several", "", "multiple: true"));
-            }
-            if yes("show") {
-                marks.push(mark("shown", "", "shown beside the item's title"));
-            }
-            if f["suspect"] == false {
-                marks.push(mark(
-                    "not reviewed",
-                    "dim",
-                    "a change to it does not make links suspect",
                 ));
             }
             if let Some(l) = f.get("autolinks") {
@@ -435,6 +437,9 @@ fn reach(out: &mut Vec<Reach>, link: &str, t: &str, need: Option<Severity>) {
 /// The cards of the model's item types, in its order, with the links of the trace schema.
 pub fn type_cards(m: &Value) -> Vec<TypeCard> {
     let s = schema(m);
+    let open: Vec<Rule> = (rules(m).into_iter())
+        .filter(|r| r.from.is_empty() || r.to.is_empty())
+        .collect();
     (m["items"].as_array().into_iter().flatten())
         .map(|t| {
             let name = t["name"].as_str().unwrap_or("?").to_string();
@@ -455,6 +460,26 @@ pub fn type_cards(m: &Value) -> Vec<TypeCard> {
                     if e.to == name {
                         reach(&mut linked_from, &l.name, &e.from, l.incoming);
                     }
+                }
+            }
+            // A coverage rule open on the other side (any type) makes no edge.
+            for r in &open {
+                let any = |out: &mut Vec<Reach>, sev: Option<Severity>| {
+                    if let Some(sev) = sev
+                        && !out.iter().any(|x| x.link == r.name && x.types.is_empty())
+                    {
+                        out.push(Reach {
+                            link: r.name.clone(),
+                            types: Vec::new(),
+                            need: Some(word(sev)),
+                        });
+                    }
+                };
+                if r.to.is_empty() && side_names(&r.from, &name) {
+                    any(&mut links_to, r.outgoing.0);
+                }
+                if r.from.is_empty() && side_names(&r.to, &name) {
+                    any(&mut linked_from, r.incoming.0);
                 }
             }
             let key = (t["fields"].as_array().into_iter().flatten())
@@ -524,7 +549,7 @@ pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
                 seen.push(r.name.clone());
             }
             let mut coverage = Vec::new();
-            for (outgoing, (sev, also)) in [(true, &r.outgoing), (false, &r.incoming)] {
+            for (outgoing, (sev, also)) in [(false, &r.incoming), (true, &r.outgoing)] {
                 let Some(sev) = *sev else { continue };
                 let links = or_list(
                     &std::iter::once(r.name.clone())
@@ -691,7 +716,7 @@ mod tests {
         assert_eq!(s.targets(), ["tyr/c:customer_req", "sys_req", "sw_req"]);
         assert_eq!(s.untraced(), ["note"]);
         assert_eq!(
-            cell(&m, &s, "sys_req", "tyr/c:customer_req"),
+            cell(&rules(&m), &s, "sys_req", "tyr/c:customer_req"),
             [CellLink {
                 name: "satisfies".into(),
                 need: Some("required"),
@@ -699,9 +724,9 @@ mod tests {
                 tip: "sys_req satisfies tyr/c:customer_req; every tyr/c:customer_req needs one (required); reviewed: a change to the target makes the link suspect".into(),
             }]
         );
-        let refines = &cell(&m, &s, "sw_req", "sys_req")[0];
+        let refines = &cell(&rules(&m), &s, "sw_req", "sys_req")[0];
         assert_eq!((refines.need, refines.review), (Some("wanted"), true));
-        assert!(cell(&m, &s, "sw_req", "test").is_empty());
+        assert!(cell(&rules(&m), &s, "sw_req", "test").is_empty());
         assert_eq!(
             open_rules(&m),
             [("relates".to_string(), vec![], vec![], true)]
@@ -736,9 +761,9 @@ mod tests {
     /// <tyr-item id="92de7b2f-056f-4295-8fb6-fc12ad32fe1a" type="unittest">
     /// The Model perspective shows each item type as a card: where its items are written,
     /// its key pattern, the links it writes and receives (merged by name, with required
-    /// or wanted), template and wording rules, and its fields with their values (enum
-    /// values, a pattern, a derive template, a number's range) and marks in `tyr model`'s
-    /// order; each link rule with its direction, types (any type when it names none),
+    /// or wanted; a coverage rule open on the other side with any type), template and wording rules, and its fields with their values (enum
+    /// values, a pattern, a derive template, a number's range) and marks in tyr-core's
+    /// order and words, then derived; each link rule with its direction, types (any type when it names none),
     /// coverage in words and review, a repeated name marked as such; the external
     /// projects with what `info` counts; and the layouts.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
@@ -789,7 +814,7 @@ mod tests {
             sw.fields[1].value,
             FieldValue::Values(vec!["draft".into(), "done".into()])
         );
-        assert_eq!(words(&sw.fields[1]), ["not reviewed"]);
+        assert_eq!(words(&sw.fields[1]), ["not in review fingerprints"]);
         assert_eq!(sw.fields[2].value, FieldValue::Kind("float 0..".into()));
         assert_eq!(
             sw.fields[3].value,
@@ -799,6 +824,17 @@ mod tests {
         assert_eq!(words(&sw.fields[4]), ["several"]);
         assert_eq!(sw.fields[4].marks[0].tip, "multiple: true");
         assert_eq!(cards[3].place, "any file");
+        // A coverage rule open on the other side shows with any type.
+        let mut open = m.clone();
+        open["links"][3] = json!({"name": "relates", "to": ["note"], "require_incoming": "warn"});
+        assert_eq!(
+            type_cards(&open)[3].linked_from,
+            [Reach {
+                link: "relates".into(),
+                types: vec![],
+                need: Some("wanted")
+            }]
+        );
         assert!(cards[3].links_to.is_empty() && cards[3].fields.is_empty());
 
         let links = link_rows(&m);
@@ -882,7 +918,7 @@ mod tests {
         let m = brake();
         let s = schema(&m);
         assert_eq!(
-            cell(&m, &s, "test", "sw_req")[0].tip,
+            cell(&rules(&m), &s, "test", "sw_req")[0].tip,
             "test verifies sw_req; every sw_req needs one or a checks link (required)"
         );
     }
