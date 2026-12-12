@@ -37,6 +37,12 @@ and in WSL.
   `git log --raw` as it runs, stopping it once the caller has enough. `impact` is one
   diff plus that process; `log` without an item is one log plus that process, whatever
   the history's length.
+- `git log -L` writes nothing until its walk ends, so an item's commits are read in pages
+  growing 8× (4, 32, 256, 2048, …) and the caller stops when it has enough; a page skips
+  (`--skip`) what earlier pages saw, so the growth keeps that re-walk small. For a
+  reviewed version, `git log -S` on the link's file first finds the commit that wrote the
+  fingerprint (`-n1`, the fingerprints of one file in one `--pickaxe-regex` search), and
+  the target's commits are read from there (amended 2026-12).
 - Changes carry opaque content handles (blob ids for git); the core caches scanned
   versions by handle and never builds revision names itself.
 - `tyr diff` asks the VCS only for file contents (the two versions of the files that

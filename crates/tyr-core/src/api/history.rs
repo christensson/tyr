@@ -424,9 +424,6 @@ fn classify_external(
     out
 }
 
-/// How many of an item's commits are searched for the version a link was reviewed against.
-const REVIEWED_DEPTH: usize = 500;
-
 /// The version control an item's history is read through: this project's for its own
 /// item, the item's project's for an external one (the repository it is in, also when
 /// that is this project's). An external project that is unavailable, or that has no
@@ -459,25 +456,31 @@ pub(super) fn vcs_of(ws: &Workspace, t: crate::graph::ItemRef) -> Result<Box<dyn
 
 /// What [`reviewed_version`] read, for the next lookup in the same project (one per
 /// project: its files are read with its model, its commits from its history): each
-/// commit's changes and each version of a file.
+/// commit's changes, each file at a commit, and each version of a file.
 #[derive(Default)]
 pub(super) struct ReviewedCache {
     shows: HashMap<String, Rc<vcs::CommitChanges>>,
+    at: HashMap<(String, String), Option<Rc<Scanned>>>,
     scans: ScanCache,
 }
 
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
-/// against: the newest of the commits that changed the item after which it had that
-/// fingerprint. `None` without version control, for an item without an id, and when no
-/// such commit is among its last commits (reviewed while uncommitted, or the history was
-/// rewritten). An item of an external project is looked up in its history, read as `log`
-/// reads it ([`vcs::open_external`]). Only the item's file is read at each commit (another
+/// against (ADR 0006). `written`: the commit that last wrote that fingerprint into the
+/// link's file, when it is known and in the item's history. When the item has the
+/// fingerprint there, the walk starts there ([`reviewed_from`]): the item's last change
+/// at or before it. Otherwise the newest of the commits that changed the item after
+/// which it had that fingerprint, read from the last commit back to the item's first.
+/// `None` without version control, for an item without an id, and when no such commit
+/// is in its history (reviewed while uncommitted, or the history was rewritten). An item
+/// of an external project is looked up in its history, read as `log` reads it
+/// ([`vcs::open_external`]). Only the item's file is read at each commit (another
 /// changed file only when the item is not in it: its file was renamed), each version
 /// once for all the lookups that share `cache`.
 pub(super) fn reviewed_version(
     ws: &Workspace,
     t: crate::graph::ItemRef,
     recorded: &str,
+    written: Option<&str>,
     cache: &mut ReviewedCache,
 ) -> Result<Option<Commit>> {
     let snap = ws.snapshot();
@@ -505,10 +508,53 @@ pub(super) fn reviewed_version(
     let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
         return Ok(None);
     };
+    let vcs = vcs.as_ref();
+    if let Some(c) = written
+        && let Some(v) = read_at_commit(model, vcs, cache, c, &it.file)?
+        && (v.items.iter().find(|v| v.id == it.id))
+            .is_some_and(|found| crate::review::matches(model, recorded, found))
+        && let Some(found) = first_with(model, vcs, cache, it, id, recorded, reviewed_from(c))?
+    {
+        return Ok(Some(found));
+    }
+    first_with(model, vcs, cache, it, id, recorded, None)
+}
+
+/// Where the walk for the reviewed version starts once the item is known to have the
+/// recorded fingerprint at `review`, the commit that wrote it into the link's file (ADR
+/// 0006): there, which names the version reviewed, the item's last change at or before
+/// it. The alternative, open for a future version, is `None` (from the last commit): the
+/// newest change after which the item had that fingerprint. The two differ only when
+/// the item came back to the reviewed text after the review, and give the same diff.
+fn reviewed_from(review: &str) -> Option<&str> {
+    Some(review)
+}
+
+/// The first of the commits that changed item `it` (id `id` as written), from commit
+/// `from` (else the last commit), after which it had fingerprint `recorded`.
+fn first_with(
+    model: &Model,
+    vcs: &dyn Vcs,
+    cache: &mut ReviewedCache,
+    it: &Item,
+    id: &str,
+    recorded: &str,
+    from: Option<&str>,
+) -> Result<Option<Commit>> {
     // The item only changes in these commits, so its version after each is all there is.
     // Its file at each one: where it is now, else where an older commit had it.
     let mut path = it.file.clone();
-    for commit in vcs.item_history(&it.file, id, REVIEWED_DEPTH)? {
+    for commit in vcs.item_commits(&it.file, id, from)? {
+        let commit = commit?;
+        // The item's file first; the other files the commit wrote only when it is not there.
+        if let Some(v) = read_at_commit(model, vcs, cache, &commit.id, &path)?
+            && let Some(found) = v.items.iter().find(|v| v.id == it.id)
+        {
+            if crate::review::matches(model, recorded, found) {
+                return Ok(Some(commit));
+            }
+            continue;
+        }
         let cc = match cache.shows.get(&commit.id) {
             Some(cc) => cc.clone(),
             None => {
@@ -517,16 +563,12 @@ pub(super) fn reviewed_version(
                 cc
             }
         };
-        // The item's file first; the other files the commit wrote only when it is not there.
-        let (own, others): (Vec<&FileChange>, Vec<&FileChange>) = cc
-            .files
-            .iter()
-            .filter(|c| c.status != FileStatus::Deleted)
-            .partition(|c| c.path == path);
-        for c in own.into_iter().chain(others) {
+        let others =
+            (cc.files.iter()).filter(|c| c.status != FileStatus::Deleted && c.path != path);
+        for c in others {
             let Some(v) = version(
                 model,
-                vcs.as_ref(),
+                vcs,
                 &mut cache.scans,
                 c.new.as_deref(),
                 At::Nowhere,
@@ -546,6 +588,34 @@ pub(super) fn reviewed_version(
         }
     }
     Ok(None)
+}
+
+/// File `path` at commit `commit`, scanned: each (commit, path) read once, each version
+/// (by its content handle) scanned once.
+fn read_at_commit(
+    model: &Model,
+    vcs: &dyn Vcs,
+    cache: &mut ReviewedCache,
+    commit: &str,
+    path: &str,
+) -> Result<Option<Rc<Scanned>>> {
+    let key = (commit.to_string(), path.to_string());
+    if let Some(v) = cache.at.get(&key) {
+        return Ok(v.clone());
+    }
+    let v = match vcs.read_at_with_handle(commit, path)? {
+        None => None,
+        Some((Some(h), text)) => {
+            let scans = &mut cache.scans.current;
+            let s = scans
+                .entry((h, path.to_string()))
+                .or_insert_with(|| Rc::new(scan_version(model, path, text)));
+            Some(s.clone())
+        }
+        Some((None, text)) => Some(Rc::new(scan_version(model, path, text))),
+    };
+    cache.at.insert(key, v.clone());
+    Ok(v)
 }
 
 /// The items of changed files, by id, each with the version of the file it is in.

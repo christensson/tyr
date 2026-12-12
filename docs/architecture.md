@@ -253,7 +253,8 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 - Line endings (LF or CRLF) and a BOM are kept on edit.
 - Writes are atomic: a temporary file in the same directory, then a rename.
 - tyr does not need git: it reads `.gitignore` files, and only `impact`, `log`, `diff` and
-  `review` (finding the reviewed version) run git,
+  `review` (the reviewed version: the commit that wrote the fingerprint, then the
+  target's history in pages) run git,
   when the model sets `vcs: git` (see [Version control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI; on Linux it
   also tests the slim CLI and checks the repository's own requirements (`tyr check

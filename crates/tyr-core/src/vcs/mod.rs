@@ -126,6 +126,16 @@ pub trait Vcs {
     /// A file's text at a revision (`None` for the working tree); `None` when it did not
     /// exist there.
     fn read_at(&self, rev: Option<&str>, path: &str) -> Result<Option<String>>;
+    /// A file's text at revision `rev`, with its content handle when the backend has one
+    /// (the handle a [`FileChange`] gives for that content); `None` when it did not exist
+    /// there.
+    fn read_at_with_handle(
+        &self,
+        rev: &str,
+        path: &str,
+    ) -> Result<Option<(Option<String>, String)>> {
+        Ok(self.read_at(Some(rev), path)?.map(|t| (None, t)))
+    }
     /// The commits, newest first, that changed the item with this id in `path`, following
     /// the item when lines above it move.
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {

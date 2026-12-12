@@ -67,7 +67,7 @@ pub const NO_VCS: &str = "no version control: what changed cannot be shown";
 /// Why a listed link's target is shown as it is now: the version reviewed is not in the
 /// target's history.
 pub const NOT_IN_HISTORY: &str = "the reviewed version is not among the target's commits \
-     (reviewed before it was committed, or in older history)";
+     (reviewed before it was committed, or the history was rewritten)";
 /// Why a listed link's target is shown as it is now: the link was never reviewed.
 pub const NEVER: &str = "unreviewed: the link records no version of its target";
 
@@ -235,8 +235,16 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             reason: reason.to_string(),
         })
         .collect();
-    // The reviewed versions, looked up once per target and fingerprint, only when listed.
-    let mut found: HashMap<(ItemRef, String), Option<Commit>> = HashMap::new();
+    // Where the walk for each reviewed version starts: the commit that wrote the
+    // fingerprint, found once per link file for all its links, only when listed.
+    let written = if list {
+        written(ws, &pending)?
+    } else {
+        HashMap::new()
+    };
+    // The reviewed versions, looked up once per target, fingerprint and start.
+    type Lookup = (ItemRef, String, Option<String>);
+    let mut found: HashMap<Lookup, Option<Commit>> = HashMap::new();
     // Each commit and each version of a target's file is read once, for all the targets
     // of a project.
     let mut caches: HashMap<_, ReviewedCache> = HashMap::new();
@@ -248,12 +256,15 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         let link = &ws.item(p.item).links[p.link];
         let reviewed_version = match &link.reviewed {
             Some(recorded) if list && p.state == LinkReview::Suspect => {
-                let key = (p.target, recorded.clone());
+                let file = &ws.item(p.item).file;
+                let c = written.get(&(file.clone(), recorded.clone())).cloned();
+                let key = (p.target, recorded.clone(), c);
                 match found.get(&key) {
                     Some(v) => v.clone(),
                     None => {
                         let cache = caches.entry(p.target.project).or_default();
-                        let v = reviewed_version(ws, p.target, recorded, cache)?;
+                        let c = key.2.as_deref();
+                        let v = reviewed_version(ws, p.target, recorded, c, cache)?;
                         found.insert(key, v.clone());
                         v
                     }
@@ -349,6 +360,43 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         findings,
         elsewhere: Vec::new(),
     })
+}
+
+/// For the suspect links among `pending` whose target's history is this project's (an
+/// item of this project, or of an external one in the same repository), the commit
+/// that last wrote each recorded fingerprint into the file the link is in, by file and
+/// fingerprint: one search per file for all of its links. Nothing without version
+/// control.
+fn written(ws: &Workspace, pending: &[Pending]) -> Result<HashMap<(String, String), String>> {
+    let mut out = HashMap::new();
+    let Ok(vcs) = ws.vcs() else {
+        return Ok(out);
+    };
+    let mut repository = None;
+    let mut shared: HashMap<usize, bool> = HashMap::new();
+    let mut by_file: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+    for p in pending.iter().filter(|p| p.state == LinkReview::Suspect) {
+        let item = ws.item(p.item);
+        let Some(recorded) = &item.links[p.link].reviewed else {
+            continue;
+        };
+        let same = p.target.is_local()
+            || *shared.entry(p.target.project).or_insert_with(|| {
+                let home = repository.get_or_insert_with(|| vcs.repository());
+                home.is_some()
+                    && (super::history::vcs_of(ws, p.target).ok())
+                        .is_some_and(|v| v.repository() == *home)
+            });
+        if same {
+            by_file.entry(&item.file).or_default().push(recorded);
+        }
+    }
+    for (file, texts) in by_file {
+        for (text, commit) in vcs.last_written(file, &texts)? {
+            out.insert((file.to_string(), text), commit);
+        }
+    }
+    Ok(out)
 }
 
 /// The links other projects write to `items` (to `to` only, when given) that wait for
@@ -677,9 +725,10 @@ mod tests {
     }
 
     /// <tyr-item id="b62bd059-6eeb-418d-9bb5-ac87d5a53f4b" type="unittest">
-    /// Listing suspect links reads, at each commit of a target's history, only the target's
-    /// file, each version once for all the targets in it, even when the commit changed
-    /// twenty files; a target whose file was renamed is followed to its old name.
+    /// Listing suspect links reads only the target's file at the commit that wrote their
+    /// fingerprints, each version once for all the targets in it, even when the target's
+    /// last change touched twenty files; a target whose file was renamed since is looked
+    /// for from the last commit, at each commit in its file, and followed to its old name.
     /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -731,10 +780,11 @@ mod tests {
             .collect();
         let _ = crate::api::history::take_parsed();
         assert_eq!(listed(dir), want);
-        // Each target file after Second and after First, once: nothing else.
+        // Each target file at Reviewed, which wrote the fingerprints (First's version
+        // of it), once: nothing else.
         let mut parsed = crate::api::history::take_parsed();
         parsed.sort();
-        assert_eq!(parsed, ["a.md", "a.md", "b.md", "b.md"]);
+        assert_eq!(parsed, ["a.md", "b.md"]);
 
         // Renamed: the targets in it are followed to the old name, looked for once among
         // the other files of the commit that does not have the new one; every version is
@@ -751,6 +801,131 @@ mod tests {
             parsed.len() == n - 2 && !parsed.contains(&"s.md".to_string()),
             "{parsed:?}"
         );
+    }
+
+    /// <tyr-item id="27fecab0-6f12-4a62-bf17-cf58e0f360f4" type="unittest">
+    /// Listing suspect links finds each reviewed version from the commit that wrote the
+    /// fingerprints: one search for all the fingerprints of a file, and the target's
+    /// history read from there (its last change at or before it, also when that commit
+    /// changed it), without reading any commit's changes; a link whose fingerprint no
+    /// commit wrote is looked up from the last commit, however many changes back.
+    /// <tyr-link type="verifies" target="6ba9c033-cbe8-4c91-93de-a2dcff3ed4af"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn listing_starts_at_the_review_commit() {
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        git(dir, &["init", "-q"]);
+        let targets = |t: [&str; 4]| -> (String, String) {
+            let text = (t.iter().enumerate())
+                .map(|(n, x)| item(n + 1, x, &[]))
+                .collect();
+            ("t.md".to_string(), text)
+        };
+        // R-1 has two links in s.md; R-4's link is in s2.md, never committed.
+        let sources = item(11, "One.", &[1]) + &item(12, "Two.", &[1]);
+        let sources = sources + &item(13, "Three.", &[2]) + &item(14, "Four.", &[3]);
+        let mut commits = vec![(
+            "First".to_string(),
+            vec![
+                ("tyr-model.yaml".to_string(), MODEL.to_string()),
+                targets(["V1.", "A.", "X1.", "W0."]),
+                ("s.md".to_string(), sources),
+            ],
+        )];
+        for k in 2..=37 {
+            let v = format!("V{k}.");
+            commits.push((
+                format!("Change {k}"),
+                vec![targets([&v, "A.", "X1.", "W0."])],
+            ));
+        }
+        commit_all(dir, &commits);
+        std::fs::write(dir.join("s2.md"), item(15, "Five.", &[4])).unwrap();
+        // R-2 changed and reviewed in one commit.
+        std::fs::write(dir.join("t.md"), targets(["V37.", "B.", "X1.", "W0."]).1).unwrap();
+        let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        assert_eq!(run(&mut ws, &all).unwrap().links.len(), 5);
+        git(dir, &["commit", "-qam", "Review"]);
+        let review = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        // Since: R-1 three changes, R-2 one, R-4 six hundred.
+        let mut commits = Vec::new();
+        for k in 38..=40 {
+            let v = format!("V{k}.");
+            commits.push((
+                format!("Change {k}"),
+                vec![targets([&v, "B.", "X1.", "W0."])],
+            ));
+        }
+        commits.push(("B2".into(), vec![targets(["V40.", "B2.", "X1.", "W0."])]));
+        for k in 1..=600 {
+            let w = format!("W{k}.");
+            commits.push((format!("W{k}"), vec![targets(["V40.", "B2.", "X1.", &w])]));
+        }
+        commit_all(dir, &commits);
+        // R-3: changed, its link reviewed without committing it, then changed again.
+        let now = |x: &str| targets(["V40.", "B2.", x, "W600."]).1;
+        std::fs::write(dir.join("t.md"), now("X2.")).unwrap();
+        git(dir, &["commit", "-qam", "X2"]);
+        let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+        let one = ReviewArgs {
+            items: vec!["R-14".into()],
+            ..Default::default()
+        };
+        assert_eq!(run(&mut ws, &one).unwrap().links.len(), 1);
+        std::fs::write(dir.join("t.md"), now("X3.")).unwrap();
+        git(dir, &["commit", "-qm", "X3", "--", "t.md"]);
+
+        let _ = crate::vcs::take_runs();
+        let mut ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let list = ReviewArgs {
+            list: true,
+            ..Default::default()
+        };
+        let r = run(&mut ws, &list).unwrap();
+        let got: Vec<(String, String, String)> = (r.links.iter())
+            .map(|l| {
+                assert_eq!(l.state, "suspect", "{l:?}");
+                let v = l.reviewed_version.as_ref().map(|c| c.summary.clone());
+                let key = |s: &ItemSummary| s.key.clone().unwrap();
+                (key(&l.item), key(&l.target), v.unwrap_or_default())
+            })
+            .collect();
+        let want = [
+            ("R-11", "R-1", "Change 37"),
+            ("R-12", "R-1", "Change 37"),
+            ("R-13", "R-2", "Review"),
+            ("R-14", "R-3", "X2"),
+            ("R-15", "R-4", "First"),
+        ]
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()));
+        assert_eq!(got, want);
+        let runs = crate::vcs::take_runs();
+        let has = |r: &Vec<String>, a: &str| r.iter().any(|x| x.starts_with(a));
+        // s.md: Review wrote three of its four, the fourth is in no commit; s2.md in none.
+        assert_eq!(runs.iter().filter(|r| has(r, "-S")).count(), 3);
+        assert!(!runs.iter().any(|r| has(r, "--raw")), "no commit's changes");
+        // R-1, for both its links: one page from Review.
+        let r1: Vec<&Vec<String>> = (runs.iter())
+            .filter(|r| r.iter().any(|a| a.starts_with("-L") && a.contains(&id(1))))
+            .collect();
+        assert_eq!(r1.len(), 1, "{r1:?}");
+        assert!(r1[0].contains(&review) && r1[0].contains(&"-n4".to_string()));
+        // R-3 and R-4 from the last commit, R-4 back past 600 of its changes.
+        let from_head = |n: usize| {
+            (runs.iter())
+                .filter(|r| r.iter().any(|a| a.starts_with("-L") && a.contains(&id(n))))
+                .count()
+        };
+        assert_eq!((from_head(3), from_head(4)), (1, 4));
     }
 
     /// <tyr-item id="062a90b9-d574-41f7-b0f7-1ec18d5eb073" type="unittest">

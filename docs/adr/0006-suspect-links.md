@@ -3,7 +3,8 @@
 Status: accepted (2026-12), built: the model settings, the fingerprint, the checks,
 `tyr review` with the reviewed version, the marks and the review action in `show`, `trace`
 and the TUI, and the TUI's Review perspective. The brake example uses them; tyr's own
-requirements do not (yet).
+requirements do not (yet). Amended 2026-12: the version reviewed is found from the
+commit that wrote the fingerprint; the UIs look up one link's.
 
 ## Context
 
@@ -33,12 +34,21 @@ links as *suspect* until someone confirms them.
   create` and `tyr link` write a fingerprint for a reviewed type. (Chosen over `tyr link
   --review`, which has no bulk form for adopting the feature.)
 - The fingerprint holds no version, but with version control the version a link was
-  reviewed against is found from it: the newest commit after which the target's
-  fingerprint is the recorded one, looked for among the commits that changed the target
-  (`api::history::reviewed_version`). `tyr review --list` gives it, and the `tyr diff
-  --base` that shows what changed since; the TUI's Review perspective shows that diff
-  beside each link. A link reviewed before its target was committed has no such commit,
-  and is shown with its target as it is now.
+  reviewed against is found from it (`api::history::reviewed_version`): the newest
+  commit that changed the target at or before the newest commit that wrote the link's
+  fingerprint into its file, when the target has that fingerprint there. Failing that
+  (not committed, history rewritten, the target renamed or not as reviewed there), the
+  newest commit that changed the target after which it had that fingerprint, looked for
+  from the last commit back to the target's first. `tyr review --list` gives it, and the
+  `tyr diff --base` that shows what changed since; the TUI's Review perspective shows
+  that diff beside each link. A link reviewed before its target was committed has no
+  such commit, and is shown with its target as it is now.
+- Amended 2026-12: until then the version was always the newest commit after which the
+  target had the fingerprint, from the last commit. The two differ only when the target
+  came back to the reviewed text after the review, then changed again; the diff is the
+  same, and "Reviewed at" now names the version reviewed. Naming the newest one again is
+  open for a future version: `reviewed_from` chooses where the walk starts, and starting
+  it at the last commit gives that answer.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 

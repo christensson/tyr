@@ -31,9 +31,9 @@ struct CatFile {
 }
 
 impl CatFile {
-    /// The blob `spec` names (`<oid>` or `<rev>:./<path>`); `None` when it is missing or
-    /// not a blob.
-    fn read(&mut self, spec: &str) -> std::io::Result<Option<String>> {
+    /// The blob `spec` names (`<oid>` or `<rev>:./<path>`), with its id; `None` when it is
+    /// missing or not a blob.
+    fn read(&mut self, spec: &str) -> std::io::Result<Option<(String, String)>> {
         writeln!(self.stdin, "{spec}")?;
         self.stdin.flush()?;
         let mut header = String::new();
@@ -45,7 +45,7 @@ impl CatFile {
         }
         // `<oid> <type> <size>`, or `<spec> missing` / `<spec> ambiguous`.
         let mut f = header.trim_end().rsplitn(3, ' ');
-        let (Some(size), Some(kind)) = (f.next(), f.next()) else {
+        let (Some(size), Some(kind), Some(oid)) = (f.next(), f.next(), f.next()) else {
             return Ok(None);
         };
         let Ok(size) = size.parse::<usize>() else {
@@ -54,7 +54,12 @@ impl CatFile {
         let mut bytes = vec![0; size + 1];
         self.out.read_exact(&mut bytes)?;
         bytes.pop();
-        Ok((kind == "blob").then(|| String::from_utf8_lossy(&bytes).into_owned()))
+        Ok((kind == "blob").then(|| {
+            (
+                oid.to_string(),
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )
+        }))
     }
 }
 
@@ -288,6 +293,11 @@ impl Git {
 
     /// A blob through the shared `cat-file` process, started on first use.
     fn cat(&self, spec: &str) -> Result<Option<String>> {
+        Ok(self.cat_with_id(spec)?.map(|(_, text)| text))
+    }
+
+    /// [`Git::cat`], with the blob's id.
+    fn cat_with_id(&self, spec: &str) -> Result<Option<(String, String)>> {
         if spec.contains(['\n', '\r']) {
             bail!(
                 InvalidInput,
@@ -404,6 +414,18 @@ impl Vcs for Git {
             bail!(InvalidInput, "invalid revision '{rev}'");
         }
         self.cat(&format!("{rev}:./{path}"))
+    }
+
+    fn read_at_with_handle(
+        &self,
+        rev: &str,
+        path: &str,
+    ) -> Result<Option<(Option<String>, String)>> {
+        if rev.starts_with('-') {
+            bail!(InvalidInput, "invalid revision '{rev}'");
+        }
+        let blob = self.cat_with_id(&format!("{rev}:./{path}"))?;
+        Ok(blob.map(|(id, text)| (Some(id), text)))
     }
 
     fn show(&self, rev: &str) -> Result<CommitChanges> {
