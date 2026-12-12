@@ -349,7 +349,7 @@ The check of one state of the project's files shall be computed once and shared 
 
 ### Tags in files not read
 
-`tyr check --unscanned` shall search the files below the root that the scan walks but does not read (an extension no scanned file type has), leaving out binary files (a NUL byte in the first 8 KiB) and reading at most 1 MiB of each, and report an error (`unscanned-tag`) at the first `<tyr-item` in each, naming the extension or file type and how to have it read or left out. Hidden and ignored paths shall not be searched, and without the flag nothing more shall be read.
+`tyr check --unscanned` shall search the files below the root that the scan walks but does not read (an extension no scanned file type has), leaving out binary files (a NUL byte in the first 8 KiB) and reading at most 1 MiB of each, and report an error (`unscanned-tag`) at the first `<tyr-item` in each, naming the extension or file type and how to have it read or left out, and an `unreadable` error for a file it cannot read. Hidden and ignored paths and the model file shall not be searched, and without the flag nothing more shall be read. The terminal UI's Check opened with it shall search again when the project is read whole (`r`).
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-25</tyr-field>

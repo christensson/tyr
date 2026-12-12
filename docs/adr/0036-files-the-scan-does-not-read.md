@@ -13,12 +13,15 @@ had them), a built-in format no item type lists (a `.c` test when the test type 
 `.gitignore`). `tyr check` and `tyr info` stay the same when such a file holds a test;
 only when the lost item was the only one verifying something does a missing link show.
 
-A search of the skipped files for `<tyr-item`, measured with a warm page cache: on tyr's
-own repository (289 files read, 50 skipped, 745 KB) under 1 ms, with no hit; on a
-synthetic tree of 20,000 files (half of them read, the other half `.ipp`, `.txt`,
-`.json` and binaries) 42 ms became 50 ms (+19 %); with 800 MB of assets not ignored, 76 ms
-uncapped and 50 ms reading at most 1 MiB of each file. Searching hidden and ignored paths
-too would walk 132,000 files and 65 GB in tyr's own repository (`target/`, `.git`).
+A search of the skipped files for `<tyr-item`, measured with a warm page cache: done in
+the scan's own walk, under 1 ms on tyr's own repository (289 files read, 50 skipped,
+745 KB, no hit), and 42 ms became 50 ms (+19 %) on a synthetic tree of 20,000 files (half
+of them read, the other half `.ipp`, `.txt`, `.json` and binaries); with 800 MB of assets
+not ignored, 76 ms uncapped and 50 ms reading at most 1 MiB of each file. As a walk of
+its own, as decided below, it took 4 ms on tyr's repository (2 ms of it the walk; the scan
+14 ms) and 18 ms on a tree of 20,000 files of 6 KB, 10,000 of them skipped (7 ms the walk;
+the scan 21 ms). Searching hidden and ignored paths too would walk 132,000 files and
+65 GB in tyr's own repository (`target/`, `.git`).
 
 ## Decision
 
@@ -32,7 +35,10 @@ too would walk 132,000 files and 65 GB in tyr's own repository (`target/`, `.git
   most 1 MiB of each. Each hit is an `unscanned-tag` **error** at the first tag, naming
   the extension or file type and how to have it read or left out (`.tyrignore`): the flag
   is an explicit request, as `--require-externals` makes `external-unavailable` an error.
-  It is read from disk on every call, not kept in the snapshot's check.
+  A file it cannot read is an `unreadable` error, so that a gate does not pass for it.
+  It walks and reads on every call, not kept in the snapshot's check, so that the scan
+  without the flag stays as it is; the TUI keeps the result until `r`, since neither its
+  looks nor its walk (ADR 0030) see the skipped files.
 - **Hidden and ignored paths are never searched**: they are left out on purpose.
 
 ## Alternatives
@@ -51,6 +57,8 @@ too would walk 132,000 files and 65 GB in tyr's own repository (`target/`, `.git
 - CI and an assessment run `tyr check --unscanned` to show that no item dropped out of
   the trace; without the flag nothing more is read.
 - Existing C++ projects now read the new extensions: tags ignored before appear, with any
-  diagnostics they bring.
+  diagnostics they bring. A model that gives one of them to a file type of its own (`.inl`
+  for another language) keeps it: an extension the model declares is taken from the
+  built-in file types it does not list.
 - A model setting (`unscanned: warn`) can make the search part of every check later, if a
   project asks (ADR 0006).

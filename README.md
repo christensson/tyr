@@ -448,6 +448,7 @@ autolinks:            # optional: mentions of other tools' items shown as links 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
 # inherited) or to add a new one (new name) with a built-in `syntax` or declared `comments`.
+# An extension listed here is taken from a built-in file type not listed here.
 files:
   - name: cpp
     syntax: cpp

@@ -526,8 +526,15 @@ impl Model {
                 errors.push(e);
             }
         }
+        // An extension the model gives a file type is that type's: a built-in file type the
+        // model does not list gives it up (`.inl` declared for another language).
+        let declared: Vec<String> = (files.iter())
+            .filter(|f| seen.contains(&f.name))
+            .flat_map(|f| f.extensions.iter().cloned())
+            .collect();
         for ft in files.iter_mut().filter(|f| !seen.contains(&f.name)) {
             ft.line_width = top_width;
+            ft.extensions.retain(|e| !declared.contains(e));
         }
 
         // Named field types.

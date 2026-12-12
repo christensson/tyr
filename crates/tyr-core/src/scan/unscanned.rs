@@ -28,12 +28,31 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
                 return ignore::WalkState::Continue;
             };
             let path = entry.path();
-            if entry.file_type().is_some_and(|t| t.is_file())
-                && !is_scanned(exts, path)
-                && let Ok(true) = crate::store::read_head(path, MAX, &mut buf)
-                && let Some(at) = finder.find(&buf)
+            // The model's own file is read as the model.
+            if !entry.file_type().is_some_and(|t| t.is_file())
+                || is_scanned(exts, path)
+                || path == model.model_path
             {
-                let d = diagnostic(model, path, &buf, at);
+                return ignore::WalkState::Continue;
+            }
+            let d = match crate::store::read_head(path, MAX, &mut buf) {
+                Ok(true) => finder
+                    .find(&buf)
+                    .map(|at| diagnostic(model, path, &buf, at)),
+                Ok(false) => None,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                // Not searched: said, so that a gate in CI does not pass for it.
+                Err(e) => Some(Diagnostic {
+                    file: model.rel_path(path),
+                    line: 1,
+                    col: 1,
+                    severity: Severity::Error,
+                    code: Code::Unreadable,
+                    message: format!("cannot read file to search it for `<tyr-item`: {e}"),
+                    item: None,
+                }),
+            };
+            if let Some(d) = d {
                 found_ref.lock().unwrap().push(d);
             }
             ignore::WalkState::Continue
@@ -91,14 +110,18 @@ mod tests {
     /// `check --unscanned` finds a tag in a file of an extension no file type has and in one
     /// of a file type no item type lists, at its line and column, and leaves out scanned
     /// files, binary files, a tag past the first MiB, hidden, `.gitignore`d and
-    /// `.tyrignore`d paths and a nested project.
+    /// `.tyrignore`d paths, a nested project and the model file.
     /// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
     /// </tyr-item>
     #[test]
     fn finds_tags_in_skipped_files_only() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
-        write(root, "tyr-model.yaml", MODEL.as_bytes());
+        write(
+            root,
+            "tyr-model.yaml",
+            format!("# <tyr-item\n{MODEL}").as_bytes(),
+        );
         write(root, "a.md", ITEM.as_bytes());
         write(root, "src/lib.rs", format!("// {ITEM}").as_bytes());
         write(

@@ -361,16 +361,20 @@ pub fn diagnostics(
     diagnostics
 }
 
-/// With `--unscanned`: `diagnostics` and an `unscanned-tag` error for each file in `scope`
-/// that the scan skips and that holds `<tyr-item`, read from disk on every call (not part
-/// of the snapshot's check, [`Checked`]).
-pub fn add_unscanned(ws: &Workspace, scope: &Scope, diagnostics: &mut Vec<Diagnostic>) {
-    let found = crate::scan::unscanned_tags(&ws.project().model);
-    if found.is_empty() {
-        return;
+/// What `--unscanned` finds in the whole project: an `unscanned-tag` error for each file
+/// the scan skips that holds `<tyr-item`, walked and read from disk on every call (not
+/// part of the snapshot's check, [`Checked`]).
+pub fn unscanned(ws: &Workspace) -> Vec<Diagnostic> {
+    crate::scan::unscanned_tags(&ws.project().model)
+}
+
+/// `diagnostics` with those of `found` ([`unscanned`]) in `scope`, in file order.
+pub fn add_unscanned(scope: &Scope, found: &[Diagnostic], diagnostics: &mut Vec<Diagnostic>) {
+    let before = diagnostics.len();
+    diagnostics.extend(found.iter().filter(|d| scope.contains(&d.file)).cloned());
+    if diagnostics.len() > before {
+        crate::diagnostic::sort_diagnostics(diagnostics);
     }
-    diagnostics.extend(found.into_iter().filter(|d| scope.contains(&d.file)));
-    crate::diagnostic::sort_diagnostics(diagnostics);
 }
 
 /// The reviewed links between items of this project that are current: (source id, index
@@ -770,7 +774,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     }
     let mut diagnostics = diagnostics(ws, &scope, args.strict, args.require_externals);
     if args.unscanned {
-        add_unscanned(ws, &scope, &mut diagnostics);
+        add_unscanned(&scope, &unscanned(ws), &mut diagnostics);
     }
     let errors = diagnostics
         .iter()

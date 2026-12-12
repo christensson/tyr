@@ -2752,34 +2752,34 @@ fn review_links() {
 
 /// <tyr-item id="b8b22200-5e02-4597-a047-14a6ef2ae896" type="unittest">
 /// Started as `tyr check --unscanned --tui`, the Check lists a tag in a file the scan skips
-/// as an `unscanned-tag` problem; started without it, it does not.
+/// as an `unscanned-tag` problem, searched again on `r`; started without it, it does not.
 /// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
 /// </tyr-item>
 #[test]
 fn check_unscanned_in_tui() {
     use super::check::Options;
     let (d, _) = example();
-    std::fs::write(
-        d.path().join("tests/extra.inc"),
-        "// <tyr-item type=\"test\">\n",
-    )
-    .unwrap();
-    let codes = |unscanned: bool| {
+    let extra = d.path().join("tests/extra.inc");
+    std::fs::write(&extra, "// <tyr-item type=\"test\">\n").unwrap();
+    let start = |unscanned: bool| {
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, None).unwrap();
-        begin(
-            &mut app,
-            Start::Check(Options {
-                unscanned,
-                ..Options::default()
-            }),
-        );
-        (app.check.problems.iter())
-            .map(|p| p.diagnostic.code.as_str())
-            .collect::<Vec<_>>()
+        let options = Options {
+            unscanned,
+            ..Options::default()
+        };
+        begin(&mut app, Start::Check(options));
+        app
     };
-    assert!(codes(true).contains(&"unscanned-tag"));
-    assert!(!codes(false).contains(&"unscanned-tag"));
+    let found = |app: &App| {
+        (app.check.problems.iter()).any(|p| p.diagnostic.code.as_str() == "unscanned-tag")
+    };
+    assert!(!found(&start(false)));
+    let mut app = start(true);
+    assert!(found(&app));
+    std::fs::remove_file(&extra).unwrap();
+    app.rescan().unwrap();
+    assert!(!found(&app));
 }
 
 /// <tyr-item id="c326bf83-8d4e-4813-b3b2-4882b9ad1a1f" type="unittest">

@@ -1106,6 +1106,8 @@ impl App {
             }
             Reread::Read(now) => now,
             Reread::All => {
+                // `--unscanned` searches again.
+                self.check.options.found = None;
                 self.walked = std::time::Instant::now();
                 let now = self.disk_state();
                 self.ws.refresh()?;

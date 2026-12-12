@@ -241,7 +241,7 @@ mod tests {
     const NOT_PATHS: &[(&str, &str, &str)] = &[
         (
             "scan/unscanned.rs",
-            "if entry.file_type().is_some_and(|t| t.is_file())",
+            "if !entry.file_type().is_some_and(|t| t.is_file())",
             "a walk entry's file type",
         ),
         (

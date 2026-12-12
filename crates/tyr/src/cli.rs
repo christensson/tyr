@@ -631,8 +631,8 @@ pub struct CheckCli {
     #[arg(long)]
     pub require_externals: bool,
     /// Also search the files the scan skips (an extension no item type's file type reads;
-    /// not hidden or ignored paths, nor binary files) for <tyr-item, and report each as an
-    /// error (for CI).
+    /// not hidden or ignored paths, nor binary files, and only each file's first MiB) for
+    /// `<tyr-item`, and report each as an error (for CI).
     #[arg(long)]
     pub unscanned: bool,
     /// Count the problems per code instead of listing each, with the first three of each.

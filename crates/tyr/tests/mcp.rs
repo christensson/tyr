@@ -1760,7 +1760,7 @@ fn ends_cleanly_when_input_closes() {
 }
 
 /// <tyr-item id="8b747ae9-8166-46c0-9386-660e12268c7e" type="integrationtest">
-/// `tools/list` stays small, as every session reads it: under 36 kB for the example with
+/// `tools/list` stays small, as every session reads it: under 36.5 kB for the example with
 /// its externals, tool descriptions of at most 400 characters, each argument described on
 /// one line, without the schema dialect or the argument type's name.
 /// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
@@ -1771,7 +1771,7 @@ fn tool_list_kept_small() {
     let mut c = Client::start(d.path(), false);
     let list = c.request("tools/list", json!({}));
     let size = list.to_string().len();
-    assert!(size < 36_000, "tools/list is {size} bytes");
+    assert!(size < 36_500, "tools/list is {size} bytes");
     fn args(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {

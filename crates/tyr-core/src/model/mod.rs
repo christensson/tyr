@@ -1400,7 +1400,8 @@ vcs: svn
     }
 
     /// <tyr-item id="dff09428-2880-4a3f-97f8-db6be96bbef8" type="unittest">
-    /// Built-in file types exist and a model entry overrides or extends them.
+    /// Built-in file types exist and a model entry overrides or extends them; an extension
+    /// a new file type declares is taken from the built-in that had it.
     /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1415,6 +1416,14 @@ vcs: svn
             "markdown"
         );
         assert!(m.file_type_for(Path::new("x/y.cpp")).is_none());
+
+        // An extension a new file type declares is taken from the built-in that had it.
+        let m = load(
+            "files:\n  - name: myinl\n    syntax: py\n    extensions: [.inl]\nitems:\n  - name: a\n",
+        )
+        .unwrap();
+        assert_eq!(m.file_type_for(Path::new("y.inl")).unwrap().name, "myinl");
+        assert_eq!(m.file_type_for(Path::new("y.ipp")).unwrap().name, "cpp");
     }
 
     /// <tyr-item id="bda9e5db-0c83-4b5d-83ce-06d340d42550" type="unittest">

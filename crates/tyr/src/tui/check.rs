@@ -60,6 +60,9 @@ pub struct Options {
     pub require_externals: bool,
     /// `tyr check --unscanned`.
     pub unscanned: bool,
+    /// What `--unscanned` found, kept until the project is read again whole (`r`): its
+    /// walk reads files no look or write tells about.
+    pub found: Option<Vec<tyr_core::diagnostic::Diagnostic>>,
     /// `tyr coverage --rule`.
     pub rules: Vec<String>,
     /// `tyr coverage --type`.
@@ -100,8 +103,11 @@ impl Check {
         let snap = ws.snapshot();
         let mut diags =
             tyr_core::api::check::diagnostics(ws, scope, options.strict, options.require_externals);
-        if options.unscanned {
-            tyr_core::api::check::add_unscanned(ws, scope, &mut diags);
+        let found = (options.unscanned).then(|| {
+            (options.found.clone()).unwrap_or_else(|| tyr_core::api::check::unscanned(ws))
+        });
+        if let Some(found) = &found {
+            tyr_core::api::check::add_unscanned(scope, found, &mut diags);
         }
         let items = &ws.project().items;
         // Items by file, to find the one a diagnostic's line is in.
@@ -165,7 +171,10 @@ impl Check {
                 });
             }
         }
-        check.options = options.clone();
+        check.options = Options {
+            found,
+            ..options.clone()
+        };
         // The coverage only where it is shown: check found the gaps already.
         if !options.coverage {
             return check;
