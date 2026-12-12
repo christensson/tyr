@@ -1612,15 +1612,20 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn a_large_file_scans_in_linear_time() {
+        // The model is read once, so that only the scan is timed.
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
+        let path = d.path().join("r.md");
         let [small, large] = [250, 4000].map(|n| (0..n).map(item).collect::<String>());
-        let ratio = growth(
-            || assert_eq!(scan(&small).items.len(), 250),
-            || assert_eq!(scan(&large).items.len(), 4000),
+        let count = |text: &str| scan_text(&model, &path, "r.md", text).unwrap().items.len();
+        let g = growth(
+            || assert_eq!(count(&small), 250),
+            || assert_eq!(count(&large), 4000),
         );
-        eprintln!("250 items, 4000 items: {ratio:.1}");
+        eprintln!("250 items, 4000 items: {g}");
         // Measured: median 15 to 20, at most 25 under load; a look at the whole text per
         // item: 124 to 243.
-        assert!(ratio < LIMIT, "250 items, 4000 items: {ratio:.1}");
+        assert!(g.ratio() < LIMIT, "250 items, 4000 items: {g}");
     }
 
     /// <tyr-item id="e8c18169-1fbc-4a6c-9984-2bedc9f8568a" type="unittest">
@@ -1648,16 +1653,16 @@ mod tests {
                 .filter(|d| d.code == Code::SelfClosingTag)
                 .count()
         };
-        let ratio = growth(
+        let g = growth(
             || assert_eq!(self_closing(&small), 250),
             || assert_eq!(self_closing(&large), 4000),
         );
-        eprintln!("self-closing tags in block comments: {ratio:.1}");
+        eprintln!("self-closing tags in block comments: {g}");
         // Measured: median 17 to 20, at most 25 under load; a search of the text before each
         // tag: 133 to 291.
         assert!(
-            ratio < LIMIT,
-            "self-closing tags in block comments: {ratio:.1}"
+            g.ratio() < LIMIT,
+            "self-closing tags in block comments: {g}"
         );
     }
 
@@ -1695,13 +1700,30 @@ mod tests {
     }
 
     /// The bound on [`growth`] for 16 times as much: linear is 16, quadratic 256, and 64
-    /// lies midway between them (their geometric mean), clear of both load and a slip.
+    /// lies midway between them (their geometric mean), clear of both load and a
+    /// quadratic regression.
     const LIMIT: f64 = 64.0;
 
-    /// How many times longer `large` takes than `small`, best of nine each, taken in turn so
-    /// that a burst of load elsewhere slows both alike; nine, as a burst more often catches
-    /// the longer run.
-    fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> f64 {
+    /// The best times of a small and a large run, shown with their ratio.
+    struct Growth(std::time::Duration, std::time::Duration);
+
+    impl Growth {
+        /// How many times longer the large run took.
+        fn ratio(&self) -> f64 {
+            self.1.as_secs_f64() / self.0.as_secs_f64()
+        }
+    }
+
+    impl std::fmt::Display for Growth {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{:?} and {:?}: {:.1}", self.0, self.1, self.ratio())
+        }
+    }
+
+    /// How long `small` and `large` take, best of nine each, taken in turn so that a burst
+    /// of load elsewhere slows both alike; nine, as a burst more often catches the longer
+    /// run.
+    fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> Growth {
         let time = |f: &mut dyn FnMut()| {
             let t = std::time::Instant::now();
             f();
@@ -1712,14 +1734,15 @@ mod tests {
             s = s.min(time(&mut small));
             l = l.min(time(&mut large));
         }
-        l.as_secs_f64() / s.as_secs_f64()
+        Growth(s, l)
     }
 
     /// <tyr-item id="f4e5584e-fa70-46b2-af68-90b6f337f2a0" type="unittest">
     /// Each lookup a scan makes per tag or item grows with the file, not with its square:
     /// for 16 times as many items (quadratic: 256 times as long), asking for the tag block
-    /// of every tag and giving every item its heading's anchor each take less than 64
-    /// times as long, best of nine.
+    /// of every tag takes less than 80 times as long (a bisection each: 16 times as many,
+    /// each a little dearer) and giving every item its heading's anchor less than 64 times,
+    /// best of nine.
     /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1735,11 +1758,13 @@ mod tests {
                 .count();
             assert_eq!(n, tags[k].len());
         };
-        let ratio = growth(|| blocks(0), || blocks(1));
-        eprintln!("tag blocks: {ratio:.1}");
-        // A bisection each: 16 times as many, each a little dearer (measured: median 19,
-        // up to 60 under heavy load); a look at every block per tag: 290.
-        assert!(ratio < LIMIT, "tag blocks: {ratio:.1}");
+        let g = growth(|| blocks(0), || blocks(1));
+        eprintln!("tag blocks: {g}");
+        // A bisection each: 16 times as many, each a little dearer, 16 log 8000 / log 500
+        // = 23; 80 lies midway between that and quadratic, 256 (their geometric mean).
+        // Measured: median 19, up to 60 under heavy load; a look at every block per tag:
+        // 290.
+        assert!(g.ratio() < 80.0, "tag blocks: {g}");
 
         // Each call sets every item's anchor anew: the same items serve every round.
         let [mut a, mut b] = [&small, &large].map(|t| scan(t).items);
@@ -1747,11 +1772,11 @@ mod tests {
             crate::refs::set_anchors(items, text, Default::default());
             assert!(items.iter().all(|i| i.anchor.is_some()));
         };
-        let ratio = growth(|| anchors(&mut a, &small), || anchors(&mut b, &large));
-        eprintln!("anchors: {ratio:.1}");
+        let g = growth(|| anchors(&mut a, &small), || anchors(&mut b, &large));
+        eprintln!("anchors: {g}");
         // Measured: median 16, at most 23 under load; a look at the whole text per item:
         // 243 to 352.
-        assert!(ratio < LIMIT, "anchors: {ratio:.1}");
+        assert!(g.ratio() < LIMIT, "anchors: {g}");
     }
 
     /// <tyr-item id="6ffee02c-fc1e-4144-b259-050bb1d3c427" type="unittest">
