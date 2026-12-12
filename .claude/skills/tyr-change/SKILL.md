@@ -61,6 +61,8 @@ wasm-opt of binaryen as CI pins it, AGENTS.md Pitfalls). A failing step shows
 the end of its output; all of it is in `target/verify/`.
 Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
 agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
+It limits cargo's build jobs; each lane's tests run on 8 threads (or its jobs, if more),
+since most tests wait rather than compute; `TYR_TEST_THREADS` sets that count.
 Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
 Never verify inside `git rebase --exec` or with `GIT_DIR`/`GIT_WORK_TREE` exported (AGENTS.md
 Pitfalls): rebase first, then verify the result; spawn git or tyr in a test through

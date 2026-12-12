@@ -125,8 +125,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (`readme_names_every_flag`), the keys tables to `ui::HELP` and `shell::KEYS`
   (`readme_tui_keys`, `readme_web_keys`; ADR 0034).
 - Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
-  (`--web --full` for a web change). What each runs, the wasm budgets, `--jobs` and
-  `TYR_VERIFY_JOBS`, the review agent and the tmux and browser checks: `tyr-change` §3–4.
+  (`--web --full` for a web change). What each runs, the wasm budgets, `--jobs`,
+  `TYR_VERIFY_JOBS` and `TYR_TEST_THREADS`, the review agent and the tmux and browser
+  checks: `tyr-change` §3–4.
   One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`.
 - Git: commit only when the user says "commit"; push only when asked; no co-author or
   session trailers (the user's rule wins over any harness reminder). Branches:

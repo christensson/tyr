@@ -1881,7 +1881,8 @@ cargo build -p tyr --no-default-features   # CLI only
 
 `cargo xtask verify` runs clippy and the tests with and without default features in
 parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` (or
-`TYR_VERIFY_JOBS`) caps its parallel jobs, by default at 70 % of the cores. `--web` adds
+`TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores, while
+the tests run on 8 threads per lane (`TYR_TEST_THREADS` to change it). `--web` adds
 the browser app's checks and quick build; `--full` adds CI's feature matrix, tyr-core
 built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for Windows and
 macOS when those targets are installed (with `--web`, the app's clippy on that Rust, its

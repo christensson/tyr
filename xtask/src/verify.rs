@@ -24,9 +24,11 @@
 //! when rustup has their targets for that Rust).
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
-//! split over the building lanes as cargo's jobs and test threads: several runs at once
-//! (agents in their own worktrees) then share the machine instead of each taking all of
-//! it. The 70 % costs a run alone no measurable time (the plan's Results).
+//! split over the building lanes as cargo's jobs: several runs at once (agents in their
+//! own worktrees) then share the machine instead of each taking all of it. The 70 % costs
+//! a run alone no measurable time (the plan's Results). The tests take their own count of
+//! threads (`TYR_TEST_THREADS`, else [`TEST_THREADS`] or the lane's share if more): most
+//! of them wait (sleeps, child processes, watchers) rather than compute.
 //!
 //! One line per step; a failing step's output is shown trimmed to its end, the whole of
 //! it is in `<target>/verify/<step>.log`.
@@ -103,6 +105,31 @@ fn budget(jobs: Option<usize>) -> Result<(usize, String), String> {
     Ok((n, format!("{DEFAULT_SHARE_PERCENT} % of {cores} cores")))
 }
 
+/// The test threads a lane gets at least, unless `TYR_TEST_THREADS` says otherwise.
+/// Tests mostly wait, so threads beyond the lane's jobs cost little CPU: at 4 jobs, a
+/// warm `verify`'s tests took about half the time with 8 threads as with 2.
+const TEST_THREADS: usize = 8;
+
+/// `TYR_TEST_THREADS`, the test threads of every lane, if set.
+fn test_threads() -> Result<Option<usize>, String> {
+    let Some(v) = std::env::var_os("TYR_TEST_THREADS") else {
+        return Ok(None);
+    };
+    let v = v.to_string_lossy();
+    match v.trim().parse::<usize>() {
+        Ok(n) if n > 0 => Ok(Some(n)),
+        _ => Err(format!(
+            "TYR_TEST_THREADS={v}: expected a number of threads above 0"
+        )),
+    }
+}
+
+/// The test threads of a lane with `jobs` jobs: `threads` if set, else [`TEST_THREADS`]
+/// or `jobs` if more.
+fn threads_for(jobs: usize, threads: Option<usize>) -> usize {
+    threads.unwrap_or(TEST_THREADS.max(jobs))
+}
+
 /// `budget` split over `lanes` lanes, at least 1 each, the first ones taking the rest.
 fn split(budget: usize, lanes: usize) -> Vec<usize> {
     (0..lanes)
@@ -110,20 +137,20 @@ fn split(budget: usize, lanes: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Limits every command of `steps` to `jobs`: cargo's build jobs and the test threads
-/// (which the conformance tests also follow).
-fn limited(mut steps: Vec<Step>, jobs: usize) -> Vec<Step> {
+/// Limits every command of `steps` to `jobs` of cargo's build jobs, and sets their test
+/// threads (which the conformance tests also follow), [`threads_for`].
+fn limited(mut steps: Vec<Step>, jobs: usize, threads: Option<usize>) -> Vec<Step> {
     for step in &mut steps {
         if let Action::Cmd(c) = &mut step.action {
-            jobs_env(c, jobs);
+            jobs_env(c, jobs, threads);
         }
     }
     steps
 }
 
-fn jobs_env(c: &mut Command, jobs: usize) {
+fn jobs_env(c: &mut Command, jobs: usize, threads: Option<usize>) {
     c.env("CARGO_BUILD_JOBS", jobs.to_string())
-        .env("RUST_TEST_THREADS", jobs.to_string());
+        .env("RUST_TEST_THREADS", threads_for(jobs, threads).to_string());
 }
 
 pub fn usage() -> &'static str {
@@ -138,9 +165,11 @@ pub fn usage() -> &'static str {
      target/cross, when rustup has their targets); with --web the app's\n            \
      clippy on that Rust too, its release build and its size budgets, 4 MB\n            \
      and 1.6 MB gzipped (it needs CI's wasm-opt), instead of the quick build\n  \
-     --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
-     env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
-     several runs share the machine: then cores / runs each"
+     --jobs N  the run's jobs (cargo's -j), split over the lanes; env TYR_VERIFY_JOBS;\n            \
+     default 70 % of the cores. Leave it at the default unless several runs\n            \
+     share the machine: then cores / runs each. The tests of each lane run on\n            \
+     8 threads, or the lane's jobs if more (most tests wait); env\n            \
+     TYR_TEST_THREADS sets them"
 }
 
 /// What a step does: a command, or a check in this process.
@@ -275,10 +304,12 @@ struct Env {
     runtime: PathBuf,
     /// The run's budget, for the commands run one after another.
     jobs: usize,
+    /// `TYR_TEST_THREADS`, if set.
+    threads: Option<usize>,
 }
 
 impl Env {
-    fn new(root: PathBuf, jobs: usize) -> Env {
+    fn new(root: PathBuf, jobs: usize, threads: Option<usize>) -> Env {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map(|t| root.join(t))
@@ -294,6 +325,7 @@ impl Env {
             target,
             runtime,
             jobs,
+            threads,
         }
     }
 
@@ -305,7 +337,7 @@ impl Env {
             .args(args)
             .env("CARGO_TERM_COLOR", "never");
         // The whole budget; a lane run beside others sets its share (`limited`).
-        jobs_env(&mut c, self.jobs);
+        jobs_env(&mut c, self.jobs, self.threads);
         c
     }
 
@@ -865,7 +897,8 @@ fn tail(text: &str, n: usize) -> String {
 pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     let start = Instant::now();
     let (jobs, from) = budget(opts.jobs)?;
-    let env = Env::new(root, jobs);
+    let threads = test_threads()?;
+    let env = Env::new(root, jobs, threads);
     let log_dir = env.target.join("verify");
     std::fs::create_dir_all(&log_dir)
         .map_err(|e| format!("cannot create {}: {e}", log_dir.display()))?;
@@ -888,7 +921,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     let each: Vec<String> = names
         .iter()
         .zip(&shares)
-        .map(|(n, j)| format!("{n} {j}"))
+        .map(|(n, j)| format!("{n} {j} ({} test threads)", threads_for(*j, threads)))
         .collect();
     println!("verify: {jobs} jobs ({from}): {}", each.join(", "));
     // With `full`, the cross-target lints go one to each building lane, which take
@@ -913,10 +946,15 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         limited(
             env.default_lane(opts.full, pinned.as_deref(), cross_default),
             shares[0],
+            threads,
         ),
-        limited(env.slim_lane(opts.full, cross_slim), shares[1]),
+        limited(env.slim_lane(opts.full, cross_slim), shares[1], threads),
         if opts.web {
-            limited(env.web_lane(opts.full, pinned.as_deref()), shares[2])
+            limited(
+                env.web_lane(opts.full, pinned.as_deref()),
+                shares[2],
+                threads,
+            )
         } else {
             Vec::new()
         },
