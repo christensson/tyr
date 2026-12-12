@@ -1673,6 +1673,11 @@ mod tests {
         );
 
         let css = include_str!("../static/tyr.css");
+        let kbd = css
+            .split("\nkbd {")
+            .nth(1)
+            .and_then(|r| r.split('}').next());
+        assert!(kbd.is_some_and(|r| r.contains("white-space: nowrap")));
         assert!(css.contains(".dialog dl.keys { grid-template-columns: fit-content(11em) 1fr;"));
         let narrow = css
             .split("@media (max-width: 759.98px) {")
