@@ -342,7 +342,7 @@ Text as a reader sees it (an item's text, its `markdown` fields and a document's
 
 ### Table headings in plain words
 
-A `<tyr-table>`'s headings, written into files and shown in every view, shall be its columns' names as the model's `display.names` gives them, or a field's `label`; its cells shall keep values as written. With the default style a heading of a `snake_case` or one-word name shall read as before (`latency_ms` "Latency ms"); a table whose headings a model change alters shall be `stale-table` until `tyr check --fix` writes them.
+A `<tyr-table>`'s headings, written into files and shown in every view, shall be its columns' names as the model's `display.names` gives them, or a field's `label`; its cells shall keep values as written. A model that sets neither `display.names` nor `display.words` shall keep the headings written before (first letter capital, `_` a space; a `label` still applies), as shall a name the style leaves as written; a table whose headings a model change alters shall be `stale-table` until `tyr check --fix` writes them.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-25</tyr-field>

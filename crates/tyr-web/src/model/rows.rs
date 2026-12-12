@@ -325,7 +325,14 @@ pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<F
             let ty = f["type"].as_str().unwrap_or("");
             // A value with a label: the label after it.
             let labels = &f["labels"];
-            let values: Vec<String> = (list(&f["values"]).into_iter())
+            // A bool with labels lists its two values, as the terminal UI does.
+            let written = match list(&f["values"]) {
+                v if v.is_empty() && ty == "bool" && labels.is_object() => {
+                    vec!["true".to_string(), "false".to_string()]
+                }
+                v => v,
+            };
+            let values: Vec<String> = (written.into_iter())
                 .map(|v| match labels[v.as_str()].as_str() {
                     Some(l) => format!("{v} ({l})"),
                     None => v,

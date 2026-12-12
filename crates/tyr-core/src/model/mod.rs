@@ -418,6 +418,9 @@ pub struct FieldDef {
     pub value_case: Option<crate::display::Case>,
     /// Its type's `labels:`: the text views show for some values, by value.
     pub labels: BTreeMap<String, String>,
+    /// Views show its name as written: converted, it would read as another field's name
+    /// in a model that leaves `display.names` at its default (ADR 0037).
+    pub as_written: bool,
 }
 
 /// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
@@ -757,6 +760,10 @@ pub struct Model {
     pub autolinks: crate::autolink::Autolinks,
     /// How views show field names and fixed values (`display:`; ADR 0037).
     pub display: crate::display::Display,
+    /// Whether the model sets `display.names` or `display.words`: without either,
+    /// `<tyr-table>` headings stay as tyr wrote them before `display:`, and fields whose
+    /// names would read alike keep them as written (ADR 0037).
+    pub names_set: bool,
 }
 
 /// The model's `plain_keys:` setting.

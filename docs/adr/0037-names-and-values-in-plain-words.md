@@ -32,13 +32,18 @@ read plain words; scripts, agents and queries need the names as written.
   all-caps words of two letters or more in mixed input, `words` entries and the built-in
   `ID` and `URL` keep their spelling; a single letter after the first word is upper case.
   Title case capitalises every word (no list of small words), for predictability.
-- **Table headings follow names, cells do not.** With the default the heading of a
-  `snake_case` or one-word name is what it was; a model change that alters a heading makes
-  the table `stale-table` once, and `--fix` converges. Cells stay as written so that a
+- **Table headings follow names, cells do not.** A model that sets neither `display.names`
+  nor `display.words` keeps the headings tyr wrote before (first letter capital, `_` a
+  space; a `label` still applies), so that an upgrade leaves every table current; once it
+  sets one, headings take the names' style, a change makes the table `stale-table` once,
+  and `--fix` converges. A name the style leaves as written (`doc.x`) keeps the old
+  heading. Cells stay as written so that a
   search of the file finds the value.
-- **Ties refused.** Two values of a type, or two fields of an item type, that would read
-  the same are a model error naming the `label`/`labels` fix: a view could not tell them
-  apart.
+- **Ties refused where chosen.** Two values of a type, or two fields of an item type, that
+  would read the same are a model error naming the `label`/`labels` fix: a view could not
+  tell them apart. A model that sets neither `display.names` nor `display.words` (nor a
+  label among them) is not refused, so that a model valid before still loads: such
+  fields show their names as written.
 - **Item and link type names stay as written** for now: they appear in queries and narrow
   columns.
 

@@ -13,6 +13,7 @@ impl FieldDef {
     pub fn shown_name<'a>(&'a self, d: &Display) -> Cow<'a, str> {
         match &self.label {
             Some(l) => Cow::Borrowed(l),
+            None if self.as_written => Cow::Borrowed(&self.name),
             None => styled(&self.name, d.names, &d.words),
         }
     }
@@ -50,6 +51,7 @@ impl Model {
         match (self.fields_of(item_type).into_iter().flatten()).find(|f| f.name == name) {
             Some(f) => match &f.label {
                 Some(l) => Cow::Owned(l.clone()),
+                None if f.as_written => Cow::Borrowed(name),
                 None => styled(name, self.display.names, &self.display.words),
             },
             None => styled(name, self.display.names, &self.display.words),
@@ -69,15 +71,19 @@ impl Model {
     /// A table column's heading: the `label` of the first item type's field of that name
     /// (documents' last), else the name in the `display.names` style.
     pub fn column_name<'a>(&self, column: &'a str) -> Cow<'a, str> {
-        let label = (self.items.iter())
+        match self.column_label(column) {
+            Some(l) => Cow::Owned(l.to_string()),
+            None => styled(column, self.display.names, &self.display.words),
+        }
+    }
+
+    /// The `label` of the first field named `column`, of the item types then documents.
+    pub fn column_label(&self, column: &str) -> Option<&str> {
+        (self.items.iter())
             .chain(std::iter::once(&self.documents))
             .flat_map(|t| &t.fields)
             .find(|f| f.name == column)
-            .and_then(|f| f.label.clone());
-        match label {
-            Some(l) => Cow::Owned(l),
-            None => styled(column, self.display.names, &self.display.words),
-        }
+            .and_then(|f| f.label.as_deref())
     }
 }
 
@@ -195,8 +201,10 @@ mod tests {
 
     /// <tyr-item id="7f2b4d8e-1c6a-4e9b-b3d5-8a1e6c4f9b22" type="unittest">
     /// The model refuses an unknown style, a word with a separator, `display` or `labels`
-    /// on a type without fixed values, a label for no value, and two values or two fields
-    /// of one item type that read the same, naming the fix.
+    /// on a type without fixed values, a label for no value, one word spelled twice, and
+    /// two values or two fields of one item type that read the same, naming the fix; a
+    /// model without `display:` keeps such fields' names as written instead, and its
+    /// table headings as tyr wrote them before.
     /// <tyr-link type="verifies" target="72be5814-008c-410d-bce5-68c6f35706cb"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -212,6 +220,11 @@ mod tests {
         );
         let e = err(&format!("display: {{words: [ASIL_B]}}\n{item}"));
         assert!(e.contains("display.words: 'ASIL_B' is not one word"), "{e}");
+        let e = err(&format!("display: {{words: [ASIL, Asil]}}\n{item}"));
+        assert!(
+            e.contains("display.words: 'Asil' and 'ASIL' are one word"),
+            "{e}"
+        );
         let e = err(
             "items:\n  - name: a\n    fields:\n      - {name: x, type: {type: string, display: title}}\n",
         );
@@ -244,12 +257,25 @@ mod tests {
             ))
             .is_ok()
         );
-        let e = err(
-            "items:\n  - name: a\n    fields:\n      - {name: latency_ms, type: int}\n      - {name: latencyMs, type: int}\n",
-        );
+        let two = "items:\n  - name: a\n    fields:\n      - {name: latency_ms, type: int}\n      - {name: latencyMs, type: int}\n      - {name: short_id, type: int}\n";
+        let e = err(&format!("display: {{names: sentence}}\n{two}"));
         assert!(
             e.contains("items 'a': the fields 'latency_ms' and 'latencyMs' both read 'Latency ms'; give one a `label`"),
             "{e}"
         );
+        // A model written before `display:` still loads: those fields read as written,
+        // and table headings are what they were.
+        let m = load(two).unwrap();
+        assert_eq!(m.field_name("a", "latency_ms"), "latency_ms");
+        assert_eq!(m.field_name("a", "latencyMs"), "latencyMs");
+        assert_eq!(m.field_name("a", "short_id"), "Short ID");
+        assert_eq!(crate::refs::heading_in(&m, "short_id"), "Short id");
+        assert_eq!(crate::refs::heading_in(&m, "doc.x"), "Doc.x");
+        let json = m.to_json();
+        let d = crate::display::ModelDisplay::from_model_json(&json);
+        assert_eq!(d.name("a", "latencyMs"), "latencyMs");
+        assert_eq!(d.name("a", "short_id"), "Short ID");
+        let m = load(&format!("display: {{words: [EU]}}\n{item}")).unwrap();
+        assert_eq!(crate::refs::heading_in(&m, "short_id"), "Short ID");
     }
 }

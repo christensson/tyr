@@ -133,6 +133,7 @@ fn build_fields(
     named: &[(String, FieldKind, Shown)],
     autolinks: Option<&Autolinks>,
     display: &Display,
+    names_set: bool,
 ) -> Result<Vec<FieldDef>> {
     let mut fields: Vec<FieldDef> = Vec::new();
     for f in raw {
@@ -285,17 +286,26 @@ fn build_fields(
             label,
             value_case: shown.case,
             labels: shown.labels,
+            as_written: false,
         });
     }
-    // Two names reading the same could not be told apart in a view.
+    // Two names reading the same could not be told apart in a view: refused where the
+    // model chose the names' style or a label; otherwise (a model written before
+    // `display:`) such fields keep their names as written.
     let names: Vec<(String, String)> = (fields.iter())
         .map(|f| (f.name.clone(), f.shown_name(display).into_owned()))
         .collect();
     if let Some((a, b, text)) = crate::display::tie(&names) {
-        bail!(
-            Model,
-            "{what}: the fields '{a}' and '{b}' both read '{text}'; give one a `label`"
-        );
+        let tied = crate::display::tied(&names);
+        if names_set || tied.iter().any(|&i| fields[i].label.is_some()) {
+            bail!(
+                Model,
+                "{what}: the fields '{a}' and '{b}' both read '{text}'; give one a `label`"
+            );
+        }
+        for i in tied {
+            fields[i].as_written = true;
+        }
     }
     Ok(fields)
 }
@@ -650,6 +660,9 @@ impl Model {
 
         // How views show names and values, which field types and fields refine.
         let mut display = Display::default();
+        // The model chose how names read: their style or its words.
+        let names_set =
+            (raw.display.as_ref()).is_some_and(|d| d.names.is_some() || !d.words.is_empty());
         if let Some(d) = raw.display {
             for (key, value, slot) in [
                 ("names", d.names, &mut display.names),
@@ -666,7 +679,12 @@ impl Model {
                 }
             }
             for w in d.words {
-                if crate::display::is_word(&w) {
+                if let Some(o) = (display.words.iter()).find(|o| o.eq_ignore_ascii_case(&w)) {
+                    errors.push(err!(
+                        Model,
+                        "display.words: '{w}' and '{o}' are one word; keep the spelling views show"
+                    ));
+                } else if crate::display::is_word(&w) {
                     display.words.push(w);
                 } else {
                     errors.push(err!(
@@ -776,7 +794,14 @@ impl Model {
                     }
                     None => None,
                 };
-                let fields = build_fields(it.fields, &what, &named, autolinks.as_ref(), &display)?;
+                let fields = build_fields(
+                    it.fields,
+                    &what,
+                    &named,
+                    autolinks.as_ref(),
+                    &display,
+                    names_set,
+                )?;
                 let text_links = match (&it.autolinks, &autolinks) {
                     (Some(names), Some(a)) => Some(
                         a.resolve(names)
@@ -962,7 +987,14 @@ impl Model {
         if let Some(d) = raw.documents {
             let r: Result<()> = (|| {
                 let what = "documents";
-                let fields = build_fields(d.fields, what, &named, autolinks.as_ref(), &display)?;
+                let fields = build_fields(
+                    d.fields,
+                    what,
+                    &named,
+                    autolinks.as_ref(),
+                    &display,
+                    names_set,
+                )?;
                 if let Some(f) = fields.iter().find(|f| f.kind.is_long()) {
                     bail!(
                         Model,
@@ -1270,6 +1302,7 @@ impl Model {
             plain_keys,
             autolinks: autolinks.unwrap_or_default(),
             display,
+            names_set,
         })
     }
 }

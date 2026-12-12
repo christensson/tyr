@@ -1044,8 +1044,17 @@ pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option
 
 /// A column's heading in `model`'s project: a field's `label`, else its name in the
 /// model's `display.names` style (ADR 0037; the default reads `latency_ms` "Latency ms").
+/// Without `display.names` or `display.words` in the model, a heading without a label is what tyr wrote
+/// before (`heading`), so that no table already written goes stale; so is a name the
+/// style leaves as written (`doc.x`, style `off`).
 pub fn heading_in(model: &crate::model::Model, column: &str) -> String {
-    model.column_name(column).into_owned()
+    if let Some(l) = model.column_label(column) {
+        return l.to_string();
+    }
+    match model.column_name(column) {
+        std::borrow::Cow::Owned(shown) if model.names_set => shown,
+        _ => heading(column),
+    }
 }
 
 /// A column's heading without a model: its name with a capital first letter, `_` as a

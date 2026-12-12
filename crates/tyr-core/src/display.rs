@@ -237,7 +237,26 @@ impl ModelDisplay {
                         },
                     ))
                 })
-                .collect()
+                .collect::<Vec<_>>()
+        };
+        // As the model's check does: names that would read alike keep their written ones.
+        let fields = |t: &serde_json::Value| {
+            let mut fs = fields(t);
+            let shown: Vec<(String, String)> = (fs.iter())
+                .map(|(n, f)| {
+                    let s = match &f.label {
+                        Some(l) => l.clone(),
+                        None => styled(n, display.names, &display.words).into_owned(),
+                    };
+                    (n.clone(), s)
+                })
+                .collect();
+            for i in tied(&shown) {
+                if fs[i].1.label.is_none() {
+                    fs[i].1.label = Some(fs[i].0.clone());
+                }
+            }
+            fs
         };
         let mut types: Vec<(String, Vec<(String, FieldDisplay)>)> =
             (m["items"].as_array().into_iter().flatten())
@@ -324,6 +343,13 @@ pub fn tie(shown: &[(String, String)]) -> Option<(&str, &str, &str)> {
         }
     }
     None
+}
+
+/// The places of every entry of `shown` whose text another entry also reads.
+pub fn tied(shown: &[(String, String)]) -> Vec<usize> {
+    (0..shown.len())
+        .filter(|&i| (shown.iter().enumerate()).any(|(j, (_, s))| j != i && *s == shown[i].1))
+        .collect()
 }
 
 #[cfg(test)]

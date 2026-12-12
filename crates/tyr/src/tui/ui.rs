@@ -1345,7 +1345,7 @@ fn item_lines(
         if fd.is_some_and(|f| f.derive.is_some()) {
             lines.push(Line::from(vec![
                 Span::styled(format!("{name} = "), faint),
-                Span::raw(value_text(v)),
+                Span::raw(value_of(k, v)),
             ]));
             continue;
         }

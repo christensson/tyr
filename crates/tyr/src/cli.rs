@@ -748,10 +748,11 @@ pub struct DocCli {
     /// With --tui: start without the mouse.
     #[arg(long, requires = "tui")]
     pub no_mouse: bool,
-    /// For a file: show the text exactly as written.
+    /// For a file: show the text, field names and values exactly as written.
     #[arg(long, conflicts_with = "rendered")]
     pub plain: bool,
-    /// For a file: render the text as the TUI does, also when piped.
+    /// For a file: render the text as the TUI does (field names and values in plain
+    /// words), also when piped.
     #[arg(long)]
     pub rendered: bool,
     /// For a file: its prose and its items' keys and titles, without item text.
