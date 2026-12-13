@@ -1125,6 +1125,45 @@ pub(crate) fn walk_diagnostics(
         .collect()
 }
 
+/// The `not-utf8` diagnostic of the file `rel`, whose `bytes` are not UTF-8 (ADR 0038):
+/// an error when they hold `<tyr-` (in ASCII or UTF-16), since its items are not read,
+/// else a warning; at the first byte that is not UTF-8.
+fn not_utf8(rel: &str, bytes: &[u8]) -> Diagnostic {
+    let utf16 = bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff");
+    let tag = |pattern: &[u8]| memchr::memmem::find(bytes, pattern).is_some();
+    let tagged = tag(b"<tyr-") || tag(b"<\0t\0y\0r\0-\0") || tag(b"\0<\0t\0y\0r\0-");
+    let valid = std::str::from_utf8(bytes).map_or_else(|e| e.valid_up_to(), |_| bytes.len());
+    // Valid up to there: lines and characters counted as the scan counts them.
+    let before = std::str::from_utf8(&bytes[..valid]).unwrap_or_default();
+    let line = before.matches('\n').count() + 1;
+    let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+    let what = if utf16 {
+        "file is UTF-16, not UTF-8,"
+    } else {
+        "file is not valid UTF-8"
+    };
+    let (severity, message) = if tagged {
+        (
+            Severity::Error,
+            format!("{what} and holds `<tyr-`: its items are not read; save it as UTF-8"),
+        )
+    } else {
+        (
+            Severity::Warning,
+            format!("{what} and holds no tyr tag; it was skipped"),
+        )
+    };
+    Diagnostic {
+        item: None,
+        file: rel.to_string(),
+        line,
+        col,
+        severity,
+        code: Code::NotUtf8,
+        message,
+    }
+}
+
 /// What a scan found in the files it read, gathered from several threads.
 #[derive(Default)]
 struct Found {
@@ -1190,7 +1229,7 @@ impl Found {
             message,
         };
         let diagnostic = match read_stamped(path) {
-            Ok((Some(text), stamp)) => {
+            Ok((Ok(text), stamp)) => {
                 self.count.fetch_add(1, Relaxed);
                 self.bytes.fetch_add(text.len() as u64, Relaxed);
                 // Cheap pre-filter: most files contain no tyr tag at all.
@@ -1267,10 +1306,7 @@ impl Found {
                 self.gone.fetch_add(1, Relaxed);
                 return;
             }
-            Ok((None, _)) => problem(
-                Code::NotUtf8,
-                "file is not valid UTF-8 and was skipped".into(),
-            ),
+            Ok((Err(bytes), _)) => not_utf8(&rel, &bytes),
             // Nothing can be said of a file that cannot be read: an error (ADR 0038).
             Err(e) => Diagnostic {
                 severity: Severity::Error,

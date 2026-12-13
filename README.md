@@ -443,7 +443,9 @@ file type (`files:`, below), or list the file type in the item type's `files`.
 `tyr check --unscanned` names the files tyr skipped that hold a `<tyr-item` (hidden and
 ignored paths are never searched). A file or a directory tyr cannot read is an
 `unreadable` error of `tyr check`, so that no item goes missing without a word; an ignore
-file's line that is not a pattern is a warning.
+file's line that is not a pattern is a warning. A file that is not UTF-8 is skipped with a
+`not-utf8` warning at its first bad byte, an error when it holds `<tyr-` (its items are not
+read; save it as UTF-8).
 
 When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
 repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,

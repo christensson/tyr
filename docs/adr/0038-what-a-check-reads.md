@@ -8,8 +8,8 @@ Status: accepted (2026-12). Amends ADR 0036 (files the scan does not read); keep
 A check that is to stand as evidence (STK-45) must not pass over items it never read. Fault
 seeding found ways it did: a directory the walk could not enter was passed over without a
 word (the walk's error was dropped in the scan, in `--unscanned` and in the long-running
-walk alike), and a file that could not be read was only a warning, which `tyr check`
-without `--strict` passes.
+walk alike), and a file that could not be read, or was not UTF-8 though it held tags, was
+only a warning at its first line, which `tyr check` without `--strict` passes.
 
 ## Decision
 
@@ -18,6 +18,11 @@ without `--strict` passes.
   ("its files are not scanned") and for a file the scan cannot read, since nothing can be
   said of either; a **warning** for a line of an ignore file that is not a pattern, since more
   is then read, not less (`ignore` passes over an ignore file it cannot open).
+- **`not-utf8` is an error where items are lost.** A file that is not UTF-8 is an error
+  when its bytes hold `<tyr-` in ASCII or in UTF-16 (LE or BE), else a warning as before:
+  a Latin-1 `°` in a comment of a file without items must not fail every legacy project.
+  It is reported at the first byte that is not UTF-8, and a UTF-16 file (byte-order mark)
+  is named as such.
 - **The long-running walk reports what the one-shot scan reports.** The disk state
   (`disk::DiskState`) keeps what its walk could not read, by project; a rescan adds it as
   the scan does, and a change in it (a directory turned unreadable, or readable again) is
@@ -29,8 +34,10 @@ without `--strict` passes.
 
 - **`unreadable` a warning, failing only with `--strict`.** Rejected: a check without
   `--strict` would pass with items unread.
+- **`not-utf8` always an error.** Rejected: legacy sources in Latin-1 without a tag would
+  fail every check for files with nothing to read.
 
 ## Consequences
 
-- A project with an unreadable path fails `tyr check` until the path is readable or listed
-  in `.tyrignore`.
+- A project with an unreadable path, or a tagged file that is not UTF-8, fails `tyr check`
+  until the path is readable, saved as UTF-8 or listed in `.tyrignore`.

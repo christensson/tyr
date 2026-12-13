@@ -4,43 +4,43 @@
     "diagnostics": [
       {
         "code": "not-utf8",
-        "col": 1,
+        "col": 27,
         "file": "latin1-plain.md",
         "line": 1,
-        "message": "file is not valid UTF-8 and was skipped",
+        "message": "file is not valid UTF-8 and holds no tyr tag; it was skipped",
         "severity": "warning"
       },
       {
         "code": "not-utf8",
-        "col": 1,
+        "col": 13,
         "file": "latin1-tag.md",
-        "line": 1,
-        "message": "file is not valid UTF-8 and was skipped",
-        "severity": "warning"
+        "line": 2,
+        "message": "file is not valid UTF-8 and holds `<tyr-`: its items are not read; save it as UTF-8",
+        "severity": "error"
       },
       {
         "code": "not-utf8",
         "col": 1,
         "file": "utf16.md",
         "line": 1,
-        "message": "file is not valid UTF-8 and was skipped",
-        "severity": "warning"
+        "message": "file is UTF-16, not UTF-8, and holds `<tyr-`: its items are not read; save it as UTF-8",
+        "severity": "error"
       }
     ],
-    "errors": 0,
+    "errors": 2,
     "files_scanned": 5,
     "items": 1,
     "links": 0,
-    "ok": true,
-    "warnings": 3
+    "ok": false,
+    "warnings": 1
   },
   "coverage": {
     "rules": []
   },
   "info": {
     "check": {
-      "errors": 0,
-      "warnings": 3
+      "errors": 2,
+      "warnings": 1
     },
     "documents": {
       "by_file_type": {

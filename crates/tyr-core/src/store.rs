@@ -35,16 +35,16 @@ pub fn read_utf8(path: &Path) -> io::Result<Option<String>> {
     Ok(String::from_utf8(bytes).ok())
 }
 
-/// Read a file as UTF-8 (`None` when it is not), with its time and length taken from the
-/// open file before reading: a rewrite during the read leaves a later time on disk.
-pub(crate) fn read_stamped(path: &Path) -> io::Result<(Option<String>, Stamp)> {
+/// Read a file as UTF-8 (its bytes, when it is not), with its time and length taken from
+/// the open file before reading: a rewrite during the read leaves a later time on disk.
+pub(crate) fn read_stamped(path: &Path) -> io::Result<(Result<String, Vec<u8>>, Stamp)> {
     use std::io::Read;
     let mut f = std::fs::File::open(path)?;
     let m = f.metadata()?;
     let stamp = m.modified().ok().map(|t| (t, m.len()));
     let mut bytes = Vec::with_capacity(m.len() as usize);
     f.read_to_end(&mut bytes)?;
-    Ok((String::from_utf8(bytes).ok(), stamp))
+    Ok((String::from_utf8(bytes).map_err(|e| e.into_bytes()), stamp))
 }
 
 /// The first `max` bytes of `path` into `buf` (cleared first), for a search of a file the
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(read_if_present(&f).unwrap().as_deref(), Some("one\r\ntwo"));
         assert_eq!(read_if_present(&dir.join("none")).unwrap(), None);
         let (text, s) = read_stamped(&f).unwrap();
-        assert_eq!(text.as_deref(), Some("one\r\ntwo"));
+        assert_eq!(text.as_deref(), Ok("one\r\ntwo"));
         assert_eq!(s, stamp(&f));
         // No temporary file is left beside it.
         let names: Vec<_> = list_dir(&dir)

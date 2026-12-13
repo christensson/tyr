@@ -148,7 +148,7 @@ The same files and model shall give byte-identical `check`, `coverage` and `info
 
 ### Every file read or reported
 
-Every file below the root whose extension, in any letter case, a scanned file type has shall be read, or named by a diagnostic: `unreadable`, an error, for a file the scan cannot read and for a directory its walk cannot enter (in a long-running front end as in a one-shot check, gone once the path can be read); an `unreadable` warning for a line of an ignore file that is not a pattern. Hidden and ignored paths, symbolic links and nested projects are not read; `tyr check --unscanned` (SW-CHECK-25) reports tags in files skipped for their type.
+Every file below the root whose extension, in any letter case, a scanned file type has shall be read, or named by a diagnostic: `unreadable`, an error, for a file the scan cannot read and for a directory its walk cannot enter (in a long-running front end as in a one-shot check, gone once the path can be read); an `unreadable` warning for a line of an ignore file that is not a pattern; `not-utf8` at the first byte that is not UTF-8 for a file that is not, an error when it holds the start of a tyr tag in ASCII or UTF-16, else a warning. Hidden and ignored paths, symbolic links and nested projects are not read; `tyr check --unscanned` (SW-CHECK-25) reports tags in files skipped for their type.
 
 ```xml tyr
 <tyr-field name="key">SW-SCAN-5</tyr-field>
