@@ -980,7 +980,7 @@ may come next. The terminal UI's status line shows the first of them.
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly \| [--write-externals] [--files]] [--port N [--host ADDR] [--allowed-host HOST]… [--token TOKEN]]` | Serve tyr's commands as MCP tools on stdin/stdout. With `--port`, MCP over HTTP at `/mcp` behind a bearer token. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
-| `tyr self-test [--out DIR] [--work DIR] [--cases DIR [--bless]]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases with a verdict per classified use; `--out DIR` also writes the report as Markdown and JSON; `--cases DIR` runs your own cases too, and `--bless` writes the expected report of a new one. See [Self-test of the installed binary](#self-test-of-the-installed-binary). |
+| `tyr self-test [--out DIR] [--work DIR] [--cases DIR [--bless]]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases (`check`, `coverage`, `info`, `report`, `review --list`) with a verdict per classified use (U2–U5, U5 the reports); run it as an ordinary user; `--out DIR` also writes the report as Markdown and JSON; `--cases DIR` runs your own cases too, and `--bless` writes the expected report of a new one. See [Self-test of the installed binary](#self-test-of-the-installed-binary). |
 
 **Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
 to the current directory (`tyr list .` lists what is below it), or globs such as
@@ -1053,6 +1053,9 @@ cases are built when it runs: 1,000 files in a tree 40 directories deep, symboli
 case's history (`report-change-*`: its base committed in a new git repository, the head
 laid over it, then `report --base HEAD` and `--since HEAD`). One a system cannot build
 (without git, the change cases) is listed as not run, with the reason, never as passed.
+Run it as an ordinary user: as root, permissions deny nothing, so the unreadable paths'
+case is not run, and `results_sha256` then differs from the release's (made as an
+ordinary user).
 
 The report, Markdown (`--format json` for JSON), names tyr's version and build, the
 target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases, the

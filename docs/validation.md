@@ -118,7 +118,11 @@ each classified use with its requirements, their cases and a verdict, the known 
 the version as known when it was built, and every case with its description and verdict.
 Its `results_sha256` is taken over the results only (no date, duration, path or system): two
 runs of one binary where the same cases run give the same value, so you can compare one value
-with the one published for the release (below) instead of reading the report.
+with the one published for the release (below) instead of reading the report. A case not
+run is part of the results, so the value matches the release's only where the same cases
+run: run the self-test as an ordinary user, as the release does. As root, permissions deny
+nothing, so the case of unreadable paths is not run (the report says why) and the value
+differs.
 
 Archive the report with the baseline it supports, and run it again whenever tyr, the system
 image or the way you call tyr changes.

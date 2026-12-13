@@ -621,15 +621,18 @@ pub enum Command {
     ///
     /// Not your project (that is `tyr check`): this binary, as installed, for a team that
     /// validates tyr in its own environment. It runs itself as separate processes on
-    /// every case of tyr's validation cases it carries (`check`, `coverage`, `info` and
-    /// `review --list`, as JSON, tyr's environment variables cleared), each twice,
-    /// compares the whole reports and exit statuses with the expected ones, and reports
-    /// each classified use with its requirements, their cases and a verdict, and a
-    /// digest of the results that two runs of one binary share. A control case whose
-    /// expected report is wrong on purpose must be found to differ, or the run fails.
-    /// Cases a system cannot build are listed as not run, with the reason. With --cases,
-    /// your own cases run beside tyr's, the same way. Exits 1 unless it passed. Works
-    /// anywhere: it needs no project.
+    /// every case of tyr's validation cases it carries (`check`, `coverage`, `info`, the
+    /// baseline `report` and `review --list`, as JSON, tyr's environment variables
+    /// cleared; the change cases of U5 reports also `report --base` and `--since` on a
+    /// git history it builds), each twice, compares the whole reports and exit statuses
+    /// with the expected ones, and reports each classified use with its requirements,
+    /// their cases and a verdict, and a digest of the results that two runs of one binary
+    /// share. A control case whose expected report is wrong on purpose must be found to
+    /// differ, or the run fails. Cases a system cannot build are listed as not run, with
+    /// the reason, and the digest then differs from the release's: as root, paths cannot
+    /// be made unreadable, so run it as an ordinary user. With --cases, your own cases run
+    /// beside tyr's, the same way. Exits 1 unless it passed. Works anywhere: it needs no
+    /// project.
     #[command(after_help = SELF_TEST_HELP)]
     SelfTest(SelfTestCli),
 
