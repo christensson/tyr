@@ -353,6 +353,9 @@ fn item_lines(
             "only the way the item is written changed, not its content",
         ));
     }
+    if let Some(p) = &d.prose {
+        out.push(Line::raw(p.describe(d.change == ItemChange::Added)));
+    }
     if d.change == ItemChange::Unchanged {
         out.push(Line::raw(""));
         out.push(Line::raw("No change between these versions."));

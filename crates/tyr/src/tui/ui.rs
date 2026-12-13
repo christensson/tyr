@@ -1871,7 +1871,7 @@ fn compared_row(d: &ItemDiff) -> Line<'static> {
         ItemChange::Unchanged => ("unchanged", Color::DarkGray),
     };
     let it = &d.item;
-    Line::from(vec![
+    let mut spans = vec![
         Span::styled(format!("{what}  "), Style::new().fg(color)),
         Span::styled(
             format!("{}  ", it.key.as_deref().unwrap_or(&it.short_id)),
@@ -1881,8 +1881,17 @@ fn compared_row(d: &ItemDiff) -> Line<'static> {
             format!("{}  ", it.item_type),
             Style::new().fg(Color::Magenta),
         ),
-        Span::raw(it.title.clone()),
-    ])
+    ];
+    // Made from the text, or turned back into it: before the title, which may be cut.
+    if d.prose.is_some() {
+        let p = tyr_core::api::from_text::Prose::what(d.change == ItemChange::Added);
+        spans.push(Span::styled(
+            format!("({p})  "),
+            Style::new().fg(Color::DarkGray),
+        ));
+    }
+    spans.push(Span::raw(it.title.clone()));
+    Line::from(spans)
 }
 
 fn highlight() -> Style {

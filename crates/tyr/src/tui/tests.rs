@@ -9062,3 +9062,64 @@ fn search_sorts_and_keeps_column_order() {
     let s = screen(&app, 70, 24);
     assert!(!s.contains('↑') && !s.contains('↓'), "{s}");
 }
+
+/// <tyr-item id="4d9896cf-edc3-4cb8-82a3-ad201cf5a4c3" type="unittest">
+/// An item made of a document's text: the Log's diff says "made from the text, wording
+/// unchanged" under it and shows no line of its text as added, and the commit pane's row
+/// "made from the text", at 100 columns; Impact's row too, where its list has room.
+/// <tyr-link type="verifies" target="fa2845dc-4d95-4833-9a3e-eb3bdd3709ed"></tyr-link>
+/// </tyr-item>
+#[test]
+fn made_from_the_text_in_diff_and_log() {
+    use super::app::Perspective;
+    let (d, _) = example();
+    let p = d.path().to_path_buf();
+    if !git(&p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let file = p.join("requirements/system/brake.md");
+    let para = "The brake controller shall hold the vehicle at standstill on a slope.";
+    let intro = "see the repository README.\n";
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        text.replacen(intro, &format!("{intro}\n{para}\n"), 1),
+    )
+    .unwrap();
+    let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+    std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+    assert!(git(&p, &["init", "-q"]));
+    assert!(git(&p, &["add", "-A"]));
+    assert!(git(&p, &["commit", "-qm", "First"]));
+    let item = format!(
+        "```xml tyr\n<tyr-item id=\"6abcd5d6-4a0d-46dc-8523-d94733c76b9f\" type=\"sys_req\" asil=\"B\">\n```\n\n{para}\n\n```xml tyr\n<tyr-field name=\"key\">SYS-BRK-3</tyr-field>\n</tyr-item>\n```\n"
+    );
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen(&format!("{para}\n"), &item, 1)).unwrap();
+    let ws = Workspace::open(&p, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, Some("SYS-BRK-3")).unwrap();
+    press(&mut app, KeyCode::Char('d'));
+    let s = screen(&app, 100, 40);
+    assert!(
+        s.contains("made from the text, wording unchanged") && !s.contains(&format!("+ {para}")),
+        "{s}"
+    );
+    view(&mut app, 'a');
+    let s = screen(&app, 100, 40);
+    assert!(
+        s.lines().any(|l| l.contains("added")
+            && l.contains("SYS-BRK-3")
+            && l.contains("(made from the text)")),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Char('6'));
+    assert_eq!(app.perspective, Perspective::Impact);
+    // Its list is narrow at 100 columns: the note at the right edge gives way first.
+    let s = screen(&app, 180, 40);
+    assert!(
+        s.lines()
+            .any(|l| l.contains("SYS-BRK-3") && l.contains("made from the text")),
+        "{s}"
+    );
+}

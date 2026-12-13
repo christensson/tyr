@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use tyr_core::api::ItemSummary;
 use tyr_core::api::Workspace;
+use tyr_core::api::from_text::Prose;
 use tyr_core::api::history::{self, Change, ImpactArgs};
 
 /// A row of the Impact pane.
@@ -84,7 +85,10 @@ impl Impact {
                 r.rows.push(Row::Item {
                     local: local(&c.item.id).filter(|_| change != Change::Removed),
                     item: c.item.clone(),
-                    note: String::new(),
+                    // Made from the text, or turned back into it.
+                    note: (c.prose.as_ref())
+                        .map(|_| Prose::what(change == Change::Added).to_string())
+                        .unwrap_or_default(),
                 });
             }
         }
