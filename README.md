@@ -265,6 +265,13 @@ change to it at its next walk of the files (15 s).
 `tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
 its text stays byte for byte (a heading `--title` added stays, and the answer says so).
 
+In the terminal UI, `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
+`↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type, one
+item, one per section or one per paragraph (a paragraph without the type's
+`required_words` joins the requirement before it as its note), a title, the required fields
+(a choice has nothing chosen until you choose one), the links, then one write. `space` `b`
+turns an item back into text.
+
 ### References in text
 
 A `<tyr-ref>` names another item in an item's text, or in a document's text outside items:
@@ -1281,6 +1288,8 @@ window manager takes for itself.
 | `Home` `End` / `g` `G` | first / last row, in every list, outline, document and diff |
 | `Ctrl+D` `Ctrl+U` | page down / up in the active pane |
 | `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
+| `V` / `c` | in Document: choose blocks of a Markdown document's text, `↑` `↓` or `k` `j` the previous or next alone, `Shift+↑` `↓` or `J` `K` the range (never past an item), `g` `G` the first or last, `Esc` lets go / with text chosen (or `Enter`), make [items of it](#items-of-an-existing-document) |
+| `space` `b` | turn the focused item back into text (`tyr delete --keep-text`) |
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |

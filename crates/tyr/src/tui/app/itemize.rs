@@ -1,0 +1,770 @@
+//! Items made of a document's text (ADR 0039): choose mode (`V`) in Document, the
+//! wizard that makes the items, and turning an item back into text (`space b`).
+
+use super::*;
+use tyr_core::api::create::prose::{self as itemize, Split};
+use tyr_core::api::document::Part;
+use tyr_core::markdown::{Block, BlockKind};
+
+/// Blocks of the open document's prose chosen to make items of (`V`), within one part of
+/// text: a range never passes an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub file: String,
+    /// The text part (an index into the document's parts).
+    pub part: usize,
+    /// The block chosen first and the one the range reaches, by index among the part's
+    /// blocks ([`DocView::blocks`]).
+    pub anchor: usize,
+    pub head: usize,
+}
+
+impl Choice {
+    /// The chosen blocks, by index among the part's blocks.
+    pub fn range(&self) -> std::ops::RangeInclusive<usize> {
+        self.anchor.min(self.head)..=self.anchor.max(self.head)
+    }
+}
+
+/// The chosen text: its part and blocks.
+struct Chosen {
+    file: String,
+    /// The part's first line in the file, its text and that text's hash.
+    line: usize,
+    text: String,
+    hash: String,
+    /// The part's index, and the chosen blocks (lines within the part's text).
+    part: usize,
+    blocks: Vec<Block>,
+}
+
+/// One item to make.
+struct Planned {
+    prose: String,
+    line: usize,
+    title: String,
+    mark: Option<String>,
+}
+
+/// What the wizard's answers make.
+struct Made {
+    item_type: String,
+    file: String,
+    hash: String,
+    items: Vec<Planned>,
+    /// One title for one item without a heading; empty: its first line.
+    title: String,
+    /// Fields for all items, and per item (by item).
+    fields: Vec<String>,
+    per_item: Vec<Vec<String>>,
+    links: Vec<String>,
+    /// Whether the last answer said make (else cancel).
+    make: bool,
+}
+
+/// The next question, or what the answers make.
+enum Walk {
+    Ask(Prompt),
+    Done(Made),
+}
+
+impl App {
+    /// The choice, if it is in the open document and still fits it.
+    pub fn choice(&self) -> Option<&Choice> {
+        let c = self.choice.as_ref()?;
+        let d = self.doc.as_ref()?;
+        let n = d.blocks(c.part).len();
+        (d.doc.file == c.file && c.anchor < n && c.head < n).then_some(c)
+    }
+
+    /// Why the open document's text cannot be made items of here, if it cannot.
+    fn choose_blocked(&self) -> Option<String> {
+        let Some(d) = &self.doc else {
+            return Some("no document is open".into());
+        };
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            return Some(self.read_only());
+        }
+        if d.project != 0 {
+            let id = self.project_id(d.project).unwrap_or_default();
+            return Some(format!("the document {}", self.change_elsewhere(&id)));
+        }
+        if !d.doc.markdown {
+            return Some("only a Markdown document's text is made items of".into());
+        }
+        if d.items_only {
+            return Some("the text is hidden: z i shows it".into());
+        }
+        None
+    }
+
+    /// The prose blocks as last laid out.
+    fn laid_blocks(&self) -> Vec<document::LaidBlock> {
+        let w = self.doc.as_ref().map_or(80, |d| d.size.get().0 as usize);
+        self.doc_laid(w).map(|l| l.blocks).unwrap_or_default()
+    }
+
+    /// `V` in Document: choose the block of prose just after the focused item when it is
+    /// in view, else the first one in view.
+    pub(super) fn start_choosing(&mut self) {
+        if let Some(why) = self.choose_blocked() {
+            self.status = why;
+            return;
+        }
+        let Some(d) = &self.doc else { return };
+        let (w, h) = d.size.get();
+        let top = d.scroll;
+        let bottom = top + h.max(1) as usize;
+        let Some(laid) = self.doc_laid(w as usize) else {
+            return;
+        };
+        if laid.blocks.is_empty() {
+            self.status = "no text outside items to choose".into();
+            return;
+        }
+        let after = (self.focus)
+            .and_then(|f| laid.items.iter().find(|(r, _, _)| *r == f))
+            .filter(|&&(_, s, e)| e >= top && s < bottom)
+            .map(|&(_, _, e)| e);
+        let at = match after {
+            Some(e) => laid.blocks.iter().find(|b| b.rows.0 > e),
+            None => None,
+        }
+        .or_else(|| laid.blocks.iter().find(|b| b.rows.1 >= top))
+        .or(laid.blocks.last())
+        .copied();
+        if let Some(b) = at {
+            self.choose_at(b, false);
+        }
+    }
+
+    /// Choose block `b` alone, or with `extend` the range up to it (within its part).
+    fn choose_at(&mut self, b: document::LaidBlock, extend: bool) {
+        let file = self
+            .doc
+            .as_ref()
+            .map(|d| d.doc.file.clone())
+            .unwrap_or_default();
+        let same = self.choice().is_some_and(|c| c.part == b.part);
+        match &mut self.choice {
+            Some(c) if extend && same => c.head = b.block,
+            _ => {
+                self.choice = Some(Choice {
+                    file,
+                    part: b.part,
+                    anchor: b.block,
+                    head: b.block,
+                })
+            }
+        }
+        self.pane = Pane::Doc;
+        self.scroll_rows_into_view(b.rows);
+        self.say_choice();
+    }
+
+    /// While text is chosen the footer says what and the keys: no status over it.
+    fn say_choice(&mut self) {
+        self.status.clear();
+    }
+
+    /// Scroll the document so that rows `rows` are in view.
+    fn scroll_rows_into_view(&mut self, rows: (usize, usize)) {
+        let Some(d) = &mut self.doc else { return };
+        let h = d.size.get().1.max(1) as usize;
+        if rows.0 < d.scroll {
+            d.scroll = rows.0;
+        } else if rows.1 >= d.scroll + h {
+            d.scroll = (rows.1 + 1).saturating_sub(h).min(rows.0);
+        }
+        self.scroll_doc(0);
+    }
+
+    /// Keys while text is chosen: true when the key was one of them.
+    pub(super) fn choose_key(&mut self, key: KeyEvent) -> bool {
+        let Some(c) = self.choice().cloned() else {
+            self.choice = None;
+            return false;
+        };
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let blocks = self.laid_blocks();
+        let at = |part: usize, block: usize| {
+            (blocks.iter()).position(|b| b.part == part && b.block == block)
+        };
+        let head = at(c.part, c.head).unwrap_or(0);
+        match key.code {
+            KeyCode::Esc => {
+                self.choice = None;
+                self.status = "let go".into();
+            }
+            KeyCode::Char('c') | KeyCode::Enter => self.start_from_text(),
+            KeyCode::Up | KeyCode::Down if shift => {
+                self.extend_choice(&blocks, head, key.code == KeyCode::Down)
+            }
+            KeyCode::Char('K') | KeyCode::Char('J') => {
+                self.extend_choice(&blocks, head, key.code == KeyCode::Char('J'))
+            }
+            KeyCode::Up | KeyCode::Char('k') => match head.checked_sub(1) {
+                Some(k) => self.choose_at(blocks[k], false),
+                None => self.status = "the first text".into(),
+            },
+            KeyCode::Down | KeyCode::Char('j') => match blocks.get(head + 1) {
+                Some(&b) => self.choose_at(b, false),
+                None => self.status = "the last text".into(),
+            },
+            KeyCode::Char('g') | KeyCode::Home => {
+                if let Some(&b) = blocks.first() {
+                    self.choose_at(b, false);
+                }
+            }
+            KeyCode::Char('G') | KeyCode::End => {
+                if let Some(&b) = blocks.last() {
+                    self.choose_at(b, false);
+                }
+            }
+            KeyCode::Char('V') => self.say_choice(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Shift+↑ ↓: the range up to the block before or after its moving end, never past an
+    /// item.
+    fn extend_choice(&mut self, blocks: &[document::LaidBlock], head: usize, down: bool) {
+        let Some(c) = self.choice().cloned() else {
+            return;
+        };
+        let to = match down {
+            true => blocks.get(head + 1),
+            false => head.checked_sub(1).and_then(|k| blocks.get(k)),
+        };
+        match to {
+            Some(&b) if b.part == c.part => self.choose_at(b, true),
+            _ => {
+                self.say_choice();
+                self.status = format!("{} · the choice stops at an item", self.status);
+            }
+        }
+    }
+
+    /// A click on a block of prose: choose it, or with Shift the range up to it. False when
+    /// the row holds no block, or text cannot be chosen here.
+    pub(super) fn click_block(&mut self, row: usize, shift: bool) -> bool {
+        if self.choose_blocked().is_some() {
+            return false;
+        }
+        let blocks = self.hits.borrow().doc_blocks.clone();
+        match blocks.iter().find(|b| (b.rows.0..=b.rows.1).contains(&row)) {
+            Some(&b) => {
+                self.choose_at(b, shift);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The chosen text, read from the open document.
+    fn chosen(&self) -> Result<Chosen> {
+        let c = (self.choice()).ok_or_else(|| anyhow::anyhow!("no text is chosen: V chooses"))?;
+        let d = self.doc.as_ref().expect("a choice is in the open document");
+        let Some(Part::Text { line, text }) = d.doc.parts.get(c.part) else {
+            anyhow::bail!("the chosen text is gone: choose it again with V");
+        };
+        Ok(Chosen {
+            file: c.file.clone(),
+            line: *line,
+            text: text.clone(),
+            hash: tyr_core::scan::text_hash(text),
+            part: c.part,
+            blocks: d.blocks(c.part)[c.range()].to_vec(),
+        })
+    }
+
+    /// `c` or Enter while text is chosen: the wizard that makes its items.
+    fn start_from_text(&mut self) {
+        if let Some(why) = self.choose_blocked() {
+            self.status = why;
+            return;
+        }
+        let w = Wizard {
+            kind: WizardKind::FromText,
+            origin: String::new(),
+            answers: Vec::new(),
+            prompt: Prompt::Input(Input {
+                title: String::new(),
+                hint: String::new(),
+                value: String::new(),
+            }),
+        };
+        self.advance(w);
+    }
+
+    /// The item types the chosen text may become, the likeliest first: the type of the
+    /// nearest item above it, else the type most items of the document have, else the
+    /// model's order.
+    fn types_for_text(&self, ch: &Chosen) -> Vec<String> {
+        let p = self.ws.project();
+        let mut types = itemize::types_for(&p.model, &ch.file);
+        let above = self
+            .item_above(ch.part, |_| true)
+            .map(|i| p.items[i].item_type.clone());
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for it in p.items.iter().filter(|it| it.file == ch.file) {
+            match counts.iter_mut().find(|(t, _)| *t == it.item_type) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((it.item_type.clone(), 1)),
+            }
+        }
+        let most = counts
+            .iter()
+            .max_by_key(|(_, n)| *n)
+            .map(|(t, _)| t.clone());
+        if let Some(first) = above.or(most)
+            && let Some(k) = types.iter().position(|t| *t == first)
+        {
+            let t = types.remove(k);
+            types.insert(0, t);
+        }
+        types
+    }
+
+    /// The nearest item of the open document above part `part` that `like` accepts, by
+    /// its index in the project.
+    fn item_above(
+        &self,
+        part: usize,
+        like: impl Fn(&tyr_core::scan::Item) -> bool,
+    ) -> Option<usize> {
+        let d = self.doc.as_ref()?;
+        let items = &self.ws.project().items;
+        d.doc.parts[..part.min(d.doc.parts.len())]
+            .iter()
+            .rev()
+            .find_map(|p| match p {
+                Part::Item { index } if like(&items[*index]) => Some(*index),
+                _ => None,
+            })
+    }
+
+    /// The wizard's next question, or what its answers make (`WizardKind::FromText`).
+    fn walk_from_text(&self, a: &[String]) -> Result<Walk> {
+        let ch = self.chosen()?;
+        let p = self.ws.project();
+        let model = &p.model;
+        let mut i = 0;
+        // 1. The type, when more than one may be in the file.
+        let types = self.types_for_text(&ch);
+        if types.is_empty() {
+            anyhow::bail!(
+                "no item type may be in {} (the model's files and paths)",
+                ch.file
+            );
+        }
+        let item_type = if types.len() > 1 {
+            if a.len() == i {
+                let opts = types
+                    .iter()
+                    .map(|t| Opt::new(t.clone(), t.clone()))
+                    .collect();
+                return Ok(Walk::Ask(Prompt::Pick(Picker::new(
+                    "Make items of type",
+                    opts,
+                ))));
+            }
+            i += 1;
+            a[i - 1].clone()
+        } else {
+            types[0].clone()
+        };
+        let def = (model.item_type(&item_type))
+            .ok_or_else(|| anyhow::anyhow!("unknown type {item_type}"))?;
+        let words = &def.required_words;
+        // 2. How to split, when there is a choice.
+        let offered = itemize::splits(&ch.text, &ch.blocks, words);
+        let split = if offered.len() > 1 {
+            if a.len() == i {
+                let first = itemize::default_split(&ch.text, &ch.blocks, words, &offered);
+                let mut opts: Vec<Opt> = (offered.iter())
+                    .map(|(s, n)| {
+                        let label =
+                            format!("{}  ({n} item{})", s.label(), crate::render::plural(*n));
+                        Opt::new(label, format!("{s:?}"))
+                    })
+                    .collect();
+                if let Some(k) = offered.iter().position(|(s, _)| *s == first) {
+                    let o = opts.remove(k);
+                    opts.insert(0, o);
+                }
+                return Ok(Walk::Ask(Prompt::Pick(Picker::new("Make", opts))));
+            }
+            i += 1;
+            (Split::ALL.into_iter())
+                .find(|s| format!("{s:?}") == a[i - 1])
+                .unwrap_or(Split::One)
+        } else {
+            offered.first().map_or(Split::One, |(s, _)| *s)
+        };
+        let lines: Vec<&str> = ch.text.lines().collect();
+        let items: Vec<Planned> = itemize::proposals(&ch.text, &ch.blocks, words, split)
+            .into_iter()
+            .map(|pr| {
+                let first = &ch.blocks[pr.blocks.start];
+                let last = &ch.blocks[pr.blocks.end - 1];
+                Planned {
+                    prose: lines[first.lines.start..last.lines.end].join("\n"),
+                    line: ch.line + first.lines.start,
+                    title: pr.title,
+                    mark: pr.mark,
+                }
+            })
+            .collect();
+        if items.is_empty() {
+            anyhow::bail!("the chosen text makes no item: choose more with shift+↑↓");
+        }
+        let n = items.len();
+        // 3. A title, for one item whose text starts without a heading.
+        let mut title = String::new();
+        let headed = (ch.blocks.first()).is_some_and(|b| matches!(b.kind, BlockKind::Heading(_)));
+        if n == 1 && !headed {
+            if a.len() == i {
+                let first: String = items[0].title.chars().take(60).collect();
+                return Ok(Walk::Ask(Prompt::Input(Input {
+                    title: "Title".into(),
+                    hint: format!("empty: the first line is the title (\"{first}…\")"),
+                    value: String::new(),
+                })));
+            }
+            title = a[i].clone();
+            i += 1;
+        }
+        // 4. Required fields: a choice once for all, with nothing chosen; a unique key once,
+        // `#` counting up; any other value per item.
+        let mut fields = Vec::new();
+        let mut per_item: Vec<Vec<String>> = vec![Vec::new(); n];
+        let like = self.item_above(ch.part, |it| it.item_type == item_type);
+        for f in def
+            .fields
+            .iter()
+            .filter(|f| f.required && f.derive.is_none())
+        {
+            let name = self.name_shown(f);
+            match &f.kind {
+                FieldKind::Enum(_) | FieldKind::Bool => {
+                    if a.len() == i {
+                        let values: Vec<String> = match &f.kind {
+                            FieldKind::Enum(v) => v.clone(),
+                            _ => vec!["true".into(), "false".into()],
+                        };
+                        let opts = values.iter().map(|v| self.value_opt(f, v, "")).collect();
+                        let title = format!("{name} ({item_type}, all {n})");
+                        let mut pk = match f.multiple {
+                            true => Picker::checklist(
+                                format!("{title}  (space ticks, enter sets)"),
+                                opts,
+                                &[],
+                            ),
+                            false => Picker::new(title, opts),
+                        };
+                        pk.unchosen = !f.multiple;
+                        return Ok(Walk::Ask(Prompt::Pick(pk)));
+                    }
+                    fields.push(format!("{}={}", f.name, a[i]));
+                    i += 1;
+                }
+                _ if f.unique => {
+                    if a.len() == i {
+                        let suggested =
+                            create::suggest_key(p, &item_type, &f.name, like).unwrap_or_default();
+                        let value = match n {
+                            1 => suggested,
+                            _ => match suggested.trim_end_matches(|c: char| c.is_ascii_digit()) {
+                                pre if pre.len() < suggested.len() => format!("{pre}#"),
+                                _ => suggested,
+                            },
+                        };
+                        return Ok(Walk::Ask(Prompt::Input(Input {
+                            title: match n {
+                                1 => format!("{name} ({item_type})"),
+                                _ => format!("{name} ({item_type}, all {n}: # counts up)"),
+                            },
+                            hint: f.kind.describe(),
+                            value,
+                        })));
+                    }
+                    fields.push(format!("{}={}", f.name, a[i]));
+                    i += 1;
+                }
+                kind => {
+                    for (k, it) in items.iter().enumerate() {
+                        if a.len() == i {
+                            let short: String = it.title.chars().take(50).collect();
+                            return Ok(Walk::Ask(Prompt::Input(Input {
+                                title: match n {
+                                    1 => format!("{name} ({item_type})"),
+                                    _ => format!("{name}, item {} of {n}: {short}", k + 1),
+                                },
+                                hint: kind.describe(),
+                                value: String::new(),
+                            })));
+                        }
+                        if !a[i].is_empty() {
+                            per_item[k].push(format!("{}={}", f.name, a[i]));
+                        }
+                        i += 1;
+                    }
+                }
+            }
+        }
+        // 5. Each link the type must have: the one the nearest item of the type above
+        // has, else the nearest item above it may link to, first.
+        let mut links = Vec::new();
+        for rule in (model.links.iter())
+            .filter(|l| l.require_outgoing.is_some() && l.allows_from(&item_type))
+        {
+            if a.len() == i {
+                let targets: Vec<usize> = (0..p.items.len())
+                    .filter(|&t| rule.allows_to(&p.items[t].item_type))
+                    .collect();
+                if targets.is_empty() {
+                    anyhow::bail!(
+                        "a {item_type} needs a {} link, and no item can be its target",
+                        rule.name
+                    );
+                }
+                let neighbour = like
+                    .and_then(|k| (p.items[k].links.iter()).find(|l| l.link_type == rule.name))
+                    .and_then(|l| self.ws.graph().by_id.get(&l.target).copied())
+                    .or_else(|| self.item_above(ch.part, |it| rule.allows_to(&it.item_type)));
+                let mut order = targets.clone();
+                if let Some(t) = neighbour
+                    && let Some(k) = order.iter().position(|x| *x == t)
+                {
+                    order.remove(k);
+                    order.insert(0, t);
+                }
+                let opts = (order.iter())
+                    .map(|&t| {
+                        self.item_opt(ItemRef {
+                            project: 0,
+                            item: t,
+                        })
+                    })
+                    .collect();
+                return Ok(Walk::Ask(Prompt::Pick(Picker::new(
+                    format!("{} (each item links to)", rule.name),
+                    opts,
+                ))));
+            }
+            links.push(format!("{}={}", rule.name, a[i]));
+            i += 1;
+        }
+        // 6. Confirm, the items listed as they will be.
+        if a.len() == i {
+            let key_field = def.fields.iter().find(|f| f.unique).map(|f| f.name.clone());
+            let given = key_field.as_ref().and_then(|k| {
+                (fields.iter()).find_map(|f| f.strip_prefix(&format!("{k}=")).map(str::to_string))
+            });
+            let mut taken: Vec<(String, String)> = Vec::new();
+            let mut opts = vec![Opt::new(
+                format!("make {n} item{} in {}", crate::render::plural(n), ch.file),
+                "make",
+            )];
+            for it in &items {
+                let key = match (&key_field, &given) {
+                    (Some(k), Some(v)) if v.ends_with('#') => {
+                        let next = create::next_free_past(p, k, v.trim_end_matches('#'), &taken);
+                        taken.push((k.clone(), next.clone()));
+                        next
+                    }
+                    (_, Some(v)) => v.clone(),
+                    _ => String::new(),
+                };
+                let shown = if n == 1 && !title.is_empty() {
+                    &title
+                } else {
+                    &it.title
+                };
+                let shown: String = shown.chars().take(60).collect();
+                let mark = it
+                    .mark
+                    .as_ref()
+                    .map(|m| format!("{m}  "))
+                    .unwrap_or_default();
+                opts.push(Opt::new(
+                    format!("  {key}  {mark}{shown}  (line {})", it.line),
+                    "make",
+                ));
+            }
+            opts.push(Opt::new("cancel", "cancel"));
+            return Ok(Walk::Ask(Prompt::Pick(Picker::new(
+                format!("Make {n} item{}?", crate::render::plural(n)),
+                opts,
+            ))));
+        }
+        Ok(Walk::Done(Made {
+            item_type,
+            file: ch.file,
+            hash: ch.hash,
+            items,
+            title,
+            fields,
+            per_item,
+            links,
+            make: a[i] == "make",
+        }))
+    }
+
+    /// The wizard's next question (`WizardKind::FromText`).
+    pub(super) fn text_items_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
+        Ok(match self.walk_from_text(&w.answers)? {
+            Walk::Ask(p) => Some(p),
+            Walk::Done(_) => None,
+        })
+    }
+
+    /// Make the items the wizard's answers say, in one write: `tyr create` with `prose`.
+    pub(super) fn make_from_text(&mut self, w: &Wizard) -> Result<String> {
+        let Walk::Done(m) = self.walk_from_text(&w.answers)? else {
+            anyhow::bail!("the wizard is not done");
+        };
+        if !m.make {
+            return Ok("cancelled".into());
+        }
+        let one = |k: usize, it: &Planned| CreateArgs {
+            prose: Some(it.prose.clone()),
+            line: Some(it.line),
+            fields: m.fields.iter().chain(&m.per_item[k]).cloned().collect(),
+            link: m.links.clone(),
+            title: (!m.title.is_empty()).then(|| m.title.clone()),
+            ..Default::default()
+        };
+        let mut args = CreateArgs {
+            item_type: m.item_type.clone(),
+            file: Some(PathBuf::from(&m.file)),
+            expected: Some(m.hash.clone()),
+            ..Default::default()
+        };
+        if m.items.len() == 1 {
+            let mut a = one(0, &m.items[0]);
+            a.item_type = args.item_type;
+            a.file = args.file;
+            a.expected = args.expected;
+            args = a;
+        } else {
+            args.items = m
+                .items
+                .iter()
+                .enumerate()
+                .map(|(k, it)| one(k, it))
+                .collect();
+        }
+        // The items after the new ones move up: the focus is set again by id.
+        let before = self.focus.take();
+        let made = match create::run_any(&mut self.ws, &args) {
+            Ok(create::CreateOutput::One(r)) => vec![r],
+            Ok(create::CreateOutput::Many(r)) => r.created,
+            Err(e) => {
+                self.focus = before;
+                return Err(e.into());
+            }
+        };
+        self.choice = None;
+        self.reload_written()?;
+        let names: Vec<String> = (made.iter())
+            .map(|r| {
+                r.key
+                    .clone()
+                    .unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string())
+            })
+            .collect();
+        let mut findings: Vec<String> = Vec::new();
+        for r in &made {
+            for f in &r.findings {
+                if !findings.contains(f) {
+                    findings.push(f.clone());
+                }
+            }
+        }
+        if let Some(first) = made.first() {
+            self.focus_id(&first.id, true);
+        }
+        Ok(with_findings(
+            format!("made {} of the text of {}", names.join(", "), m.file),
+            &findings,
+        ))
+    }
+
+    /// Why the focused item cannot be turned back into text, if it cannot.
+    pub(super) fn turn_back_blocked(&self, f: ItemRef) -> Option<String> {
+        if let Some(why) = self.write_blocked() {
+            return Some(why);
+        }
+        let it = self.ws.item_ref(f);
+        let markdown =
+            (self.ws.project().model.file_type_for(&it.path)).is_some_and(|t| t.is_markdown());
+        if !markdown {
+            return Some("it is in a source file: its text has no place as prose".into());
+        }
+        let from: Vec<String> = (self.up.iter().chain(&self.down))
+            .filter(|e| !e.outgoing)
+            .map(|e| self.ws.summary_ref(e.item).name())
+            .collect();
+        match from.as_slice() {
+            [] => None,
+            [one] => Some(format!("{one} links to it")),
+            [one, ..] => Some(format!("{one} and {} more link to it", from.len() - 1)),
+        }
+    }
+
+    /// `space b`: the focused item's tags, fields and links go, its text stays as prose
+    /// (`tyr delete ITEM --keep-text`).
+    pub(super) fn turn_back(&mut self) {
+        let Some(f) = self.focus else { return };
+        if let Some(why) = self.turn_back_blocked(f) {
+            self.status = why;
+            return;
+        }
+        let id = self.ws.item_ref(f).id.clone();
+        let id_kept = id.clone();
+        let hash = self.ws.item_ref(f).hash();
+        // The item goes: nothing is focused until another is chosen.
+        let before = self.focus.take();
+        let done = self.locked(|app| {
+            let r = tyr_core::api::delete::run(
+                &mut app.ws,
+                &tyr_core::api::delete::DeleteArgs {
+                    items: vec![id],
+                    expected: vec![hash],
+                    force: false,
+                    keep_text: true,
+                },
+            )?;
+            app.reload_written()?;
+            let Some(k) = r.kept.first() else {
+                anyhow::bail!("nothing was turned back");
+            };
+            // The document stays open where the text is.
+            if app.open_doc(0, &k.file)
+                && let Some(d) = &mut app.doc
+            {
+                d.kept = true;
+                d.shown = app.focus;
+            }
+            let heading = match &k.heading {
+                Some(h) => format!(" · its heading stays: {h}"),
+                None => String::new(),
+            };
+            Ok(with_findings(
+                format!(
+                    "turned {} back into text: {}:{}-{}{heading}",
+                    k.item, k.file, k.line, k.end_line
+                ),
+                &r.findings,
+            ))
+        });
+        if done.is_err() && self.ws.graph().by_id.contains_key(&id_kept) {
+            self.focus = before;
+        }
+        let msg = done.unwrap_or_else(|e| format!("error: {e:#}"));
+        self.status = self.after_write(msg);
+    }
+}

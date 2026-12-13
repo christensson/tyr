@@ -34,6 +34,7 @@ use tyr_core::query::Query;
 
 mod actions;
 mod fields;
+mod itemize;
 mod mouse;
 mod requests;
 mod view_menu;
@@ -219,6 +220,9 @@ pub struct Picker {
     /// Headers shown before options (by index) while nothing is typed: the sections of a
     /// long list. They cannot be chosen.
     pub headers: Vec<(usize, String)>,
+    /// Nothing is chosen until ↑ ↓ or typing chooses one: a required choice without a
+    /// default (making items of text).
+    pub unchosen: bool,
 }
 
 impl Picker {
@@ -231,6 +235,7 @@ impl Picker {
             selected: 0,
             checked: None,
             headers: Vec::new(),
+            unchosen: false,
         };
         p.refilter();
         p
@@ -275,6 +280,9 @@ impl Picker {
     }
 
     pub fn current(&self) -> Option<&Opt> {
+        if self.unchosen {
+            return None;
+        }
         self.filtered.get(self.selected).map(|&i| &self.options[i])
     }
 }
@@ -321,6 +329,8 @@ pub enum WizardKind {
     Move,
     /// Remove the list or table whose query shows the focused item, in Document.
     RemoveList,
+    /// Make items of the text chosen in Document (`V`, then `c`).
+    FromText,
 }
 
 /// Where the open document shows an item it does not hold ([`App::shown_in_doc`]).
@@ -497,6 +507,8 @@ pub struct Hits {
     pub doc: Option<(Rect, usize)>,
     /// The document's items, with their first and last row.
     pub doc_items: Vec<(ItemRef, usize, usize)>,
+    /// The document's blocks of prose.
+    pub doc_blocks: Vec<document::LaidBlock>,
     /// The Log perspective's commit pane items, and the index of the first one shown.
     pub commit: Option<(Rect, usize)>,
     /// The Log perspective's diff pane.
@@ -601,6 +613,8 @@ pub struct App {
     under_help: Option<Mode>,
     /// The document the Document perspective shows.
     pub doc: Option<DocView>,
+    /// Text of the open document chosen to make items of (`V`).
+    pub choice: Option<itemize::Choice>,
     /// The log and diff of the Log perspective; kept when another perspective is shown.
     pub hist: Option<History>,
     /// The links of the Review perspective; kept when another perspective is shown.
@@ -837,6 +851,7 @@ impl App {
             help_max: std::cell::Cell::new(u16::MAX),
             under_help: None,
             doc: None,
+            choice: None,
             hist: None,
             rev: None,
             to_review: 0,
@@ -1435,7 +1450,12 @@ impl App {
                                 }
                                 self.advance(w);
                             }
-                            None => self.mode = Mode::Wizard(w),
+                            None => {
+                                if matches!(&w.prompt, Prompt::Pick(p) if p.unchosen) {
+                                    self.status = "choose one first: ↑ ↓ or type".into();
+                                }
+                                self.mode = Mode::Wizard(w);
+                            }
                         }
                     }
                     _ => {
@@ -1484,6 +1504,9 @@ impl App {
             (true, _) => return Action::None,
             _ => key,
         };
+        if self.perspective == Perspective::Document && self.choose_key(key) {
+            return Action::None;
+        }
         if self.perspective == Perspective::Document && self.document_key(key) {
             return Action::None;
         }
@@ -2630,10 +2653,20 @@ impl App {
             .collect();
         files.sort_unstable();
         files.dedup();
+        // The Markdown files without items yet, as the web UI's Go to lists them (`doc`
+        // with `all`): opened, their text makes items (ADR 0039). Walked on each `/`.
+        let project = self.ws.project();
+        let fresh: Vec<String> = tyr_core::scan::markdown_files(&project.model)
+            .into_iter()
+            .filter(|f| project.doc(f).is_none() && files.binary_search(&f.as_str()).is_err())
+            .collect();
+        let fresh = fresh.iter().map(|f| (f.as_str(), "no items yet"));
         files
             .into_iter()
-            .map(|f| Opt {
-                aside: String::new(),
+            .map(|f| (f, ""))
+            .chain(fresh)
+            .map(|(f, aside)| Opt {
+                aside: aside.to_string(),
                 label: format!("doc  {f}"),
                 // `_`, `-` and `.` read as spaces too: "long name" finds Long_Name.md.
                 search: format!("{f} {} doc", f.replace(['_', '-', '.'], " ")),
@@ -2779,6 +2812,16 @@ impl App {
 }
 
 pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
+    // With nothing chosen, the first move chooses the first option.
+    let moves = matches!(
+        key.code,
+        KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
+    ) || (key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('n')));
+    if p.unchosen && moves {
+        p.unchosen = false;
+        return;
+    }
     match key.code {
         KeyCode::Char(' ') if p.checked.is_some() => {
             if let (Some(&i), Some(c)) = (p.filtered.get(p.selected), p.checked.as_mut()) {
@@ -2807,6 +2850,7 @@ pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
             input_key(&mut p.input, key);
             if p.input != before {
                 p.refilter();
+                p.unchosen = p.unchosen && p.input.is_empty();
             }
         }
     }

@@ -431,6 +431,7 @@ impl App {
                 }
                 Ok(None)
             }
+            WizardKind::FromText => self.text_items_prompt(w),
             WizardKind::RemoveList => {
                 if !a.is_empty() {
                     return Ok(None);
@@ -742,6 +743,7 @@ impl App {
                 return Ok(with_findings(done, &r.findings));
             }
             WizardKind::RemoveList => return self.remove_shown(),
+            WizardKind::FromText => return self.make_from_text(w),
             WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
                 return self.set_impact_base(base);
@@ -844,7 +846,8 @@ impl App {
             | WizardKind::RefQuery
             | WizardKind::RefTable
             | WizardKind::Move
-            | WizardKind::RemoveList => {
+            | WizardKind::RemoveList
+            | WizardKind::FromText => {
                 unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {

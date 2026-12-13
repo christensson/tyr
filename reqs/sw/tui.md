@@ -700,3 +700,18 @@ With text rendered, the terminal UI's pickers shall show field names and the fix
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="dff4a937-7aea-4ed0-a880-c7e5a8b87a33" type="sw-req" status="implemented">
+```
+
+### Make items of a document's text
+
+`/` (Go to) shall list the Markdown files without items yet that `doc --all` lists, as "no items yet", and open one in Document. In Document, `V` shall choose a block of a Markdown document's prose (the one after the selected item when it is in view, else the first in view): ↑ ↓ / k j the previous or next block alone, Shift+↑ ↓ / J K the range up to it within one text between items, g G the first or last, a click a block and Shift+click the range, Esc letting go; the chosen rows shall stand out and the footer say what is chosen and the keys. `c` or Enter shall ask, skipping a question with one answer: the item type (the nearest item's above first), how to split the text as SW-CREATE-10 offers (counting the items), a title for one item without a heading, each required choice (enum or bool) once for all with nothing chosen until the user chooses, a unique key once (`PREFIX-#` counting up, its prefix the nearest item's of the type above), each other required field per item, each required link (the target the nearest item above has first), then a confirmation listing the items with their keys and marks; it shall make them in one `create` with `prose`, `line` and `expected`, focus the first and say what it made. `space b` shall turn the focused item back into text (`delete` with `keep_text`), refused with the reason for an item another links to, one in a source file or another project.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-49</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```

@@ -223,6 +223,8 @@ impl App {
             }
             // From any pane, as the web UI's `L`: the selected item back into view.
             KeyCode::Char('L') => self.show_selected(),
+            // Choose text to make items of: ↑ ↓ move, shift+↑ ↓ extend, c makes.
+            KeyCode::Char('V') => self.start_choosing(),
             _ if self.pane != Pane::Doc => return false,
             // Ctrl+U Ctrl+D (as PgUp PgDn) in the document pane: a page.
             KeyCode::PageDown => self.scroll_doc(page),

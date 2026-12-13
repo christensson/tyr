@@ -1716,6 +1716,23 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
         let mut hits = app.hits.borrow_mut();
         hits.doc = Some((inner, top));
         hits.doc_items = laid.items.clone();
+        hits.doc_blocks = laid.blocks.clone();
+    }
+    // The chosen text (V) stands out, row by row across the pane.
+    if let Some(c) = app.choice() {
+        let chosen =
+            || (laid.blocks.iter()).filter(|b| b.part == c.part && c.range().contains(&b.block));
+        let first = chosen().map(|b| b.rows.0).min();
+        let last = chosen().map(|b| b.rows.1).max();
+        if let (Some(first), Some(last)) = (first, last) {
+            let tint = Style::new().bg(Color::DarkGray);
+            for l in laid.lines.iter_mut().take(last + 1).skip(first) {
+                let pad = (inner.width as usize).saturating_sub(l.width());
+                let mut line = std::mem::take(l).patch_style(tint);
+                line.spans.push(Span::styled(" ".repeat(pad), tint));
+                *l = line;
+            }
+        }
     }
     f.render_widget(
         Paragraph::new(laid.lines).scroll((top as u16, 0)).block(b),
@@ -2471,6 +2488,30 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         ])
     } else if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
+    } else if app.perspective == Perspective::Document
+        && let Some(c) = app.choice()
+    {
+        // Text chosen to make items of (V).
+        let blocks = app
+            .doc
+            .as_ref()
+            .map(|d| d.blocks(c.part))
+            .unwrap_or_default();
+        let words = tyr_core::api::create::prose::chosen_words(&blocks[c.range()]);
+        let mut l = key_hints(
+            &[
+                ("c", "make items"),
+                ("↑↓", "block"),
+                ("shift+↑↓", "more"),
+                ("esc", "let go"),
+            ],
+            width.saturating_sub(words.chars().count() + 10),
+        );
+        l.spans.insert(
+            0,
+            Span::styled(format!(" {words} chosen ·"), Style::new().fg(ACCENT)),
+        );
+        l
     } else if let Some(h) = app.history() {
         // Empty: nothing to go back to, and the hint is left out.
         let esc = if h.esc_clears() {
@@ -2918,8 +2959,8 @@ pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("▶ ");
-    let mut state =
-        ListState::default().with_selected((!p.filtered.is_empty()).then_some(selected));
+    let mut state = ListState::default()
+        .with_selected((!p.filtered.is_empty() && !p.unchosen).then_some(selected));
     f.render_stateful_widget(l, list, &mut state);
 }
 
@@ -3342,8 +3383,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                lines in your editor; a derived one, ref = …, is never set),\n",
             "                read its fields of several lines whole (v), add or remove a\n",
             "                link, new child or sibling, mark obsolete or bring back, move\n",
-            "                it before or after another item, refer to an item the text\n",
-            "                mentions or list one, list or tabulate\n",
+            "                it before or after another item, turn it back into text\n",
+            "                (b), refer to an item the text mentions or list one, list or\n",
+            "                tabulate\n",
             "                the items a query finds (tyr ref), review its links (with\n",
             "                review: true in the model), open in the editor, copy its key\n",
             "                or id; what cannot be done says why. Each has its key; a, c, n,\n",
@@ -3368,6 +3410,17 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  z o           show or hide obsolete items\n",
             "  s             the item pane beside or below the document\n",
             "  t             show or hide the outline\n",
+            "  V             choose text to make items of (a Markdown document's): the\n",
+            "                block after the selected item, else the first in view; ↑ ↓\n",
+            "                k j the previous / next block alone, shift+↑ ↓ (J K) the\n",
+            "                range up to it (never past an item), g G the first / last;\n",
+            "                a click chooses a block, shift+click extends; esc lets go\n",
+            "  c             with text chosen (enter too): make items of it: the type,\n",
+            "                how to split it (one item, one per section, one per\n",
+            "                paragraph), a title, the required fields (a choice has none\n",
+            "                chosen until you choose), the links, then make them (tyr\n",
+            "                create --prose); the wording stays byte for byte\n",
+            "  space b       turn the item back into text (tyr delete --keep-text)\n",
             "\n",
             "  The margin shows each item's key, its status at the right edge, and the\n",
             "  fields its layout names before and after it: a document picks a layout\n",

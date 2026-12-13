@@ -2431,13 +2431,13 @@ fn actions_menu() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for SW-BRK-1");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "saxcnomflwtrpueyY");
-    // All can be used but reviewing links (they are reviewed); u goes to the reference
-    // from overview.md.
+    assert_eq!(keys, "saxcnobmflwtrpueyY");
+    // All can be used but reviewing links (they are reviewed) and turning it back into
+    // text (items link to it); u goes to the reference from overview.md.
     assert!(
         m.items
             .iter()
-            .all(|i| i.blocked.is_none() == !matches!(i.key, 'r')),
+            .all(|i| i.blocked.is_none() == !matches!(i.key, 'r' | 'b')),
         "{:?}",
         m.items
     );
@@ -2619,7 +2619,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "saxcnomflwtr");
+    assert_eq!(blocked, "saxcnobmflwtr");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));
@@ -8695,4 +8695,173 @@ fn pickers_in_plain_words() {
         s.contains("review  (now)") && !s.contains("Under review"),
         "{s}"
     );
+}
+
+/// <tyr-item id="48595483-ce7a-4319-ad56-6e69865ab357" type="unittest">
+/// In a Markdown document without items, `V` chooses its first block in view, `j` the
+/// next alone and Shift+↓ the range (`/` lists the file, "no items yet"), the footer saying what is chosen; `c` asks the type,
+/// the split (one per section first, with its count), the key once (`SW-BRK-#`), the
+/// required choice (`asil`) with nothing chosen and Enter refused until one is, the
+/// required link (`refines`), then the items with their keys; it makes them in one write,
+/// the first focused. `space b` turns each back into text, and the file is as it was.
+/// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn items_of_a_documents_text() {
+    let (d, mut app) = example();
+    let file = "requirements/software/legacy.md";
+    let original = concat!(
+        "# Legacy brake software\n",
+        "\n",
+        "Written before the project used tyr.\n",
+        "\n",
+        "## Pedal\n",
+        "\n",
+        "The software shall read the pedal sensor every 5 ms.\n",
+        "\n",
+        "Note: the period is the sensor's.\n",
+        "\n",
+        "## Lamp\n",
+        "\n",
+        "The software shall light the brake lamp within 50 ms.\n",
+    );
+    std::fs::write(d.path().join(file), original).unwrap();
+    app.reload().unwrap();
+    // `/` lists it among the documents, as without items yet.
+    press(&mut app, KeyCode::Char('/'));
+    let Mode::Search(p) = &app.mode else {
+        panic!("no Go to")
+    };
+    let o = (p.options.iter())
+        .find(|o| o.label == format!("doc  {file}"))
+        .expect("the file without items in Go to");
+    assert_eq!(o.aside, "no items yet");
+    press(&mut app, KeyCode::Esc);
+    let start = Start::Document {
+        file: Some(file.to_string()),
+    };
+    assert!(begin(&mut app, start).is_none());
+    screen(&app, 120, 50);
+    press(&mut app, KeyCode::Char('V'));
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('j'));
+    for _ in 0..4 {
+        press_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    }
+    let s = screen(&app, 120, 50);
+    assert!(
+        s.contains("2 headings, 3 paragraphs chosen · c make items"),
+        "{s}"
+    );
+    // Past the last block: the choice stays.
+    press_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert!(
+        app.status.contains("the choice stops at an item"),
+        "{}",
+        app.status
+    );
+
+    let prompt = |app: &App| match &app.mode {
+        Mode::Wizard(w) => match &w.prompt {
+            super::app::Prompt::Pick(p) => (
+                p.title.clone(),
+                p.unchosen,
+                p.options
+                    .iter()
+                    .map(|o| o.label.clone())
+                    .collect::<Vec<_>>(),
+            ),
+            super::app::Prompt::Input(i) => (i.title.clone(), false, vec![i.value.clone()]),
+        },
+        _ => panic!("no wizard: {}", app.status),
+    };
+    press(&mut app, KeyCode::Char('c'));
+    assert_eq!(prompt(&app).0, "Make items of type");
+    assert_eq!(prompt(&app).2[0], "sw_req");
+    press(&mut app, KeyCode::Enter);
+    let (title, _, opts) = prompt(&app);
+    assert_eq!(title, "Make");
+    assert_eq!(
+        opts,
+        ["One per section  (2 items)", "One per paragraph  (3 items)"]
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        prompt(&app),
+        (
+            "Key (sw_req, all 2: # counts up)".into(),
+            false,
+            vec!["SW-BRK-#".into()]
+        )
+    );
+    press(&mut app, KeyCode::Enter);
+    // A required choice: nothing chosen, Enter refused until one is.
+    let (title, unchosen, _) = prompt(&app);
+    assert!(
+        title.starts_with("Asil (sw_req, all 2)") && unchosen,
+        "{title}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Wizard(_)), "{}", app.status);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    press(&mut app, KeyCode::Down);
+    assert!(!prompt(&app).1);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(prompt(&app).0.starts_with("refines"), "{:?}", prompt(&app));
+    press(&mut app, KeyCode::Enter);
+    let (title, _, opts) = prompt(&app);
+    assert_eq!(title, "Make 2 items?");
+    assert!(opts[1].starts_with("  SW-BRK-3  Pedal"), "{opts:?}");
+    assert!(opts[2].starts_with("  SW-BRK-4  Lamp"), "{opts:?}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.status,
+        format!("made SW-BRK-3, SW-BRK-4 of the text of {file}")
+    );
+    assert_eq!(focus_key(&app), "SW-BRK-3");
+    let written = std::fs::read_to_string(d.path().join(file)).unwrap();
+    assert!(written.contains("asil=\"A\""), "{written}");
+    assert!(app.choice().is_none());
+
+    // Back into text, one by one: the file is as it was.
+    for k in ["SW-BRK-3", "SW-BRK-4"] {
+        app.focus_key_for_test(k);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('b'));
+        assert!(
+            app.status
+                .starts_with(&format!("turned {k} back into text: {file}:")),
+            "{}",
+            app.status
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(d.path().join(file)).unwrap(),
+        original
+    );
+    // A click chooses a block, Shift+click the range up to another.
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let click = |app: &mut App, text: &str, modifiers| {
+        let s = screen(app, 120, 50);
+        let (y, x) = pos(&s, text).expect(&s);
+        app.handle_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x as u16,
+            row: y as u16,
+            modifiers,
+        });
+    };
+    app.choice = None;
+    click(&mut app, "Written before", KeyModifiers::NONE);
+    click(&mut app, "The software shall read", KeyModifiers::SHIFT);
+    let s = screen(&app, 120, 50);
+    assert!(s.contains("2 paragraphs, 1 heading chosen"), "{s}");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.choice().is_none());
+    // An item others link to stays.
+    app.focus_key_for_test("SYS-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('b'));
+    assert!(app.status.ends_with("link to it"), "{}", app.status);
 }

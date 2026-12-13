@@ -78,6 +78,12 @@ impl App {
             },
             MenuItem {
                 on: None,
+                key: 'b',
+                label: "turn back into text (tyr delete --keep-text)".into(),
+                blocked: self.turn_back_blocked(f),
+            },
+            MenuItem {
+                on: None,
                 key: 'm',
                 label: "move it before or after another item".into(),
                 blocked: w((!f.is_local()).then(|| "it is in another project".to_string())),
@@ -298,6 +304,7 @@ impl App {
             'w' => self.start(WizardKind::RefQuery),
             't' => self.start(WizardKind::RefTable),
             'm' => self.start(WizardKind::Move),
+            'b' => self.turn_back(),
             'r' => self.review_links(),
             'd' => self.remove_from_doc(),
             'e' => {

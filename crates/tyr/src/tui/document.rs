@@ -72,6 +72,20 @@ pub struct Laid {
     pub items: Vec<(ItemRef, usize, usize)>,
     /// Rows where text starting at a line of the file begins (for headings).
     pub anchors: Vec<(usize, usize)>,
+    /// The blocks of prose shown (a Markdown document's), in order: what choose mode
+    /// (`V`) chooses from.
+    pub blocks: Vec<LaidBlock>,
+}
+
+/// A top-level block of a document's prose as laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaidBlock {
+    /// The text part it is in (an index into the document's parts).
+    pub part: usize,
+    /// Its index among the part's blocks ([`DocView::blocks`]).
+    pub block: usize,
+    /// Its first row and last row.
+    pub rows: (usize, usize),
 }
 
 impl DocView {
@@ -126,6 +140,19 @@ impl DocView {
         fresh.below_by_width.set(self.below_by_width.get());
         *self = fresh;
         Ok(())
+    }
+
+    /// The top-level blocks of text part `part` that may be chosen (front matter may not),
+    /// by [`tyr_core::markdown::blocks`]; none in a file that is not Markdown.
+    pub fn blocks(&self, part: usize) -> Vec<tyr_core::markdown::Block> {
+        match self.doc.parts.get(part) {
+            Some(Part::Text { text, .. }) if self.doc.markdown => {
+                (tyr_core::markdown::blocks(text).into_iter())
+                    .filter(|b| b.kind != tyr_core::markdown::BlockKind::FrontMatter)
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The item reference `r` of a list names, if there is one.
@@ -653,42 +680,42 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
             *n = 0;
         }
     };
-    for p in &v.doc.parts {
+    for (pk, p) in v.doc.parts.iter().enumerate() {
         match p {
             Part::Text { line, text } => {
                 if v.items_only {
                     continue;
                 }
                 flush_hidden(&mut hidden_run, &mut out);
-                // Split at headings so that each heading has a row to scroll to.
-                let lines: Vec<&str> = text.lines().collect();
-                let mut cuts: Vec<usize> = if v.doc.markdown {
-                    tyr_core::markdown::headings(text)
-                        .into_iter()
-                        .map(|(k, _, _)| k)
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                cuts.insert(0, 0);
-                cuts.dedup();
-                cuts.push(lines.len());
-                for win in cuts.windows(2) {
-                    let chunk = lines[win[0]..win[1]].join("\n");
-                    if chunk.trim().is_empty() {
-                        continue;
+                if v.doc.markdown {
+                    // Block by block: each has rows to choose (`V`), a heading one to
+                    // scroll to.
+                    let lines: Vec<&str> = text.lines().collect();
+                    for (bk, b) in v.blocks(pk).iter().enumerate() {
+                        let chunk = lines[b.lines.clone()].join("\n");
+                        let start = out.lines.len();
+                        out.anchors.push((line + b.lines.start, start));
+                        let rendered = if s.rendered {
+                            super::markdown::render(&shown_text(v.project, &chunk), width.max(10))
+                        } else {
+                            plain_lines(&chunk, width, Style::new())
+                        };
+                        out.lines.extend(rendered);
+                        if out.lines.len() > start {
+                            out.blocks.push(LaidBlock {
+                                part: pk,
+                                block: bk,
+                                rows: (start, out.lines.len() - 1),
+                            });
+                        }
+                        out.lines.push(Line::default());
                     }
-                    out.anchors.push((line + win[0], out.lines.len()));
-                    let rendered = if v.doc.markdown && s.rendered {
-                        super::markdown::render(&shown_text(v.project, &chunk), width.max(10))
-                    } else {
-                        plain_lines(
-                            &chunk,
-                            width,
-                            if v.doc.markdown { Style::new() } else { dim },
-                        )
-                    };
-                    out.lines.extend(rendered);
+                    continue;
+                }
+                // A source file's text outside items, dimmed, as written.
+                if !text.trim().is_empty() {
+                    out.anchors.push((*line, out.lines.len()));
+                    out.lines.extend(plain_lines(text.trim_end(), width, dim));
                     out.lines.push(Line::default());
                 }
             }

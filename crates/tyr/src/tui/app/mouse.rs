@@ -40,7 +40,11 @@ impl App {
                 } else if let Some((_, url)) = hits.links.iter().find(|(r, _)| r.contains(at)) {
                     return Action::Open(url.clone());
                 } else if let Some(row) = row_in(hits.doc) {
-                    self.click_doc(row, &hits.doc_items);
+                    let shift = ev.modifiers.contains(KeyModifiers::SHIFT);
+                    if !self.click_block(row, shift) {
+                        self.choice = None;
+                        self.click_doc(row, &hits.doc_items);
+                    }
                 } else if let Some(row) = row_in(hits.commit) {
                     if let Some(h) = &mut self.hist {
                         h.pane = super::log::Pane::Commit;
