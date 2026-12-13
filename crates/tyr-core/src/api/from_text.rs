@@ -39,6 +39,12 @@ impl Prose {
         }
     }
 
+    /// In a row of changes, as every front end marks it: "(made from the text)",
+    /// "(turned back into text)".
+    pub fn row(added: bool) -> String {
+        format!("({})", Prose::what(added))
+    }
+
     /// In words, as every front end says it under the item: "made from the text, wording
     /// unchanged", "made from the text, 2 words changed, title added", "turned back into
     /// text, …". `added`: the item was added (else removed).
@@ -76,10 +82,17 @@ const NEAR_LIMIT: usize = 200;
 /// Items made from the text at most this many together (split by hand first).
 const GROUP_MAX: usize = 8;
 
+/// Items made together are looked for only up to this many candidate blocks in one file,
+/// and this many items not matched alone: a search over groups and runs.
+const GROUP_LIMIT: usize = 50;
+const GROUP_ITEMS: usize = 20;
+
 /// A block of a version's prose.
 struct Block {
     /// Its lines in the version (0-based, end exclusive).
     lines: Range<usize>,
+    /// Only blank lines stand between it and the prose block before it (no item).
+    follows: bool,
     /// Its words, whitespace left out.
     norm: String,
 }
@@ -100,15 +113,21 @@ fn prose_blocks<'t>(model: &Model, rel: &str, text: &'t str) -> Option<(Vec<&'t 
     let masked = crate::edit::prose_text(model, &model.root.join(rel), text.to_string())?;
     let lines: Vec<&str> = text.lines().collect();
     let masked_lines: Vec<&str> = masked.lines().collect();
-    let out = blocks(&masked)
-        .into_iter()
-        .filter(|b| b.kind != BlockKind::FrontMatter)
-        .map(|b| Block {
-            norm: norm(&masked_lines[b.lines.clone()].join("\n")),
+    let mut out: Vec<Block> = Vec::new();
+    for b in blocks(&masked) {
+        let norm = norm(&masked_lines[b.lines.clone()].join("\n"));
+        if b.kind == BlockKind::FrontMatter || norm.is_empty() {
+            continue;
+        }
+        let from = out.last().map_or(b.lines.start, |p| p.lines.end);
+        let follows =
+            (from..b.lines.start).all(|k| lines.get(k).is_none_or(|l| l.trim().is_empty()));
+        out.push(Block {
+            norm,
             lines: b.lines,
-        })
-        .filter(|b| !b.norm.is_empty())
-        .collect();
+            follows,
+        });
+    }
     Some((lines, out))
 }
 
@@ -168,41 +187,80 @@ fn count(a: &[&str], b: &[&str]) -> (usize, usize, usize) {
     (kept, a.len() - kept, b.len() - kept)
 }
 
+/// Whether texts of `a` and `b` words could be close enough: two thirds of the longer at
+/// most the shorter. Checked before a word diff.
+fn sized(a: usize, b: usize) -> bool {
+    a * 3 >= b * 2 && b * 3 >= a * 2
+}
+
 /// Whether `kept` words are close enough: two thirds of both sides at least.
 fn close(kept: usize, a: usize, b: usize) -> bool {
     kept * 3 >= a * 2 && kept * 3 >= b * 2 && kept > 0
 }
 
-/// Runs of `cands` (indexes into the prose blocks) that are adjacent prose blocks, unused,
-/// of `n` blocks, by their first candidate.
-fn runs<'a>(cands: &'a [usize], used: &'a [bool], n: usize) -> impl Iterator<Item = usize> + 'a {
+/// Runs of `cands` (indexes into the prose blocks `blocks`) that are adjacent prose
+/// blocks, with no item between them, unused, of `n` blocks, by their first candidate.
+fn runs<'a>(
+    blocks: &'a [Block],
+    cands: &'a [usize],
+    used: &'a [bool],
+    n: usize,
+) -> impl Iterator<Item = usize> + 'a {
     let ok = move |s: usize| {
         s + n <= cands.len()
             && (s..s + n).all(|k| !used[k])
-            && (s + 1..s + n).all(|k| cands[k] == cands[k - 1] + 1)
+            && (s + 1..s + n).all(|k| cands[k] == cands[k - 1] + 1 && blocks[cands[k]].follows)
     };
     (0..cands.len()).filter(move |&s| ok(s))
 }
 
+/// A version of a file: its text and the items in it.
+pub(super) type Version<'a> = (&'a str, &'a [Item]);
+
+/// The lines of `v` outside its items, each with how often it stands there.
+fn outside<'a>(v: Version<'a>) -> HashMap<&'a str, usize> {
+    let mut out: HashMap<&str, usize> = HashMap::new();
+    let inside = |k: usize| v.1.iter().any(|it| it.line <= k && k <= it.end_line);
+    for (k, line) in v.0.lines().enumerate() {
+        if !inside(k + 1) {
+            *out.entry(line.trim()).or_default() += 1;
+        }
+    }
+    out
+}
+
 /// Whether an item of `items` may stand in `other` closely enough, before the two versions
-/// are read as Markdown: a match keeps two thirds of an item's words (of a group's, so of
-/// one of its items' at least), and the words kept are words of `other`. Most changes that
-/// add items add new text: this answers for them at the cost of a look at the words.
-fn may_match(other: &str, items: &[&Item]) -> bool {
-    let there: HashSet<&str> = words(other).collect();
+/// are read as Markdown. The prose an item may match stands outside the items of `other`
+/// and no longer does in `this` (it went into the item), and a match keeps two thirds of
+/// an item's words (of a group's, so of one of its items' at least): those words are
+/// words of the lines outside `other`'s items that `this` has fewer of outside its own.
+/// Most changes that add items add new text: this answers for them at the cost of a look
+/// at the lines.
+fn may_match(this: Version, other: Version, items: &[&Item]) -> bool {
+    let here = outside(this);
+    let mut gone: HashSet<&str> = HashSet::new();
+    for (line, n) in outside(other) {
+        if here.get(line).copied().unwrap_or(0) < n {
+            gone.extend(words(line));
+        }
+    }
+    if gone.is_empty() {
+        return false;
+    }
     let close = |text: &str| {
         let (mut all, mut found) = (0, 0);
         for w in words(text) {
             all += 1;
-            found += usize::from(there.contains(w));
+            found += usize::from(gone.contains(w));
         }
         all > 0 && found * 3 >= all * 2
     };
     // A title heading the item added is not matched: its words may be new.
     items.iter().any(|it| {
-        let body = (it.data.starts_with('#'))
-            .then(|| it.data.split_once('\n').map_or("", |x| x.1))
-            .unwrap_or(&it.data);
+        let body = match it.data.starts_with('#') {
+            true => it.data.split_once('\n').map_or("", |x| x.1),
+            false => &it.data,
+        };
         close(&it.data) || close(body)
     })
 }
@@ -216,15 +274,18 @@ fn may_match(other: &str, items: &[&Item]) -> bool {
 pub(super) fn matches(
     model: &Model,
     rel: &str,
-    this: &str,
-    other: &str,
+    this: Version,
+    other: Version,
     items: &[&Item],
     made: bool,
 ) -> HashMap<String, Found> {
     let mut out = HashMap::new();
-    if items.is_empty() || !may_match(other, items) {
+    let markdown =
+        (model.file_type_for(&model.root.join(rel))).is_some_and(|f| f.layout().markdown);
+    if items.is_empty() || !markdown || !may_match(this, other, items) {
         return out;
     }
+    let (this, other) = (this.0, other.0);
     let Some((other_lines, other_blocks)) = prose_blocks(model, rel, other) else {
         return out;
     };
@@ -246,7 +307,11 @@ pub(super) fn matches(
     if cands.is_empty() {
         return out;
     }
-    let all: HashSet<&str> = other_blocks.iter().map(|b| b.norm.as_str()).collect();
+    // A title the item added is a heading not among the prose it was made of.
+    let all: HashSet<&str> = cands
+        .iter()
+        .map(|&k| other_blocks[k].norm.as_str())
+        .collect();
     let texts: Vec<Text> = items
         .iter()
         .map(|it| item_text(it, made.then_some(&all)))
@@ -286,7 +351,7 @@ pub(super) fn matches(
     // The same words: the run nearest the item.
     for (i, t) in texts.iter().enumerate() {
         let n = t.blocks.len();
-        let best = runs(&cands, &used, n)
+        let best = runs(&other_blocks, &cands, &used, n)
             .filter(|&s| (0..n).all(|k| other_blocks[cands[s + k]].norm == t.blocks[k]))
             .min_by_key(|&s| line_of(s).abs_diff(t.line));
         if let (Some(s), true) = (best, n > 0) {
@@ -306,13 +371,20 @@ pub(super) fn matches(
     let run_words = |s: usize, n: usize| -> Vec<&str> {
         cand_words[s..s + n].iter().flatten().copied().collect()
     };
+    // Words before each candidate, to size a run without building it.
+    let mut before = vec![0];
+    for w in &cand_words {
+        before.push(before.last().copied().unwrap_or(0) + w.len());
+    }
+    let run_len = |s: usize, n: usize| before[s + n] - before[s];
     for (i, t) in texts.iter().enumerate() {
         if done[i] || t.blocks.is_empty() {
             continue;
         }
         let n = t.blocks.len();
         let b: Vec<&str> = t.blocks.iter().flat_map(|x| x.split(' ')).collect();
-        let best = runs(&cands, &used, n)
+        let best = runs(&other_blocks, &cands, &used, n)
+            .filter(|&s| sized(run_len(s, n), b.len()))
             .filter_map(|s| {
                 let a = run_words(s, n);
                 let (kept, removed, added) = count(&a, &b);
@@ -330,7 +402,8 @@ pub(super) fn matches(
             done[i] = true;
         }
     }
-    if !made {
+    let left = done.iter().filter(|d| !**d).count();
+    if !made || cands.len() > GROUP_LIMIT || left > GROUP_ITEMS {
         return out;
     }
 
@@ -359,7 +432,10 @@ pub(super) fn matches(
             let (b, _) = group_words(group.clone());
             let blocks: usize = group.map(|g| texts[g].blocks.len()).sum();
             for n in 1..=blocks.min(cands.len()) {
-                for s in runs(&cands, &used, n) {
+                for s in runs(&other_blocks, &cands, &used, n) {
+                    if !sized(run_len(s, n), b.len()) {
+                        continue;
+                    }
                     let a = run_words(s, n);
                     let (kept, removed, added) = count(&a, &b);
                     if close(kept, a.len(), b.len()) && best.is_none_or(|x| removed + added < x.0) {
@@ -526,18 +602,27 @@ mod tests {
         )
     }
 
+    /// Words removed and added, the title and the prose's text.
+    type Marks = (usize, usize, Option<String>, String);
+
     /// What `matches` finds for the items of `with` (the version holding them) against
     /// `without`, by item number: (removed, added, title, the prose's text).
-    fn found(
-        without: &str,
-        with: &str,
-        made: bool,
-    ) -> Vec<(usize, Option<(usize, usize, Option<String>, String)>)> {
+    fn found(without: &str, with: &str, made: bool) -> Vec<(usize, Option<Marks>)> {
         let d = tempfile::tempdir().unwrap();
         let model = Model::from_str(MODEL, d.path(), &d.path().join("tyr-model.yaml")).unwrap();
         let scan = crate::scan::scan_text(&model, &d.path().join("r.md"), "r.md", with).unwrap();
         let items: Vec<&Item> = scan.items.iter().collect();
-        let m = matches(&model, "r.md", with, without, &items, made);
+        let before = crate::scan::scan_text(&model, &d.path().join("r.md"), "r.md", without)
+            .unwrap()
+            .items;
+        let m = matches(
+            &model,
+            "r.md",
+            (with, &scan.items),
+            (without, &before),
+            &items,
+            made,
+        );
         (scan.items.iter())
             .map(|it| {
                 let n = usize::from_str_radix(&it.id[..8], 16).unwrap();
@@ -559,8 +644,9 @@ mod tests {
     /// the same words (wrapped otherwise too), a title heading added, a word changed; not
     /// past two thirds of the words kept, nor where the text was not prose before; the
     /// run nearest the item where a paragraph stands twice; two items made from one
-    /// paragraph split by hand, together; CRLF and a byte order mark; and an item turned
-    /// back into text, the other way.
+    /// paragraph split by hand, together; not two paragraphs with an item between them; a
+    /// title that is a heading elsewhere too; CRLF and a byte order mark; a file rewritten
+    /// while items are added, at once; and an item turned back into text, the other way.
     /// <tyr-link type="verifies" target="fa2845dc-4d95-4833-9a3e-eb3bdd3709ed"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -653,6 +739,45 @@ mod tests {
             found(&crlf(&base3), &crlf(&with), true),
             [(9, Some((0, 0, None, ONE.to_string())))]
         );
+        // Two paragraphs with an item between them are not one run.
+        let apart = format!("{ONE}\n\n{}\n{TWO}\n", item(20, THREE));
+        let with = format!(
+            "{}\n{}",
+            item(20, THREE),
+            item(11, &format!("{ONE}\n\n{TWO}"))
+        );
+        assert!(none(found(&apart, &with, true)));
+        // A title that is also a heading elsewhere in the document is still a title.
+        let headed = format!("### Hold\n\n{ONE}\n\n{TWO}\n");
+        let with = format!(
+            "### Hold\n\n{ONE}\n\n{}",
+            item(12, &format!("### Hold\n\n{TWO}"))
+        );
+        assert_eq!(
+            found(&headed, &with, true),
+            [(12, Some((0, 0, Some("### Hold".into()), TWO.to_string())))]
+        );
+        // A file rewritten while items of new text are added: answered at once.
+        let many: Vec<String> = (0..190)
+            .map(|k| format!("Paragraph {k} of the brake shall hold the car on a slope."))
+            .collect();
+        let rewritten: Vec<String> = many.iter().map(|p| p.replace("hold", "keep")).collect();
+        let new_items: String = (0..40)
+            .map(|k| {
+                item(
+                    100 + k,
+                    &format!("Item {k}: the brake shall keep the car still."),
+                )
+            })
+            .collect();
+        let t = std::time::Instant::now();
+        let r = found(
+            &many.join("\n\n"),
+            &format!("{}\n\n{new_items}", rewritten.join("\n\n")),
+            true,
+        );
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+        assert_eq!(r.len(), 40);
         // Turned back into text: the item's version holds it, the other the prose; the
         // words the prose lost are the ones removed.
         let with = format!("# Doc\n\n{ONE}\n\n{}\n{THREE}\n", item(10, TWO));
@@ -695,6 +820,7 @@ mod tests {
         );
         assert_eq!(Prose::what(true), "made from the text");
         assert_eq!(Prose::what(false), "turned back into text");
+        assert_eq!(Prose::row(true), "(made from the text)");
         assert!(!p(0, 0, None).differs() && p(0, 0, Some("# T")).differs());
     }
 

@@ -133,6 +133,12 @@ pub(super) struct Scanned {
     pub(super) items: Vec<Item>,
 }
 
+impl Scanned {
+    pub(super) fn version(&self) -> super::from_text::Version<'_> {
+        (&self.text, &self.items)
+    }
+}
+
 /// Scanned versions by content handle and path. History reads each version twice in a row
 /// (after a change, then before the next older one), so two generations are kept.
 #[derive(Default)]
@@ -654,14 +660,28 @@ impl Versions {
                 let added: Vec<&Item> = (new.items.iter())
                     .filter(|x| !self.before.contains_key(&x.id))
                     .collect();
-                super::from_text::matches(model, &it.file, &new.text, &old.text, &added, true)
+                super::from_text::matches(
+                    model,
+                    &it.file,
+                    new.version(),
+                    old.version(),
+                    &added,
+                    true,
+                )
             })
         } else {
             f.back.get_or_init(|| {
                 let removed: Vec<&Item> = (old.items.iter())
                     .filter(|x| !self.now.contains_key(&x.id))
                     .collect();
-                super::from_text::matches(model, &it.file, &old.text, &new.text, &removed, false)
+                super::from_text::matches(
+                    model,
+                    &it.file,
+                    old.version(),
+                    new.version(),
+                    &removed,
+                    false,
+                )
             })
         };
         found.get(&it.id)

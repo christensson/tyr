@@ -267,11 +267,11 @@ tables, code, quotes), as `tyr doc FILE --outline` shows them: a text starting o
 inside a paragraph is refused, and so is a heading alone or one with a heading after its
 first line (headings stay the document's structure: make one item per section, its heading
 first). The item's text is that text byte for byte, without the type's template; the tags
-go around it, so a diff shows only added lines. A heading it starts with is the title, else its first line;
-`--title` adds a heading one level below the section's. `--line N` picks the place on or
-after line N where the text stands twice, `--expected HASH` refuses a text changed since it
-was read. `--from FILE` makes several items of one file's text in one write, all or
-nothing, keys counting up down the document.
+go around it, so a diff shows only added lines. A heading it starts with is the title,
+else its first line; `--title` adds a heading one level below the section's. `--line N`
+picks the place on or after line N where the text stands twice, `--expected HASH` refuses
+a text changed since it was read. `--from FILE` makes several items of one file's text in
+one write, all or nothing, keys counting up down the document.
 A file without items is not a document yet: `tyr doc --all` lists every Markdown file of the
 project ("no items yet" where an item type's paths allow one, "no items" where none may, as
 a README), and `tyr doc FILE` (`--tui` too) opens any Markdown file of the project:

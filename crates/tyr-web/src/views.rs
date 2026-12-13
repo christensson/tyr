@@ -1802,7 +1802,7 @@ mod tests {
         );
         assert_eq!(
             prose_words(&made, false).as_deref(),
-            Some("made from the text")
+            Some("(made from the text)")
         );
         let back = json!({"change": "removed", "prose": {"removed": 0, "added": 0}});
         assert_eq!(

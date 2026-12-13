@@ -9065,8 +9065,8 @@ fn search_sorts_and_keeps_column_order() {
 
 /// <tyr-item id="4d9896cf-edc3-4cb8-82a3-ad201cf5a4c3" type="unittest">
 /// An item made of a document's text: the Log's diff says "made from the text, wording
-/// unchanged" under it and shows no line of its text as added, and the commit pane's row
-/// "made from the text", at 100 columns; Impact's row too, where its list has room.
+/// unchanged" under it and shows no line of its text as added, at 100 columns; the commit
+/// pane's row and Impact's say "(made from the text)" after the title, where they have room.
 /// <tyr-link type="verifies" target="fa2845dc-4d95-4833-9a3e-eb3bdd3709ed"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -9106,7 +9106,7 @@ fn made_from_the_text_in_diff_and_log() {
         "{s}"
     );
     view(&mut app, 'a');
-    let s = screen(&app, 100, 40);
+    let s = screen(&app, 200, 40);
     assert!(
         s.lines().any(|l| l.contains("added")
             && l.contains("SYS-BRK-3")
@@ -9115,11 +9115,11 @@ fn made_from_the_text_in_diff_and_log() {
     );
     press(&mut app, KeyCode::Char('6'));
     assert_eq!(app.perspective, Perspective::Impact);
-    // Its list is narrow at 100 columns: the note at the right edge gives way first.
+    // A narrow list cuts the note first: the diff says it.
     let s = screen(&app, 180, 40);
     assert!(
         s.lines()
-            .any(|l| l.contains("SYS-BRK-3") && l.contains("made from the text")),
+            .any(|l| l.contains("SYS-BRK-3") && l.contains("(made from the text)")),
         "{s}"
     );
 }

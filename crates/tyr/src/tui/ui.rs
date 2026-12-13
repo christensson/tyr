@@ -1881,16 +1881,17 @@ fn compared_row(d: &ItemDiff) -> Line<'static> {
             format!("{}  ", it.item_type),
             Style::new().fg(Color::Magenta),
         ),
+        Span::raw(it.title.clone()),
     ];
-    // Made from the text, or turned back into it: before the title, which may be cut.
+    // Made from the text, or turned back into it, after the title as in `tyr log`: cut
+    // first on a narrow pane, where the diff below says it.
     if d.prose.is_some() {
-        let p = tyr_core::api::from_text::Prose::what(d.change == ItemChange::Added);
+        let p = tyr_core::api::from_text::Prose::row(d.change == ItemChange::Added);
         spans.push(Span::styled(
-            format!("({p})  "),
+            format!("  {p}"),
             Style::new().fg(Color::DarkGray),
         ));
     }
-    spans.push(Span::raw(it.title.clone()));
     Line::from(spans)
 }
 

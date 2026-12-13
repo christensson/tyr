@@ -87,7 +87,7 @@ impl Impact {
                     item: c.item.clone(),
                     // Made from the text, or turned back into it.
                     note: (c.prose.as_ref())
-                        .map(|_| Prose::what(change == Change::Added).to_string())
+                        .map(|_| Prose::row(change == Change::Added))
                         .unwrap_or_default(),
                 });
             }

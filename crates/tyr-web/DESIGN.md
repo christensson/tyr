@@ -449,7 +449,8 @@ show through it; a block whose Markdown alone
 changed untinted with `≈` in the accent, its title saying so; when only the Markdown
 changed a note with a Markdown button; an item made from the document's text, or turned
 back into it, says so in the core's words in its head, muted, as "formatting only" is, and
-its text is compared with that prose; Impact's row adds "made from the text", muted),
+its text is compared with that prose; Impact's row adds "(made from the text)" or
+"(turned back into text)", muted),
 framed blocks for
 `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states (`empty_state`: an icon, what is
 empty, what to do), and loading (`loading`, `loading_block`: the loading icon at the text's

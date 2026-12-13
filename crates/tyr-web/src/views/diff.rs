@@ -211,14 +211,14 @@ fn rich_text(d: &Value, side: bool) -> AnyView {
 
 /// What a changed item (`diff`'s or `impact`'s, `d`) says of the text it was made from or
 /// turned back into, in the core's words: all of it (`full`, as under a diff's item) or
-/// only what happened (a row).
+/// only what happened, as a row says it.
 pub(super) fn prose_words(d: &Value, full: bool) -> Option<String> {
     let p: tyr_core::api::from_text::Prose =
         serde_json::from_value(d.get("prose")?.clone()).ok()?;
     let added = d["change"] == "added";
     Some(match full {
         true => p.describe(added),
-        false => tyr_core::api::from_text::Prose::what(added).to_string(),
+        false => tyr_core::api::from_text::Prose::row(added),
     })
 }
 

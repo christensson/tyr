@@ -66,7 +66,11 @@ had been removed gave back the original items exactly, and a diff of only added 
   words of both; a heading the item added (`title`) is named, not counted; several items
   made from one block (split by hand first) count together. The reverse marks an item
   turned back into text. Only within one path: a text moved to another file is not
-  this. Above 200 candidate blocks in one file only exact matches count. The words
+  this. Above 200 candidate blocks in one file only exact matches count, and items made
+  together are looked for up to 50 candidate blocks and 20 items left unmatched: the
+  search stays fast when a file is rewritten while items are added. A run of blocks has
+  no item between them; a file whose lines outside items lost no words the items hold is
+  not read as Markdown at all. The words
   ("made from the text, wording unchanged", "turned back into text") come from the core
   (`Prose::describe`), for every front end. Each changed file's two versions are kept
   for it (`history::Versions`), and the matching is done once per file.

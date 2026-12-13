@@ -69,7 +69,7 @@ fn changed_line(c: &ChangedItem, s: &Styles) -> String {
     let prose = match &c.prose {
         Some(_) => {
             let added = c.change == Change::Added;
-            format!("  {}", s.dim(&format!("({})", Prose::what(added))))
+            format!("  {}", s.dim(&Prose::row(added)))
         }
         None => String::new(),
     };
