@@ -8865,3 +8865,106 @@ fn items_of_a_documents_text() {
     press(&mut app, KeyCode::Char('b'));
     assert!(app.status.ends_with("link to it"), "{}", app.status);
 }
+
+/// <tyr-item id="6b9d3e21-4f7a-4c85-a2e6-0d8f1c5b9a74" type="unittest">
+/// In Document, `u` lists the links of the prose under "In the text", one leaving the
+/// project dimmed with why; following a relative link to another Markdown file opens it
+/// at the heading its anchor names, and Esc goes back to the document left; a click on
+/// such a link follows it too; a change to the open file, which no walk watches, shows
+/// within a look.
+/// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+/// <tyr-link type="verifies" target="4d106c83-307a-4953-b54e-bcde1ed145cc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_between_documents() {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let (d, mut app) = example();
+    let notes = ".notes/notes.md";
+    std::fs::create_dir_all(d.path().join(".notes")).unwrap();
+    std::fs::write(
+        d.path().join(notes),
+        "# Notes\n\nRead [the other page](other.md#second-part), [out](../../out.md) and [the web](https://example.com/x).\n",
+    )
+    .unwrap();
+    let mut other = String::from("# Other\n\n");
+    for k in 0..60 {
+        other.push_str(&format!("Line {k}.\n\n"));
+    }
+    other.push_str("## Second part\n\nThe end.\n");
+    std::fs::write(d.path().join(".notes/other.md"), &other).unwrap();
+    let start = Start::Document {
+        file: Some(notes.to_string()),
+    };
+    assert!(begin(&mut app, start).is_none());
+    screen(&app, 120, 30);
+    press(&mut app, KeyCode::Char('u'));
+    let Mode::LinkPicker(p) = &app.mode else {
+        panic!("no links: {}", app.status)
+    };
+    let at = p
+        .headers
+        .iter()
+        .find(|(_, h)| h == "In the text")
+        .expect("the text's links")
+        .0;
+    let text: Vec<(&str, &str, &str)> = p.options[at..]
+        .iter()
+        .map(|o| (o.label.as_str(), o.value.as_str(), o.aside.as_str()))
+        .collect();
+    assert_eq!(
+        text,
+        [
+            (
+                "the other page  other.md#second-part",
+                "tyr-doc:.notes/other.md#second-part",
+                ""
+            ),
+            (
+                "out  ../../out.md",
+                "tyr-none:../../out.md leads out of the project",
+                "../../out.md leads out of the project"
+            ),
+            (
+                "the web  https://example.com/x",
+                "https://example.com/x",
+                ""
+            ),
+        ]
+    );
+    // Chosen: the other file, at its second part.
+    for c in "other page".chars() {
+        app.handle_key(key(KeyCode::Char(c)));
+    }
+    let a = app.handle_key(key(KeyCode::Enter));
+    assert_eq!(a, Action::None, "{}", app.status);
+    assert_eq!(app.doc.as_ref().unwrap().doc.file, ".notes/other.md");
+    let s = screen(&app, 120, 30);
+    assert!(s.contains("Second part") && !s.contains("Line 3."), "{s}");
+    // Esc: back to the notes.
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.doc.as_ref().unwrap().doc.file, notes);
+    assert_eq!(app.perspective, super::app::Perspective::Document);
+    // A click on the link follows it.
+    let s = screen(&app, 120, 30);
+    let (y, line) = (s.lines().enumerate())
+        .find(|(_, l)| l.contains("the other page"))
+        .expect("the link drawn");
+    let x = line[..line.find("the other page").unwrap()].chars().count() as u16 + 2;
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: x,
+        row: y as u16,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.doc.as_ref().unwrap().doc.file, ".notes/other.md");
+    press(&mut app, KeyCode::Esc);
+    // Rewritten outside: read again at the next look.
+    std::fs::write(
+        d.path().join(notes),
+        "# Notes\n\nRewritten, and longer than before.\n",
+    )
+    .unwrap();
+    assert!(app.files_changed());
+    let s = screen(&app, 120, 30);
+    assert!(s.contains("Rewritten"), "{s}");
+}

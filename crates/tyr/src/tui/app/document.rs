@@ -182,6 +182,149 @@ impl App {
         }
     }
 
+    /// The links written in the open document's prose, each address once, for `u` in
+    /// Document: (label, the address [`App::follow`] takes); one that leads nowhere tyr
+    /// opens says why, dimmed. Not those named by an item, as references write them.
+    pub(super) fn text_links(&self) -> Vec<Opt> {
+        let Some(d) = self.doc.as_ref().filter(|d| d.doc.markdown) else {
+            return Vec::new();
+        };
+        if self.perspective != Perspective::Document {
+            return Vec::new();
+        }
+        let mut seen: Vec<String> = Vec::new();
+        let mut out = Vec::new();
+        for p in &d.doc.parts {
+            let tyr_core::api::document::Part::Text { text, .. } = p else {
+                continue;
+            };
+            let (_, links) = crate::tui::markdown::render_links(text, 1000);
+            for (label, url) in links {
+                // A link named by an item's key is a reference's text, offered as `ref →`.
+                let key = label.split(':').next().unwrap_or_default().trim();
+                let item =
+                    !key.is_empty() && !key.contains(' ') && self.ws.resolve_any(key).is_ok();
+                if item || seen.contains(&url) {
+                    continue;
+                }
+                seen.push(url.clone());
+                let value = super::document::link_value(&self.ws, d.project, &d.doc.file, &url);
+                let mut o = Opt::new(format!("{}  {url}", label.trim()), value);
+                if let Some(why) = o.value.strip_prefix("tyr-none:") {
+                    o.aside = why.to_string();
+                }
+                out.push(o);
+            }
+        }
+        out
+    }
+
+    /// Follow a link of the prose to `file` of the open document's project, at the
+    /// heading `anchor` names: the document left is kept for `Esc`.
+    pub(super) fn follow_doc_link(&mut self, file: &str, anchor: Option<&str>) {
+        let Some((project, from, scroll)) =
+            (self.doc.as_ref()).map(|d| (d.project, d.doc.file.clone(), d.scroll))
+        else {
+            return;
+        };
+        if self.perspective != Perspective::Document {
+            self.set_perspective(Perspective::Document);
+        }
+        if from != file {
+            self.show_document(project, file);
+            if self.doc.as_ref().is_none_or(|d| d.doc.file != file) {
+                return;
+            }
+        }
+        self.doc_back.push((project, from, scroll));
+        match anchor {
+            Some(a) => {
+                let line = self.doc.as_ref().and_then(|d| {
+                    d.doc.parts.iter().find_map(|p| match p {
+                        tyr_core::api::document::Part::Text { line, text } => {
+                            tyr_core::markdown::heading_for_anchor(text, a).map(|k| line + k)
+                        }
+                        _ => None,
+                    })
+                });
+                match line {
+                    Some(line) => self.scroll_to_line(line),
+                    None => {
+                        if let Some(d) = &mut self.doc {
+                            d.scroll = 0;
+                        }
+                        self.status = format!("no heading #{a} in {file}: opened at its top");
+                    }
+                }
+            }
+            None => {
+                if let Some(d) = &mut self.doc {
+                    d.scroll = 0;
+                }
+            }
+        }
+    }
+
+    /// `Esc` in Document after following a link: back to the document left, where it was
+    /// read. False when there is none.
+    pub(super) fn doc_go_back(&mut self) -> bool {
+        let Some((project, file, scroll)) = self.doc_back.pop() else {
+            return false;
+        };
+        if self
+            .doc
+            .as_ref()
+            .is_none_or(|d| d.doc.file != file || d.project != project)
+        {
+            self.show_document(project, &file);
+        }
+        if let Some(d) = &mut self.doc {
+            d.scroll = scroll;
+        }
+        self.scroll_doc(0);
+        true
+    }
+
+    /// Scroll the document to the text starting at `line` of the file (a heading).
+    pub(super) fn scroll_to_line(&mut self, line: usize) {
+        let Some(d) = &self.doc else { return };
+        let w = d.size.get().0 as usize;
+        let row = self.doc_laid(w).and_then(|l| {
+            (l.anchors.iter())
+                .filter(|(at, _)| *at <= line)
+                .map(|(_, r)| *r)
+                .next_back()
+        });
+        if let (Some(row), Some(d)) = (row, &mut self.doc) {
+            d.scroll = row;
+        }
+        self.scroll_doc(0);
+    }
+
+    /// The open document read again when its file changed since it was read: a file the
+    /// walk does not look at (without items, hidden, ignored) shows a change within a look
+    /// too (ADR 0030). Whether it did.
+    pub(super) fn reread_open_doc(&mut self) -> bool {
+        let Some(d) = &self.doc else { return false };
+        let (path, was) = &d.stamp;
+        if super::document::file_stamp(path) == *was {
+            return false;
+        }
+        let file = d.doc.file.clone();
+        let mut d = self.doc.take().expect("open");
+        match d.reopen(&self.ws) {
+            Ok(()) => self.status = format!("{file} changed on disk: read again"),
+            Err(e) => {
+                // Gone or unreadable: say so once, keep what was shown.
+                d.stamp.1 = super::document::file_stamp(&d.stamp.0);
+                self.status = format!("{e:#}");
+            }
+        }
+        self.doc = Some(d);
+        self.scroll_doc(0);
+        true
+    }
+
     /// Scroll the document by `by` rows, within its length.
     pub(super) fn scroll_doc(&mut self, by: isize) {
         let Some(d) = &self.doc else { return };
@@ -297,21 +440,7 @@ impl App {
                     self.focus_only(i, false);
                 }
             }
-            OutlineRow::Heading { line, .. } => {
-                let Some(d) = &self.doc else { return };
-                let w = d.size.get().0 as usize;
-                let row = self.doc_laid(w).and_then(|l| {
-                    l.anchors
-                        .iter()
-                        .filter(|(at, _)| *at <= line)
-                        .map(|(_, r)| *r)
-                        .next_back()
-                });
-                if let (Some(row), Some(d)) = (row, &mut self.doc) {
-                    d.scroll = row;
-                }
-                self.scroll_doc(0);
-            }
+            OutlineRow::Heading { line, .. } => self.scroll_to_line(line),
             OutlineRow::File {
                 path, open: false, ..
             } if open => {

@@ -579,6 +579,9 @@ pub struct App {
     /// The files the project was read from, with when they last changed (see
     /// [`App::files_changed`]).
     disk: DiskState,
+    /// The documents left by following a link in the prose (project, file, first row
+    /// shown), the last on top: `Esc` in Document goes back to it.
+    pub doc_back: Vec<(usize, String, usize)>,
     /// How often the idle look walks the whole tree (`watch.walk_every`, ADR 0030).
     pub walk_every: std::time::Duration,
     /// How long a write waits for the project's write lock ([`WAIT`]; a test shortens it).
@@ -836,6 +839,7 @@ impl App {
             impact: None,
             quick: None,
             disk: DiskState::default(),
+            doc_back: Vec::new(),
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             lock_wait: WAIT,
             walked: std::time::Instant::now(),
@@ -1543,6 +1547,7 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => return Action::Quit,
+            KeyCode::Esc if self.perspective == Perspective::Document && self.doc_go_back() => {}
             KeyCode::Esc => return self.back_perspective(),
             KeyCode::Char('?') => self.mode = Mode::Help,
             KeyCode::Char('A') => self.open_activity(),
@@ -2107,15 +2112,17 @@ impl App {
     }
 
     /// The files as they are now, when they changed since the last scan: a look at the
-    /// model, the directories and the files with tags, or a walk through the whole tree
-    /// when `walk` says so, `walk_every` passed since the last, or the look found a
-    /// directory changed (ADR 0030).
+    /// model, the directories, the files with tags and the open document, or a walk
+    /// through the whole tree when `walk` says so, `walk_every` passed since the last, or
+    /// the look found a directory changed (ADR 0030).
     fn disk_now(&mut self, walk: bool) -> Option<DiskState> {
         let walk = walk || self.walked.elapsed() >= self.walk_every;
         let looked = if walk {
             None
         } else {
-            let now = self.disk.look(&|_| false)?;
+            // The open document too: a file without items yet may gain some.
+            let open = self.doc.as_ref().map(|d| d.stamp.0.clone());
+            let now = self.disk.look(&|p| open.as_deref() == Some(p))?;
             let c = self.disk.changes(&now);
             (!c.walk && !c.model).then_some(now)
         };
@@ -2246,6 +2253,9 @@ impl App {
             // What the server reported was read already (a write's rescan, `r`): its
             // items are not to be put down to the agent later.
             self.activity.expected_read();
+            if self.reread_open_doc() {
+                return true;
+            }
             return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
                 && self.history_changed();
         };
@@ -2325,6 +2335,18 @@ impl App {
                 Ok(r) => self.set_focus_ref(r, true),
                 Err(e) => self.status = e.message,
             }
+            return Action::None;
+        }
+        if let Some(why) = url.strip_prefix("tyr-none:") {
+            self.status = why.to_string();
+            return Action::None;
+        }
+        if let Some(to) = url.strip_prefix("tyr-doc:") {
+            let (file, anchor) = match to.split_once('#') {
+                Some((f, a)) => (f.to_string(), Some(a.to_string())),
+                None => (to.to_string(), None),
+            };
+            self.follow_doc_link(&file, anchor.as_deref());
             return Action::None;
         }
         if let Some(file) = url.strip_prefix("tyr-file:") {
@@ -2481,21 +2503,36 @@ impl App {
         let links = self.links();
         let auto = self.autolinks();
         let refs = self.references();
-        let options: Vec<Opt> = (links.iter())
+        let mut options: Vec<Opt> = (links.iter())
             .map(|(name, l)| (format!("{name}: {}  {}", l.title, l.url), l.url.clone()))
             .chain(auto)
             .chain(refs)
             .map(|(label, value)| Opt::new(label, value))
             .collect();
+        // In Document, then the links written in the document's prose.
+        let of_item = options.len();
+        options.extend(self.text_links());
         match options.as_slice() {
+            [] if self.perspective == Perspective::Document => {
+                self.status =
+                    "this item and the document's text have no web links, autolinks or references"
+                        .into();
+                Action::None
+            }
             [] => {
                 self.status = "this item has no web links, autolinks or references".into();
                 Action::None
             }
             [one] => Action::Open(one.value.clone()),
             _ => {
-                self.mode =
-                    Mode::LinkPicker(Picker::new("Open a link or go to a reference", options));
+                let mut p = Picker::new("Open a link or go to a reference", options);
+                if of_item < p.options.len() {
+                    p.headers = vec![(of_item, "In the text".into())];
+                    if of_item > 0 {
+                        p.headers.insert(0, (0, "The item".into()));
+                    }
+                }
+                self.mode = Mode::LinkPicker(p);
                 Action::None
             }
         }

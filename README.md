@@ -264,8 +264,11 @@ project ("no items yet" where an item type's paths allow one, "no items" where n
 a README), and `tyr doc FILE` (`--tui` too) opens any Markdown file of the project:
 `tyr doc README.md` shows its text rendered on a terminal as `tyr show` renders text
 (`tyr doc README.md --rendered | less -R` pages it; `--plain` and a pipe give it as
-written), and a file whose real path leaves the project (a link) is refused. Until its first item, a long-running terminal or web UI sees a
-change to it at its next walk of the files (15 s).
+written), and a file whose real path leaves the project (a link) is refused. Both UIs
+follow a relative link of its text to another Markdown file of the project. Until its first
+item, the terminal UI sees a change to it while it shows it (within 2 s) and otherwise at
+its next walk of the files (15 s), and the web UI when the server's watch sees it (a
+hidden or ignored file, which no walk visits: after `r`).
 `tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
 its text stays byte for byte (a heading `--title` added stays, and the answer says so).
 
@@ -1317,7 +1320,7 @@ window manager takes for itself.
 | `1` … `8` | perspective: Browse, Document, Search, Check, Review (needs `review: true`), Impact and Log (these two need `vcs:`), Model |
 | `space` | actions for the focused item, in every perspective |
 | `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
-| `Esc` | back: closes a menu, removes a mark you set in the Log, else returns to the perspective you came from |
+| `Esc` | back: closes a menu, removes a mark you set in the Log, returns to the document a link of its text left (Document), else to the perspective you came from |
 | `q` / `Ctrl+C` | quit |
 | `?` | help, starting with the keys of the current view; `↑` `↓` `j` `k` `g` `G` scroll it, `Esc` `q` `?` close it |
 | `↑` `↓` / `k` `j` | select in the active pane |
@@ -1334,7 +1337,7 @@ window manager takes for itself.
 | `/` | go to an item: fuzzy search over keys, titles and text, and documents by path (opened in Document; also every other Markdown file of the project), your pinned items first while nothing is typed; from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
-| `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser (a url field, or an [autolink](#autolinks) in its text), or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
+| `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser (a url field, or an [autolink](#autolinks) in its text), or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item, and the links of the document's text ("In the text": a Markdown file of the project opens in Document at the heading its `#anchor` names, `Esc` comes back; a link leaving the project says why) (several: pick one); a click on a link or a `ref` line does the same |
 | `y` / `Y` | copy the focused item's key / its id |
 | `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain (rendered, also [field names and values](#names-in-plain-words) as the model shows them) |
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |

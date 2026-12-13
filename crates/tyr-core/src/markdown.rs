@@ -483,9 +483,138 @@ pub fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+/// Where a link written in the Markdown file `from` (project-relative) leads inside the
+/// project, by its address alone: the project-relative path of the file it names (a link
+/// of only `#anchor` names `from`) and the anchor after `#`, if any. `None` for a web
+/// address or any other scheme, a path from the root of the file system and a path that
+/// leaves the project. Whether the file is there and is Markdown, the reader decides.
+pub fn link_target<'a>(from: &str, url: &'a str) -> Option<(String, Option<&'a str>)> {
+    let url = url.trim().trim_start_matches('<').trim_end_matches('>');
+    let (path, anchor) = match url.split_once('#') {
+        Some((p, a)) => (p, Some(a).filter(|a| !a.is_empty())),
+        None => (url, None),
+    };
+    let path = path.split('?').next().unwrap_or_default();
+    if path.is_empty() {
+        return anchor.map(|_| (from.to_string(), anchor));
+    }
+    // A scheme (`https:`, `mailto:`, a drive `C:`) or an absolute path.
+    let scheme = path.find(':').is_some_and(|c| !path[..c].contains('/'));
+    if scheme || path.starts_with(['/', '\\']) {
+        return None;
+    }
+    let path = percent_decoded(path);
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            s => parts.push(s),
+        }
+    }
+    (!parts.is_empty()).then(|| (parts.join("/"), anchor))
+}
+
+/// `%XX` escapes of a link's address decoded (`my%20notes.md`); others kept as written.
+fn percent_decoded(s: &str) -> String {
+    if !s.contains('%') {
+        return s.to_string();
+    }
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The 0-based line of the heading of `text` whose anchor is `anchor`, as code hosts make
+/// anchors ([`crate::refs::slug`], in either style: runs of `-` count as one; a repeated
+/// heading's number left out, so the first such heading).
+pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
+    let squash = |s: &str| {
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            if !(c == '-' && out.ends_with('-')) {
+                out.push(c);
+            }
+        }
+        out
+    };
+    let anchor = squash(&percent_decoded(anchor).to_lowercase());
+    let base = match anchor.rsplit_once('-') {
+        Some((b, n)) if !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => {
+            Some(b.to_string())
+        }
+        _ => None,
+    };
+    let slugs: Vec<(usize, String)> = (headings(text).into_iter())
+        .map(|(k, _, h)| (k, squash(&crate::refs::slug(&h, Default::default()))))
+        .collect();
+    let find = |a: &str| slugs.iter().find(|(_, s)| s == a).map(|(k, _)| *k);
+    find(&anchor).or_else(|| base.as_deref().and_then(find))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="a4c7e2f9-1b36-4d58-9e0a-6f3b8d2c5e17" type="unittest">
+    /// A link between Markdown files leads to the file it names relative to the file it is
+    /// written in, with its anchor (a link of only an anchor to the same file); a web
+    /// address, another scheme, an absolute path and a path leaving the project lead
+    /// nowhere in it. An anchor names the heading a code host gives it.
+    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+    /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_between_documents() {
+        let t = |from, url| link_target(from, url);
+        assert_eq!(t("docs/a.md", "b.md"), Some(("docs/b.md".into(), None)));
+        assert_eq!(
+            t("docs/adr/a.md", "../guide/my%20notes.md#Set-up"),
+            Some(("docs/guide/my notes.md".into(), Some("Set-up")))
+        );
+        assert_eq!(
+            t("README.md", "./docs/x.md?plain=1"),
+            Some(("docs/x.md".into(), None))
+        );
+        assert_eq!(
+            t("docs/a.md", "#usage"),
+            Some(("docs/a.md".into(), Some("usage")))
+        );
+        assert_eq!(t("docs/a.md", "<b.md>"), Some(("docs/b.md".into(), None)));
+        for url in [
+            "https://x.org/a.md",
+            "mailto:a@b.c",
+            "C:/x.md",
+            "/etc/x.md",
+            "../../x.md",
+            "",
+            "#",
+        ] {
+            assert_eq!(t("docs/a.md", url), None, "{url}");
+        }
+        let text = "# Read me\n\n## Set up: **fast**\n\nx\n\n## Set up: fast\n";
+        assert_eq!(heading_for_anchor(text, "set-up-fast"), Some(2));
+        assert_eq!(heading_for_anchor(text, "set-up-fast-1"), Some(2));
+        assert_eq!(heading_for_anchor(text, "Read-Me"), Some(0));
+        assert_eq!(heading_for_anchor(text, "nowhere"), None);
+    }
 
     /// <tyr-item id="cadd9250-5138-442f-b4f0-c3333f9b69dd" type="unittest">
     /// Alerts are recognised in any case, with or without a title, and left out of the text

@@ -1717,6 +1717,15 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
         hits.doc = Some((inner, top));
         hits.doc_items = laid.items.clone();
         hits.doc_blocks = laid.blocks.clone();
+        // A click on a link of the prose follows it (the clicks on items come after).
+        for (row, c0, c1, url) in &laid.links {
+            if (top..top + height).contains(row) && *c0 < inner.width {
+                let y = inner.y + (row - top) as u16;
+                let w = c1.min(&inner.width) - c0;
+                hits.links
+                    .push((Rect::new(inner.x + c0, y, w, 1), url.clone()));
+            }
+        }
     }
     // The chosen text (V) stands out, row by row across the pane.
     if let Some(c) = app.choice() {
@@ -3211,8 +3220,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                or with tyr pin shows within 2 s\n",
             "  ctrl+f        find in the item's text (Browse) or the document (Document), as\n",
             "                shown: enter or ↓ next, ↑ previous, esc closes\n",
-            "  esc           back: close a menu, remove a mark you set in the Log, else\n",
-            "                the perspective you came from\n",
+            "  esc           back: close a menu, remove a mark you set in the Log, the\n",
+            "                document a link of its text left, else the perspective you\n",
+            "                came from\n",
             "  q             quit (ctrl+c too)\n",
             "  ?             this help\n",
             "  ctrl+d ctrl+u a page down / up in the active pane\n",
@@ -3421,6 +3431,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                chosen until you choose), the links, then make them (tyr\n",
             "                create --prose); the wording stays byte for byte\n",
             "  space b       turn the item back into text (tyr delete --keep-text)\n",
+            "  u             also the links of the text: one to a Markdown file of the\n",
+            "                project opens it here at its heading, esc comes back; a\n",
+            "                click on a link does the same; a web address opens in the\n",
+            "                browser\n",
             "\n",
             "  The margin shows each item's key, its status at the right edge, and the\n",
             "  fields its layout names before and after it: a document picks a layout\n",

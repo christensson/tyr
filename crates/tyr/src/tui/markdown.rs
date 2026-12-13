@@ -151,6 +151,34 @@ pub fn render_links(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<(Strin
     (lines, links)
 }
 
+/// Where each link of `links` ([`render_links`]) is drawn in `lines`: (line, first column,
+/// column after it, index in `links`), a link wrapped over lines once per line.
+pub fn link_spans(lines: &[Line], links: &[(String, String)]) -> Vec<(usize, u16, u16, usize)> {
+    let squash = |t: &str| t.chars().filter(|c| !c.is_whitespace()).count();
+    let mut out = Vec::new();
+    let (mut at, mut seen) = (0, 0);
+    for (row, line) in lines.iter().enumerate() {
+        let mut col = 0u16;
+        for span in &line.spans {
+            let w = span.width() as u16;
+            if is_link(span.style) && at < links.len() {
+                match out.last_mut() {
+                    // The same link going on in the next span of this line.
+                    Some((r, _, end, k)) if *r == row && *k == at && *end == col => *end = col + w,
+                    _ => out.push((row, col, col + w, at)),
+                }
+                seen += squash(&span.content);
+                if seen >= squash(&links[at].0) {
+                    at += 1;
+                    seen = 0;
+                }
+            }
+            col += w;
+        }
+    }
+    out
+}
+
 /// The style [`render`] draws a link in.
 pub fn link_style() -> Style {
     Style::new()

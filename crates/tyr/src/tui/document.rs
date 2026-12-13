@@ -41,6 +41,56 @@ pub struct DocView {
     /// The item each reference of a `<tyr-list>` in the text names, by the reference's
     /// index in the project's references (`None`: no such item).
     pub listed: Vec<(usize, Option<ItemRef>)>,
+    /// The file's path and when it last changed as read, so that a change to a file the
+    /// walk does not watch (one without items) shows within a look (ADR 0030).
+    pub stamp: (std::path::PathBuf, Option<(std::time::SystemTime, u64)>),
+}
+
+/// When `path` last changed and its length, `None` when it cannot be looked at.
+pub fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// What following a link written in the prose of `from` (project-relative, of project
+/// `project`) does, as an address [`crate::tui::app::App::follow`] takes: a web address
+/// (http, https, mailto) as it is, a Markdown file of the project as `tyr-doc:PATH#ANCHOR`,
+/// a reference's `tyr:` as it is; anything else `tyr-none:WHY`.
+pub fn link_value(ws: &Workspace, project: usize, from: &str, url: &str) -> String {
+    let url = url.trim();
+    if url.starts_with("http://")
+        || url.starts_with("https://")
+        || url.starts_with("mailto:")
+        || url.starts_with("tyr:")
+    {
+        return url.to_string();
+    }
+    let Some((path, anchor)) = tyr_core::markdown::link_target(from, url) else {
+        return format!("tyr-none:{url} leads out of the project");
+    };
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let Some(m) = w.member(project) else {
+        return format!("tyr-none:the project of {from} is not available");
+    };
+    let model = &m.project.model;
+    let full = model.root.join(&path);
+    if full.is_dir() {
+        return format!("tyr-none:{path} is a folder: tyr opens Markdown files");
+    }
+    if !full.is_file() {
+        return format!("tyr-none:no file {path}");
+    }
+    if !model
+        .file_type_for(&full)
+        .is_some_and(|ft| ft.is_markdown())
+    {
+        return format!("tyr-none:{path} is not a Markdown file: tyr opens only those");
+    }
+    match anchor {
+        Some(a) => format!("tyr-doc:{path}#{a}"),
+        None => format!("tyr-doc:{path}"),
+    }
 }
 
 /// A row of the outline.
@@ -75,6 +125,9 @@ pub struct Laid {
     /// The blocks of prose shown (a Markdown document's), in order: what choose mode
     /// (`V`) chooses from.
     pub blocks: Vec<LaidBlock>,
+    /// The links of the prose as drawn: row, first and last column (exclusive), and the
+    /// address a click follows ([`link_value`]).
+    pub links: Vec<(usize, u16, u16, String)>,
 }
 
 /// A top-level block of a document's prose as laid out.
@@ -126,6 +179,11 @@ impl DocView {
             size: Cell::new((80, 20)),
             below: None,
             below_by_width: Cell::new(false),
+            stamp: {
+                let path = m.project.model.root.join(file);
+                let stamp = file_stamp(&path);
+                (path, stamp)
+            },
         })
     }
 
@@ -701,7 +759,15 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                         let rendered = if front {
                             plain_lines(&chunk, width, dim)
                         } else if s.rendered {
-                            super::markdown::render(&shown_text(v.project, &chunk), width.max(10))
+                            let (lines, links) = super::markdown::render_links(
+                                &shown_text(v.project, &chunk),
+                                width.max(10),
+                            );
+                            for (row, c0, c1, k) in super::markdown::link_spans(&lines, &links) {
+                                let url = link_value(s.ws, v.project, &v.doc.file, &links[k].1);
+                                out.links.push((out.lines.len() + row, c0, c1, url));
+                            }
+                            lines
                         } else {
                             plain_lines(&chunk, width, Style::new())
                         };

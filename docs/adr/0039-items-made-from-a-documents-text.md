@@ -75,4 +75,5 @@ had been removed gave back the original items exactly, and a diff of only added 
 - A table whose query finds the new items goes stale, reported in the findings
   (`tyr check --fix`).
 - A file without items is not among the known files a long-running front end looks at
-  (ADR 0030) until its first item: a change to it shows after the next walk.
+  (ADR 0030) until its first item: a change to it shows after the next walk, except in
+  the TUI while it shows it (its look stats the open document).

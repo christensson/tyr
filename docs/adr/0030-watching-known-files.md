@@ -32,7 +32,9 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   names, known or not, and walks after lost events and after an MCP write it could not
   run itself (MCP over HTTP runs its writes in the server, which publishes them without a
   walk, ADR 0020; its reads look at the known files first).
-  Watcher events for files merely opened or read are ignored.
+  Watcher events for files merely opened or read are ignored. The TUI's look also
+  stats the document it shows, so that a file without items (one no walk may visit,
+  ADR 0039) shows a change within a look too.
 - A rescan reads the known files and those whose stamp changed, not the whole tree
   (`Project::scan_files`, `Workspace::refresh_files`); it is the full scan's result.
   A changed model, or an external project that could not be loaded, rescans fully.
