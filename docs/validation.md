@@ -41,10 +41,11 @@ tyr trace SW-CHECK-3 --down          # the tests and cases that verify one
 ```
 
 `validation/index.json` lists the same: each use with its requirements, each requirement with
-its cases, and the known issues, each requirement, case and known issue by its key (a case by
-its name), id, title and hash, the hash `tyr list --select hash` gives; only the known issues
-keep their texts. It is written from the items by `TYR_BLESS=1 cargo test -p tyr-core cases`,
-and a test fails when it is stale or when a classified requirement has no case.
+its cases, and the known issues, each requirement, case and known issue by its key (a case
+by its name), id, title and hash, the hash `tyr list --select hash` gives; only the known
+issues keep their texts. It is written from the items by
+`TYR_BLESS=1 cargo test -p tyr-core cases`, and a test fails when it is stale or when a
+classified requirement has no case.
 
 To check the index against the items, in the release's validation bundle or a clone at its
 tag, with that release's tyr (it prints nothing when they match):

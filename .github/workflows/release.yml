@@ -89,7 +89,7 @@ jobs:
         run: |
           dir="tyr-validation-$VERSION"
           mkdir -p "$RUNNER_TEMP/bundle/$dir/docs"
-          cp -r validation reqs CHANGELOG.md LICENSE tyr-model.yaml "$RUNNER_TEMP/bundle/$dir/"
+          cp -r validation reqs .tyrignore CHANGELOG.md LICENSE tyr-model.yaml "$RUNNER_TEMP/bundle/$dir/"
           cp docs/validation.md docs/development-process.md docs/known-issues.md "$RUNNER_TEMP/bundle/$dir/docs/"
           jq '{about: "The known issues of tyr, from docs/known-issues.md", known_issues}' \
             validation/index.json > "$RUNNER_TEMP/bundle/known-issues.json"

@@ -1475,7 +1475,7 @@ mod tests {
         assert!(md.contains("\n### `*`: fail\n"), "{md}");
         let cases = &md[md.find("\n## Cases\n").unwrap()..];
         assert!(
-            cases.contains("by its item in `validation/cases.md`"),
+            cases.contains("is its item in `validation/cases.md`"),
             "{md}"
         );
         assert!(

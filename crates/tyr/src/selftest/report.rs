@@ -161,9 +161,10 @@ pub(super) fn markdown(r: &Report) -> String {
     out += &known_issues(r);
     out += concat!(
         "\n## Cases\n\n",
-        "Each case is described (its fault, near miss, expected report and the malfunction ",
-        "it would reveal) by its item in `validation/cases.md` of this version, in the ",
-        "release's validation bundle; the index (its SHA-256 above) gives each item's hash. ",
+        "Each case's description (its fault, near miss, expected report and the malfunction ",
+        "it would reveal) is its item in `validation/cases.md` at this version's tag (in a ",
+        "release, its validation bundle); `validation/index.json`, whose SHA-256 is above, ",
+        "gives each item's hash. ",
         "A difference shows the expected lines with `-`, those given with `+`.\n",
     );
     out += &cases(&res.cases);

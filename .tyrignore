@@ -1,3 +1,4 @@
-# The `invalid-model` case is a nested project whose model is wrong on purpose: tyr skips
-# it, and `tyr check --unscanned` would report its item. The case harness reads it from disk.
+# The `invalid-model` case is a nested project whose model is wrong on purpose: tyr
+# skips it, and `tyr check --unscanned` would report its item. The case harness reads
+# it from disk.
 validation/cases/invalid-model/
