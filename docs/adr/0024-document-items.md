@@ -53,3 +53,5 @@ by coverage. Grouping inside a document is given by headings; a derived, read-on
 - Front ends name documents by path and show their fields; a document's own fields are
   edited through the core `set`, as an item's are.
 - A link type or item type named `tyr-…` in an existing model must be renamed.
+- Front ends also open Markdown files without items yet, to make items of their text
+  (ADR 0039); they count as documents once they hold one.

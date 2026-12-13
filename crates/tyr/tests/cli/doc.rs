@@ -352,12 +352,25 @@ fn doc_command() {
         "{}",
         r.stderr
     );
+    // A Markdown file without items yet shows its prose; another file says so.
     let r = tyr(p, &["doc", "README.md"]);
     assert!(
-        r.code != 0 && r.stderr.contains("no items in 'README.md'"),
+        r.code == 0
+            && r.stdout.trim_end().ends_with(
+                "no items yet: make one of its text with `tyr create TYPE README.md --prose TEXT`"
+            ),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    std::fs::write(p.join("src/empty.cpp"), "int x;\n").unwrap();
+    let r = tyr(p, &["doc", "src/empty.cpp"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("no items in 'src/empty.cpp'"),
         "{}",
         r.stderr
     );
+    std::fs::remove_file(p.join("src/empty.cpp")).unwrap();
 
     // The documents holding items: each once, in path order; an external one marked. Then
     // those that only refer to them.
@@ -421,7 +434,8 @@ fn doc_command() {
             ][..],
             "opens one document",
         ),
-        (&["doc", "--tui", "README.md"][..], "no document to open"),
+        // A Markdown file without items opens (here, without a terminal, it cannot).
+        (&["doc", "--tui", "README.md"][..], "needs a terminal"),
         (&["doc", "--tui", "--tree"][..], "cannot be used with"),
         (&["doc", "--readonly"][..], "--tui"),
     ] {
@@ -912,4 +926,66 @@ fn documents_with_fields() {
         "{}",
         r.stdout
     );
+}
+
+/// <tyr-item id="49e61140-692a-4a0b-ba0b-c5911d608984" type="integrationtest">
+/// `doc --all` lists the Markdown files without items yet with the documents, as "no
+/// items yet" and in JSON with `items: 0`; `--outline` reads such a file's prose with its
+/// line and hash; any Markdown file of the project opens, the hint to make items only
+/// where a type may be.
+/// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn doc_lists_files_without_items() {
+    let d = example();
+    let p = d.path();
+    write_file(p, "specs/legacy.md", "# Legacy\n\nThe brake shall hold.\n");
+    let r = tyr(p, &["doc", "--all"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let row = r
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("specs/legacy.md"))
+        .unwrap_or_default();
+    assert!(row.ends_with("no items yet"), "{}", r.stdout);
+    assert!(
+        r.stdout.lines().any(|l| l.starts_with("README.md")),
+        "{}",
+        r.stdout
+    );
+    let plain = tyr(p, &["doc"]).stdout;
+    assert!(!plain.contains("specs/legacy.md"), "{plain}");
+    let j = tyr(p, &["doc", "--all", "--format", "json"]).json();
+    let legacy = (j["documents"].as_array().unwrap().iter())
+        .find(|d| d["file"] == "specs/legacy.md")
+        .cloned();
+    assert_eq!(
+        legacy,
+        Some(serde_json::json!({"file": "specs/legacy.md", "items": 0, "obsolete": 0}))
+    );
+    let j = tyr(
+        p,
+        &["doc", "specs/legacy.md", "--outline", "--format", "json"],
+    )
+    .json();
+    assert_eq!(j["parts"][0]["line"], 1, "{j}");
+    assert!(j["parts"][0]["hash"].is_string(), "{j}");
+    // A Markdown file outside every item type's paths opens too, without the hint to
+    // make items of it (no type may be there); a file outside the project does not.
+    let md = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
+    let r = tyr(&md, &["doc", "README.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("# Example: Markdown in tyr"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("--prose"), "{}", r.stdout);
+    assert!(
+        tyr(p, &["doc", "specs/legacy.md"])
+            .stdout
+            .contains("--prose")
+    );
+    let r = tyr(&md, &["doc", "../brake/README.md"]);
+    assert!(r.stderr.contains("outside the project"), "{}", r.stderr);
 }

@@ -89,6 +89,28 @@ pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<Doc
         .collect()
 }
 
+/// `docs` (documents of `project`) with the Markdown files that hold no items yet, each
+/// with `items: 0`, in path order.
+pub fn with_unitemized(project: &Project, mut docs: Vec<DocCount>) -> Vec<DocCount> {
+    for file in crate::scan::markdown_files(&project.model) {
+        if !docs.iter().any(|d| d.file == file) {
+            docs.push(DocCount {
+                file,
+                items: 0,
+                obsolete: 0,
+                refs: 0,
+                lists: 0,
+                tables: 0,
+                project: None,
+                id: None,
+                fields: BTreeMap::new(),
+            });
+        }
+    }
+    docs.sort_by(|a, b| a.file.cmp(&b.file));
+    docs
+}
+
 /// The file `file` (project-relative) of `project` with its counts, if it is a document.
 pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
     let doc = project.doc(file)?;
@@ -710,6 +732,9 @@ pub struct DocArgs {
     /// With `file`: each item's id, text and placed values too, in order with the prose.
     #[serde(default)]
     pub item_text: bool,
+    /// Without `file`: also the Markdown files without items yet (`items: 0`).
+    #[serde(default)]
+    pub all: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
@@ -871,8 +896,12 @@ pub fn rel_file(ws: &crate::api::Workspace, file: &str) -> Result<(std::path::Pa
 pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> {
     let Some(file) = &args.file else {
         let scope = crate::api::scope::Scope::resolve(ws, &[])?;
+        let mut docs = documents(ws.project(), &scope);
+        if args.all {
+            docs = with_unitemized(ws.project(), docs);
+        }
         return Ok(DocResult {
-            documents: Some(documents(ws.project(), &scope)),
+            documents: Some(docs),
             file: None,
             id: None,
             layout: None,

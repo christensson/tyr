@@ -364,6 +364,10 @@ pub struct DocList {
 /// `3 items`, `1 item (1 obsolete)`, `0 items, 2 references, 1 list`,
 /// `2 items  in project ID`.
 fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
+    // A Markdown file listed with `--all`.
+    if d.items == 0 && d.refs + d.lists + d.tables == 0 && d.id.is_none() && d.fields.is_empty() {
+        return "no items yet".to_string();
+    }
     let mut t = count_of(d.items, "item");
     if d.obsolete > 0 {
         t.push_str(&format!(" ({} obsolete)", d.obsolete));

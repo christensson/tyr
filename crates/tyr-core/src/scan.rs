@@ -14,6 +14,7 @@ use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
 mod unscanned;
+pub use unscanned::markdown_files;
 pub(crate) use unscanned::unscanned_tags;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

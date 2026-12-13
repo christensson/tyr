@@ -63,6 +63,30 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
     found
 }
 
+/// The Markdown files the scan reads where an item may be (some item type allows their
+/// file type and path), project-relative, in path order: with the documents, the files a
+/// front end may open to make items of their text (ADR 0039). Walked on every call.
+pub fn markdown_files(model: &Model) -> Vec<String> {
+    let exts = scanned_extensions(model);
+    let mut out = Vec::new();
+    for entry in walker(model).build().flatten() {
+        let path = entry.path();
+        let file = entry.file_type().is_some_and(|t| t.is_file());
+        if !file || !is_scanned(&exts, path) {
+            continue;
+        }
+        let Some(ft) = model.file_type_for(path).filter(|ft| ft.is_markdown()) else {
+            continue;
+        };
+        let rel = model.rel_path(path);
+        if (model.items.iter()).any(|d| d.allows_file_type(&ft.name) && d.allows_path(&rel)) {
+            out.push(rel);
+        }
+    }
+    out.sort();
+    out
+}
+
 /// The error for the tag at byte `at` of `text`, the head of `path`.
 fn diagnostic(model: &Model, path: &Path, text: &[u8], at: usize) -> Diagnostic {
     let start = memchr::memrchr(b'\n', &text[..at]).map_or(0, |i| i + 1);

@@ -98,6 +98,25 @@ fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
     })
 }
 
+/// Whether `p` is a Markdown file of the project that holds no items yet: any, read
+/// as a document whether or not an item type's paths allow it (ADR 0039).
+fn unitemized(ws: &Workspace, p: &str) -> bool {
+    let model = &ws.project().model;
+    tyr_core::api::document::rel_file(ws, p).is_ok_and(|(path, rel)| {
+        ws.project().doc(&rel).is_none()
+            && path.is_file()
+            && model
+                .file_type_for(&path)
+                .is_some_and(|ft| ft.is_markdown())
+    })
+}
+
+/// Whether an item may be made of the text of `p`: an item type allows its path.
+fn makeable(ws: &Workspace, p: &str) -> bool {
+    tyr_core::api::document::rel_file(ws, p)
+        .is_ok_and(|(_, rel)| tyr_core::scan::markdown_files(&ws.project().model).contains(&rel))
+}
+
 /// A text argument as given, or read from standard input when it is `-`.
 fn text_or_stdin(text: Option<String>, what: &str) -> Result<Option<String>> {
     match text.as_deref() {
@@ -727,6 +746,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
                             (Some(ws.item_ref(first.item).id.clone()), file)
                         }
                         (None, Some(key)) => (None, Some(key)),
+                        // A Markdown file without items yet opens too, to make items of it.
+                        (None, None) if path.as_deref().is_some_and(|p| unitemized(&ws, p)) => {
+                            let p = path.as_deref().unwrap_or_default();
+                            (None, Some(tyr_core::api::document::rel_file(&ws, p)?.1))
+                        }
                         (None, None) => bail!(
                             "no items in '{}': no document to open",
                             path.as_deref().unwrap_or(".")
@@ -1570,6 +1594,7 @@ fn run_project(
                 &api::document::DocArgs {
                     file: Some(file),
                     item_text,
+                    all: false,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -1585,6 +1610,7 @@ fn run_project(
             tree,
             plain,
             rendered,
+            all,
             ..
         }) => {
             if !containing.is_empty() {
@@ -1605,7 +1631,32 @@ fn run_project(
                     .and_then(|(_, rel)| ws.project().doc(&rel).cloned());
                 // A document without items still has its own id, layout and fields.
                 if refs.is_empty() && doc.as_ref().is_none_or(|d| d.tag.is_none()) {
-                    bail!("no items in '{p}'");
+                    // A Markdown file without items yet: its prose, and how to make items.
+                    if !unitemized(ws, p) {
+                        bail!("no items in '{p}'");
+                    }
+                    let r = api::document::run_doc(
+                        ws,
+                        &api::document::DocArgs {
+                            file: Some(p.clone()),
+                            ..Default::default()
+                        },
+                    )?;
+                    emit(f, &r, |s| r.text(s))?;
+                    if matches!(f, Format::Text) && makeable(ws, p) {
+                        let s = Styles {
+                            color: true,
+                            tools: false,
+                        };
+                        out(&format!(
+                            "\n{}\n",
+                            s.dim(&format!(
+                                "no items yet: make one of its text with `tyr create TYPE {} --prose TEXT`",
+                                shell_word(p)
+                            ))
+                        ))?;
+                    }
+                    return Ok(ExitCode::SUCCESS);
                 }
                 show_by_layout(ws, &refs, f, show_mode(plain, rendered)?, doc.as_ref())?;
                 if matches!(f, Format::Text) {
@@ -1614,15 +1665,7 @@ fn run_project(
                         color: true,
                         tools: false,
                     };
-                    // Quoted when the shell would split it, so that it can be pasted.
-                    let arg = if p
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || "/._-+:@,".contains(c))
-                    {
-                        p.clone()
-                    } else {
-                        format!("'{}'", p.replace('\'', "'\\''"))
-                    };
+                    let arg = shell_word(p);
                     out(&format!(
                         "\n{}\n",
                         s.dim(&format!(
@@ -1639,7 +1682,11 @@ fn run_project(
                 .first()
                 .cloned()
                 .unwrap_or_else(|| "./".into());
-            let docs = api::document::documents(ws.project(), &scope);
+            let mut docs = api::document::documents(ws.project(), &scope);
+            if all {
+                docs = api::document::with_unitemized(ws.project(), docs);
+                docs.retain(|d| scope.contains(&d.file));
+            }
             let r = crate::render::DocList {
                 scope: label,
                 items: docs.iter().map(|d| d.items).sum(),

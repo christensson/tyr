@@ -49,10 +49,12 @@ had been removed gave back the original items exactly, and a diff of only added 
   its note. A proposal holding a required word more than once is marked, never split.
   Both UIs show the same proposals with the same words.
 - **Files without items.** A converted specification has no tags. `doc` with `all` lists
-  the Markdown files the scan reads that hold no items yet; `doc FILE`, `--tui` and the
-  web UI's Go to open them. ADR 0024's "a document is a file with items, references,
-  lists or a `<tyr-doc>`" stays for what documents count; front ends open any Markdown
-  file the scan reads.
+  the Markdown files the scan reads where an item may be (a type's paths allow them) that
+  hold no items yet; both UIs' Go to list the same. `doc FILE` and `--tui` open any
+  Markdown file of the project, the command that makes an item of its text named only
+  where a type may be; a file whose path leaves the project stays refused. ADR 0024's
+  "a document is a file with items, references, lists or a `<tyr-doc>`" stays for what
+  documents count.
 
 ## Not done
 

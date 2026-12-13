@@ -302,3 +302,18 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="77f1ed84-59fe-4617-95ba-c5dcceadd85c" type="sw-req" status="implemented">
+```
+
+### Files without items yet
+
+`doc` with `all` (`tyr doc --all`) shall list, with the documents, the Markdown files the scan reads where an item may be that hold no items yet, each with `items: 0` ("no items yet" in text). `tyr doc FILE` of any Markdown file of the project without items, an item type's paths allowing it or not, shall show its prose, as `--outline` does, ending with the command that makes an item of its text (`tyr create TYPE FILE --prose TEXT`) where an item type may be, and `tyr doc FILE --tui` shall open it in Document; a file without items that is not Markdown shall still be refused ("no items in"), and a path outside the project as before.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-22</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+</tyr-item>
+```
