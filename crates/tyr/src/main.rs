@@ -111,6 +111,27 @@ fn unitemized(ws: &Workspace, p: &str) -> bool {
     })
 }
 
+/// Why the file `p`, which holds no items, has nothing to show: only a Markdown file's
+/// text is shown, and an extension commonly Markdown's may not be the model's.
+fn no_items(ws: &Workspace, p: &str) -> String {
+    let mut m = format!("no items in '{p}', and only a Markdown file's text is shown");
+    let ext = Path::new(p)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase());
+    if let Some(e) = ext.filter(|e| matches!(e.as_str(), "md" | "markdown" | "mdx" | "mkd")) {
+        let model = &ws.project().model;
+        if model
+            .file_type_for(&ws.locate(p))
+            .is_none_or(|ft| !ft.is_markdown())
+        {
+            m.push_str(&format!(
+                ": .{e} is not an extension of the model's Markdown file type (add it to the `markdown` file type's extensions under `files:` in tyr-model.yaml)"
+            ));
+        }
+    }
+    m
+}
+
 /// Whether an item may be made of the text of `p`: an item type allows its path.
 fn makeable(ws: &Workspace, p: &str) -> bool {
     tyr_core::api::document::rel_file(ws, p)
@@ -753,10 +774,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                             let p = path.as_deref().unwrap_or_default();
                             (None, Some(tyr_core::api::document::rel_file(&ws, p)?.1))
                         }
-                        (None, None) => bail!(
-                            "no items in '{}': no document to open",
-                            path.as_deref().unwrap_or(".")
-                        ),
+                        (None, None) => match path.as_deref() {
+                            Some(p) if ws.locate(p).is_file() => bail!("{}", no_items(&ws, p)),
+                            p => bail!("no items in '{}': no document to open", p.unwrap_or(".")),
+                        },
                     }
                 }
                 _ => bail!("--tui opens one document; give --containing once"),
@@ -1635,9 +1656,10 @@ fn run_project(
                     .and_then(|(_, rel)| ws.project().doc(&rel).cloned());
                 // A document without items still has its own id, layout and fields.
                 if refs.is_empty() && doc.as_ref().is_none_or(|d| d.tag.is_none()) {
-                    // A Markdown file without items yet: its prose, and how to make items.
+                    // A Markdown file without items: its prose, rendered on a terminal, and
+                    // how to make items where an item type may be.
                     if !unitemized(ws, p) {
-                        bail!("no items in '{p}'");
+                        bail!("{}", no_items(ws, p));
                     }
                     let r = api::document::run_doc(
                         ws,
@@ -1646,7 +1668,11 @@ fn run_project(
                             ..Default::default()
                         },
                     )?;
-                    emit(f, &r, |s| r.text(s))?;
+                    let mode = show_mode(plain, rendered)?;
+                    let snap = ws.snapshot();
+                    let w = snap.world();
+                    let shown = |t: &str| tyr_core::refs::display_in(&w, 0, t);
+                    emit(f, &r, |s| crate::render::prose_text(&r, s, mode, &shown))?;
                     if matches!(f, Format::Text) && makeable(ws, p) {
                         let s = Styles {
                             color: true,

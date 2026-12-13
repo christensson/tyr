@@ -111,6 +111,42 @@ impl Text for DocResult {
     }
 }
 
+/// A Markdown file without items, read (`tyr doc FILE`): its path in bold, then its prose
+/// rendered as `tyr show` renders an item's text (`shown`: as a reader sees it, keys and
+/// autolinks as links) or, in plain mode, as written. No line numbers: `--outline` has
+/// them.
+pub fn prose_text(
+    r: &DocResult,
+    s: &Styles,
+    mode: TextMode,
+    shown: &dyn Fn(&str) -> String,
+) -> String {
+    let mut out = String::new();
+    if let Some(f) = &r.file {
+        out.push_str(&format!("{}\n\n", s.bold(f)));
+    }
+    for t in r.parts.iter().filter_map(|p| p.text.as_deref()) {
+        match mode {
+            #[cfg(feature = "tui")]
+            TextMode::Rendered { width } => {
+                for l in rendered_markdown(&shown(t), width.max(20), s) {
+                    out.push_str(l.trim_end());
+                    out.push('\n');
+                }
+            }
+            _ => {
+                let _ = shown;
+                out.push_str(t.trim_end());
+                out.push('\n');
+            }
+        }
+        out.push('\n');
+    }
+    out.truncate(out.trim_end().len());
+    out.push('\n');
+    out
+}
+
 impl Text for EditDocResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = edit_doc_changed(self);

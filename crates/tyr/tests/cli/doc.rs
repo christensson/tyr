@@ -1015,3 +1015,57 @@ fn doc_lists_files_without_items() {
     let r = tyr(&md, &["doc", "../brake/README.md"]);
     assert!(r.stderr.contains("outside the project"), "{}", r.stderr);
 }
+
+/// <tyr-item id="3e9a4c71-5b28-4d0f-a6e3-8f1b2c7d4a96" type="integrationtest">
+/// `tyr doc FILE` of a Markdown file without items shows its prose rendered with
+/// `--rendered` (headings without `#`, a table as a grid, a plain key as written), as
+/// written with `--plain` and when piped, without line numbers; a text file without items
+/// is refused saying only a Markdown file's text is shown, and a `.markdown` file the
+/// model does not read as Markdown names how to add the extension.
+/// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"></tyr-link>
+/// </tyr-item>
+#[test]
+fn doc_renders_a_markdown_file_without_items() {
+    let d = example();
+    let p = d.path();
+    let text = "# Notes\n\nThe brake: SW-BRK-1.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+    write_file(p, "notes.md", text);
+    let r = tyr(p, &["doc", "notes.md", "--rendered"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("notes.md\n\nNotes\n"), "{}", r.stdout);
+    assert!(
+        !r.stdout.contains('#') && !r.stdout.contains("|---"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("1 │ 2"), "{}", r.stdout);
+    assert!(r.stdout.contains("SW-BRK-1"), "{}", r.stdout);
+    let plain = tyr(p, &["doc", "notes.md", "--plain"]);
+    // As written (the hint to make items of it may follow).
+    assert!(
+        plain.stdout.starts_with(&format!("notes.md\n\n{text}")),
+        "{}{}",
+        plain.stdout,
+        plain.stderr
+    );
+    assert_eq!(tyr(p, &["doc", "notes.md"]).stdout, plain.stdout);
+
+    write_file(p, "notes.txt", "Text.\n");
+    let r = tyr(p, &["doc", "notes.txt"]);
+    assert!(
+        r.code != 0
+            && r.stderr
+                .contains("no items in 'notes.txt', and only a Markdown file's text is shown\n"),
+        "{}",
+        r.stderr
+    );
+    write_file(p, "page.markdown", "# Page\n");
+    let r = tyr(p, &["doc", "page.markdown"]);
+    assert!(
+        r.code != 0
+            && r.stderr
+                .contains(".markdown is not an extension of the model's Markdown file type"),
+        "{}",
+        r.stderr
+    );
+}

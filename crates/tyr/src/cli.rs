@@ -352,9 +352,11 @@ pub enum Command {
     /// For a directory (or a pattern, or without PATH the whole project): every document below
     /// it, recursively (a file with items, references, lists or a `<tyr-doc>` tag), with how
     /// many items (and references and lists) each holds; `--tree` shows them as a tree of their
-    /// directories; `--all` adds the Markdown files without items yet. For a file: its items
+    /// directories; `--all` adds every other Markdown file. For a file: its items
     /// as `tyr show FILE --use-layout` shows them, without
-    /// headings and prose; `--outline` gives its prose with its items' keys and titles, and
+    /// headings and prose; any Markdown file of the project without items, its prose,
+    /// rendered on a terminal as `tyr show` renders text (`tyr doc README.md --rendered |
+    /// less -R` to page it); `--outline` gives its prose with its items' keys and titles, and
     /// `--item-text` adds the items' text and, in JSON, their ids and the values their layout places (the `doc` operation). `--containing ITEM` lists the
     /// document holding an item, and those that only refer to it; `--tui` opens a document in
     /// the terminal UI's Document perspective. An edit (--replace, --add, --move, --from)
@@ -794,11 +796,12 @@ pub struct DocCli {
     /// With --tui: start without the mouse.
     #[arg(long, requires = "tui")]
     pub no_mouse: bool,
-    /// For a file: show the text, field names and values exactly as written.
+    /// For a file: show the text, field names and values exactly as written (as when
+    /// piped).
     #[arg(long, conflicts_with = "rendered")]
     pub plain: bool,
     /// For a file: render the text as the TUI does (field names and values in plain
-    /// words), also when piped.
+    /// words; a Markdown file without items, its prose), also when piped.
     #[arg(long)]
     pub rendered: bool,
     /// For a file: its prose and its items' keys and titles, without item text.

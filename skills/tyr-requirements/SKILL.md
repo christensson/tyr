@@ -23,7 +23,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
    starter model in it when it has none); paths are then relative to `reqs/`, the project
    root. Where there is no model, the error names projects found below.
 2. Look before writing: `tyr_list` with `count`, `group_by` or `select` (see below);
-   `tyr_doc {file}` for a document's outline with its prose.
+   `tyr_doc {file}` for a document's outline with its prose (any Markdown file of the
+   project reads so, a README too; `all` lists them).
 3. Write: `tyr_create` (several at once with `items`), `tyr_set`, `tyr_link`,
    `tyr_ref` for references in text, `tyr_edit_doc` for headings and prose between items.
    Every write answers with `findings`: what it changed in the check (a missing required

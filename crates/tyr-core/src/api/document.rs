@@ -778,13 +778,13 @@ mod tests {
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct DocArgs {
-    /// A document to read. Without it: the documents and their counts.
+    /// The file to read (any Markdown file in the project, or a document).
     #[serde(default)]
     pub file: Option<String>,
     /// With `file`: each item's id, text and placed values too, in order with the prose.
     #[serde(default)]
     pub item_text: bool,
-    /// Without `file`: also every other Markdown file (`items: 0`, `item_types`).
+    /// Without `file`: also every other Markdown file (`items: 0`).
     #[serde(default)]
     pub all: bool,
 }
