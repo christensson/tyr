@@ -556,15 +556,16 @@ Malfunction it reveals: One of the two values silently kept, or a single `<tyr-f
 
 Fault: `a.md` and `b.md` each hold an item with the same id.
 
-Near miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it.
+Near miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it; `R-3`, with an id of its own and no link, is still reported as missing its link.
 
-Expected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, and a `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2.
+Expected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, and nothing else on `R-2`: the copy is no subject of the coverage rule; a `missing-incoming-link` error on `R-3`; `coverage` counts 1 of 2 (`R-1` and `R-3`).
 
-Malfunction it reveals: The first item reported instead of the later, or the copy taking the link meant for the first.
+Malfunction it reveals: The first item reported instead of the later, the copy taking the link meant for the first, the copy also reported as missing its link and counted by `coverage`, or the coverage rule not applied beside a duplicate.
 
 ```xml tyr
 <tyr-field name="case">duplicate-id</tyr-field>
 <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
 </tyr-item>
 ```
 

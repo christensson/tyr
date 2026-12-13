@@ -129,7 +129,8 @@ A model rule applies to an item and its links, never to the fields of the item a
 <tyr-item id="99fbd00f-b3f2-4fa4-a388-2d3104f73691" type="known-issue"
   found_in="0.2.0"
   kind="malfunction"
-  uses="U2, U3">
+  uses="U2, U3"
+  fixed_in="0.2.0">
 ```
 
 ### The copy of a duplicate id is also reported as missing its links

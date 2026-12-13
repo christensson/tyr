@@ -243,10 +243,11 @@
     },
     {
       "case": "duplicate-id",
-      "text": "Fault: `a.md` and `b.md` each hold an item with the same id.\n\nNear miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it.\n\nExpected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, and a `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2.\n\nMalfunction it reveals: The first item reported instead of the later, or the copy taking the link meant for the first.",
+      "text": "Fault: `a.md` and `b.md` each hold an item with the same id.\n\nNear miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it; `R-3`, with an id of its own and no link, is still reported as missing its link.\n\nExpected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, and nothing else on `R-2`: the copy is no subject of the coverage rule; a `missing-incoming-link` error on `R-3`; `coverage` counts 1 of 2 (`R-1` and `R-3`).\n\nMalfunction it reveals: The first item reported instead of the later, the copy taking the link meant for the first, the copy also reported as missing its link and counted by `coverage`, or the coverage rule not applied beside a duplicate.",
       "title": "The later of two items with one id is reported",
       "verifies": [
-        "SW-CHECK-1"
+        "SW-CHECK-1",
+        "SW-CHECK-3"
       ]
     },
     {
@@ -997,6 +998,7 @@
       "affects": [
         "SW-CHECK-1"
       ],
+      "fixed_in": "0.2.0",
       "found_in": "0.2.0",
       "id": "99fbd00f-b3f2-4fa4-a388-2d3104f73691",
       "key": "KI-8",
@@ -1066,7 +1068,7 @@
       ],
       "id": "4501c9cd-14c4-4059-952f-e9c84516d537",
       "key": "SW-CHECK-1",
-      "text": "`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count. An item without a type shall be reported as such and checked no further; of two items with one id, the later shall be reported, naming the first.",
+      "text": "`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count. An item without a type shall be reported as such and checked no further; of two items with one id, the later shall be reported, naming the first, and only so: it shall be no coverage rule's subject (SW-CHECK-3).",
       "title": "Validation",
       "uses": [
         "U2"
@@ -1089,13 +1091,14 @@
         "coverage-two-rules-one-name",
         "coverage-type",
         "declared-comments",
+        "duplicate-id",
         "link-not-allowed",
         "link-to-obsolete",
         "missing-links"
       ],
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
-      "text": "`tyr coverage` (alias `tyr cov`, MCP `coverage`) shall report, for every required-link rule, how many of its items satisfy it out of how many, as a share, and then the items that do not, ending with a line that says how many rules there are and how many items lack their link. `--summary` shall leave the items out; `--rule LINKTYPE` (repeatable) shall keep the rules of those link names and those whose `any_of` lists one, refusing a name the model does not define; `--type` shall keep the items of those types and the rules they are subject to; PATHs the items in those files. Its exit status shall be 0 whatever the coverage, `tyr check` being the gate. An item shall be counted for a rule when it is of one of the rule's subject types (any type when it names none), not obsolete and within the paths and types asked for; it shall be covered when it has a link of the rule's name or of one in its `any_of` with an item that is not obsolete, between types some rule of that name allows. An external item shall be counted for a `require_incoming` rule naming its type and be covered by a link from this project; an item whose only counted link goes into a project not available is `not checked`, neither covered nor counted. The items listed, and those `tyr check` reports as missing their link, shall be exactly those counted and not covered.",
+      "text": "`tyr coverage` (alias `tyr cov`, MCP `coverage`) shall report, for every required-link rule, how many of its items satisfy it out of how many, as a share, and then the items that do not, ending with a line that says how many rules there are and how many items lack their link. `--summary` shall leave the items out; `--rule LINKTYPE` (repeatable) shall keep the rules of those link names and those whose `any_of` lists one, refusing a name the model does not define; `--type` shall keep the items of those types and the rules they are subject to; PATHs the items in those files. Its exit status shall be 0 whatever the coverage, `tyr check` being the gate. An item shall be counted for a rule when it is of one of the rule's subject types (any type when it names none), not obsolete, not the later of two items with one id (reported as `duplicate-id`; links to the id reach the first) and within the paths and types asked for; it shall be covered when it has a link of the rule's name or of one in its `any_of` with an item that is not obsolete, between types some rule of that name allows. An external item shall be counted for a `require_incoming` rule naming its type and be covered by a link from this project; an item whose only counted link goes into a project not available is `not checked`, neither covered nor counted. The items listed, and those `tyr check` reports as missing their link, shall be exactly those counted and not covered.",
       "title": "Coverage",
       "uses": [
         "U3"

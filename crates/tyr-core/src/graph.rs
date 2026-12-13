@@ -21,6 +21,10 @@ pub struct Edge {
 pub struct Graph {
     /// First item with each canonical id.
     pub by_id: HashMap<String, usize>,
+    /// The items whose id an earlier item has (the later of two items with one id, which
+    /// `check` reports as `duplicate-id`), in order: links to the id reach the first, and
+    /// a copy is no coverage rule's subject.
+    pub copies: Vec<usize>,
     pub outgoing: Vec<Vec<Edge>>,
     pub incoming: Vec<Vec<Edge>>,
     /// Values of unique fields: (field name, value) -> items.
@@ -33,9 +37,15 @@ impl Graph {
     pub fn new(project: &Project) -> Graph {
         let items = &project.items;
         let mut by_id = HashMap::new();
+        let mut copies = Vec::new();
         for (i, it) in items.iter().enumerate() {
             if !it.id.is_empty() {
-                by_id.entry(it.id.clone()).or_insert(i);
+                match by_id.entry(it.id.clone()) {
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(i);
+                    }
+                    std::collections::hash_map::Entry::Occupied(_) => copies.push(i),
+                }
             }
         }
         let mut outgoing = vec![Vec::new(); items.len()];
@@ -72,11 +82,17 @@ impl Graph {
         }
         Graph {
             by_id,
+            copies,
             outgoing,
             incoming,
             unique_values,
             sorted_ids: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Whether item `i` has the id of an earlier item ([`Graph::copies`]).
+    pub fn is_copy(&self, i: usize) -> bool {
+        self.copies.binary_search(&i).is_ok()
     }
 
     /// The items' ids, sorted for telling an id or a short id in text (autolinks skip

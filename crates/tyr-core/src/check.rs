@@ -1821,7 +1821,9 @@ pub fn coverage(w: &World) -> Vec<Coverage> {
 
 /// Coverage counting only the items `keep` accepts (by index) as subjects of the rules;
 /// links to and from other items still count. Obsolete items are never subjects, and links
-/// to or from them never count: a retired item neither needs nor gives coverage.
+/// to or from them never count: a retired item neither needs nor gives coverage. Nor is the
+/// later of two items with one id ([`crate::graph::Graph::copies`]) a subject, though its
+/// links count.
 ///
 /// A rule may name item types of external projects as targets (`project:type`). With
 /// `require_incoming`, those external items are subjects too when `externals` is set: each
@@ -1885,7 +1887,9 @@ pub fn coverage_with(
             let mut unchecked = Vec::new();
             let mut covers: Vec<(ItemRef, Vec<ItemRef>)> = Vec::new();
             for (i, it) in items.iter().enumerate() {
-                if !applies(&it.item_type) || !keep(i) || it.obsolete {
+                // A duplicate's copy is reported as `duplicate-id` only: links to its id
+                // reach the first item, so it would lack them all.
+                if !applies(&it.item_type) || !keep(i) || it.obsolete || graph.is_copy(i) {
                     continue;
                 }
                 total += 1;
@@ -1970,7 +1974,8 @@ pub fn coverage_with(
                             project: k,
                             item: i,
                         };
-                        if it.obsolete || !rule.allows_to(&w.type_name(r, 0)) {
+                        if it.obsolete || m.graph.is_copy(i) || !rule.allows_to(&w.type_name(r, 0))
+                        {
                             continue;
                         }
                         total += 1;
@@ -2228,6 +2233,76 @@ mod tests {
         std::fs::write(d.path().join("tyr-model.yaml"), model("maybe")).unwrap();
         let e = Workspace::open(d.path(), Access::ReadOnly).err().unwrap();
         assert!(e.message.contains("true, false or warn"), "{}", e.message);
+    }
+
+    /// <tyr-item id="c6f1d0a2-8e47-4b3c-9a15-2d7e6b0f4c81" type="unittest">
+    /// The later of two items with one id is reported as `duplicate-id` only: it is no
+    /// subject of an incoming or outgoing rule, so neither `check` nor coverage counts it as
+    /// missing a link, while its own links still cover the items they reach and items with
+    /// ids of their own are still reported.
+    /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+    /// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn duplicate_copy_is_no_subject() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: stk\n  - name: sys\n\
+             links:\n  - {name: satisfies, from: sys, to: stk, require_incoming: true, \
+             require_outgoing: true}\n",
+        )
+        .unwrap();
+        let item = |n: u8, ty: &str, to: Option<u8>| {
+            let link = to.map_or(String::new(), |t| {
+                format!(
+                    "<tyr-link type=\"satisfies\" target=\"{t:08}-0000-4000-8000-000000000000\"/>\n"
+                )
+            });
+            format!(
+                "<tyr-item id=\"{n:08}-0000-4000-8000-000000000000\" type=\"{ty}\">\n{link}Text.\n</tyr-item>\n\n"
+            )
+        };
+        let a = [
+            item(1, "stk", None),
+            item(3, "stk", None),
+            item(4, "stk", None),
+            item(2, "sys", Some(1)),
+            item(5, "sys", None),
+            item(6, "sys", Some(1)),
+        ];
+        // The copies: of a need, of a sys whose link covers stk 4, of a sys without links.
+        let b = [
+            item(1, "stk", None),
+            item(2, "sys", Some(4)),
+            item(6, "sys", None),
+        ];
+        std::fs::write(d.path().join("a.md"), a.concat()).unwrap();
+        std::fs::write(d.path().join("b.md"), b.concat()).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let found: Vec<(Code, String, usize)> = super::check(&ws.snapshot().world())
+            .into_iter()
+            .map(|d| (d.code, d.file, d.line))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Code::MissingIncomingLink, "a.md".to_string(), 5),
+                (Code::MissingOutgoingLink, "a.md".to_string(), 18),
+                (Code::DuplicateId, "b.md".to_string(), 1),
+                (Code::DuplicateId, "b.md".to_string(), 5),
+                (Code::DuplicateId, "b.md".to_string(), 10),
+            ]
+        );
+        let cov = super::coverage(&ws.snapshot().world());
+        assert_eq!(
+            (cov[0].incoming, cov[0].total, cov[0].missing.len()),
+            (true, 3, 1)
+        );
+        assert_eq!(
+            (cov[1].incoming, cov[1].total, cov[1].missing.len()),
+            (false, 3, 1)
+        );
     }
 
     /// <tyr-item id="3e8b1c47-5a2d-4f69-9b0e-7c4d2a1f8e63" type="unittest">
