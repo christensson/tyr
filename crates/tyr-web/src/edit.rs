@@ -1094,6 +1094,9 @@ pub fn item_actions(v: &Value) -> AnyView {
     let referring = RwSignal::new(false);
     let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
     let (h3, n3) = (hash.clone(), name.clone());
+    // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
+    let back = crate::itemize::turn_back_blocked(v);
+    let id3 = id.clone();
     view! {
         <div class="actions">
             <button class="sm" on:click=move |_| creating.set(Some(false)) title="New item after this one, of its type, in its file (tyr create --after)">{icon(Icon::Plus)}"New after"</button>
@@ -1102,6 +1105,9 @@ pub fn item_actions(v: &Value) -> AnyView {
             <button on:click=move |_| {
                 write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
             } class="sm" title="tyr obsolete">{icon(if obsolete { Icon::Undo } else { Icon::Archive })}{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>
+            <button class="sm" prop:disabled=back.is_some()
+                title=back.clone().map_or("Take its tags, fields and links off: its text stays where it is, as the document's prose (tyr delete --keep-text)".to_string(), |w| format!("Turn back into text: {w}"))
+                on:click=move |_| crate::itemize::turn_back(vec![id3.clone()])>{icon(Icon::Undo)}"Turn back into text"</button>
             {move || if confirm.get() {
                 let (id, h) = (id2.clone(), h2.clone());
                 view! {

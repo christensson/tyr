@@ -43,12 +43,14 @@ pub enum Choice {
 /// by path (a match in the file name counts most), and commands. With nothing typed:
 /// the pinned items in their order, the commands, the documents (fewer than the items),
 /// then the items. With `only_pins` (`'`): the pinned items alone, those matching.
+/// `unitemized`: Markdown files without items yet (`doc` with `all`), found by path too.
 pub fn choices(
     index: &Index,
     pins: &[crate::pins::PinRow],
     commands: &[(&'static str, &'static str)],
     needle: &str,
     only_pins: bool,
+    unitemized: &[String],
 ) -> Vec<Choice> {
     let needle = needle.trim().to_lowercase();
     if only_pins {
@@ -84,7 +86,15 @@ pub fn choices(
             }
         })
         .collect();
-    for f in &index.files() {
+    let mut files = index.files();
+    files.extend(
+        unitemized
+            .iter()
+            .filter(|f| !files.contains(f))
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    for f in &files {
         // `/`, `_`, `-` and `.` in a path read as spaces: "long name" finds
         // Long_Name.md, "system brake" system/brake.md.
         let lower = f.to_lowercase();
@@ -211,10 +221,32 @@ pub(super) fn Palette() -> impl IntoView {
         }
     });
     let pins = Memo::new(move |_| crate::pins::current());
+    // The Markdown files without items yet, read when the palette opens: found by path,
+    // they open in Document to make items of their text (ADR 0039).
+    let unitemized: RwSignal<Vec<String>> = RwSignal::new(Vec::new());
+    Effect::new(move |_| {
+        if !s.palette.get() {
+            return;
+        }
+        let p = s.project();
+        leptos::task::spawn_local(async move {
+            if let Ok(v) = crate::api::read(&p, "doc", serde_json::json!({"all": true})).await {
+                let files = (v["documents"].as_array().into_iter().flatten())
+                    .filter(|d| d["items"] == 0 && d.get("refs").is_none())
+                    .filter_map(|d| d["file"].as_str().map(str::to_string))
+                    .collect();
+                unitemized.try_set(files);
+            }
+        });
+    });
     let results = Memo::new(move |_| {
         let needle = q.get();
         let only = s.palette_pins.get();
-        pins.with(|p| s.index.with(|i| choices(i, p, &COMMANDS, &needle, only)))
+        let extra = unitemized.get();
+        pins.with(|p| {
+            s.index
+                .with(|i| choices(i, p, &COMMANDS, &needle, only, &extra))
+        })
     });
     let run = move |c: Choice| {
         if c == Choice::Command("pinned", "Pinned items (')") {

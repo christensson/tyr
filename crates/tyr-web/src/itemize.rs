@@ -505,6 +505,31 @@ pub fn turn_back(ids: Vec<String>) {
     );
 }
 
+/// Whether item `v` (as `show` gives it) may be turned back into text: in a Markdown
+/// file of this project, nothing linking to it. Else why not.
+pub fn turn_back_blocked(v: &Value) -> Option<String> {
+    let file = v["file"].as_str().unwrap_or("");
+    if !(file.ends_with(".md") || file.ends_with(".markdown")) {
+        return Some("It is in a source file: its text has no place as prose".into());
+    }
+    let id = v["id"].as_str().unwrap_or("");
+    let from: Vec<String> = store().index.with_untracked(|i| {
+        (i.rows.iter())
+            .filter(|r| {
+                r.links
+                    .iter()
+                    .any(|l| l.project.is_none() && l.target == id)
+            })
+            .map(|r| r.name())
+            .collect()
+    });
+    match from.as_slice() {
+        [] => None,
+        [one] => Some(format!("{one} links to it")),
+        [one, ..] => Some(format!("{one} and {} more link to it", from.len() - 1)),
+    }
+}
+
 /// A field a new item must be given.
 #[derive(Clone, PartialEq)]
 struct Need {

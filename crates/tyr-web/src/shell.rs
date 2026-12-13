@@ -1026,7 +1026,7 @@ mod tests {
             1,
         );
         let cmds = [("help", "Keys and help (?)")];
-        let found = choices(&idx, &[], &cmds, "example area", false);
+        let found = choices(&idx, &[], &cmds, "example area", false, &[]);
         assert_eq!(
             found.first(),
             Some(&Choice::File(
@@ -1035,14 +1035,14 @@ mod tests {
         );
         // One choice per document, not per item in it.
         let docs = |v: &[Choice]| v.iter().filter(|c| matches!(c, Choice::File(_))).count();
-        assert_eq!(docs(&choices(&idx, &[], &cmds, "", false)), 2);
+        assert_eq!(docs(&choices(&idx, &[], &cmds, "", false, &[])), 2);
         // Words of the folder and the file name, as typed.
         assert!(matches!(
-            choices(&idx, &[], &cmds, "example other", false).first(),
+            choices(&idx, &[], &cmds, "example other", false, &[]).first(),
             Some(Choice::File(f)) if f == "reqs/example/other.md"
         ));
         // A match in the file name beats one in the folder.
-        let found = choices(&idx, &[], &cmds, "example", false);
+        let found = choices(&idx, &[], &cmds, "example", false, &[]);
         let files: Vec<_> = found
             .iter()
             .filter_map(|c| match c {
@@ -1054,17 +1054,45 @@ mod tests {
         // Typed as a path is written.
         for typed in ["other.md", "example/other", "Example_Area"] {
             assert!(
-                choices(&idx, &[], &cmds, typed, false)
+                choices(&idx, &[], &cmds, typed, false, &[])
                     .iter()
                     .any(|c| matches!(c, Choice::File(_))),
                 "{typed}"
             );
         }
         // Nothing typed: commands, documents, items.
-        let all = choices(&idx, &[], &cmds, "", false);
+        let all = choices(&idx, &[], &cmds, "", false, &[]);
         assert!(matches!(all[0], Choice::Command(..)));
         assert!(matches!(all[1], Choice::File(_)));
         assert!(matches!(all.last(), Some(Choice::Item(..))));
+    }
+
+    /// <tyr-item id="7e197fbf-5fc9-4d5b-8115-d5193f1444b4" type="unittest">
+    /// The search finds the Markdown files without items yet (`doc` with `all`) by their
+    /// path as it finds documents, once each.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_finds_files_without_items() {
+        let idx = Index::new(
+            vec![Row::test("a1", "REQ-1", "reqs/a.md", 1, &[])],
+            Default::default(),
+            1,
+        );
+        let fresh = [
+            "sources/legacy-braking.md".to_string(),
+            "reqs/a.md".to_string(),
+        ];
+        let found = choices(&idx, &[], &[], "legacy", false, &fresh);
+        assert_eq!(
+            found.first(),
+            Some(&Choice::File("sources/legacy-braking.md".into()))
+        );
+        let files = choices(&idx, &[], &[], "", false, &fresh)
+            .into_iter()
+            .filter(|c| matches!(c, Choice::File(_)))
+            .count();
+        assert_eq!(files, 2);
     }
 
     /// <tyr-item id="3e7a91c5-48d2-4f06-9b3a-c51e7d2f8a64" type="unittest">
@@ -1109,24 +1137,24 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            names(&choices(&idx, &pins, &cmds, "", false)),
+            names(&choices(&idx, &pins, &cmds, "", false, &[])),
             ["pin REQ-2", "pin REQ-1", "help", "a.md", "REQ-1", "REQ-2"]
         );
         // Typed: no group of pins, the items match as ever.
         assert!(
-            !names(&choices(&idx, &pins, &cmds, "req", false))
+            !names(&choices(&idx, &pins, &cmds, "req", false, &[]))
                 .iter()
                 .any(|n| n.starts_with("pin"))
         );
         assert_eq!(
-            names(&choices(&idx, &pins, &cmds, "", true)),
+            names(&choices(&idx, &pins, &cmds, "", true, &[])),
             ["pin REQ-2", "pin REQ-1"]
         );
         assert_eq!(
-            names(&choices(&idx, &pins, &cmds, "light", true)),
+            names(&choices(&idx, &pins, &cmds, "light", true, &[])),
             ["pin REQ-1"]
         );
-        assert!(choices(&idx, &[], &cmds, "", true).is_empty());
+        assert!(choices(&idx, &[], &cmds, "", true, &[]).is_empty());
         assert!(KEYS.iter().any(|(k, _)| *k == "p"));
         assert!(KEYS.iter().any(|(k, _)| *k == "'"));
         let code = crate::shell::SOURCE;
