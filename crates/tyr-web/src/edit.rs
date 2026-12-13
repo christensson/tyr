@@ -207,6 +207,17 @@ pub fn write(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
+    write_boxed(name, args, done, Box::new(then));
+}
+
+/// [`write`]'s body, once: generic, each caller's `then` would copy the whole future
+/// into the wasm.
+fn write_boxed(
+    name: &'static str,
+    args: Value,
+    done: &'static str,
+    then: Box<dyn FnOnce(Result<Value, ApiError>)>,
+) {
     let s = store();
     let p = s.project();
     let elsewhere = elsewhere();
