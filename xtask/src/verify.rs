@@ -15,7 +15,7 @@
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
 //! the wasm's size, raw and gzipped (the budgets checked on the release build, with
 //! `--full`, which needs CI's Rust and wasm-opt; the quick build's sizes only shown) and tyr
-//! rebuilt with the app; `tyr check --strict` and
+//! rebuilt with the app; `tyr check --strict --unscanned` and
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server` and the workspace's dependencies with the same features
 //! with dev-dependencies (else `cargo test` builds a second tyr). `--full` also adds CI's feature matrix (slim lane),
@@ -161,7 +161,7 @@ fn jobs_env(c: &mut Command, jobs: usize, threads: Option<usize>) {
 pub fn usage() -> &'static str {
     "cargo xtask verify [--web] [--full] [--jobs N]\n  \
      fmt, clippy and test with and without default features (in parallel), then\n  \
-     `tyr check --strict` and `tyr coverage` on the repository\n  \
+     `tyr check --strict --unscanned` and `tyr coverage` on the repository\n  \
      --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
@@ -648,7 +648,7 @@ impl Env {
         ]
     }
 
-    /// `tyr check --strict` and `tyr coverage` on the repository itself. With `--web`,
+    /// `tyr check --strict --unscanned` and `tyr coverage` on the repository itself. With `--web`,
     /// tyr is the one the web tail built with the app.
     fn repo_steps(&self) -> Vec<Step> {
         let tyr = |args: &[&str]| {
@@ -658,7 +658,10 @@ impl Env {
         };
         let coverage = tyr(&["coverage", "--summary", "--format", "json"]);
         vec![
-            Env::step("tyr check --strict", tyr(&["check", "--strict"])),
+            Env::step(
+                "tyr check --strict --unscanned",
+                tyr(&["check", "--strict", "--unscanned"]),
+            ),
             Env::check("tyr coverage", move || coverage_complete(coverage)),
         ]
     }

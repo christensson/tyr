@@ -2190,7 +2190,7 @@ matrix, tyr-core built for wasm32, its dependency rule, and clippy on CI's pinne
 macOS when those targets are installed (with `--web`, the app's clippy on that Rust, its
 release build on that Rust and its size budgets). CI runs clippy, the tests and the build without
 frontends, with `--locked`, on Linux, macOS and Windows on Rust 1.93.1, and on Linux also
-fmt, `tyr check --strict` and `tyr coverage` on the repository, the tests without
+fmt, `tyr check --strict --unscanned` and `tyr coverage` on the repository, the tests without
 frontends, the feature matrix, tyr-core for wasm32 and its dependency rule; a job checks
 the web app's fmt and clippy, builds it with `wasm-opt` and checks its size budgets, and a
 non-blocking job runs clippy and the tests on the latest stable Rust; `cargo deny`

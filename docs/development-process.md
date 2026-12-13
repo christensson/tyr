@@ -29,7 +29,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
   `<tyr-item type="unittest|integrationtest">` comment that `verifies` a software
   requirement, and each validation case a `case` item in `validation/cases.md`. A test
   whose assertions change has its sentence changed with it.
-- **Gates:** `tyr check --strict` (no error, no warning, the wording rules of each type) and
+- **Gates:** `tyr check --strict --unscanned` (no error, no warning, the wording rules of
+  each type, no tag in a file the scan skips) and
   `tyr coverage` at 100 % on all three rules (every stakeholder requirement refined, every
   software requirement verified, every test and case verifying one) fail CI otherwise
   (`.github/workflows/ci.yml`, step "Own requirements").

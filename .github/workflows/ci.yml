@@ -37,11 +37,11 @@ jobs:
       # target/debug/tyr): a duplicate key after a merge, a test without its `verifies`
       # link. No history is read (the model reviews no links), so the shallow checkout is
       # enough; give checkout `fetch-depth: 0` when a link type gets `review: true`.
-      - name: Own requirements (check --strict, coverage at 100 %)
+      - name: Own requirements (check --strict --unscanned, coverage at 100 %)
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
-          target/debug/tyr check --strict
+          target/debug/tyr check --strict --unscanned
           target/debug/tyr coverage --strict
       # The build tasks' own tests: `cargo xtask release-check` (SW-VAL-5) among them.
       - name: xtask's tests
