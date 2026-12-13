@@ -37,9 +37,11 @@ procedure describes what a change must contain and how it is checked, whoever wr
 - **Classified uses:** the requirements a team's classified use relies on carry the field
   `uses` (U2–U5), and a test fails when one has no validation case
   (`classified_requirements_have_cases` in `crates/tyr-core/src/api/cases.rs`).
-- **Documentation in step:** README, `--help`, the MCP descriptions, the terminal UI's help
-  and `reqs/sw/*.md` change together; tests hold the README to the help (every flag of a
-  command in its row, the key tables to the UIs' help).
+- **Documentation in step:** README and the user guide, `--help`, the MCP descriptions, the
+  terminal UI's help and `reqs/sw/*.md` change together; tests hold the guide to the help
+  (every flag of a command in its row of `docs/guide/commands.md`, the key tables of
+  `docs/guide/terminal-ui.md` and `web-ui.md` to the UIs' help), and every relative link
+  of README and `docs/` to a file and heading.
 
 ## Design
 
@@ -86,7 +88,7 @@ procedure describes what a change must contain and how it is checked, whoever wr
   the requirement behind it was made more precise. The sample is not repeated periodically
   yet (see below).
 - **Review pass:** before a branch merges, it is reviewed against a checklist (drift between
-  the help, the README, the MCP descriptions and the requirements; edge cases; the risky
+  the help, the README and the user guide, the MCP descriptions and the requirements; edge cases; the risky
   parts named for the branch), and the findings are fixed in a commit of their own,
   "Fix findings of the branch review", visible in the history.
 

@@ -1,0 +1,426 @@
+# The model: `tyr-model.yaml`
+
+tyr walks up from the current directory to the first `tyr-model.yaml` (or
+`.tyr-model.yaml`, or a `tyr-index.yaml` naming one below, see below). The model's
+directory is the project root: everything below it is scanned, except hidden files, paths
+in `.gitignore` and `.tyrignore` files, and subdirectories that contain their own model (a
+separate project). Only files whose extension belongs to a file type an item type may live
+in are read (every file type when some item type lists no `files`); a `<tyr-item>` in any
+other file is ignored, without a word. To have such files read, add their extension to a
+file type (`files:`, below), or list the file type in the item type's `files`.
+`tyr check --unscanned` names the files tyr skipped that hold a `<tyr-item` (hidden and
+ignored paths are never searched), also behind a symbolic link (which tyr does not follow)
+to a file or directory outside the project, and in a subdirectory skipped as a nested
+project whose model does not load. A file or a directory tyr cannot read is an
+`unreadable` error of `tyr check`, so that no item goes missing without a word; an ignore
+file's line that is not a pattern is a warning. A file that is not UTF-8 is skipped with a
+`not-utf8` warning at its first bad byte, an error when it holds `<tyr-` (its items are not
+read; save it as UTF-8). A code fence or a string literal of several lines that is never
+closed hides the items after it: an `unclosed-code` error at its opener.
+
+When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
+repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,
+or anywhere below with no nearer model, open it as `tyr -C software/reqs` would
+(`tyr init --index software/reqs` writes it, and a starter model there if it has none):
+
+```yaml
+projects:
+  - software/reqs
+```
+
+The path is relative, below the index (no `..`, no absolute path, no symbolic link out),
+and holds a model; one project for now. Walking up, a directory's model file wins over its
+index, and a directory holds one or the other, not both. Path arguments are looked up under
+the project root, then where tyr was started; output paths stay relative to the project
+root, and `tyr info` names the index ("via tyr-index.yaml (DIR)"). Restart tyr after
+editing the index. Where tyr finds no model, its error names projects it finds up to three
+directories below, with the `tyr -C` and `tyr init --index` commands for them.
+
+`tyr model --schema` prints the JSON Schema of this file, with a description of every key:
+the reference an editor or an assistant can read in one go. `tyr model --replace OLD --with NEW`
+changes the file as text, keeping its comments, and writes it only when the result is a
+valid model; otherwise it lists every problem and changes nothing. `tyr model --from FILE|-`
+applies several such replacements, a JSON list of `{"replace": …, "with": …}`, all or nothing.
+
+```yaml
+name: Brake controller
+version: 1
+# Also optional: `id` and `externals` (see Several projects below), `description`, `author`.
+vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
+write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true)
+line_width: 100       # optional: the default line_width of every file type that sets none
+link_text: true       # optional: each link carries its target's key between its tags (default false)
+plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text)
+autolinks:            # optional: mentions of other tools' items shown as links (see Autolinks)
+  - name: tracker
+    match: 'BUG-(\d+)'
+    url: https://issues.example.com/browse/BUG-$1
+display:              # optional: how views show field names and enum and bool values (see Names in plain words)
+  names: sentence     # sentence (default) | title | lower | off
+  values: off         # off (default) | sentence | title | lower
+  words: [ASIL, EU]   # spelled so wherever they appear (ID and URL are built in)
+
+# File types. Every built-in format has a built-in file type of the same name (see the
+# table above). List one here only to change a built-in one (same name; unlisted keys are
+# inherited) or to add a new one (new name) with a built-in `syntax` or declared `comments`.
+# An extension listed here is taken from a built-in file type not listed here.
+files:
+  - name: cpp
+    syntax: cpp
+    extensions: [.cpp, .cc, .h, .cu]
+    comment: "///"        # comment style of new items (optional; see above)
+  - name: vhdl            # a language tyr does not know: declare its comments
+    extensions: [.vhd]
+    comments:
+      line: ["--"]        # line comment markers; the first is the default for new items
+      block: [["/*", "*/"]]   # optional [open, close] pairs
+      strings: ['"']      # optional quote characters ('"', "'", '"""') of string literals
+  - name: markdown
+    tags: hidden         # markdown only: plain tags instead of `xml tyr` blocks (fenced, the default)
+    line_width: 100      # any file type: wrap longer opening tags (see "Long opening tags"), fit tables
+    write_results: false # any file type: overrides the model's write_results for these files
+    anchors: gitlab      # markdown only: heading anchors in reference links (github, the default)
+
+# Reusable field types.
+field_types:
+  - name: asil
+    type: enum
+    values: [QM, A, B, C, D]
+  - name: status
+    type: enum
+    values: [draft, in_review, approved]
+    display: sentence    # optional, enum and bool: how its values read (wins over display.values)
+    labels: {in_review: Under review}   # optional: the exact text shown for some values
+  - name: priority
+    type: int            # int and float take optional min and max
+    min: 1
+    max: 5
+  - name: sw_key
+    type: pattern        # the value must match the whole regex
+    regex: 'SW-[A-Z]+-\d+'
+
+items:
+  - name: sw_req
+    files: [markdown]                     # file types it may live in (default: any)
+    paths: [requirements/software/**]     # optional globs, relative to the model file
+    template: templates/sw_req.md.j2      # optional, relative to the model file
+    title: {regex: '^Summary:\s*(.+)$'}   # optional: where titles come from (see below)
+    required_words: [shall, should, must] # optional: `tyr check --strict` wants one in the text
+    forbidden_words: [easily, quickly, as appropriate] # optional: --strict refuses them
+    required_paragraphs: ["Acceptance:"]  # optional: --strict wants a paragraph starting so
+    one_requirement: true                 # optional: --strict wants one sentence with a required word
+                                          # (`tyr model` shows each type's rules; check --strict
+                                          #  notes the types with none)
+    fields:
+      - name: key
+        type: sw_key
+        required: true                    # default false; an empty or blank value is none
+        unique: true                      # no two items share a value; usable as a reference
+        show: true                        # `tyr create` writes it as a visible <tyr-field>
+      - name: asil
+        type: asil
+      - name: status
+        type: {type: enum, values: [draft, approved]}
+        suspect: false                    # left out of review fingerprints (see "Reviewed links")
+      - name: latency_ms
+        type: {type: float, min: 0}       # one-off type, defined inline
+        label: "Latency (ms)"             # optional: the text views show for the name
+      - name: notes
+        type: string                      # string, int, float, bool or url need no definition
+      - name: standard
+        type: url                         # a link: title <https://…> (see "Links" below)
+      - name: market
+        type: {type: enum, values: [eu, uk, us]}
+        multiple: true                    # several values: market="eu, uk" (see below)
+      - name: rationale
+        type: markdown                    # several lines, formatted; or text (see "Several lines")
+        autolinks: [tracker]              # optional: the autolinks shown here ([] for none)
+      - name: sequence
+        type: int
+      - name: ref                         # computed, never written (see "Derived fields")
+        derive: 'BRK-{doc.domain}-{pad(sequence, 3)}'
+        unique: true
+  - name: sys_req
+    files: [markdown]
+  - name: test
+    files: [cpp, py, rust]
+
+links:
+  - name: refines
+    from: sw_req           # one type or a list; omitted means any
+    to: sys_req
+    direction: up          # the target is upstream of the source (default); or `down`
+    require_outgoing: true # every sw_req needs at least one outgoing refines link
+    review: true           # links record their target as reviewed (see "Reviewed links")
+  - name: verifies
+    from: test
+    to: [sw_req, sys_req]
+    require_incoming: true # every sw_req and sys_req needs at least one incoming verifies link
+                           # `warn`: a warning instead of an error, while a level is written
+                           # {any_of: [verifies, inspects], severity: warn}: either link will do
+  - name: relates          # no from/to: allowed between any two items
+    direction: down
+
+layouts:                   # optional: how the Document perspective (2) shows items
+  - name: sw-spec
+    paths: [requirements/software/**]  # the default for documents here
+    items:                 # by item type; "*" for any other type
+      sw_req:
+        left: [key]        # left margin, first line
+        right: [status]    # right edge, first line
+        before: []         # a line above the item's text
+        after: [priority]  # a line below it
+```
+
+**Coverage.** Several rules may share a link name, and a `require_*` requirement counts a
+link of its name under any of them; it applies to the items of its own rule (`to` for
+`require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
+count too (ADR 0012). An item type may not be called `any`: coverage says `any` for a
+rule over every type.
+
+**Several values.** A field with `multiple: true` holds several values of its type, written
+separated by commas: `market="eu, uk"`. Only `enum`, `pattern` and `string` fields can be
+multiple, and not a `unique` one (ADR 0014). Values are kept without duplicates in one order
+(the enum's, otherwise sorted), so reordering them changes nothing, not even a review
+fingerprint. `tyr set ITEM market=eu,uk` gives all the values, `market+=us` adds one and
+`market-=eu` removes one; adding a value it has, or removing one it lacks, changes nothing.
+In JSON the value is a list (`["eu", "uk"]`), and so it is in [queries](commands.md#queries).
+`tyr list -f market=uk` finds the items whose list holds `uk`, `-f market=eu,uk` those that
+hold both; `--group-by market` counts an item once for each of its values. In the TUI a
+multiple enum field is set with a checklist: space ticks a value, enter sets them.
+
+**Derived fields.** A field with `derive:` is computed from the item's other fields and
+its document's, never written in a file (ADR 0026). Its template is text with `{…}` holes,
+each a [query](commands.md#queries) expression: `{sequence}` reads a field, `{doc.domain}` one of the
+document's fields (or `name`, `key`, `dir`, `title`), `{pad(sequence, 3)}` adds zeros on
+the left (`007`), and `{weight * 2 + margin}` computes. An item's `id`, `type`, `file`,
+`line` and `title` and its other derived fields can be read too; `{{` and `}}` write
+braces. A template that is one hole keeps the hole's type, so `derive: '{weight * 2}'`
+gives a number; any other gives text. A hole that reads a `float` field or writes a
+decimal (`0.5`) computes in decimals; otherwise whole numbers are kept, and `7 / 2` is
+`3`. A `type:`, optional, checks the value; `unique: true` makes a derived key. Documents'
+fields can be derived as well, from the document's own:
+
+```yaml
+documents:
+  fields:
+    - {name: domain, type: string}
+    - {name: code, derive: 'D-{domain}'}
+```
+
+Derived values are computed once each time tyr reads the project (`tyr info` shows how
+long it took) and read wherever a field is: queries (`ref.startsWith("BRK-")`), `list
+--select`, layouts and tables. An item that lacks a value its template reads has none
+itself. `tyr show` marks them `ref = BRK-CHS-007`, where a written field reads `name:`,
+and its JSON names them under `derived`. `tyr set` refuses them, naming what to set
+instead, and `tyr check` reports one written in a file (`written-derived-field`; `tyr check
+--fix` removes it) and one that cannot be computed (`derive-failed`, such as a division by
+zero). They are not part of review fingerprints: a change to a document's `domain` changes
+every key derived from it, but makes no link suspect.
+
+**Several lines.** A field of type `text` holds plain text of several lines, one of type
+`markdown` formatted text, such as a rationale with a list (ADR 0027). Neither can be
+`unique`, `multiple`, a document's field, or placed `left` or `right` in a layout. `tyr set
+ITEM rationale=@why.md` reads the value from a file, `rationale=@-` from standard input; over
+MCP and in JSON the value holds its line breaks (`\n`). In a Markdown file, a `markdown`
+value is written between two tag blocks, below the item's text, so that code hosts render it:
+
+````markdown
+```xml tyr
+<tyr-field name="rationale">
+```
+
+Follow the **actuator**:
+
+- drivers behind react
+
+```xml tyr
+</tyr-field>
+<tyr-field name="key">SW-BRK-2</tyr-field>
+</tyr-item>
+```
+````
+
+A `text` value, and either kind in a source comment, is written inside the tag, line by
+line. A heading in a Markdown value would read as a heading of the document, so `tyr check`
+warns about it (`heading-in-field`): use bold text instead. `tyr show` prints the value as
+a block under its name, as the Document perspective does under the item's text when a
+layout places it `before` or `after`; a table cell holds its first 80 characters.
+
+**Links.** A field of type `url` points to a web page, such as the standard an item follows.
+Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address
+alone:
+
+```xml
+<tyr-field name="standard">ISO 26262 functional safety <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>
+```
+
+Only `http://` and `https://` addresses are accepted. `tyr show` prints `title <address>`,
+`--format json` gives `{"title": …, "url": …}`, and queries reach both parts
+(`standard.url.contains("iso")`). The TUI shows only the underlined title (the address
+when there is no title) and opens the address in your browser with `u` or a click: `$TYR_BROWSER` or `$BROWSER` when set, else `xdg-open`
+(Linux), `open` (macOS) or the system's URL handler (Windows).
+
+**Titles.** `title:` on an item type or a file type takes titles from a regex over the
+item's text (multi-line mode; group `title`, else the first group) or, on item types, from
+a field: `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's
+setting wins; when it finds nothing, the first heading is used, else the first line (in a
+comment, the first sentence, which may wrap over lines).
+
+**Layouts.** The document view (the Document perspective of the terminal and web UIs, and
+`tyr show --use-layout`) shows a file as a document, each item with its own heading and with
+the fields beside it that its layout names, and no others: the item type only where a
+layout names `type` (`right: [type, status]` puts it at the right edge, clear of the
+heading). A document names its layout with a `<tyr-doc>` tag, in a
+block of its own outside every item:
+
+````markdown
+```xml tyr
+<tyr-doc tyr-layout="sw-spec"/>
+```
+````
+
+Besides the item type's fields, a layout may name the built-in `key` (the item's key, else
+its short id), `id`, `type`, `file` and `line`. Without a tag, the first layout whose
+`paths` match the file applies, else a built-in one: the item's key on the left and its status on the right. An item with nothing
+in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
+model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
+
+**Documents.** Every document (a file with items, references, lists or a `<tyr-doc>` tag) is
+an item of the built-in type `tyr-doc`: its `key` is its path in the project, `name` its file
+name and `dir` its directory. The model gives documents fields of their own under
+`documents:`, declared as an item type's are; `paths` limits the documents whose required
+fields are checked:
+
+```yaml
+documents:
+  fields:
+    - {name: owner, type: string, required: true}
+    - {name: doc_status, type: {type: enum, values: [draft, released]}}
+  paths: ["requirements/**"]
+```
+
+A document's fields are attributes of its `<tyr-doc>` tag, beside `tyr-layout` (names that
+start with `tyr-` are tyr's own, so they never meet a field), and the tag may give the
+document an `id` (a UUID); without one, a document is known by its path:
+
+````markdown
+```xml tyr
+<tyr-doc tyr-layout="sw-spec" owner="ana" doc_status="draft"/>
+```
+````
+
+`tyr set requirements/system/brake.md owner=ana` sets them (and writes the tag below the
+first heading, or in a source file in a comment at its top). In Markdown the tag follows
+the `tags` style as item tags do: in a block of its own, or plain with `tags: hidden`. `tyr list --type tyr-doc` lists
+documents (with `--select key,owner`, `--field`, a query and `--count` as for items), a
+query of items sees each item's document as `doc` (`tyr list -q 'doc.owner == "ana"'`),
+`tyr show` names the document with its fields, and `tyr doc` shows them. Documents are not
+link targets, and coverage does not count them. Item types, link types and fields may not
+be named `tyr-…`, and `doc`, `parent` and `children` are reserved field names.
+
+Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
+reserved, and a field name cannot end in `-` (`NAME-=VALUE` removes a value). A field named
+`key` must be `unique`: it is then the item's key, ahead of any other unique field.
+YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
+
+## Autolinks
+
+Requirements mention items other tools keep: a bug in the issue tracker, a wiki page. The
+model's `autolinks:` shows such mentions as links where tyr renders text, without changing
+the files (ADR 0031):
+
+```yaml
+autolinks:
+  - name: tracker
+    match: 'BUG-(\d+)'                              # a regular expression (Rust syntax)
+    url: https://issues.example.com/browse/BUG-$1   # $1 ${1} $name ${name}; $0 the match; $$ a dollar
+    text: 'Bug $1'                                  # optional: what the link shows (default: the match)
+```
+
+A group's value is percent-encoded in the address. The address must start, written out,
+with `https://` or `http://` and a host, before any group, and hold no blank, quote,
+bracket or backslash of its own; `tyr model` refuses a rule that breaks this, whose
+expression matches empty text, or that names a group the expression lacks (`$1a` names the
+group `1a`: write `${1}a`).
+
+Where links appear: an item's text, its `markdown` fields and a document's prose, rendered
+(the TUI's text pane, Document and reader, `tyr show` on a terminal or with `--rendered`
+and the items' text in `tyr doc FILE`, the web UI's reading views). A mention in code, a link, an address, HTML or a tyr
+tag, one that starts or ends inside a word (a hyphen between letters or digits joins one:
+`12-BUG-3` and `BUG-3-V2` hold no `BUG-3`), and one that names an item tyr knows (a key or
+another unique field's value, an id or a short id, also an external project's) or lies
+inside one, in its run of letters, digits, `-` and `_` (`REF-24` in `SW-REF-24`), stay as
+written; a longer match that holds a
+key as a part (`157-TC-12`) is still a link. An item type or a `text` or `markdown` field picks rules with `autolinks:
+[tracker, wiki]` (in order of precedence where two match at the same place) or none with
+`[]`; without a list every rule applies to texts and `markdown` fields, none to `text`
+fields; one-line fields take none; a `text` field shows the rule's `text`. An external
+project's items show with its own rules in the TUI and `tyr show`, as written in the web UI.
+`--plain`, JSON, MCP, diffs and `check` see the text as written. In the TUI `u` offers the
+focused item's autolinks; in `tyr show` and the web UI they are clicked (the web UI opens
+a new tab).
+
+## Names in plain words
+
+Field names such as `latency_ms`, `latencyMs` or `latency-ms` read "Latency ms" where tyr
+shows them to be read, and with `display: {values: sentence}` an enum value `in_review`
+reads "In review" (ADR 0037). Only what is shown changes: files, JSON, MCP results,
+queries, `tyr set` and completion keep names and values as written.
+
+- **Styles**: `sentence` ("Latency ms"), `title` ("Latency Ms"), `lower` ("latency ms") or
+  `off`. Names default to `sentence`, values to `off`; a field type's `display:` sets its
+  values' style, its `labels:` the exact text of some values (a bool type's too: `{true:
+  "Yes", false: "No"}`), a field's `label:` the exact text of its name.
+- **Decoding**: names split at `_`, `-` and changes of case (`parseHTTPResponse` →
+  "Parse HTTP response"), digits staying with their word (`sw_req2` → "Sw req2"); all
+  capitals in several words read as lower case (`SNAKE_CASE` → "Snake case"); an all-caps
+  word of two letters or more in mixed input, a `words` entry and the built-in `ID` and
+  `URL` keep their spelling; a single letter after the first word is a capital (`plan_b`
+  → "Plan B"). Text that is readable already stays as written: one with a space or another
+  character (`brake pedal`, `B(D)`), one all-caps word or digits (`QM`, `ISO26262`), and
+  names starting with `tyr-`.
+- **Where**: `tyr show` and `tyr doc` rendered (on a terminal or with `--rendered`), the
+  TUI with text rendered (`v` shows names and values as written), and the web UI's
+  reading views, with the written text as a tooltip. A `<tyr-table>`'s headings follow the
+  names' style in the file too once the model sets `display.names` or `display.words`
+  (before, they stay as tyr wrote them: `short_id` "Short id"); its cells stay as written. Item and link type names, diffs
+  (the change made to the file), `--plain`, piped output and JSON show them as written.
+- **Choosing**: the TUI's pickers (Space s, the create wizards, `f`, Search's `z c` and the
+  query builder) and the web UI's forms, Search's columns menu and query builder show
+  names and values in plain words with the written text faint beside one that reads
+  otherwise; typing finds either, and what is written to the file and every query keep the
+  written value. In the TUI, `v` shows the written text only.
+- Two values of a type, or two fields of an item type, that would read the same are a
+  model error: give one a label. Without `display.names` and `display.words` such fields
+  show their names as written instead, so that an older model still loads.
+
+## Templates
+
+Templates use [MiniJinja](https://github.com/mitsuhiko/minijinja) (Jinja2 syntax) and
+render the item's text only; tyr adds the tags, id, fields, links and comment markers.
+Variables: `id`, `type`, `title`, `fields` (map of the values given), `file`, `text`
+(from `tyr create --text`, else empty), and `level`: the level of the heading that started
+the text (`--text "#### Title\n\n…"`), else undefined. The title keeps that level: a
+template that does not use `level` gets its title heading set to it, and one that does
+places it itself, for example `{{ "#" * (level or 3) }} {{ title }}` (the built-in
+template, `###` without a level).
+
+```jinja
+### {{ title }}
+
+{% if text %}{{ text }}{% else %}When [trigger], the brake software shall [response]{% if fields.latency_ms %} within {{ fields.latency_ms }} ms{% endif %}.{% endif %}
+```
+
+A template that does not use `text` is kept up to its title line, and the text follows it.
+Item types without a template get a heading (`###`, or the level given) and a placeholder line; `tyr check` warns
+(`placeholder`) while `TODO: title` or that line is left in, and `--strict` makes it an error.
+It warns too while an item's text below its title is still what its type's own template
+writes when no text is given (`When [trigger], …` above, with the item's fields).
+
+**Next free key.** A field value ending in `#` becomes the prefix plus the next number after
+the highest in use with that prefix, over all items, keeping zero padding (`-f key=SW-ARCH-#`
+gives `SW-ARCH-8`; `REQ-007` is followed by `REQ-008`). A required unique field whose pattern
+is a fixed prefix and a number (`STK-\d+`) is filled this way when left out. tyr prints the
+values it chose. In the TUI, the key prompt of a new item is pre-filled the same way: after
+the focused item's prefix for a sibling, else after the prefix most items of the type use.

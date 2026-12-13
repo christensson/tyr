@@ -1,7 +1,10 @@
 # ADR 0034: Reference text is checked against its source
 
 Status: accepted (2026-12). Amends ADR 0003, which only promised a test that each
-operation has a command.
+operation has a command. Amended 2026-12: the reference texts moved from README to the
+user guide, `docs/guide/commands.md`, `terminal-ui.md` and `web-ui.md`; the tests are
+`commands_doc_follows_help`, `commands_doc_names_every_flag`, `guide_tui_keys` and
+`guide_web_keys`.
 
 ## Context
 
@@ -22,13 +25,15 @@ and its help named the same keys; the terminal UI's table lacked `z t`, `z s` an
 ## Decision
 
 - **A reference text that repeats a source in its own words is checked by a test against
-  that source.** README's Commands rows name every flag of their command and no flag it
-  lacks (`readme_names_every_flag`); each README keys table names the keys of its UI's
-  help, and no key the help lacks (`readme_tui_keys`, `readme_web_keys`).
+  that source.** The guide's Commands rows (`docs/guide/commands.md`) name every flag of
+  their command and no flag it lacks (`commands_doc_names_every_flag`); each UI's keys
+  table in the guide names the keys of its UI's help, and no key the help lacks
+  (`guide_tui_keys`, `guide_web_keys`).
   Exceptions are listed in the test with their reason.
 - **A reference text that is the source in another form is generated and checked**, as a
   whole file or between markers, refreshed with `TYR_BLESS=1`: `docs/diagnostics.md`
-  today, the key tables once each UI has one key table.
+  and `docs/adr/README.md`, the ADR index, today, the key tables once each UI has one key
+  table.
 - **A new reference text is generated or checked from the start**, never only copied.
 - Flag help against the registry follows the same rule, as a blessed list of differences
   (a later change).
@@ -45,7 +50,7 @@ and its help named the same keys; the terminal UI's table lacked `z t`, `z s` an
 
 ## Consequences
 
-- A new flag or key fails the tests until README names it, in the same change, as
+- A new flag or key fails the tests until the guide names it, in the same change, as
   AGENTS.md already asks.
 - The checks see names, not meaning: a key whose README description is wrong still
   passes, and a flag named only in another command's example counts. Review keeps reading
@@ -53,4 +58,4 @@ and its help named the same keys; the terminal UI's table lacked `z t`, `z s` an
 - A key written without backticks in the terminal UI's table is not seen by its check;
   that table writes every key in backticks. A key counts as named when it stands anywhere
   in the table, also in another key's row.
-- AGENTS.md names the three tests.
+- AGENTS.md names the tests.

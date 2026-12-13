@@ -20,8 +20,8 @@ all of them at once, and do not count it as done until each one has it.
 - **The command is the operation's name.** Where it cannot be (`assign_ids` is
   `check --fix`, `edit_doc` is `doc --replace|--add`), the command's help names the
   operation, and the test in `main.rs` lists the mapping.
-- **Nouns and verbs are shared** by help, tool descriptions, README, TUI labels and
-  messages: item, key, field, link, document, project, model, obsolete, review, suspect.
+- **Nouns and verbs are shared** by help, tool descriptions, README and the guide, TUI
+  labels and messages: item, key, field, link, document, project, model, obsolete, review, suspect.
   A document is an item of the built-in type `tyr-doc`, named by its path; its own fields
   are "the document's fields", and an item's document is `doc` (queries, JSON).
   The TUI shows the words the CLI uses ("review links", not "approve").
@@ -77,8 +77,8 @@ all of them at once, and do not count it as done until each one has it.
 
 ## Help and documentation
 
-- A command's one-line summary is at most 60 characters and starts with a verb. The README
-  command table follows the help (tests check the summary and that the row names every
+- A command's one-line summary is at most 60 characters and starts with a verb. The guide's
+  Commands table (`docs/guide/commands.md`) follows the help (tests check the summary and that the row names every
   flag): the row's does-cell starts with the summary, and the command cell ends in `` ` | ``.
 - A report command ends like `check` (`ok:`/`failed:` with counts; `coverage`:
   `covered:`/`gaps:`, or `not checked:` when no rule could be checked), red only when an error-level rule fails. Pointers to other
@@ -118,8 +118,8 @@ all of them at once, and do not count it as done until each one has it.
   pane, `A` activity, `p` pin or unpin, `'` the pins. A new setting goes in the `z` menu,
   not on a key of its own. Only keys every terminal passes: no Ctrl+Tab, Ctrl+PgUp/PgDn, Ctrl+Shift, nor a Ctrl+arrow
   without another key; avoid `[ ] { } \ @` (AltGr on Nordic layouts). The footer shows
-  the keys that fit, most used first, ending in `? help`; the help and the README keys
-  table list every key (a test checks).
+  the keys that fit, most used first, ending in `? help`; the help and the keys
+  table in `docs/guide/terminal-ui.md` list every key (a test checks).
 - **One focus.** All perspectives share the focused item; entering a list perspective
   selects its row; the highlighted row and the item shown always agree.
 - **Opt-in means absent.** Without `review: true` or `vcs`, the tab, keys and words are
@@ -139,7 +139,7 @@ TUI shows, with the same words, rows and keys where a browser allows:
   side by side, `v` its text as rich text or Markdown (in Model: Summary or Source), `?`, Ctrl+K or `/` Go to (the
   palette: items, documents, commands). `t` `i` `o` open or close the tree, the
   item pane and the Document outline (`t` as in the TUI). Every key is in the help
-  (`shell/help.rs` `KEYS`), the README's web keys table (a test checks) and the palette where it is a command. No AltGr
+  (`shell/help.rs` `KEYS`), the keys table in `docs/guide/web-ui.md` (a test checks) and the palette where it is a command. No AltGr
   characters and none of Ctrl+L/T/W/N/R (a test checks).
 - **A feature comes to both UIs.** Any Markdown file of the project reads in Document in
   each, and a relative link of its prose to another opens that one at its anchor (TUI:
@@ -177,8 +177,9 @@ TUI shows, with the same words, rows and keys where a browser allows:
    (`api/pins.rs` `PERSONAL`) and `mcp.rs`'s `offered` drops the personal writes; an
    agent points instead (ADR 0023).
 4. The text renderer, the JSON, and the TUI if it shows the data or runs the operation:
-   words, rows, keys, footer, help, the README keys table and `reqs/sw/tui.md`; the web
-   UI likewise (help, palette, README web section, `reqs/sw/webui.md`).
+   words, rows, keys, footer, help, the keys table in `docs/guide/terminal-ui.md` and
+   `reqs/sw/tui.md`; the web UI likewise (help, palette, `docs/guide/web-ui.md`,
+   `reqs/sw/webui.md`).
 5. Tests: one through the CLI, one through MCP when the MCP shape differs (a batch, an
    object), and the argument-name test in `crates/tyr/src/main.rs` passes.
-6. README, tool description and help use the same words. `tyr check --strict` is clean.
+6. The guide, tool description and help use the same words. `tyr check --strict` is clean.

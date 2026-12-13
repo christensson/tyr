@@ -150,7 +150,7 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 
 ### Top-level help
 
-`tyr --help`, `tyr -h` and `tyr` without a command shall list the commands under headings in the order of a working day: start, find and read, check, change, history (naming the version control it needs), project (info, coverage, projects), and commands for other tools. Each command shall have a one-line summary of at most 60 characters that starts with a verb, its details being left to the command's own help. The help shall end with examples that can be run in the brake example and say where more help is. `tyr` without a command shall print the short help on standard output and succeed. The README's list of commands shall follow the same headings and order.
+`tyr --help`, `tyr -h` and `tyr` without a command shall list the commands under headings in the order of a working day: start, find and read, check, change, history (naming the version control it needs), project (info, coverage, projects), and commands for other tools. Each command shall have a one-line summary of at most 60 characters that starts with a verb, its details being left to the command's own help. The help shall end with examples that can be run in the brake example and say where more help is. `tyr` without a command shall print the short help on standard output and succeed. The list of commands in the user guide (`docs/guide/commands.md`) shall follow the same headings and order.
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-9</tyr-field>

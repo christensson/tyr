@@ -36,7 +36,8 @@ Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 (`tyr completions --help` covers the other shells).";
 
 /// The top-level commands under headings, in the order of a working day. `tyr --help`
-/// lists them this way, and the README's Commands section follows it (a test checks both).
+/// lists them this way, and the user guide's `docs/guide/commands.md` follows it (a test
+/// checks both).
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
     (

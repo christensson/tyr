@@ -1,0 +1,162 @@
+# Your configuration, pins and environment
+
+## Your configuration: `tyr-config.yml`
+
+Settings that belong to you rather than to a project live in `tyr-config.yml`: the editor
+that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's line, whether
+the TUI starts with the mouse on, how often the web UI, `tyr mcp --port` and the TUI walk
+the whole tree, and the web UI's port and browser:
+
+```yaml
+editor:
+  command: code --wait --goto {file}:{line}:{column}   # or: nvim +{line} {file}
+  windows_paths: auto      # WSL: Windows editors (.exe) get Windows paths; always | never
+tui:
+  mouse: true              # the TUI starts with the mouse on (M toggles it while it runs)
+watch:
+  walk_every: 15           # seconds between walks through the whole tree (1 to 86400)
+webui:
+  port: 7878               # the port tyr webui serves on; else a free one
+  browser: firefox --new-tab   # the browser it opens; else $TYR_BROWSER, $BROWSER, the system's
+```
+
+The UIs that stay open look at the model, the directories and the files with tags every
+2 s, so an edit, or a file added, removed or renamed, shows within 2 s. A file without tags
+that gains its first one in place (appended to, or saved by an editor that writes in place)
+is found by the walk every `walk_every` seconds; `r` in the TUI walks at once, and the web
+UI's file watcher reports most such edits at once. A walk costs one look per file in the
+tree: raise the period for a very large tree on a slow or network drive.
+
+`{file}`, `{line}` and `{column}` are filled in; without `{file}` the file is appended
+(with the line, for editors tyr knows). The command is split into words like a shell
+would, or given as a list, and runs without a shell. Without the setting tyr uses
+`$VISUAL`, then `$EDITOR`, then vi (notepad on Windows).
+
+| System | Place (the first that applies) |
+|---|---|
+| any | `$TYR_CONFIG` |
+| Linux, WSL | `$XDG_CONFIG_HOME/tyr/tyr-config.yml`, else `~/.config/tyr/tyr-config.yml` |
+| macOS | `~/.config/tyr/tyr-config.yml` if it exists, else `~/Library/Application Support/tyr/tyr-config.yml` |
+| Windows | `%APPDATA%\tyr\tyr-config.yml` |
+
+`tyr config` shows the place, the editor in use, the mouse setting and the walk's period; `tyr config --init` writes a commented
+file there.
+
+## Pinned items
+
+Pin the items and documents you work on, and every front end keeps them at hand: the
+web UI shows them above the tree, the terminal UI lists them with `'`, and both offer
+them first in Go to (`/`); `p` pins or unpins the focused item in either, `tyr pins` lists
+them. The list is yours, in the order you choose: it is kept
+in your state directory, one file per project root, not in the project, so pinning
+changes no project file, needs no write lock and works on a read-only project too. A pin
+keeps the item's id, and the key and title it last had: a pin whose item was deleted stays
+until you unpin it, named by that key. Items of external projects and documents can be
+pinned too.
+
+Pins are kept per project opened: the items and documents of its external projects pinned
+there, or while looking at one of them (a UI navigated to it, `--project`), are in the
+same list, which every project of that session shows, each pin named from the project
+looked at (`PROJECT:KEY` for another project's). An external project opened on its own
+(`tyr -C DIR`, a UI started in it) has its own list. Pins made while looking at an
+external project before this was so are in that project's own list: `tyr -C DIR pins`
+shows them, and `tyr pin PROJECT:KEY` in the project opened pins them there.
+
+Where they are kept: `$TYR_STATE_DIR` when set; else `$XDG_STATE_HOME/tyr` or
+`~/.local/state/tyr` on Linux, `~/Library/Application Support/tyr` on macOS, and
+`%LOCALAPPDATA%\tyr-state` on Windows; in it `pins/KEY.json`, KEY a hash of the project's
+root (`tyr pins --format json` names the file). The same project reached by another path
+(a link, another case of its letters on macOS and Windows) is the same file; a project
+moved to another directory starts with no pins. Every UI open on the project shows a pin
+made in another within 2 s.
+
+In the web UI the pins are a section at the top of the tree, there from the first pin:
+the same list in every project of the session, another project's pins named `PROJECT:KEY`
+or `PROJECT:path`; a click goes where the item's row in the tree goes (another project's
+item or document in that project), the grip or `J` `K` reorders them, ×
+or Delete unpins one, the header folds them and its ⋯ unpins them all. A separator under
+them sets how much of the tree's height they may take. Where the tree is closed, its rail
+shows how many are pinned and opens the tree. The palette (`/`) offers your pins first
+while nothing is typed.
+The item pane's pin button pins or unpins its item, **Pin chosen** in Search pins the
+chosen items, and **Pin these** on an assistant's request pins the places it points at
+(each place has its own pin too). **Read together in Search** (the ⋯ of the pinned items)
+shows all your pins one under the other in Search.
+
+An assistant reads your pins (`tyr_pins`) but does not pin: it shows you places with
+`tyr point`, and you pin what you want to keep.
+
+## Editing behaviour
+
+`create`, `set`, `link`, `unlink`, `obsolete`, `delete`, `review`, `doc --replace|--add`,
+`model --replace|--content` and `check --fix`, over MCP too, and the TUI's actions, which go
+through the same operations, re-read the file they change, keep its line endings
+(LF or CRLF), byte-order mark, indentation and comment style, change nothing else, check
+that the result parses back to the intended change (the model: that it is a valid model),
+and replace the file atomically. A link is written in
+the style of the item it is added to: into the tag block of its closing tag, or as a plain
+tag.
+
+Several programs may write at once (an assistant over MCP, the TUI, the command line):
+each write holds the project's write lock, in the user's runtime directory, never in the
+project, so two writers never take the same key. Editors ignore that lock; for them,
+`show --format json` (and `list --full`) gives each item's `hash`, and `set`, `link`,
+`unlink`, `ref`, `obsolete`, `delete` and `move` take `--expected HASH` (MCP `expected`):
+the write is refused with a conflict, and nothing written, when the item changed since it
+was read. `model --raw` gives the model file's hash for `model --expected`, and `doc FILE
+--format json` each prose part's for `doc FILE --replace … --expected`.
+
+A write holds the lock only while it writes: standard input (`--text -`, `--from -`,
+`NAME=@-`, `model --content -`) is read before the lock is taken, and `create --edit` releases it before your
+editor opens. A writer that finds the lock held waits for its turn (in the order they came
+within a program, in the system's queue across programs: never passed by one that came
+later while it pauses), and after 1.5 s says whom it waits
+for: `waiting for another tyr writing to this project (pid 4242: tyr check --fix)` (the
+command line on standard error, the TUI in its status line, the web UI as a notice). It
+gives up with an error of kind `busy` naming that pid after 60 s on the command line, 30 s
+over MCP and in the web UI, and 3 s in the TUI, which waits on the thread that draws;
+`TYR_LOCK_WAIT=SECONDS` sets the limit for all of them (the TUI's only to less). A stuck
+holder can be ended by its pid; the lock is released when its process ends, however it
+ends.
+
+The lock and the registrations of running UIs live in the user's runtime directory
+(`$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS, `%LOCALAPPDATA%\tyr`
+on Windows, or `TYR_RUNTIME_DIR`). Every program writing to a project must use the same
+one: a tyr started with another `TYR_RUNTIME_DIR` (or under another user) takes another
+lock and does not wait for the others. Keep it on a local disk: on a network drive (NFS)
+two writers might write at once ([ADR 0022](../adr/0022-concurrent-writes.md)).
+
+Known issue: `tyr edit`, `tyr create --edit` and `e` in the TUI open the whole file in your
+editor, and the editor's save replaces the file. A change written to that file meanwhile (by
+an assistant over MCP, the command line or another window) is lost when you save, and tyr
+does not say so; some editors warn that the file changed on disk. Don't let an assistant
+write to a file you have open in your editor, or reload it there before saving. The web
+UI's editor does not have this problem: it refuses a save over a change made meanwhile.
+
+## Environment
+
+| Variable | What it does |
+|---|---|
+| `TYR_CONFIG` | Your configuration file, instead of the usual place ([Your configuration](#your-configuration-tyr-configyml)). |
+| `TYR_PROJECTS` | Where external projects are, for the session: `ID=PATH` entries ([Several projects](several-projects.md)). |
+| `TYR_RUNTIME_DIR` | The runtime directory: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
+| `TYR_STATE_DIR` | Your state directory, where your [pinned items](#pinned-items) are kept, instead of the platform's. |
+| `TYR_LOCK_WAIT` | How long a writer waits for the write lock, in seconds, before it gives up as `busy`. |
+| `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |
+| `TYR_MCP_TOKEN` | The bearer token of MCP over HTTP when `--token` is not given. |
+| `TYR_WATCH` | `poll` turns the server's file watcher off (`tyr webui`, `tyr mcp --port`, `tyr tui --mcp`): it then looks every 2 s and walks as configured. |
+| `TYR_BROWSER`, `BROWSER` | The program that opens a web address (`tyr webui`, links in the TUI), unless `webui.browser` in your configuration names one. |
+| `VISUAL`, `EDITOR` | Your editor (`tyr edit`, `create --edit`, `e` in the TUI). |
+| `NO_COLOR` | No colours, as `--color never`. |
+
+`TYR_LOCK_TRACE=FILE` finds out which writers wait for which, and for how long: every tyr
+started with it appends to `FILE` lines `TIME PID THREAD FRONT-END EVENT VALUE…`. `TIME` is
+in microseconds since 1970; the front end is `cli`, `stdio` (MCP on standard input),
+`tui`, `web` or `http` (a write through the web UI or the MCP endpoint of a server), or
+`server`. The events are `requested KEY`, `acquired MS KEY` (how long it waited),
+`released MS KEY` (how long it held the lock) and `busy MS KEY` (it gave up), `KEY` naming
+the project as its lock file does; the phases of a write with their milliseconds: `open`
+(a scan of the whole project), `walk`, `read` (the files changed since), `op`,
+`refresh_written`, `findings` and `publish`, and `look`, a read of MCP over HTTP that
+waited for the server to read a change first; and `queue N`, the writes a server has
+waiting for one another. `cargo xtask bench locks` reads it.

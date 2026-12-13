@@ -2692,27 +2692,31 @@ mod tests {
     }
 
     /// <tyr-item id="97dae88b-5a66-417b-b5d9-6ed807e78056" type="unittest">
-    /// README's row for each command names every flag the command has (long or short, its
-    /// subcommands' too), apart from listed exceptions with their reason, and its synopsis
-    /// names no flag the command lacks.
+    /// The row for each command in the user guide's `docs/guide/commands.md` names every flag
+    /// the command has (long or short, its subcommands' too), apart from listed exceptions
+    /// with their reason, and its synopsis names no flag the command lacks.
     /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn readme_names_every_flag() {
-        // (commands, flag, why README's rows leave it out)
+    fn commands_doc_names_every_flag() {
+        // (commands, flag, why the guide's rows leave it out)
         const EXCEPTIONS: &[(&str, &str, &str)] = &[(
             "set link unlink ref obsolete delete move model doc",
             "expected",
-            "the hash agents pass; README's Editing behaviour names it for these writes",
+            "the hash agents pass; docs/guide/configuration.md, Editing behaviour, names it",
         )];
-        let readme =
-            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"))
-                .unwrap();
-        let start = readme.find("\n## Commands\n").expect("README: ## Commands");
+        let guide = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/guide/commands.md"
+        ))
+        .unwrap();
+        let start = guide
+            .find("# Commands\n")
+            .expect("docs/guide/commands.md: # Commands");
         let end = start
-            + (readme[start..].find("\n**Paths.**"))
-                .expect("README: the end of ## Commands (**Paths.**)");
-        let section = &readme[start..end];
+            + (guide[start..].find("\n**Paths.**"))
+                .expect("docs/guide/commands.md: the end of the tables (**Paths.**)");
+        let section = &guide[start..end];
         // `--name` not followed by more of a name; `-x` before a space, `]`, `\|`, `` ` `` or `)`.
         let names_long = |text: &str, long: &str| {
             let flag = format!("--{long}");
@@ -2750,7 +2754,7 @@ mod tests {
                     l.strip_prefix(&format!("| `tyr {name}"))
                         .is_some_and(|r| r.starts_with([' ', '`']))
                 })
-                .unwrap_or_else(|| panic!("README: no row for `tyr {name}` under ## Commands"));
+                .unwrap_or_else(|| panic!("docs/guide/commands.md: no row for `tyr {name}`"));
             let synopsis = row.split_once("` | ").map_or(row, |(s, _)| s);
             // A subcommand's flags (`projects add --local`) are told in its parent's row.
             let args: Vec<&clap::Arg> = sub
@@ -2770,9 +2774,9 @@ mod tests {
                     && !a.get_short().is_some_and(|s| names_short(row, s))
                 {
                     misses.push(format!(
-                        "tyr {name}: --{long} is not in its README row (## Commands): name \
+                        "tyr {name}: --{long} is not in its row in docs/guide/commands.md: name \
                          it in the synopsis or the Does, or add it to EXCEPTIONS in \
-                         readme_names_every_flag with why"
+                         commands_doc_names_every_flag with why"
                     ));
                 }
             }
@@ -2786,8 +2790,8 @@ mod tests {
                     || args.iter().any(|a| a.get_long() == Some(word.as_str()));
                 if !word.is_empty() && !known {
                     misses.push(format!(
-                        "tyr {name}: README's synopsis names --{word}, which it does not have \
-                         (## Commands): take it out of the row's command cell, or name the \
+                        "tyr {name}: the synopsis in docs/guide/commands.md names --{word}, \
+                         which it does not have: take it out of the row's command cell, or name the \
                          flag as `tyr {name} --help` does"
                     ));
                 }
@@ -2806,14 +2810,18 @@ mod tests {
                     global_shorts.contains(&x) || args.iter().any(|a| a.get_short() == Some(x));
                 if alone && !known {
                     misses.push(format!(
-                        "tyr {name}: README's synopsis names -{x}, which it does not have \
-                         (## Commands): take it out of the row's command cell, or name the \
+                        "tyr {name}: the synopsis in docs/guide/commands.md names -{x}, \
+                         which it does not have: take it out of the row's command cell, or name the \
                          flag as `tyr {name} --help` does"
                     ));
                 }
             }
         }
-        assert!(misses.is_empty(), "README.md:\n{}", misses.join("\n"));
+        assert!(
+            misses.is_empty(),
+            "docs/guide/commands.md:\n{}",
+            misses.join("\n")
+        );
     }
 
     /// <tyr-item id="2ba2dd64-f0be-4d77-a92d-7f80a13eaa60" type="unittest">

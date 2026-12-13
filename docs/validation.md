@@ -172,8 +172,9 @@ first, every open finding, and with `--since REV` what changed since an earlier 
 With `--base REV` it gives what a change does instead: the changed items as word diffs, the
 items affected, links made suspect, findings and coverage gaps introduced and closed, reviews
 done, and the model's changes with the rules made weaker, for the tool owner. Both are U5;
-their cases are among those the self-test runs. See README "Reports that name their source"
-and the `tyr report` row of "Commands".
+their cases are among those the self-test runs. See
+[Reports that name their source](guide/review-and-history.md#reports-that-name-their-source)
+and the `tyr report` row of [Commands](guide/commands.md).
 
 ## Releases
 

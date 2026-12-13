@@ -1029,11 +1029,11 @@
         "SW-SCAN-1"
       ],
       "found_in": "0.2.0",
-      "hash": "ae6a0b476ca7cd4d",
+      "hash": "8c5fc8c8e6282a22",
       "id": "31c59493-793f-497d-9f97-d7fb81fa6424",
       "key": "KI-2",
       "kind": "limit",
-      "text": "A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. Notice it with `tyr check --unscanned`, which names a nested project whose model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above (README \"Several projects\").",
+      "text": "A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. Notice it with `tyr check --unscanned`, which names a nested project whose model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above (Several projects).",
       "title": "Nested projects are not read",
       "uses": [
         "U2",

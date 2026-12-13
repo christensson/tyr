@@ -1200,7 +1200,8 @@ mod tests {
         })
     }
 
-    /// The repository's Markdown: the README, the examples and its requirements, by path.
+    /// The repository's Markdown: the README, the user guide, the examples and its
+    /// requirements, by path.
     fn corpus() -> Vec<(String, String)> {
         use std::path::{Path, PathBuf};
         fn walk(d: &Path, out: &mut Vec<PathBuf>) {
@@ -1219,6 +1220,7 @@ mod tests {
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut files = vec![root.join("README.md")];
+        walk(&root.join("docs/guide"), &mut files);
         walk(&root.join("examples"), &mut files);
         walk(&root.join("reqs"), &mut files);
         (files.into_iter())
@@ -1244,9 +1246,9 @@ mod tests {
     }
 
     /// <tyr-item id="367ebb34-3b25-49c3-a6b9-385513d81d00" type="unittest">
-    /// The HTML rendered from the repository's Markdown (README, examples, requirements)
-    /// stays as it was when `md.golden` was written (`TYR_BLESS=1` writes it again); a
-    /// file changed since is not compared.
+    /// The HTML rendered from the repository's Markdown (README, the user guide, examples,
+    /// requirements) stays as it was when `md.golden` was written (`TYR_BLESS=1` writes it
+    /// again); a file changed since is not compared.
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
     #[test]

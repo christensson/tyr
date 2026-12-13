@@ -18,9 +18,9 @@ The repository shall ship examples that check clean with `tyr check --strict`, e
 <tyr-item id="54d9e751-8e2c-467d-875b-e37699396cd2" type="sw-req" status="implemented">
 ```
 
-### README names the help's flags and keys
+### The guide names the help's flags and keys
 
-The README's row for each command shall name every flag the command has, apart from flags listed with a reason, and its synopsis no flag the command lacks; the README's keys tables for the terminal UI and the web UI shall name the keys of each UI's help, and each table no key its UI's help lacks, apart from keys listed with a reason.
+The row for each command in `docs/guide/commands.md` shall name every flag the command has, apart from flags listed with a reason, and its synopsis no flag the command lacks; the keys tables of `docs/guide/terminal-ui.md` and `docs/guide/web-ui.md` shall name the keys of each UI's help, and each table no key its UI's help lacks, apart from keys listed with a reason.
 
 ```xml tyr
 <tyr-field name="key">SW-DOC-2</tyr-field>

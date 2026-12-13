@@ -4981,14 +4981,14 @@ fn renders() {
 }
 
 /// <tyr-item id="36ce50b1-dd39-4741-9316-bf2daaac7ea5" type="unittest">
-/// README's terminal UI keys table names every key of the help's key column (`z o` one
-/// key), and every key in the table's first cells is in that column or, if longer than
+/// The keys table of the user guide's `docs/guide/terminal-ui.md` names every key of the
+/// help's key column (`z o` one key), and every key in the table's first cells is in that column or, if longer than
 /// one character, in a description, apart from listed exceptions with their reason.
 /// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
 /// </tyr-item>
 #[test]
-fn readme_tui_keys() {
-    // (key, why README or the help leaves it out)
+fn guide_tui_keys() {
+    // (key, why the guide or the help leaves it out)
     const EXCEPTIONS: &[(&str, &str)] = &[];
     const NAMED: &[&str] = &[
         "enter",
@@ -5077,20 +5077,23 @@ fn readme_tui_keys() {
             }
         }
     }
-    // README's table: every backticked span of every cell.
-    let readme =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
-    let start = readme
+    // The guide's table: every backticked span of every cell.
+    let guide = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/guide/terminal-ui.md"
+    ))
+    .unwrap();
+    let start = guide
         .find("\n| Key | Action |\n")
-        .expect("README: the terminal UI's keys table");
-    let table = &readme[start + 1..];
+        .expect("docs/guide/terminal-ui.md: the keys table");
+    let table = &guide[start + 1..];
     let table = ranges(&table[..table.find("\n\n").unwrap_or(table.len())]);
     let spans = |text: &str| -> Vec<String> {
         (text.split('`').skip(1).step_by(2))
             .flat_map(|s| keys(&mut s.split_whitespace()))
             .collect()
     };
-    let readme_tokens = spans(&table);
+    let guide_tokens = spans(&table);
     // The rules still find the keys: a layout change would leave nothing to compare.
     assert!(help_keys.len() > 40, "{help_keys:?}");
     for k in ["1", "7", "ctrl+d", "ctrl+u", "z o", "z W", "?"] {
@@ -5101,10 +5104,10 @@ fn readme_tui_keys() {
     }
     let mut misses = Vec::new();
     for k in &help_keys {
-        if !readme_tokens.contains(k) && !excepted(k) {
+        if !guide_tokens.contains(k) && !excepted(k) {
             misses.push(format!(
-                "the help (ui::HELP) has `{k}`, README's keys table (| Key | Action |) does \
-                 not: add it to its row in README, or to EXCEPTIONS in readme_tui_keys with why"
+                "the help (ui::HELP) has `{k}`, the keys table of docs/guide/terminal-ui.md \
+                 does not: add it to its row there, or to EXCEPTIONS in guide_tui_keys with why"
             ));
         }
     }
@@ -5118,8 +5121,9 @@ fn readme_tui_keys() {
         for k in spans(first) {
             if !help_keys.contains(&k) && !help_named.contains(&k) && !excepted(&k) {
                 misses.push(format!(
-                    "README's keys table has `{k}` in the row {first:?}, the help (ui::HELP) \
-                     does not: add it to the help, or to EXCEPTIONS in readme_tui_keys with why"
+                    "docs/guide/terminal-ui.md's keys table has `{k}` in the row {first:?}, the \
+                     help (ui::HELP) does not: add it to the help, or to EXCEPTIONS in \
+                     guide_tui_keys with why"
                 ));
             }
         }

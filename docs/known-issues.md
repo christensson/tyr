@@ -29,7 +29,7 @@ An item in a file reached through a symbolic link, or in a directory behind one,
 
 ### Nested projects are not read
 
-A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. Notice it with `tyr check --unscanned`, which names a nested project whose model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above (README "Several projects").
+A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. Notice it with `tyr check --unscanned`, which names a nested project whose model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above ([Several projects](guide/several-projects.md)).
 
 ```xml tyr
 <tyr-field name="key">KI-2</tyr-field>

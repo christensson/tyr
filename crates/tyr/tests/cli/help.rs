@@ -234,22 +234,22 @@ fn top_level_help() {
 }
 
 /// <tyr-item id="e6a7f7f2-58ee-4528-82a1-e0e71d3cc183" type="integrationtest">
-/// The README's Commands section follows `tyr --help`: the same headings in the same
-/// order, every command under the heading the help puts it, and each entry starting with
-/// the command's summary.
+/// The user guide's list of commands (`docs/guide/commands.md`) follows `tyr --help`: the
+/// same headings in the same order, every command under the heading the help puts it, and
+/// each entry starting with the command's summary.
 /// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"></tyr-link>
 /// </tyr-item>
 #[test]
-fn readme_follows_help() {
+fn commands_doc_follows_help() {
     let d = tempfile::tempdir().unwrap();
     let help = tyr(d.path(), &["-h"]).stdout;
-    let readme = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
+    let guide = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/commands.md"),
     )
     .unwrap();
-    let start = readme.find("\n## Commands\n").expect("a Commands section");
-    let end = start + readme[start..].find("\n**Paths.**").expect("its end");
-    let section = &readme[start..end];
+    let start = guide.find("# Commands\n").expect("a Commands title");
+    let end = start + guide[start..].find("\n**Paths.**").expect("its end");
+    let section = &guide[start..end];
     // The help's groups: a heading line ending in ':', then "  name  summary" lines.
     let body = &help[help.find("\nUsage:").unwrap()..help.find("\nOptions:").unwrap()];
     let mut groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
@@ -269,9 +269,9 @@ fn readme_follows_help() {
     let mut at = 0;
     for (heading, commands) in &groups {
         let label = format!("\n**{heading}**\n");
-        let found = section[at..]
-            .find(&label)
-            .unwrap_or_else(|| panic!("README: no {label:?} after the previous group"));
+        let found = section[at..].find(&label).unwrap_or_else(|| {
+            panic!("docs/guide/commands.md: no {label:?} after the previous group")
+        });
         at += found + label.len();
         let next = section[at..].find("\n**").map_or(section.len(), |n| at + n);
         let table = &section[at..next];
@@ -286,12 +286,14 @@ fn readme_follows_help() {
                     let rest = l.strip_prefix(&format!("| `tyr {name}"));
                     rest.is_some_and(|r| r.starts_with([' ', '`']))
                 })
-                .unwrap_or_else(|| panic!("README: `tyr {name}` not under {heading}"));
+                .unwrap_or_else(|| {
+                    panic!("docs/guide/commands.md: `tyr {name}` not under {heading}")
+                });
             // The command cell ends with "` | "; the rest is what it does.
             let does = row.split_once("` | ").unwrap().1;
             assert!(
                 does.starts_with(summary.trim_end_matches('.')),
-                "README: `tyr {name}` should start with \"{summary}\": {does}"
+                "docs/guide/commands.md: `tyr {name}` should start with \"{summary}\": {does}"
             );
         }
     }

@@ -4,8 +4,8 @@ tyr ("Type Your Requirements") keeps requirements as `<tyr-item>` tags in Markdo
 comments, checked against `tyr-model.yaml`. A UI-free core (`crates/tyr-core`) serves four
 front ends: CLI, MCP server (stdio and HTTP) and terminal UI in `crates/tyr`, and the web UI
 (`tyr webui`: server `crates/tyr-server`, browser app `crates/tyr-web`, ADR 0020). Linux, macOS and Windows; no
-version control needed. Users read `README.md`; design is in `docs/architecture.md` and
-`docs/adr/`.
+version control needed. Users read `README.md` and the user guide in `docs/guide/`; design
+is in `docs/architecture.md` and `docs/adr/`.
 
 ## Principles (read the ADR before changing one)
 - One operation, every front end (ADR 0003): an operation is its args and result types in
@@ -125,6 +125,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `tyr self-test` runs them through the binary, after `validation/control` (wrong in
   one line on purpose); `run-time/NAME` items are the cases it builds when it runs.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
+- `docs/guide/`: the user guide, a chapter per README section of old (`commands.md`,
+  `terminal-ui.md`, `web-ui.md` checked against the help; `crates/tyr/tests/cli/docs.rs`
+  checks the links of README and `docs/`).
 - For teams that qualify tyr: `docs/validation.md` (uses, package, self-test),
   `docs/development-process.md` (the process, with what it lacks), `docs/known-issues.md`,
   `CHANGELOG.md` (`[Unreleased]` first; each section starts with "Classified uses").
@@ -148,10 +151,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - A change to a classified decision (any re-blessed `expected.json`, a new or fixed known
   issue) gets its line in `CHANGELOG.md` `[Unreleased]` under "Classified uses", naming
   the cases: a release is refused otherwise (`cargo xtask release-check`).
-- README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
-  Tests hold README to the help: every flag in its command's row
-  (`readme_names_every_flag`), the keys tables to `ui::HELP` and `shell::KEYS`
-  (`readme_tui_keys`, `readme_web_keys`; ADR 0034).
+- README and the user guide (`docs/guide/`), `--help`, MCP descriptions, TUI help and
+  `reqs/sw/*.md` change together. Tests hold the guide to the help: every flag in its
+  command's row of `commands.md` (`commands_doc_names_every_flag`), the keys tables of
+  `terminal-ui.md` and `web-ui.md` to `ui::HELP` and `shell::KEYS` (`guide_tui_keys`,
+  `guide_web_keys`; ADR 0034); every relative link of the documentation resolves
+  (`documentation_links_resolve`).
 - Done: `cargo xtask verify` passes; `--web` for a web change, `--full` before merging
   (`--web --full` for a web change). What each runs, the wasm budgets, `--jobs`,
   `TYR_VERIFY_JOBS` and `TYR_TEST_THREADS`, the review agent and the tmux and browser
@@ -275,6 +280,6 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as `none in scope`.
 - Decided, don't plan: `tyr edit`/the TUI's `e` losing a write made while `$EDITOR` is
-  open (README "Editing behaviour"); TUI Search not paged, and without an item pane under
+  open (`docs/guide/configuration.md` "Editing behaviour"); TUI Search not paged, and without an item pane under
   110 columns.
 - Ideas not started: `docs/ideas.md`.
