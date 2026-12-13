@@ -426,7 +426,8 @@ impl Document {
         let raw_fields = std::mem::take(&mut fs.doc_fields);
         let mut fields = BTreeMap::new();
         for f in &raw_fields {
-            if fields.contains_key(&f.name) {
+            // A blank value is no value (ADR 0038); `raw_fields` keeps it as written.
+            if fields.contains_key(&f.name) || f.value.trim().is_empty() {
                 continue;
             }
             let v = (model.documents.field(&f.name))
@@ -763,7 +764,8 @@ pub(crate) fn scan_text_views(
         let it_def = model.item_type(&item_type);
         let mut fields = BTreeMap::new();
         for f in &raw_fields {
-            if fields.contains_key(&f.name) {
+            // A blank value is no value (ADR 0038); `raw_fields` keeps it as written.
+            if fields.contains_key(&f.name) || f.value.trim().is_empty() {
                 continue;
             }
             let v = it_def

@@ -8,7 +8,7 @@ Status: accepted (2026-12). Amends ADR 0036 (files the scan does not read); keep
 A check that is to stand as evidence (STK-45) must not pass over items it never read. Fault
 seeding found ways it did: a directory the walk could not enter was passed over without a
 word (the walk's error was dropped in the scan, in `--unscanned` and in the long-running
-walk alike), a code fence or string literal never closed hid the items after it, and a
+walk alike), a required field written empty passed as given, a code fence or string literal never closed hid the items after it, and a
 file that could not be read, or was not UTF-8 though it held tags, was
 only a warning at its first line, which `tyr check` without `--strict` passes.
 
@@ -31,6 +31,13 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   closed on the last byte from one never closed); the scan reports it, at the opener,
   only when `<tyr-item` occurs after it, so an unclosed fence without a tag after it stays
   legal Markdown. Every format passes a conformance row for it.
+- **A blank field value is no value**, in one place: a value empty after trimming is left
+  out of an item's and a document's `fields` (kept in `raw_fields`, so edits and the item
+  hash see the bytes) and skipped by the field checks. A required field so written is
+  `missing-field` ("is empty"); a blank int, enum or url is no longer an invalid value; a
+  blank unique value is not compared; a blank key does not name the item; queries see the
+  field absent; and a blank counted field no longer counts in a review fingerprint, so a
+  link to a target with one turns suspect once.
 - **The long-running walk reports what the one-shot scan reports.** The disk state
   (`disk::DiskState`) keeps what its walk could not read, by project; a rescan adds it as
   the scan does, and a change in it (a directory turned unreadable, or readable again) is
@@ -42,6 +49,9 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
 
 - **`unreadable` a warning, failing only with `--strict`.** Rejected: a check without
   `--strict` would pass with items unread.
+- **A blank value as missing only for `required` fields.** Rejected: an empty key would
+  still name items and collide as a unique value; and a blank value as
+  `invalid-field-value` would fail a field left empty on purpose.
 - **`not-utf8` always an error.** Rejected: legacy sources in Latin-1 without a tag would
   fail every check for files with nothing to read.
 

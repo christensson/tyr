@@ -5,3 +5,4 @@ items:
     fields:
       - {name: owner, type: string, required: true}
       - {name: level, type: int, required: true}
+      - {name: size, type: int}

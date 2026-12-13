@@ -544,7 +544,7 @@ items:
     fields:
       - name: key
         type: sw_key
-        required: true                    # default false
+        required: true                    # default false; an empty or blank value is none
         unique: true                      # no two items share a value; usable as a reference
         show: true                        # `tyr create` writes it as a visible <tyr-field>
       - name: asil

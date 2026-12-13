@@ -340,6 +340,8 @@ fn check_fields(
                     fd.derive.as_ref().map_or("", |d| d.source.as_str())
                 ),
             )),
+            // A blank value is no value: `required` says so below.
+            Some(_) if f.value.trim().is_empty() => {}
             Some(fd) => {
                 if matches!(fd.kind, crate::model::FieldKind::Markdown)
                     && let Some(h) = markdown_heading(&f.value)
@@ -432,15 +434,17 @@ fn check_fields(
             .get(&fd.name)
             .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()));
         if empty {
+            let written = raw_fields.iter().any(|f| f.name == fd.name);
             out.push(d(
                 line,
                 col,
                 e,
                 Code::MissingField,
                 format!(
-                    "required field '{}' ({}) is missing",
+                    "required field '{}' ({}) is {}",
                     fd.name,
-                    fd.kind.describe()
+                    fd.kind.describe(),
+                    if written { "empty" } else { "missing" }
                 ),
             ));
         }

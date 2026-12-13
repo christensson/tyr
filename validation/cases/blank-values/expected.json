@@ -3,16 +3,34 @@
   "check": {
     "diagnostics": [
       {
-        "code": "invalid-field-value",
+        "code": "missing-field",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000001",
+        "line": 1,
+        "message": "required field 'owner' (string) is empty",
+        "severity": "error"
+      },
+      {
+        "code": "missing-field",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000002",
+        "line": 5,
+        "message": "required field 'owner' (string) is empty",
+        "severity": "error"
+      },
+      {
+        "code": "missing-field",
         "col": 1,
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-000000000003",
         "line": 9,
-        "message": "field 'level': '' is not an integer",
+        "message": "required field 'level' (int) is empty",
         "severity": "error"
       }
     ],
-    "errors": 1,
+    "errors": 3,
     "files_scanned": 2,
     "items": 4,
     "links": 0,
@@ -24,7 +42,7 @@
   },
   "info": {
     "check": {
-      "errors": 1,
+      "errors": 3,
       "warnings": 0
     },
     "documents": {

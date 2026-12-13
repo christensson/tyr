@@ -8,7 +8,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-000000000001",
         "line": 1,
-        "message": "required field 'tags' (string) is missing",
+        "message": "required field 'tags' (string) is empty",
         "severity": "error"
       },
       {
@@ -17,7 +17,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-000000000002",
         "line": 5,
-        "message": "required field 'tags' (string) is missing",
+        "message": "required field 'tags' (string) is empty",
         "severity": "error"
       }
     ],

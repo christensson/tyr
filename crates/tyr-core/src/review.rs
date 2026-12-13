@@ -400,7 +400,7 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         /// A table of changes to a link's target, each marked as changing its fingerprint
         /// (the link turns suspect) or not: its words, title, letter case, list, heading
         /// level, wrapping, spaces inside a line (also a no-break space), HTML comments, key,
-        /// counted fields and their values (a blank one counting, as today), and its
+        /// counted fields and their values (a blank one as none), and its
         /// references' targets change it; trailing spaces, blank lines, indentation, CRLF, a
         /// byte-order mark, the tag style, comment markers, another file, attribute order or
         /// form, the order of several values, fields marked `suspect: false`, derived
@@ -618,10 +618,10 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     base_with(" status=\"x\"", TEXT),
                     base_with(" status=\"done\"", TEXT),
                 ),
-                // A blank value counts as a value today.
+                // A blank value is no value.
                 (
                     "a blank counted field against none",
-                    Differs,
+                    Same,
                     md(" asil=\"\"", TEXT).into_bytes(),
                     md("", TEXT).into_bytes(),
                 ),
