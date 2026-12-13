@@ -528,7 +528,7 @@ pub enum Command {
     /// external projects write to these items that wait for review there, one line per
     /// project with the command that lists them (`elsewhere` in JSON): they are reviewed
     /// in their own project. In a model that reviews no link type, a listing says so and
-    /// lists nothing else (`note` in JSON); marking is refused.
+    /// lists nothing else (`note` in JSON); marking, and --link, are refused.
     #[command(after_help = REVIEW_HELP)]
     Review(ReviewCli),
 

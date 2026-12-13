@@ -810,7 +810,7 @@ is reviewed there; the list ends with a line per such project, ``1 link from ID 
 review there (`tyr --project ID review --list`)`` (`elsewhere` in JSON), also in a project
 that reviews no link type of its own. There nothing else can wait for review: the list
 says so and how to turn review on (`note` in JSON), and `--strict` passes, while marking
-links reviewed is refused. The TUI's
+links reviewed, and `--link`, are refused. The TUI's
 [Review perspective](#terminal-ui) (`5`) goes through them one link at a time, each beside
 that diff. `check --fix` never writes one: a fingerprint says that someone looked. To
 adopt it in a project:

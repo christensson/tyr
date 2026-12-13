@@ -470,7 +470,8 @@ fn reports(
         codes.push(out.code);
     }
     // A model that reviews no link type lists nothing but the note, and the links other
-    // projects write here: without those, the case pins no review.
+    // projects write here: without those, the case pins no review. Nor after an error
+    // (exit status 2), such as an argument `review --list` does not take.
     let unreviewed = |v: &Value| v.get("note").is_some() && v.get("elsewhere").is_none();
     if review == Review::IfReviewed
         && (codes.get(3) == Some(&2) || got.get("review").is_some_and(unreviewed))

@@ -1901,7 +1901,8 @@ fn report_over_mcp_as_on_the_command_line() {
 
 /// <tyr-item id="0ae4c04c-faf1-4fab-99a2-0441488f1824" type="integrationtest">
 /// `tyr_review {}` lists the links to review, as `tyr review` without arguments does,
-/// and marks nothing.
+/// and marks nothing; in a model that reviews no link type it lists nothing and says why
+/// (`note`), not an error.
 /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1921,6 +1922,16 @@ fn review_without_items_lists() {
     assert_eq!(v["reviewed"], false, "{r}");
     assert_eq!(v["links"][0]["state"], "suspect", "{r}");
     assert_eq!(v["links"][0]["target"]["key"], "SYS-BRK-1", "{r}");
+
+    let d = example_without_review();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_review", json!({}));
+    assert_ne!(r["isError"], true, "{r}");
+    let note = "no link type is reviewed: add `review: true` to a link type in tyr-model.yaml";
+    assert_eq!(r["structuredContent"]["note"], note, "{r}");
+    assert_eq!(r["structuredContent"]["links"], json!([]), "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap_or_default();
+    assert_eq!(text, format!("nothing to review ({note})\n"), "{r}");
 }
 
 /// <tyr-item id="2706e9c6-0c75-4221-94f2-bba27ae3a5ac" type="integrationtest">

@@ -110,7 +110,7 @@ The model shall accept `layouts:`, each with a unique name, optional `paths` glo
 
 ### Reviewed link types
 
-The model shall accept `review: true` on a link type, which makes its links reviewed, and `suspect: false` on a field, which leaves the field out of the fingerprints reviewed links record of their targets. Without `review: true` on any link type, no part of the review of links shall show or change anything. `tyr model` shall show both settings. Since a link records a fingerprint by its link name, rules that share a name shall agree on `review`; a model where they do not shall be refused, naming the link.
+The model shall accept `review: true` on a link type, which makes its links reviewed, and `suspect: false` on a field, which leaves the field out of the fingerprints reviewed links record of their targets. Without `review: true` on any link type, no part of the review of links shall show or change anything, but for `review --list` saying that no link type is reviewed (SW-CLI-14). `tyr model` shall show both settings. Since a link records a fingerprint by its link name, rules that share a name shall agree on `review`; a model where they do not shall be refused, naming the link.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-8</tyr-field>

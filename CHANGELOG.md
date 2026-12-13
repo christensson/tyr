@@ -30,8 +30,8 @@ pre-release and builds from source.
   1 unless every rule shown is met in full (no rule, a rule with no items, an item without
   its link, of a `warn` rule too, or a rule not checked fail it) and no link waits for
   review (KI-4, a limit until now, found and fixed in 0.2.0); in a model that reviews no
-  link type nothing waits, and `review --list` says so rather than failing. The self-test gives a
-  case's `--strict` to them too and compares their exit status; new cases
+  link type nothing waits, and `review --list` says so rather than failing. The self-test
+  gives a case's `--strict` to them too and compares their exit status; new cases
   `coverage-strict` and `coverage-strict-met` pin both ways.
 
 ### Added
