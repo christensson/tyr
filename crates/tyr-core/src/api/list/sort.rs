@@ -1,4 +1,4 @@
-//! `list`'s `sort` (ADR 0041): the order of the matches by properties and fields, one
+//! `list`'s `sort` (ADR 0042): the order of the matches by properties and fields, one
 //! comparator for every front end (the web app sorts the rows it already holds with it).
 
 use std::cmp::Ordering;

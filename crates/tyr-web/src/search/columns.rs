@@ -1,5 +1,5 @@
 //! Search's columns: the order its headings sort the matches in (`list`'s `sort`, ADR
-//! 0041), with the core's comparator for the words the index matches; the added columns'
+//! 0042), with the core's comparator for the words the index matches; the added columns'
 //! order and every column's width but Title's, which takes the rest.
 
 use std::collections::HashMap;

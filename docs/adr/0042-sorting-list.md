@@ -1,4 +1,4 @@
-# ADR 0041: Sorting list
+# ADR 0042: Sorting list
 
 Status: accepted (2026-12). Keeps ADR 0003 (one operation, every front end) and ADR 0015
 (`<tyr-query sort>`).
