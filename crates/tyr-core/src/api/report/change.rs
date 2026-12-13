@@ -25,16 +25,20 @@ fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
     )
 }
 
-/// `message` with its places taken out: `FILE:LINE[:COL]` and `line N`.
+/// `message` with its places taken out: `FILE:LINE[:COL]`, `line N` and a link's line
+/// anchor (`#L4`, `#L4-L9`).
 pub fn without_places(message: &str) -> String {
-    static PLACE: std::sync::OnceLock<(regex::Regex, regex::Regex)> = std::sync::OnceLock::new();
-    let (file_line, line) = PLACE.get_or_init(|| {
+    type Patterns = (regex::Regex, regex::Regex, regex::Regex);
+    static PLACE: std::sync::OnceLock<Patterns> = std::sync::OnceLock::new();
+    let (file_line, line, anchor) = PLACE.get_or_init(|| {
         (
             regex::Regex::new(r"[^\s'`()\[\]]+:\d+(:\d+)?\b").expect("a valid pattern"),
             regex::Regex::new(r"\blines? \d+(-\d+)?").expect("a valid pattern"),
+            regex::Regex::new(r"#L\d+(-L?\d+)?\b").expect("a valid pattern"),
         )
     });
     let m = file_line.replace_all(message, "FILE:LINE");
+    let m = anchor.replace_all(&m, "#LN");
     line.replace_all(&m, "line N").into_owned()
 }
 
@@ -86,6 +90,52 @@ fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionI
                 commit: c.clone(),
             })
             .collect(),
+    }
+}
+
+/// An item's text change as the report gives it: the word diff, or above `limit` changed
+/// words only their counts and the `tyr diff` command that shows it.
+fn text_change(
+    old: &str,
+    new: &str,
+    item: &ItemSummary,
+    base_rev: &str,
+    args: &ReportArgs,
+    limit: usize,
+) -> TextChange {
+    let words = crate::diff::words(old, new);
+    let count = |op| {
+        (words.iter())
+            .filter(|w| w.op == op)
+            .map(|w| w.text.split_whitespace().count())
+            .sum::<usize>()
+    };
+    let (removed, added) = (
+        count(crate::diff::Op::Delete),
+        count(crate::diff::Op::Insert),
+    );
+    let name = match &item.project {
+        Some(p) => format!("{p}:{}", item.name()),
+        None => item.name(),
+    };
+    let mut command = format!("tyr diff {name} --base {base_rev}");
+    if let Some(h) = &args.head {
+        command.push_str(&format!(" --head {h}"));
+    }
+    let whole = removed + added <= limit;
+    TextChange {
+        removed,
+        added,
+        words: match whole {
+            true => (words.into_iter())
+                .map(|w| Words {
+                    op: w.op,
+                    text: w.text,
+                })
+                .collect(),
+            false => Vec::new(),
+        },
+        command: (!whole).then_some(command),
     }
 }
 
@@ -160,7 +210,7 @@ pub(super) fn change(
         },
     )?;
     let limit = args.diff_limit.unwrap_or(DIFF_LIMIT);
-    let changed: Vec<ChangedItem> = (d.items.iter())
+    let mut changed: Vec<ChangedItem> = (d.items.iter())
         .filter_map(|i| {
             let change = change_of(i.change, &i.fields)?;
             // Only reviews written: those are under reviews done.
@@ -173,42 +223,8 @@ pub(super) fn change(
             if reviews_only {
                 return None;
             }
-            let text = i.text.as_ref().map(|t| {
-                let words = crate::diff::words(&t.old, &t.new);
-                let count = |op| {
-                    (words.iter())
-                        .filter(|w| w.op == op)
-                        .map(|w| w.text.split_whitespace().count())
-                        .sum::<usize>()
-                };
-                let (removed, added) = (
-                    count(crate::diff::Op::Delete),
-                    count(crate::diff::Op::Insert),
-                );
-                let name = match &i.item.project {
-                    Some(p) => format!("{p}:{}", i.item.name()),
-                    None => i.item.name(),
-                };
-                let mut command = format!("tyr diff {name} --base {base_rev}");
-                if let Some(h) = &args.head {
-                    command.push_str(&format!(" --head {h}"));
-                }
-                let whole = removed + added <= limit;
-                TextChange {
-                    removed,
-                    added,
-                    words: match whole {
-                        true => (words.into_iter())
-                            .map(|w| Words {
-                                op: w.op,
-                                text: w.text,
-                            })
-                            .collect(),
-                        false => Vec::new(),
-                    },
-                    command: (!whole).then_some(command),
-                }
-            });
+            let text = (i.text.as_ref())
+                .map(|t| text_change(&t.old, &t.new, &i.item, base_rev, args, limit));
             Some(ChangedItem {
                 change,
                 item: i.item.clone(),
@@ -223,6 +239,45 @@ pub(super) fn change(
             })
         })
         .collect();
+    // Items that entered or left the scan with none of their files changed (an ignore
+    // file or the model's file types did): `diff` compares the changed files only.
+    if let Some(bw) = &base_ws {
+        let listed: std::collections::HashSet<String> =
+            changed.iter().map(|c| c.item.id.clone()).collect();
+        let ids = |w: &Workspace| -> std::collections::HashSet<String> {
+            (w.project().items.iter())
+                .filter(|it| !it.id.is_empty() && scope.contains(&it.file))
+                .map(|it| it.id.clone())
+                .collect()
+        };
+        let (in_head, in_base) = (ids(&head_ws), ids(bw));
+        for (w, change, here, there) in [
+            (&head_ws, Change::Added, &in_head, &in_base),
+            (bw, Change::Removed, &in_base, &in_head),
+        ] {
+            for (i, it) in w.project().items.iter().enumerate() {
+                if !here.contains(&it.id) || there.contains(&it.id) || listed.contains(&it.id) {
+                    continue;
+                }
+                let item = w.summary(i);
+                let (old, new) = match change {
+                    Change::Added => ("", it.data.as_str()),
+                    _ => (it.data.as_str(), ""),
+                };
+                let text = (!it.data.trim().is_empty())
+                    .then(|| text_change(old, new, &item, base_rev, args, limit));
+                changed.push(ChangedItem {
+                    change,
+                    item,
+                    moved: None,
+                    formatting_only: false,
+                    fields: Vec::new(),
+                    links: Vec::new(),
+                    text,
+                });
+            }
+        }
+    }
     let impact = crate::api::history::impact(
         ws,
         &ImpactArgs {
@@ -584,7 +639,9 @@ fn inputs(
                 item: n,
             });
         }
-        if changed.is_empty() && b_commit == h_commit {
+        // Nothing of it changed: the same items and model, whatever the commits (an
+        // external in this repository has the repository's).
+        if changed.is_empty() && hm.project.model.sha256 == bm.project.model.sha256 {
             continue;
         }
         changed.sort_by(|a, b| a.item.cmp(&b.item));
@@ -632,7 +689,7 @@ mod tests {
 
     /// <tyr-item id="1967f954-aa54-4d0b-a094-a5a02b59b359" type="unittest">
     /// Findings match without places: a finding whose line moved and whose message names
-    /// its place differently is the same finding at base and head; a new one is
+    /// its place differently (`FILE:LINE`, `line N`, a link's `#L4`) is the same finding at base and head; a new one is
     /// introduced and a fixed one closed.
     /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
     /// </tyr-item>
@@ -641,6 +698,10 @@ mod tests {
         let wp = super::without_places;
         assert_eq!(wp("a.md:12:3 and b.md:4"), "FILE:LINE and FILE:LINE");
         assert_eq!(wp("on line 7, lines 3-9"), "on line N, line N");
+        assert_eq!(
+            wp("(../t.cpp#L4) and (b.md#L4-L9)"),
+            "(../t.cpp#LN) and (b.md#LN)"
+        );
         assert_eq!(
             wp("reviewed=\"v2:sha256:32a23fb8\""),
             "reviewed=\"v2:sha256:32a23fb8\""

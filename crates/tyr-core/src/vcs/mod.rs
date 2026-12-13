@@ -204,6 +204,12 @@ pub trait Vcs {
         let _ = (rev, dir);
         crate::bail!(NotAllowed, "{} cannot write out a version", self.name())
     }
+    /// The files under the project's root that revision `rev` holds, project-relative with
+    /// `/`; `None` where version control cannot list them.
+    fn files_at(&self, rev: &str) -> Result<Option<std::collections::HashSet<String>>> {
+        let _ = rev;
+        Ok(None)
+    }
     /// The commit that revision `rev` records for the repository nested at `path` (a git
     /// submodule; project-relative, `../` allowed); `None` when `path` is none there.
     fn nested_commit(&self, rev: &str, path: &str) -> Result<Option<String>> {

@@ -336,8 +336,9 @@ pub enum Command {
     ///
     /// Without --base, a baseline: the stamp (which tyr, model and commit), a verdict per
     /// gate, every item with its hash, a trace matrix per coverage rule both ways with the
-    /// gaps first, and every open finding with its reason; --since REV adds what changed
-    /// since that version. With --base REV, a change: the changed items with their text as
+    /// gaps first, and every open finding and suspect or unreviewed link with its reason;
+    /// --since REV adds what changed since that version. With --base REV, a change (both
+    /// need `vcs: git`): the changed items with their text as
     /// a word diff, the items affected, links made suspect, check findings and coverage
     /// gaps introduced and closed (the base version is checked too, as it wrote its files
     /// and model), reviews done, model changes for the tool owner, and external projects

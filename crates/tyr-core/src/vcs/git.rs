@@ -516,6 +516,17 @@ impl Vcs for Git {
         self.cat(handle)
     }
 
+    fn files_at(&self, rev: &str) -> Result<Option<std::collections::HashSet<String>>> {
+        self.check_rev(rev)?;
+        let files = self.run(&["ls-tree", "-r", "--name-only", "-z", rev, "--", "."])?;
+        Ok(Some(
+            (files.split('\0'))
+                .filter(|f| !f.is_empty())
+                .map(str::to_string)
+                .collect(),
+        ))
+    }
+
     fn export(&self, rev: &str, dir: &Path) -> Result<PathBuf> {
         self.check_rev(rev)?;
         let prefix = self.run(&["rev-parse", "--show-prefix"])?;

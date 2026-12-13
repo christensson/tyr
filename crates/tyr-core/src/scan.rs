@@ -1189,6 +1189,14 @@ fn not_utf8(rel: &str, bytes: &[u8]) -> Diagnostic {
     }
 }
 
+/// Another version's files over the walk ([`Project::scan_overlaid`]): the texts given,
+/// the files that version holds, and what was found outside the walk.
+type Overlay<'a> = (
+    &'a std::collections::HashMap<String, Option<String>>,
+    Option<&'a std::collections::HashSet<String>>,
+    Found,
+);
+
 /// What a scan found in the files it read, gathered from several threads.
 #[derive(Default)]
 struct Found {
@@ -1473,11 +1481,14 @@ impl Project {
     /// [`Project::scan`] walks it with `model` (that version's), each file `over` names
     /// read as it gives it, `Some(text)` for its text in that version, `None` for a file
     /// that version does not have; and the files of `extra` (in that version, not here)
-    /// added with their text. Nothing is kept.
+    /// added with their text. With `known`, the files that version holds, a file the walk
+    /// finds that it neither holds nor `over` names is left out (one that version control
+    /// ignores here and the walk does not). Nothing is kept.
     pub(crate) fn scan_overlaid(
         model: Model,
         over: &std::collections::HashMap<String, Option<String>>,
         extra: &[(String, String)],
+        known: Option<&std::collections::HashSet<String>>,
     ) -> Project {
         let exts = scanned_extensions(&model);
         let found_extra = Found::new(Keep::Nothing);
@@ -1486,21 +1497,17 @@ impl Project {
                 found_extra.read_given(&model, &model.root.join(rel), rel.clone(), text);
             }
         }
-        Project::scan_walking(model, Keep::Nothing, Some((over, found_extra)))
+        Project::scan_walking(model, Keep::Nothing, Some((over, known, found_extra)))
     }
 
     /// [`Project::scan_with`], with the files of `overlay` read as it gives them, and what
     /// was found outside the walk added ([`Project::scan_overlaid`]).
-    fn scan_walking(
-        model: Model,
-        keep: Keep,
-        overlay: Option<(&std::collections::HashMap<String, Option<String>>, Found)>,
-    ) -> Project {
+    fn scan_walking(model: Model, keep: Keep, overlay: Option<Overlay<'_>>) -> Project {
         let exts = scanned_extensions(&model);
         let builder = walker(&model);
-        let (over, found) = match overlay {
-            Some((over, found)) => (Some(over), found),
-            None => (None, Found::new(keep)),
+        let (over, known, found) = match overlay {
+            Some((over, known, found)) => (Some(over), known, found),
+            None => (None, None, Found::new(keep)),
         };
         builder.build_parallel().run(|| {
             Box::new(|entry| {
@@ -1518,8 +1525,10 @@ impl Project {
                 }
                 if entry.file_type().is_some_and(|t| t.is_file()) && is_scanned(&exts, entry.path())
                 {
-                    let given = over.and_then(|o| o.get(&model.rel_path(entry.path())));
+                    let rel = model.rel_path(entry.path());
+                    let given = over.and_then(|o| o.get(&rel));
                     match given {
+                        None if known.is_some_and(|k| !k.contains(&rel)) => {}
                         None => found.read(&model, entry.path()),
                         Some(Some(text)) => found.read_given(
                             &model,

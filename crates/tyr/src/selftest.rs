@@ -990,7 +990,8 @@ fn results(
     let counted = || cases.iter().filter(|c| c.case != EVERY_CASE);
     let count = |v: &str| counted().filter(|c| c.verdict == v).count();
     let (passed, failed, not_run) = (count("pass"), count("fail"), count("not run"));
-    let every_requirement = (requirements.values()).all(|r| r.verdict == "pass");
+    // A requirement whose cases could not run here (no git, say) is not run, not failed.
+    let every_requirement = (requirements.values()).all(|r| r.verdict != "fail");
     // A case blessed was compared with nothing: the run that checks it comes after.
     let team_failed = (team_cases.iter()).any(|c| c.verdict == "fail" || c.verdict == "blessed");
     let verdict = if control.noticed && failed == 0 && !team_failed && every_requirement {

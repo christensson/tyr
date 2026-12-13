@@ -25,8 +25,10 @@ while a branch usually changes a few files.
   `since` adds what changed since then, as `impact` and `diff` find it. With `base`, as
   in `impact` (the version compared with; CI passes the merge base), a change: changed
   items as word diffs, the items affected, links made suspect, findings and gaps
-  introduced and closed, reviews done, the model's changes with the rules made weaker,
-  and external projects whose version moved. Both modes always exit 0: `check --strict`
+  introduced and closed, reviews done, the model's changes with the rules made weaker
+  (the weakenings tyr detects, listed in SW-REP-6, not every one possible: a new
+  construct of the model may weaken it in a way the list does not yet name), and
+  external projects whose version moved. Both modes always exit 0: `check --strict`
   is the gate, the report its evidence.
 - **The manifest is the stamp** (ADR 0040's `Stamp`), always given: the tool, and the
   project as it is (its model and commit); with `head` the head's row names the version

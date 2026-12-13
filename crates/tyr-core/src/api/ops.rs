@@ -609,7 +609,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "report",
             title: "Report",
-            description: "Evidence in one report. Baseline: stamp, verdicts, items with hashes, trace matrices, open findings (`since`: changes since). Change (`base`): word diffs, affected items, links made suspect, findings and gaps opened and closed, reviews, model and input changes. Try `summary` first.",
+            description: "Evidence in one report. Baseline: stamp, verdicts, item hashes, trace matrices, what is open (`since`: what changed). Change (`base`): word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews, model and inputs. `since`/`base` need `vcs: git`. `summary` first.",
             kind: Kind::Read,
             args_schema: schema::<super::report::ReportArgs>,
             result_schema: schema::<super::report::ReportResult>,

@@ -181,3 +181,27 @@ fn self_test_runs_and_blesses_a_teams_cases() {
     assert_eq!(read(&dir, "acc/wrong/expected.json"), wrong);
     assert_eq!(read(&dir, "acc/new/expected.json"), original);
 }
+
+/// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest">
+/// Self-test passes without git: where git cannot be run, the change cases are listed as
+/// not run, with their requirements, and the verdict still passes.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn self_test_passes_without_git() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    std::fs::create_dir(dir.join("bin")).unwrap();
+    let path = dir.join("bin").to_string_lossy().into_owned();
+    let r = tyr_env(&dir, &["self-test", "--out", "reports"], &[("PATH", &path)]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("**Verdict: PASS.**"), "{}", r.stdout);
+    let md = std::fs::read_dir(dir.join("reports"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "md"))
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .unwrap();
+    assert!(md.contains("### `report-change-model`: not run"), "{md}");
+}

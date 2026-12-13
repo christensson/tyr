@@ -244,7 +244,16 @@ pub(super) fn project_at(
             }
         }
     }
-    Ok(Ok(Project::scan_overlaid(at_model, &over, &extra)))
+    // A file here that the version does not hold, though version control did not name it
+    // as added (one it ignores, as `.git/info/exclude` says, and the walk does not): absent
+    // there.
+    let known = vcs.files_at(rev)?;
+    Ok(Ok(Project::scan_overlaid(
+        at_model,
+        &over,
+        &extra,
+        known.as_ref(),
+    )))
 }
 
 /// The project as `rev` has it, written out whole into a directory of its own and scanned
@@ -334,8 +343,9 @@ mod tests {
     /// <tyr-item id="80ffb929-be05-452d-afe8-18bc2ad91aa7" type="unittest">
     /// Base overlay is a scan of the base: the head's files with those that differ read at
     /// the base (added ones left out, removed ones read back, the model at the base) find
-    /// what a scan of a checkout of the base finds; with an ignore file changed, the
-    /// version written out whole does.
+    /// what a scan of a checkout of the base finds, also beside a new file git ignores
+    /// (`.git/info/exclude`) and the walk reads; with an ignore file changed, the version
+    /// written out whole does.
     /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -395,6 +405,17 @@ mod tests {
             assert_eq!(seen(&at), seen(&checkout(p, rev, &other)), "at {rev}");
             assert!(notes.is_empty(), "{notes:?}");
         }
+
+        // A new file that git ignores by `.git/info/exclude`, which the walk does not
+        // read: absent at the base all the same.
+        std::fs::write(p.join(".git/info/exclude"), "requirements/excluded.md\n").unwrap();
+        std::fs::write(p.join("requirements/excluded.md"), &overview).unwrap();
+        let mut notes = Vec::new();
+        let at = super::project_at(&head, &*vcs, "HEAD", &mut notes)
+            .unwrap()
+            .unwrap();
+        assert_eq!(seen(&at), seen(&checkout(p, "HEAD", &other)), "excluded");
+        std::fs::remove_file(p.join("requirements/excluded.md")).unwrap();
 
         // An ignore file changed since: the version is written out whole.
         std::fs::write(p.join(".gitignore"), "requirements/extra.md\n").unwrap();

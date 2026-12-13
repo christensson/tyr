@@ -154,34 +154,130 @@ fn change_word(c: Change) -> &'static str {
 
 /// A word diff, marked as `marks` says, as a block quote that keeps the text's lines: its
 /// Markdown (headings, lists) still renders. A mark never spans a line break.
+/// A text change as a quote: changed words marked (`<del>`/`<ins>` or `~~`/`**`) after a
+/// line's Markdown prefix (heading, list or quote marker), and a fenced code block with
+/// changes as a `diff` block of its old and new lines, where marks would show as text.
 fn word_diff(words: &[Words], marks: DiffMarks) -> String {
     // Only `<` escaped: the text's Markdown (a nested `>` quote, `&` entities) stays.
     let html = |t: &str| t.replace('<', "&lt;");
+    let md = |b: &str| b.replace('~', "\\~").replace('*', "\\*");
     // A text all new (or all gone) reads better unmarked: the item's line says so.
     let whole = words.iter().all(|w| w.op == words[0].op);
-    let md = |b: &str| b.replace('~', "\\~").replace('*', "\\*");
-    let mut out = String::new();
+    // The text in lines of pieces; no piece crosses a line.
+    let mut lines: Vec<Vec<(Op, &str)>> = vec![Vec::new()];
     for w in words {
         for (k, piece) in w.text.split('\n').enumerate() {
             if k > 0 {
-                out.push('\n');
+                lines.push(Vec::new());
             }
-            let body = piece.trim();
-            if body.is_empty() || w.op == Op::Equal || whole {
-                out.push_str(&html(piece));
-                continue;
+            if !piece.is_empty() {
+                lines.last_mut().expect("a line").push((w.op, piece));
             }
-            let lead = &piece[..piece.len() - piece.trim_start().len()];
-            let tail = &piece[piece.trim_end().len()..];
-            let body = html(body);
-            let marked = match (w.op, marks) {
-                (Op::Delete, DiffMarks::Html) => format!("<del>{body}</del>"),
-                (Op::Insert, DiffMarks::Html) => format!("<ins>{body}</ins>"),
-                (Op::Delete, DiffMarks::Markdown) => format!("~~{}~~", md(&body)),
-                (_, _) => format!("**{}**", md(&body)),
-            };
-            out.push_str(&format!("{lead}{marked}{tail}"));
         }
+    }
+    let side = |l: &[(Op, &str)], left_out: Op| -> String {
+        (l.iter().filter(|(o, _)| *o != left_out))
+            .map(|(_, t)| *t)
+            .collect()
+    };
+    let changed = |l: &[(Op, &str)]| !whole && l.iter().any(|(o, _)| *o != Op::Equal);
+    // An unchanged line as it reads (a text all gone reads as it was).
+    let gone = whole && words.first().is_some_and(|w| w.op == Op::Delete);
+    let plain = |l: &[(Op, &str)]| side(l, if gone { Op::Insert } else { Op::Delete });
+    let mark = |op: Op, piece: &str| -> String {
+        let body = piece.trim();
+        if body.is_empty() || op == Op::Equal || whole {
+            return html(piece);
+        }
+        let lead = &piece[..piece.len() - piece.trim_start().len()];
+        let tail = &piece[piece.trim_end().len()..];
+        let body = html(body);
+        let marked = match (op, marks) {
+            (Op::Delete, DiffMarks::Html) => format!("<del>{body}</del>"),
+            (Op::Insert, DiffMarks::Html) => format!("<ins>{body}</ins>"),
+            (Op::Delete, DiffMarks::Markdown) => format!("~~{}~~", md(&body)),
+            (_, _) => format!("**{}**", md(&body)),
+        };
+        format!("{lead}{marked}{tail}")
+    };
+    let mut out = String::new();
+    let mut k = 0;
+    while k < lines.len() {
+        let l = &lines[k];
+        let (old, new) = (side(l, Op::Insert), side(l, Op::Delete));
+        // A fenced code block: to its closing fence (or the text's end).
+        if let Some((c, n)) = fence(&new).or_else(|| fence(&old)) {
+            let mut end = k + 1;
+            while end < lines.len() {
+                let (o, n2) = (side(&lines[end], Op::Insert), side(&lines[end], Op::Delete));
+                end += 1;
+                if closes(&n2, c, n) || closes(&o, c, n) {
+                    break;
+                }
+            }
+            let block = &lines[k..end];
+            if block.iter().any(|l| changed(l)) {
+                let f = (c as char).to_string().repeat(n);
+                out.push_str(&format!("{f}diff\n"));
+                let inner = &block[1..block.len() - usize::from(block.len() > 1)];
+                for l in inner {
+                    let (o, n2) = (side(l, Op::Insert), side(l, Op::Delete));
+                    if !changed(l) {
+                        out.push_str(&format!(" {n2}\n"));
+                        continue;
+                    }
+                    if l.iter().any(|(op, _)| *op == Op::Delete) {
+                        out.push_str(&format!("-{o}\n"));
+                    }
+                    if l.iter().any(|(op, _)| *op == Op::Insert) {
+                        out.push_str(&format!("+{n2}\n"));
+                    }
+                }
+                out.push_str(&format!("{f}\n"));
+            } else {
+                for l in block {
+                    out.push_str(&plain(l));
+                    out.push('\n');
+                }
+            }
+            k = end;
+            continue;
+        }
+        if !changed(l) {
+            out.push_str(&html(&plain(l)));
+            out.push('\n');
+            k += 1;
+            continue;
+        }
+        // The line's Markdown prefix, as the new line has it (the old one, when the line
+        // is gone), is written before any mark.
+        let (basis, left_out) = match new.trim().is_empty() {
+            true => (&old, Op::Insert),
+            false => (&new, Op::Delete),
+        };
+        let p = prefix_len(basis);
+        out.push_str(&html(&basis[..p]));
+        let mut left = p;
+        for &(op, piece) in l {
+            let mut piece = piece;
+            if left > 0 {
+                if op == left_out {
+                    // The other side's own marker, replaced by this one.
+                    if piece.trim().is_empty() || prefix_len(piece) == piece.len() {
+                        continue;
+                    }
+                } else {
+                    let n = left.min(piece.len());
+                    piece = &piece[n..];
+                    left -= n;
+                }
+            }
+            if !piece.is_empty() {
+                out.push_str(&mark(op, piece));
+            }
+        }
+        out.push('\n');
+        k += 1;
     }
     (out.trim_end().lines())
         .map(|l| match l.trim_end() {
@@ -189,6 +285,65 @@ fn word_diff(words: &[Words], marks: DiffMarks) -> String {
             l => format!("> {l}\n"),
         })
         .collect()
+}
+
+/// A fence opening a code block in `line`: its character and length.
+fn fence(line: &str) -> Option<(u8, usize)> {
+    let t = line.trim_start_matches(' ');
+    if line.len() - t.len() > 3 {
+        return None;
+    }
+    let c = *t.as_bytes().first()?;
+    let n = t.bytes().take_while(|&b| b == c).count();
+    (matches!(c, b'`' | b'~') && n >= 3).then_some((c, n))
+}
+
+/// `line` closes a code block opened by `n` of `c`.
+fn closes(line: &str, c: u8, n: usize) -> bool {
+    let t = line.trim();
+    t.len() >= n && t.bytes().all(|b| b == c)
+}
+
+/// The length of `line`'s Markdown prefix: indent, quote markers, then a heading's `#`s,
+/// a list marker (`-`, `*`, `+`, `1.`, `1)`) with its task box, each with its spaces.
+fn prefix_len(line: &str) -> usize {
+    let b = line.as_bytes();
+    let spaces = |mut i: usize| {
+        while i < b.len() && matches!(b[i], b' ' | b'\t') {
+            i += 1;
+        }
+        i
+    };
+    let spaced = |i: usize| i < b.len() && matches!(b[i], b' ' | b'\t');
+    let mut i = spaces(0);
+    while i < b.len() && b[i] == b'>' {
+        i = spaces(i + 1);
+    }
+    let hashes = b[i..].iter().take_while(|&&c| c == b'#').count();
+    if (1..=6).contains(&hashes) && spaced(i + hashes) {
+        return spaces(i + hashes);
+    }
+    let start = i;
+    if i < b.len() && matches!(b[i], b'-' | b'*' | b'+') && spaced(i + 1) {
+        i = spaces(i + 1);
+    } else {
+        let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let j = i + digits;
+        if (1..=9).contains(&digits) && j < b.len() && matches!(b[j], b'.' | b')') && spaced(j + 1)
+        {
+            i = spaces(j + 1);
+        }
+    }
+    let boxed = i > start
+        && b.len() >= i + 3
+        && b[i] == b'['
+        && matches!(b[i + 1], b' ' | b'x' | b'X')
+        && b[i + 2] == b']'
+        && (b.len() == i + 3 || spaced(i + 3));
+    if boxed {
+        i = spaces(i + 3);
+    }
+    i
 }
 
 /// An item's name, with its project's id for an external project's item.
@@ -432,13 +587,10 @@ impl Text for ReportResult {
                 t.push_str(&"---|".repeat(cols.len()));
                 t.push_str("---|---|\n");
                 for i in &items.rows {
-                    let name = i
-                        .key
-                        .clone()
-                        .unwrap_or_else(|| i.id[..i.id.len().min(8)].to_string());
+                    let name = &i.name;
                     t.push_str(&format!(
                         "| {}{} | {} | {} |",
-                        cell(&name),
+                        cell(name),
                         if i.obsolete { " (obsolete)" } else { "" },
                         cell(&i.item_type),
                         cell(&i.title)
@@ -792,4 +944,56 @@ fn model_text(m: &tyr_core::api::report::ModelChanges) -> String {
         }
     }
     t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn diff(old: &str, new: &str, marks: DiffMarks) -> String {
+        let words: Vec<Words> = (tyr_core::diff::words(old, new).into_iter())
+            .map(|w| Words {
+                op: w.op,
+                text: w.text,
+            })
+            .collect();
+        word_diff(&words, marks)
+    }
+
+    /// <tyr-item id="6d57b674-a0da-4108-bed6-b156ac071aa9" type="unittest">
+    /// Word diff keeps Markdown working: a changed heading, list item or quote keeps its
+    /// marker before the marks, and a fenced code block with a change is shown as a `diff`
+    /// block of its old and new lines, not with marks inside the code.
+    /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn word_diff_keeps_markdown_working() {
+        let d = diff(
+            "## Brake force\n\n- stops in 2 s\n> note one\n",
+            "## Brake torque\n\n- stops in 3 s\n> note two\n",
+            DiffMarks::Html,
+        );
+        assert!(
+            d.contains("> ## Brake <del>force</del> <ins>torque</ins>"),
+            "{d}"
+        );
+        assert!(d.contains("> - stops in <del>2</del>"), "{d}");
+        assert!(d.contains("> > note <del>one</del>"), "{d}");
+        let d = diff(
+            "## Brake\n\nText.\n\n```c\nint x = 1;\nint y = 2;\n```\n",
+            "## Brake\n\nText.\n\n```c\nint x = 5;\nint y = 2;\n```\n",
+            DiffMarks::Markdown,
+        );
+        assert!(
+            d.contains("> ```diff\n> -int x = 1;\n> +int x = 5;\n>  int y = 2;\n> ```\n"),
+            "{d}"
+        );
+        assert!(!d.contains("**"), "{d}");
+        // A text all gone reads as it was, unmarked.
+        let d = diff("Gone for good.\n", "", DiffMarks::Html);
+        assert_eq!(d, "> Gone for good.\n");
+        // A heading whose level changed takes the new one.
+        let d = diff("## Brake\n", "### Brake\n", DiffMarks::Html);
+        assert!(d.starts_with("> ### Brake"), "{d}");
+    }
 }

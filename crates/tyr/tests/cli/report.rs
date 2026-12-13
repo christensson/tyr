@@ -195,8 +195,10 @@ fn report_markdown_folds_and_marks() {
 /// <tyr-item id="9ea929cf-726d-47f9-ad29-153d523bb6bb" type="integrationtest">
 /// Report names model and input changes: with the brake example and its customer's
 /// project in one repository, a rule set to `warn` is named as
-/// weaker for the tool owner, also in a report limited to paths, and the customer's new requirement is listed under the
-/// inputs with what here must answer it, as a coverage gap introduced.
+/// weaker for the tool owner, also in a report limited to paths, and the customer's new
+/// requirement is listed under the inputs with what here must answer it, as a coverage
+/// gap introduced; a project of the same repository with nothing changed is no input,
+/// though its commit moved.
 /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -273,4 +275,67 @@ fn report_names_model_and_input_changes() {
         "{md}"
     );
     assert!(md.contains("tyr/brake-customer-reqs:CUS-BRK-4"), "{md}");
+
+    // The customer's project as it was, the rest committed: its commit moved with the
+    // repository's, but nothing of it changed, so it is not an input.
+    assert!(git(top, &["checkout", "--", "brake-customer-reqs"]));
+    assert!(git(top, &["commit", "-q", "-am", "Second"]));
+    let r = tyr(p, &["report", "--base", "HEAD~1", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v = r.json();
+    assert_eq!(v["inputs"].as_array().map_or(0, Vec::len), 0, "{v}");
+    assert_eq!(v["verdict"]["change"]["inputs_changed"], false, "{v}");
+}
+
+/// <tyr-item id="5b3d921f-f33f-46c3-8f7a-59b5fd49aea6" type="integrationtest">
+/// Report lists items leaving and entering the scan: a `.tyrignore` that takes a file out
+/// of the scan lists its items as removed, though the file did not change, and the
+/// file's items are added again when the ignore file goes.
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_lists_items_leaving_and_entering_the_scan() {
+    let d = example();
+    let p = d.path();
+    if !committed(&d) {
+        return;
+    }
+    let changes = |args: &[&str]| -> Vec<(String, String)> {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let v = r.json();
+        (v["changed"]["rows"].as_array().unwrap().iter())
+            .map(|c| {
+                (
+                    c["change"].as_str().unwrap().to_string(),
+                    c["item"]["key"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect()
+    };
+    let base = [
+        "report",
+        "--base",
+        "HEAD",
+        "--format",
+        "json",
+        "--section",
+        "changed",
+    ];
+    std::fs::write(p.join(".tyrignore"), "requirements/software/brake-sw.md\n").unwrap();
+    let gone = changes(&base);
+    assert!(
+        gone.iter().any(|(c, n)| c == "removed" && n == "SW-BRK-1"),
+        "{gone:?}"
+    );
+    assert!(gone.iter().all(|(c, _)| c == "removed"), "{gone:?}");
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "Ignore"]));
+    std::fs::remove_file(p.join(".tyrignore")).unwrap();
+    let back = changes(&base);
+    assert!(
+        back.iter().any(|(c, n)| c == "added" && n == "SW-BRK-1"),
+        "{back:?}"
+    );
+    assert_eq!(back.len(), gone.len(), "{back:?}");
 }

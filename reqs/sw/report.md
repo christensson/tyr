@@ -79,7 +79,7 @@ With `--base REV`, the report shall run `check` and `coverage` on the base versi
 
 ### Model and input changes
 
-With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the rules made weaker (a required link no longer required or set to warn, a review turned off, a required field no longer required or removed, a link type with rules removed), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.
+With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the weakenings tyr detects (not every one possible: a required link no longer required or set to warn, a rule met by more link names or over fewer types, a review turned off, a required field no longer required or removed, a unique field no longer unique, a field whose change no longer makes links suspect, an item or link type removed with its rules, a file type or extension no longer read), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-6</tyr-field>

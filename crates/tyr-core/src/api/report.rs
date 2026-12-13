@@ -304,6 +304,9 @@ pub struct InventoryItem {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// Its key, else its short id, for text output (JSON has `key` and `id`).
+    #[serde(skip)]
+    pub name: String,
     #[serde(rename = "type")]
     pub item_type: String,
     pub title: String,
@@ -997,6 +1000,7 @@ fn inventory(ws: &Workspace, args: &ReportArgs, scope: &Scope) -> Vec<InventoryI
         .map(|it| InventoryItem {
             id: it.id.clone(),
             key: crate::graph::item_key(project, it),
+            name: crate::graph::key_or_short(project, it),
             item_type: it.item_type.clone(),
             title: it.title.clone(),
             fields: (columns.iter())
@@ -1126,6 +1130,33 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
         if o.review && !n.review {
             out.push(format!("links[{}].review was turned off", o.name));
         }
+        // More link names meet a rule.
+        for (what, on, a, b) in [
+            (
+                "require_incoming",
+                n.require_incoming.is_some(),
+                &o.incoming_any_of,
+                &n.incoming_any_of,
+            ),
+            (
+                "require_outgoing",
+                n.require_outgoing.is_some(),
+                &o.outgoing_any_of,
+                &n.outgoing_any_of,
+            ),
+        ] {
+            let more: Vec<&str> = (b.iter())
+                .filter(|l| !a.contains(l))
+                .map(String::as_str)
+                .collect();
+            if on && !more.is_empty() {
+                out.push(format!(
+                    "links[{}].{what} is also met by {}",
+                    o.name,
+                    more.join(", ")
+                ));
+            }
+        }
         // A rule over fewer types: the types dropped no longer need the link.
         let ruled = o.require_incoming.is_some() || o.require_outgoing.is_some() || o.review;
         for (end, a, b) in [("from", &o.from, &n.from), ("to", &o.to, &n.to)] {
@@ -1150,6 +1181,23 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
             ));
             continue;
         }
+        for f in &t.fields {
+            let Some(n) = new.item_type(&t.name).and_then(|n| n.field(&f.name)) else {
+                continue;
+            };
+            if f.unique && !n.unique {
+                out.push(format!(
+                    "items[{}].fields[{}] is no longer unique",
+                    t.name, f.name
+                ));
+            }
+            if f.suspect && !n.suspect {
+                out.push(format!(
+                    "items[{}].fields[{}].suspect was turned off: a change to it no longer makes links suspect",
+                    t.name, f.name
+                ));
+            }
+        }
         for f in t.fields.iter().filter(|f| f.required) {
             match new.item_type(&t.name).and_then(|n| n.field(&f.name)) {
                 None if new.item_type(&t.name).is_some() => {
@@ -1168,5 +1216,92 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
             }
         }
     }
+    // Files no longer read: their items are no longer checked.
+    for f in &old.files {
+        match new.files.iter().find(|n| n.name == f.name) {
+            None => out.push(format!(
+                "file type '{}' was removed: its files are no longer read",
+                f.name
+            )),
+            Some(n) => {
+                let dropped: Vec<&str> = (f.extensions.iter())
+                    .filter(|e| !n.extensions.contains(e))
+                    .map(String::as_str)
+                    .collect();
+                if !dropped.is_empty() {
+                    out.push(format!(
+                        "files[{}] no longer reads {}",
+                        f.name,
+                        dropped.join(", ")
+                    ));
+                }
+            }
+        }
+    }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::Model;
+    use std::path::Path;
+
+    fn model(text: &str) -> Model {
+        Model::from_str(text, Path::new("/proj"), Path::new("/proj/tyr-model.yaml")).unwrap()
+    }
+
+    /// <tyr-item id="c8ae8e7f-e92a-4ea8-936c-685d4e7ad94c" type="unittest">
+    /// Weakened names what makes a model weaker: a rule met by more link names, a field
+    /// no longer unique, a field whose change no longer makes links suspect, and a file
+    /// type or extension no longer read; a stricter model names nothing.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn weakened_names_what_makes_a_model_weaker() {
+        let old = model(concat!(
+            "files:\n",
+            "  - {name: cpp, syntax: cpp, extensions: [.cpp, .h]}\n",
+            "  - {name: vhdl, extensions: [.vhd], comments: {line: [\"--\"]}}\n",
+            "items:\n",
+            "  - name: sys\n",
+            "    fields:\n",
+            "      - {name: code, type: string, unique: true}\n",
+            "  - name: sw\n",
+            "    fields:\n",
+            "      - {name: asil, type: string}\n",
+            "links:\n",
+            "  - {name: refines, from: sw, to: sys, review: true, require_incoming: true}\n",
+            "  - {name: derives, from: sw, to: sys}\n",
+        ));
+        let new = model(concat!(
+            "files:\n",
+            "  - {name: cpp, syntax: cpp, extensions: [.cpp]}\n",
+            "items:\n",
+            "  - name: sys\n",
+            "    fields:\n",
+            "      - {name: code, type: string}\n",
+            "  - name: sw\n",
+            "    fields:\n",
+            "      - {name: asil, type: string, suspect: false}\n",
+            "links:\n",
+            "  - {name: refines, from: sw, to: sys, review: true,",
+            " require_incoming: {any_of: [refines, derives]}}\n",
+            "  - {name: derives, from: sw, to: sys}\n",
+        ));
+        let w = super::weakened(&old, &new);
+        let has = |s: &str| w.iter().any(|l| l.contains(s));
+        assert!(
+            has("links[refines].require_incoming is also met by derives"),
+            "{w:?}"
+        );
+        assert!(has("items[sys].fields[code] is no longer unique"), "{w:?}");
+        assert!(
+            has("items[sw].fields[asil].suspect was turned off"),
+            "{w:?}"
+        );
+        assert!(has("file type 'vhdl' was removed"), "{w:?}");
+        assert!(has("files[cpp] no longer reads .h"), "{w:?}");
+        assert_eq!(w.len(), 5, "{w:?}");
+        assert!(super::weakened(&new, &old).is_empty());
+    }
 }
