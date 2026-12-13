@@ -611,8 +611,9 @@ pub enum Command {
     /// each classified use with its requirements, their cases and a verdict, and a
     /// digest of the results that two runs of one binary share. A control case whose
     /// expected report is wrong on purpose must be found to differ, or the run fails.
-    /// Cases a system cannot build are listed as not run, with the reason. Exits 1
-    /// unless it passed. Works anywhere: it needs no project.
+    /// Cases a system cannot build are listed as not run, with the reason. With --cases,
+    /// your own cases run beside tyr's, the same way. Exits 1 unless it passed. Works
+    /// anywhere: it needs no project.
     #[command(after_help = SELF_TEST_HELP)]
     SelfTest(SelfTestCli),
 
@@ -1421,6 +1422,14 @@ pub struct SelfTestCli {
     /// inside a git work tree).
     #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub work: Option<PathBuf>,
+    /// Also run your own cases: each directory in DIR a project with its expected.json,
+    /// as tyr's cases are; reported apart, as team cases.
+    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
+    pub cases: Option<PathBuf>,
+    /// Write the expected.json of each of your cases that has no report yet, from this
+    /// run (read it before committing it); one that has a report is never changed.
+    #[arg(long, requires = "cases")]
+    pub bless: bool,
 }
 
 const SELF_TEST_HELP: &str = concat!(
@@ -1428,6 +1437,14 @@ const SELF_TEST_HELP: &str = concat!(
     "  tyr self-test                     run, print the report as Markdown\n",
     "  tyr self-test --out reports       write reports/tyr-self-test-*.md and .json\n",
     "  tyr self-test --format json       the report as JSON\n",
+    "  tyr self-test --cases acceptance  also run your cases in acceptance/\n",
+    "  tyr self-test --cases acceptance --bless\n",
+    "                                    write expected.json of your new cases\n",
+    "\n",
+    "A case of yours is a directory holding a project (its tyr-model.yaml and files) and\n",
+    "expected.json: `args` (written by hand: --strict, --unscanned, --require-externals\n",
+    "for check, --type T and --rule R for coverage, and paths), `codes` (optional: the\n",
+    "diagnostic codes its check must give) and the reports, which --bless writes.\n",
 );
 
 #[derive(Args, Debug)]

@@ -959,7 +959,7 @@ may come next. The terminal UI's status line shows the first of them.
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly \| [--write-externals] [--files]] [--port N [--host ADDR] [--allowed-host HOST]… [--token TOKEN]]` | Serve tyr's commands as MCP tools on stdin/stdout. With `--port`, MCP over HTTP at `/mcp` behind a bearer token. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
-| `tyr self-test [--out DIR] [--work DIR]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases with a verdict per classified use; `--out DIR` also writes the report as Markdown and JSON. See [Self-test of the installed binary](#self-test-of-the-installed-binary). |
+| `tyr self-test [--out DIR] [--work DIR] [--cases DIR [--bless]]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases with a verdict per classified use; `--out DIR` also writes the report as Markdown and JSON; `--cases DIR` runs your own cases too, and `--bless` writes the expected report of a new one. See [Self-test of the installed binary](#self-test-of-the-installed-binary). |
 
 **Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
 to the current directory (`tyr list .` lists what is below it), or globs such as
@@ -1038,8 +1038,19 @@ case with what it shows. Its `results_sha256` leaves out the date, duration, pat
 system: two runs of one binary give the same value. The exit status is 0 when it passed,
 1 when it did not.
 
+Your own acceptance cases, for the way your model uses tyr, run the same way with
+`--cases DIR`: each directory in DIR is a case, a project (its `tyr-model.yaml` and
+files) with its `expected.json`, reported apart as team cases; one that fails fails the
+run. `expected.json` holds `args`, written by hand (`--strict`, `--unscanned` and
+`--require-externals` for `check`, `--type T` and `--rule R` for `coverage`, and paths),
+optionally `codes` (diagnostic codes its check must give), and the reports. Write a new
+case's project and, if it needs them, `{"args": [...]}`; `--bless` then writes its
+reports from the run. Read them before committing: they are what the case will hold tyr
+to. A case that already holds reports is never changed.
+
 ```sh
 tyr self-test --out reports     # reports/tyr-self-test-0.2.0-x86_64-unknown-linux-musl.md, .json
+tyr self-test --cases acceptance --bless
 ```
 
 ### Queries

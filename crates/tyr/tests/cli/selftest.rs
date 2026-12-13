@@ -122,3 +122,49 @@ fn self_test_refuses_a_work_tree() {
     );
     assert!(r.stderr.contains(".git"), "{}", r.stderr);
 }
+
+/// <tyr-item id="90424e3f-5fee-4db0-97a9-d7edca556b4f" type="integrationtest">
+/// `tyr self-test --cases DIR --bless` runs a team's cases beside tyr's and reports them
+/// apart: a copy of a case passes; a copy whose expected report has one line changed
+/// fails, naming that line, fails the run (exit 1), and is left as it was; a copy
+/// without its `expected.json` gets it written, the same bytes as the original's.
+/// <tyr-link type="verifies" target="d7b345ac-99cc-4215-bab1-57a0b50e973b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn self_test_runs_and_blesses_a_teams_cases() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+    for name in ["good", "wrong", "new"] {
+        copy_dir(
+            &cases.join("fingerprint-differs"),
+            &dir.join("acc").join(name),
+        );
+    }
+    let original =
+        std::fs::read_to_string(cases.join("fingerprint-differs/expected.json")).unwrap();
+    let wrong = original.replacen("\"line\": ", "\"line\": 1", 1);
+    std::fs::write(dir.join("acc/wrong/expected.json"), &wrong).unwrap();
+    std::fs::remove_file(dir.join("acc/new/expected.json")).unwrap();
+    let r = tyr(
+        &dir,
+        &["self-test", "--cases", "acc", "--bless", "--format", "json"],
+    );
+    assert_eq!(r.code, 1, "{}", r.stderr);
+    let report = r.json();
+    let results = &report["results"];
+    assert_eq!(results["verdict"], "fail");
+    assert_eq!(results["failed"], 0, "tyr's own cases pass");
+    let team: Vec<(&str, &str)> = (results["team_cases"].as_array().unwrap().iter())
+        .map(|c| (c["case"].as_str().unwrap(), c["verdict"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        team,
+        [("good", "pass"), ("new", "blessed"), ("wrong", "fail")]
+    );
+    let differs = results["team_cases"][2]["differences"][0].as_str().unwrap();
+    assert!(differs.starts_with("check:\n"), "{differs}");
+    assert!(differs.contains("\n-       \"line\": 1"), "{differs}");
+    assert_eq!(read(&dir, "acc/wrong/expected.json"), wrong);
+    assert_eq!(read(&dir, "acc/new/expected.json"), original);
+}

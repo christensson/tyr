@@ -61,6 +61,24 @@ fn verdict(r: &Report) -> String {
             res.not_run
         ));
     }
+    if !res.team_cases.is_empty() {
+        let count = |v: &str| res.team_cases.iter().filter(|c| c.verdict == v).count();
+        let mut team = format!(
+            "your {} cases: {} passed",
+            res.team_cases.len(),
+            count("pass")
+        );
+        if count("fail") > 0 {
+            team += &format!(", {} failed", count("fail"));
+        }
+        if count("blessed") > 0 {
+            team += &format!(
+                ", {} got their expected report written (blessed)",
+                count("blessed")
+            );
+        }
+        parts.push(team);
+    }
     let open: Vec<String> = (res.uses.iter())
         .flat_map(|u| &u.requirements)
         .filter(|q| q.verdict != "pass")
@@ -132,8 +150,22 @@ pub(super) fn markdown(r: &Report) -> String {
             );
         }
     }
-    out += "\n## Cases\n";
-    for c in &res.cases {
+    if !res.team_cases.is_empty() {
+        out += "\n## Team cases\n";
+        if let Some(dir) = &r.run.team_cases {
+            out += &format!("\nFrom `{dir}`.\n");
+        }
+        out += &cases(&res.team_cases);
+    }
+    out += "\n## Cases\n\nA difference shows the expected lines with `-`, those given with `+`.\n";
+    out += &cases(&res.cases);
+    out
+}
+
+/// Each case with its verdict, title, text, requirements and differences.
+fn cases(list: &[CaseResult]) -> String {
+    let mut out = String::new();
+    for c in list {
         let mut parts = vec![format!("### `{}`: {}", c.case, c.verdict)];
         if !c.title.is_empty() {
             parts.push(format!("**{}**", c.title));

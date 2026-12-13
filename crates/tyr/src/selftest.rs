@@ -32,6 +32,10 @@ pub(crate) const TARGET: &str = env!("TYR_TARGET");
 pub(crate) struct Options {
     pub out: Option<PathBuf>,
     pub work: Option<PathBuf>,
+    /// A team's own cases, run beside tyr's.
+    pub cases: Option<PathBuf>,
+    /// Write the expected report of a team case that has none.
+    pub bless: bool,
 }
 
 /// The report: what was found, its digest, and the run that found it.
@@ -64,6 +68,10 @@ pub(crate) struct Results {
     pub not_run: usize,
     pub uses: Vec<UseResult>,
     pub cases: Vec<CaseResult>,
+    /// A team's own cases (`--cases DIR`), by their directory's name: `pass`, `fail`, or
+    /// `blessed` when this run wrote their expected report.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub team_cases: Vec<CaseResult>,
 }
 
 /// The control case: its expected report is wrong on purpose.
@@ -124,6 +132,9 @@ pub(crate) struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_version: Option<String>,
     pub processes: usize,
+    /// The directory of the team's cases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_cases: Option<String>,
 }
 
 /// `validation/index.json`: the uses, their requirements and the cases.
@@ -164,7 +175,7 @@ const EVERY_CASE: &str = "*";
 const RUN_TIME: &str = "run-time/";
 
 /// The embedded cases, by name: their files below the case's directory.
-fn embedded_cases(part: &str) -> BTreeMap<String, Vec<(&'static str, &'static [u8])>> {
+fn embedded_cases(part: &str) -> BTreeMap<String, Vec<(String, Vec<u8>)>> {
     let mut cases: BTreeMap<String, Vec<_>> = BTreeMap::new();
     for (path, bytes) in embedded::FILES {
         let Some(rest) = path.strip_prefix(part).and_then(|r| r.strip_prefix('/')) else {
@@ -177,7 +188,7 @@ fn embedded_cases(part: &str) -> BTreeMap<String, Vec<(&'static str, &'static [u
         cases
             .entry(name.to_string())
             .or_default()
-            .push((file, *bytes));
+            .push((file.to_string(), bytes.to_vec()));
     }
     cases
 }
@@ -197,18 +208,24 @@ fn files_sha256() -> String {
 /// A case laid out and run: where its files come from and what it is expected to give.
 struct Case {
     name: String,
-    files: Vec<(&'static str, &'static [u8])>,
-    /// `expected.json`, parsed.
+    /// Its files by their path below its directory, with `/`.
+    files: Vec<(String, Vec<u8>)>,
+    /// `expected.json`, parsed; an empty object for a team's case that has none.
     expected: Value,
 }
 
+/// The keys of `expected.json` that hold reports, not what is written by hand.
+const REPORTS: &[&str] = &["check", "coverage", "info", "review", "open"];
+
 impl Case {
-    fn from_files(name: &str, files: Vec<(&'static str, &'static [u8])>) -> Result<Case> {
-        let expected = (files.iter())
-            .find(|(f, _)| *f == "expected.json")
-            .with_context(|| format!("case {name} has no expected.json"))?;
-        let expected = serde_json::from_slice(expected.1)
-            .with_context(|| format!("case {name}: expected.json"))?;
+    /// A case of `files`; one of tyr's has an `expected.json`, a team's may not yet.
+    fn from_files(name: &str, files: Vec<(String, Vec<u8>)>, team: bool) -> Result<Case> {
+        let expected = match files.iter().find(|(f, _)| f == "expected.json") {
+            Some((_, bytes)) => serde_json::from_slice(bytes)
+                .with_context(|| format!("case {name}: expected.json"))?,
+            None if team => json!({}),
+            None => bail!("case {name} has no expected.json"),
+        };
         Ok(Case {
             name: name.to_string(),
             files,
@@ -216,9 +233,15 @@ impl Case {
         })
     }
 
+    /// Whether its `expected.json` holds a report: one without (a team's new case) is
+    /// what `--bless` writes.
+    fn has_report(&self) -> bool {
+        REPORTS.iter().any(|k| self.expected.get(k).is_some())
+    }
+
     /// Its files, `expected.json` left out, in `dir`.
     fn lay_out(&self, dir: &Path) -> Result<()> {
-        for (file, bytes) in (self.files.iter()).filter(|(f, _)| *f != "expected.json") {
+        for (file, bytes) in (self.files.iter()).filter(|(f, _)| f != "expected.json") {
             let path = dir.join(file);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
@@ -484,6 +507,18 @@ fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> 
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     case.lay_out(dir)?;
     let want = case.wanted();
+    if !case.has_report() {
+        // A team's new case: its reports as given, for `--bless`, with the links to review
+        // where its model reviews a link type (else `review --list` refuses).
+        let (mut got, mut codes) = reports(env, dir, &case.args(), true)?;
+        if got.get("open").is_none() && codes.get(3) == Some(&2) {
+            if let Some(o) = got.as_object_mut() {
+                o.remove("review");
+            }
+            codes.truncate(3);
+        }
+        return Ok((Vec::new(), json!({"reports": got, "codes": codes})));
+    }
     let review = want.get("review").is_some();
     let (got, codes) = reports(env, dir, &case.args(), review)?;
     let mut wrong = differences(&want, &got);
@@ -580,7 +615,7 @@ fn noticed(differences: &[String]) -> bool {
 
 /// A job of the run: a case, its run (1 or 2), and where it goes.
 enum Job<'a> {
-    Committed(&'a Case, usize),
+    Case(&'a Case, usize),
     Built(&'a built::Built, usize),
 }
 
@@ -603,7 +638,7 @@ fn run_jobs(env: &Env, work: &Path, jobs: &[Job], threads: usize) -> Vec<Found> 
                     let Some(job) = jobs.get(i) else { break };
                     let dir = work.join(format!("{i}"));
                     let (name, run, r) = match job {
-                        Job::Committed(case, run) => (
+                        Job::Case(case, run) => (
                             case.name.clone(),
                             *run,
                             run_case(env, case, &dir.join("case")).map_err(|e| format!("{e:#}")),
@@ -685,29 +720,38 @@ pub(crate) fn self_test(options: &Options) -> Result<(Report, bool)> {
         // The control first: a run that does not notice it proves nothing.
         let control = embedded_cases("control").into_iter().next();
         let control = control.context("no control case is embedded")?;
-        let control = Case::from_files("control", control.1)?;
+        let control = Case::from_files("control", control.1, false)?;
         let differences = run_case(&env, &control, &work.join("control"))?.0;
         let control = Control {
             noticed: noticed(&differences),
             differences,
         };
         let cases: Vec<Case> = (embedded_cases("cases").into_iter())
-            .map(|(name, files)| Case::from_files(&name, files))
+            .map(|(name, files)| Case::from_files(&name, files, false))
             .collect::<Result<_>>()?;
+        let team = match &options.cases {
+            Some(dir) => team_cases(dir)?,
+            None => Vec::new(),
+        };
         let built = built::all();
         let mut jobs = Vec::new();
         for run in [1, 2] {
-            jobs.extend(cases.iter().map(|c| Job::Committed(c, run)));
+            jobs.extend(cases.iter().map(|c| Job::Case(c, run)));
             jobs.extend(built.iter().map(|b| Job::Built(b, run)));
         }
         let found = run_jobs(&env, &work.join("runs"), &jobs, threads);
+        let jobs: Vec<Job> = (1..=2)
+            .flat_map(|run| team.iter().map(move |c| Job::Case(c, run)))
+            .collect();
+        let team_found = run_jobs(&env, &work.join("team"), &jobs, threads);
+        let team = team_results(&team, team_found, options)?;
         let processes = env.processes.load(std::sync::atomic::Ordering::Relaxed);
-        Ok::<_, anyhow::Error>((control, found, processes))
+        Ok::<_, anyhow::Error>((control, found, team, processes))
     })();
     built::restore(&work);
     let _ = std::fs::remove_dir_all(&work);
-    let (control, found, processes) = result?;
-    let results = results(&index, &binary, control, found);
+    let (control, found, team, processes) = result?;
+    let results = results(&index, &binary, control, found, team);
     let passed = results.verdict == "pass";
     let digest = digest(&results);
     let (system, system_version) = system();
@@ -722,6 +766,7 @@ pub(crate) fn self_test(options: &Options) -> Result<(Report, bool)> {
             system,
             system_version,
             processes,
+            team_cases: (options.cases.as_ref()).map(|d| d.display().to_string()),
         },
     };
     Ok((report, passed))
@@ -735,7 +780,13 @@ fn digest(results: &Results) -> String {
 }
 
 /// The verdict of each case from its two runs, and of each requirement and use.
-fn results(index: &Index, binary: &[u8], control: Control, found: Vec<Found>) -> Results {
+fn results(
+    index: &Index,
+    binary: &[u8],
+    control: Control,
+    found: Vec<Found>,
+    team_cases: Vec<CaseResult>,
+) -> Results {
     let (tyr, build) = (env!("CARGO_PKG_VERSION"), crate::cli::build_commit());
     let by_name: BTreeMap<&str, &IndexCase> =
         (index.cases.iter()).map(|c| (c.case.as_str(), c)).collect();
@@ -826,7 +877,8 @@ fn results(index: &Index, binary: &[u8], control: Control, found: Vec<Found>) ->
     let count = |v: &str| counted().filter(|c| c.verdict == v).count();
     let (passed, failed, not_run) = (count("pass"), count("fail"), count("not run"));
     let every_requirement = (requirements.values()).all(|r| r.verdict == "pass");
-    let verdict = if control.noticed && failed == 0 && every_requirement {
+    let team_failed = team_cases.iter().any(|c| c.verdict == "fail");
+    let verdict = if control.noticed && failed == 0 && !team_failed && every_requirement {
         "pass"
     } else {
         "fail"
@@ -845,7 +897,119 @@ fn results(index: &Index, binary: &[u8], control: Control, found: Vec<Found>) ->
         not_run,
         uses,
         cases,
+        team_cases,
     }
+}
+
+/// A team's cases: each directory in `dir` (not hidden), by its name, with every file
+/// below it.
+fn team_cases(dir: &Path) -> Result<Vec<Case>> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .with_context(|| format!("cannot read the cases in {}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    if names.is_empty() {
+        bail!(
+            "no cases in {}: each case is a directory holding a project and its \
+             expected.json",
+            dir.display()
+        );
+    }
+    names
+        .iter()
+        .map(|n| {
+            let mut files = Vec::new();
+            read_files(&dir.join(n), "", &mut files)?;
+            Case::from_files(n, files, true)
+        })
+        .collect()
+}
+
+/// Every file below `dir` (not following symbolic links), by its path below it with `/`.
+fn read_files(dir: &Path, prefix: &str, files: &mut Vec<(String, Vec<u8>)>) -> Result<()> {
+    for e in std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
+        let e = e?;
+        let name = format!("{prefix}{}", e.file_name().to_string_lossy());
+        let kind = e.file_type()?;
+        if kind.is_dir() {
+            read_files(&e.path(), &format!("{name}/"), files)?;
+        } else if kind.is_file() {
+            let bytes = std::fs::read(e.path())
+                .with_context(|| format!("cannot read {}", e.path().display()))?;
+            files.push((name, bytes));
+        }
+    }
+    Ok(())
+}
+
+/// The verdict of each team case from its two runs; with `--bless`, the expected report
+/// of each new one written, when its two runs agree.
+fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<Vec<CaseResult>> {
+    let mut runs: BTreeMap<String, Vec<Ran>> = BTreeMap::new();
+    for (name, _, r) in found {
+        runs.entry(name).or_default().push(r);
+    }
+    let mut results = Vec::new();
+    for case in cases {
+        let runs = runs.remove(&case.name).unwrap_or_default();
+        let (mut verdict, reason, mut differences) = verdict_of(&runs);
+        if !case.has_report() && verdict == "pass" {
+            match (options.bless, options.cases.as_ref(), runs.first()) {
+                (true, Some(dir), Some(Ok((_, given)))) => {
+                    let path = dir.join(&case.name).join("expected.json");
+                    let text = expected_text(&case.expected, &given["reports"]);
+                    let tmp = path.with_extension("json.new");
+                    std::fs::write(&tmp, &text)
+                        .and_then(|()| std::fs::rename(&tmp, &path))
+                        .with_context(|| format!("cannot write {}", path.display()))?;
+                    verdict = "blessed";
+                    differences.push(
+                        "expected.json written from this run: read it before committing it"
+                            .to_string(),
+                    );
+                }
+                _ => {
+                    verdict = "fail";
+                    differences.push(
+                        "no expected report: `tyr self-test --cases DIR --bless` writes \
+                         expected.json"
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        results.push(CaseResult {
+            case: case.name.clone(),
+            title: String::new(),
+            text: String::new(),
+            verifies: Vec::new(),
+            verdict: verdict.to_string(),
+            reason,
+            differences,
+        });
+    }
+    Ok(results)
+}
+
+/// A case's `expected.json`: what was written by hand (`args`, `codes`) and the reports,
+/// as tyr's own cases are written.
+fn expected_text(hand: &Value, reports: &Value) -> String {
+    let mut o = serde_json::Map::new();
+    o.insert(
+        "args".into(),
+        hand.get("args").cloned().unwrap_or(json!([])),
+    );
+    if let Some(codes) = hand.get("codes") {
+        o.insert("codes".into(), codes.clone());
+    }
+    if let Some(r) = reports.as_object() {
+        o.extend(r.clone());
+    }
+    serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
 }
 
 /// A case's verdict from its runs: `not run` with the reason when it could not be built
@@ -1089,14 +1253,20 @@ mod tests {
             }
             found
         };
-        let passing = results(&index, b"tyr", control(), found(false));
+        let passing = results(&index, b"tyr", control(), found(false), Vec::new());
         assert_eq!(passing.verdict, "pass");
-        let failing = results(&index, b"tyr", control(), found(true));
+        let failing = results(&index, b"tyr", control(), found(true), Vec::new());
         assert_eq!(failing.verdict, "fail");
         assert_ne!(digest(&passing), digest(&failing));
         assert_eq!(
             digest(&passing),
-            digest(&results(&index, b"tyr", control(), found(false)))
+            digest(&results(
+                &index,
+                b"tyr",
+                control(),
+                found(false),
+                Vec::new()
+            ))
         );
         let report = |results| Report {
             results_sha256: digest(&results),
@@ -1109,6 +1279,7 @@ mod tests {
                 system: "linux x86_64".into(),
                 system_version: None,
                 processes: 10,
+                team_cases: None,
             },
         };
         let md = report::markdown(&report(failing));

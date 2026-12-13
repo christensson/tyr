@@ -422,8 +422,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
             print!("{}", guide());
             Ok(ExitCode::SUCCESS)
         }
-        Command::SelfTest(SelfTestCli { out, work }) => {
-            selftest::run(selftest::Options { out, work }, f)
+        Command::SelfTest(SelfTestCli {
+            out,
+            work,
+            cases,
+            bless,
+        }) => {
+            let cases = cases.map(|c| cwd.join(c));
+            let options = selftest::Options {
+                out,
+                work,
+                cases,
+                bless,
+            };
+            selftest::run(options, f)
         }
         Command::Config(ConfigCli { init }) => config_command(init, f),
         #[cfg(feature = "mcp")]

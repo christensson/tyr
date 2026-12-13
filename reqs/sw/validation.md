@@ -43,3 +43,17 @@ Each software requirement that a team's classified use relies on shall name the 
 <tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="d7b345ac-99cc-4215-bab1-57a0b50e973b" type="sw-req" status="implemented">
+```
+
+### A team's own cases
+
+`tyr self-test --cases DIR` shall run each directory in DIR that is not hidden as a case of the same shape as tyr's (a project and its `expected.json` with `args`, `codes` and the reports), the same way and twice, and report them apart as team cases, outside the classified uses; a failed one shall fail the run. `--bless` shall write the `expected.json` of a team case that holds no report yet, from the run, keeping its `args` and `codes`, in the form of tyr's own cases, and never change one that holds a report; without `--bless` such a case shall fail, naming the command that writes it.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-6</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```
