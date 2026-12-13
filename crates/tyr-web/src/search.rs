@@ -941,7 +941,7 @@ pub fn search() -> AnyView {
     st.widths
         .set(columns::parse_widths(saved(&widths_key()).as_deref(), None));
     // Once the model is there, only its names keep a width.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if s.model
             .with(|m| m["items"].as_array().is_none_or(|a| a.is_empty()))
         {
@@ -1405,7 +1405,7 @@ fn grid() -> AnyView {
 fn sort_heading(name: String, shown: String, written: Option<String>, drag: bool) -> AnyView {
     let st = state();
     let n = name.clone();
-    let dir = Memo::new(move |_| {
+    let dir = crate::effects::memo(move || {
         st.sort
             .with(|o| o.as_ref().filter(|(x, _)| *x == n).map(|(_, d)| *d))
     });

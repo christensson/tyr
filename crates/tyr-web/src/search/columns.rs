@@ -94,10 +94,20 @@ pub fn presort<'r>(
     if !LOCAL_SORTS.contains(&by.0.as_str()) {
         return false;
     }
-    let keys: Vec<Vec<Option<SortValue>>> = (ids.iter())
-        .map(|id| vec![row(id).and_then(|r| row_value(r, &by.0, statuses))])
+    // Through the app's one sort (`crate::sort`), not the core's own: the wasm keeps one.
+    let mut keyed: Vec<(Vec<Option<SortValue>>, String)> = (ids.drain(..))
+        .map(|id| {
+            (
+                vec![row(&id).and_then(|r| row_value(r, &by.0, statuses))],
+                id,
+            )
+        })
         .collect();
-    sort::sort_by_keys(ids, &keys, &[by.1], None);
+    let descending = [by.1];
+    crate::sort::by(&mut keyed, |a, b| {
+        sort::compare_keys(&a.0, &b.0, &descending)
+    });
+    ids.extend(keyed.into_iter().map(|(_, id)| id));
     true
 }
 
