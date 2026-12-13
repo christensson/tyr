@@ -44,7 +44,7 @@ procedure describes what a change must contain and how it is checked, whoever wr
 
 - [docs/architecture.md](architecture.md) describes the crates, the operations and how to
   add an operation, a front end or a file format.
-- 42 architecture decision records in [docs/adr/](adr/), each with its context, decision,
+- Architecture decision records in [docs/adr/](adr/), each with its context, decision,
   rejected alternatives and consequences; a principle is changed only through its ADR.
 - One core library without user-interface dependencies (`crates/tyr-core`, a rule CI
   checks with `cargo tree`), and one registry of operations that every front end uses
