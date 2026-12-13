@@ -105,7 +105,7 @@ tyr self-test --out reports
 It runs every case it carries through the binary it is, as separate processes (`check`,
 `coverage`, `info`, `report` and, where the case reviews links, `review --list`, with
 `--format json`, a case's `--strict` given to the gates `check`, `coverage` and
-`review --list`), with tyr's and git's environment variables cleared and a configuration,
+`review --list`, and to `report` for its verdict), with tyr's and git's environment variables cleared and a configuration,
 runtime and state directory of its own, so that your settings cannot change a report. It
 compares each report and exit status with the expected ones, runs every case twice and
 requires the same reports both times, and fixes a copy of each case whose findings

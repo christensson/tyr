@@ -42,11 +42,7 @@ jobs:
         shell: bash
         run: |
           target/debug/tyr check --strict
-          target/debug/tyr coverage --summary --format json > "$RUNNER_TEMP/coverage.json"
-          if ! jq -e '(.rules | length) > 0 and all(.rules[]; .covered == .total)' "$RUNNER_TEMP/coverage.json" > /dev/null; then
-            target/debug/tyr coverage
-            exit 1
-          fi
+          target/debug/tyr coverage --strict
       # The build tasks' own tests: `cargo xtask release-check` (SW-VAL-5) among them.
       - name: xtask's tests
         if: matrix.os == 'ubuntu-latest'

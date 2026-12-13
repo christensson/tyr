@@ -1044,7 +1044,8 @@ the change cases.
 Each case is run as `check`, `coverage`, `info`, and `report` and `review --list` where
 the case expects them, as separate processes with `--format json` and tyr's environment
 variables cleared, so that your configuration cannot change a report (a case's `--strict`
-goes to `check`, `coverage` and `review --list`, the gates); the whole JSON and
+goes to `check`, `coverage` and `review --list`, the gates, and to `report` for its
+verdict); the whole JSON and
 the exit status are compared with the case's, and every case runs twice and must give the
 same reports twice. A case that `check --fix` fixes is also fixed on a copy, which must
 leave nothing else changed. First a control case whose expected report is wrong in one
