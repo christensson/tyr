@@ -374,6 +374,9 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     if c.formatting_only {
         t.push_str("- only the way it is written changed\n");
     }
+    if let Some(p) = &c.prose {
+        t.push_str(&format!("- {}\n", p.describe(c.change == Change::Added)));
+    }
     for f in &c.fields {
         let v = |v: &Option<String>| v.as_deref().map_or("(none)".to_string(), code);
         if !f.added.is_empty() || !f.removed.is_empty() {

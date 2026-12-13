@@ -310,7 +310,8 @@ design document) becomes items where its text stands, its wording unchanged:
    All are written at once, or none; keys count up down the document. `line` picks the
    place where a text stands twice; `title` adds a heading to a paragraph without one.
 4. Keep the wording: change it afterwards with `tyr_set {item, replace, with}`, so that the
-   review sees the change. A traceability field (`clause`, `source`) is the project's
+   review sees the change; `tyr_diff` marks each item made from the text (`prose`, with
+   the words changed) and shows only those words. A traceability field (`clause`, `source`) is the project's
    choice; the document's own fields (`<tyr-doc>`) describe the source.
 
 ## Editing files by hand

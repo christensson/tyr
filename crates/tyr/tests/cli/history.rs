@@ -1595,3 +1595,81 @@ fn impact_base_with_an_external_in_another_repository() {
     assert!(changed_keys(&j).contains(&"CUS-BRK-2".to_string()), "{j}");
     assert_eq!(j["notes"].as_array().map_or(0, Vec::len), 0, "{j}");
 }
+
+/// <tyr-item id="7d1d1b71-9e3c-4fbd-bb86-82b8ece8c6bf" type="integrationtest">
+/// An item made of a document's text reads in `tyr diff` as made from the text, its
+/// wording unchanged and no line of its text as added, with `(made from the text)` in
+/// `tyr log` and `tyr impact` and `prose` in JSON; turned back into text, as turned back.
+/// <tyr-link type="verifies" target="fa2845dc-4d95-4833-9a3e-eb3bdd3709ed"></tyr-link>
+/// </tyr-item>
+#[test]
+fn diff_of_an_item_made_from_the_text() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let file = "requirements/system/brake.md";
+    let para = "The brake controller shall hold the vehicle at standstill on a slope.";
+    let text = read(p, file).replacen(
+        "see the repository README.\n",
+        &format!("see the repository README.\n\n{para}\n"),
+        1,
+    );
+    std::fs::write(p.join(file), text).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sys_req",
+            file,
+            "--prose",
+            para,
+            "-f",
+            "key=SYS-BRK-3",
+            "-f",
+            "asil=B",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["diff"]);
+    assert!(
+        r.stdout.contains("SYS-BRK-3")
+            && r.stdout
+                .contains("\n  made from the text, wording unchanged\n")
+            && !r.stdout.contains(&format!("+{para}")),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["diff", "--format", "json"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(v["items"][0]["prose"], json!({"removed": 0, "added": 0}));
+    assert!(v["items"][0].get("text").is_none(), "{}", r.stdout);
+    for cmd in ["log", "impact"] {
+        let r = tyr(p, &[cmd]);
+        assert!(
+            r.stdout
+                .lines()
+                .any(|l| l.contains("SYS-BRK-3") && l.contains("(made from the text)")),
+            "{cmd}: {}",
+            r.stdout
+        );
+    }
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "Made"]));
+    let r = tyr(p, &["delete", "SYS-BRK-3", "--keep-text"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["diff"]);
+    assert!(
+        r.stdout
+            .contains("\n  turned back into text, wording unchanged\n"),
+        "{}",
+        r.stdout
+    );
+}

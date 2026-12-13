@@ -58,11 +58,23 @@ had been removed gave back the original items exactly, and a diff of only added 
   front end (the web API and MCP over HTTP read by name for another machine). ADR 0024's
   "a document is a file with items, references, lists or a `<tyr-doc>`" stays for what
   documents count.
+- **Made from the text, in diffs.** An item added to a Markdown file whose text stood
+  among the file's prose blocks in the version compared with, and no longer does, is
+  marked `prose` in `diff`, `log`, `impact` and `report`, its text diffed against that
+  prose: a reviewer sees which words changed, if any, not the whole text as new. Blocks
+  are compared without whitespace differences; a near match keeps two thirds of the
+  words of both; a heading the item added (`title`) is named, not counted; several items
+  made from one block (split by hand first) count together. The reverse marks an item
+  turned back into text. Only within one path: a text moved to another file is not
+  this. Above 200 candidate blocks in one file only exact matches count. The words
+  ("made from the text, wording unchanged", "turned back into text") come from the core
+  (`Prose::describe`), for every front end. Each changed file's two versions are kept
+  for it (`history::Versions`), and the matching is done once per file.
 
 ## Not done
 
-- A sentence split (a text starting or ending at a sentence inside a paragraph), and
-  "made from the text" in `diff` and `log`: a later change with its own rules.
+- A sentence split (a text starting or ending at a sentence inside a paragraph): a later
+  change with its own rules.
 - Table rows as items with columns as fields: an import, which moves wording into fields.
 - A dry run, an undo stack: everything is checked before the one write, the UIs preview
   from the proposals, and `keep_text` undoes.
@@ -78,3 +90,6 @@ had been removed gave back the original items exactly, and a diff of only added 
 - A file without items is not among the known files a long-running front end looks at
   (ADR 0030) until its first item: a change to it shows after the next walk, except in
   the TUI while it shows it (its look stats the open document).
+- A paragraph deleted and an item with nearly its words added in the same change
+  elsewhere in the file reads as made from it: the diff against the prose shows the
+  difference either way.

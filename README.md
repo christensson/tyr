@@ -284,6 +284,13 @@ its next walk of the files (15 s), and the web UI when the server's watch sees i
 hidden or ignored file, which no walk visits: after `r`).
 `tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
 its text stays byte for byte (a heading `--title` added stays, and the answer says so).
+`tyr diff`, `tyr log`, `tyr impact` and `tyr report --base` mark an item made from the
+text that stood in the same file in the version compared with ("made from the text,
+wording unchanged", or how many words changed, and "title added"; `prose` in JSON) and
+compare its text with that prose, so a reviewer sees only the words that changed; an item
+turned back into text likewise ("turned back into text"). A text counts when its words,
+whitespace aside, are the same, or keep two thirds of the words of both; items made from
+one paragraph split by hand count together. Both UIs say the same.
 
 In the terminal UI, `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
 `↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type, one

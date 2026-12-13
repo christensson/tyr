@@ -1,12 +1,14 @@
 //! `tyr impact` and `tyr log`: what a change affects, and an item's history. Both need the
 //! model's version control (see [`crate::vcs`]) and fail clearly without it.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
 use super::diff::{ItemDiff, Part, Selection, check_fields, item_diffs};
+use super::from_text::{Found, Prose};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::diff::Options;
@@ -52,6 +54,10 @@ pub struct ChangedItem {
     /// changed: what a reviewer saw is the same, so nothing downstream counts as affected.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub affects: bool,
+    /// Added: its text stood as prose in the same file before (made from the text).
+    /// Removed: its text stays there as prose (turned back into text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prose: Option<Prose>,
 }
 
 fn yes() -> bool {
@@ -337,21 +343,14 @@ fn external_changes(
         .filter(|c| in_project(model, &c.path))
         .collect();
     let head_at = head.map_or(At::WorkingTree, At::Rev);
-    let (before, now) = versions(
+    let v = versions(
         model,
         vcs.as_ref(),
         &mut ScanCache::default(),
         (At::Rev(base), head_at),
         &changes,
     )?;
-    Ok(classify_external(
-        ws,
-        k,
-        project,
-        &before,
-        &now,
-        head.is_none(),
-    ))
+    Ok(classify_external(ws, k, project, &v, head.is_none()))
 }
 
 /// The items of external project `k` added, modified or removed between two versions of
@@ -360,10 +359,10 @@ fn classify_external(
     ws: &Workspace,
     k: usize,
     project: &crate::scan::Project,
-    before: &ItemsById,
-    now: &ItemsById,
+    vs: &Versions,
     working_tree: bool,
 ) -> Vec<ChangedItem> {
+    let (before, now) = (&vs.before, &vs.now);
     let model = &project.model;
     let index: HashMap<&str, usize> = project
         .items
@@ -405,6 +404,10 @@ fn classify_external(
             change,
             item: summary(it),
             affects,
+            prose: (change == Change::Added)
+                .then(|| vs.prose(model, it, true))
+                .flatten()
+                .map(|f| f.prose.clone()),
         });
     }
     for (id, (b, _)) in before {
@@ -417,6 +420,7 @@ fn classify_external(
                     ..ItemSummary::new(project, b)
                 },
                 affects: true,
+                prose: vs.prose(model, b, false).map(|f| f.prose.clone()),
             });
         }
     }
@@ -621,25 +625,72 @@ fn read_at_commit(
 /// The items of changed files, by id, each with the version of the file it is in.
 pub(super) type ItemsById = BTreeMap<String, (Item, Rc<Scanned>)>;
 
+/// The two versions of changed files: their items by id, and each file's versions.
+pub(super) struct Versions {
+    pub(super) before: ItemsById,
+    pub(super) now: ItemsById,
+    files: HashMap<String, FileVersions>,
+}
+
+/// A changed file's two versions (`None`: not there), and what its added and removed items
+/// were made from or turned into, found once.
+struct FileVersions {
+    old: Option<Rc<Scanned>>,
+    new: Option<Rc<Scanned>>,
+    made: OnceCell<HashMap<String, Found>>,
+    back: OnceCell<HashMap<String, Found>>,
+}
+
+impl Versions {
+    /// The prose the added item `it` was made from (`made`), or the removed item `it` was
+    /// turned into, in the other version of its file (see [`super::from_text`]).
+    pub(super) fn prose(&self, model: &Model, it: &Item, made: bool) -> Option<&Found> {
+        let f = self.files.get(&it.file)?;
+        let (Some(old), Some(new)) = (&f.old, &f.new) else {
+            return None;
+        };
+        let found = if made {
+            f.made.get_or_init(|| {
+                let added: Vec<&Item> = (new.items.iter())
+                    .filter(|x| !self.before.contains_key(&x.id))
+                    .collect();
+                super::from_text::matches(model, &it.file, &new.text, &old.text, &added, true)
+            })
+        } else {
+            f.back.get_or_init(|| {
+                let removed: Vec<&Item> = (old.items.iter())
+                    .filter(|x| !self.now.contains_key(&x.id))
+                    .collect();
+                super::from_text::matches(model, &it.file, &old.text, &new.text, &removed, false)
+            })
+        };
+        found.get(&it.id)
+    }
+}
+
 /// The items of the files in `changes` before and after the change (read from the changes'
-/// content handles, else from `at`).
+/// content handles, else from `at`), and each file's two versions.
 pub(super) fn versions(
     model: &Model,
     vcs: &dyn Vcs,
     cache: &mut ScanCache,
     at: (At, At),
     changes: &[FileChange],
-) -> Result<(ItemsById, ItemsById)> {
+) -> Result<Versions> {
     let (base, head) = at;
     let mut now = ItemsById::new();
     let mut before = ItemsById::new();
+    let mut files = HashMap::new();
     for c in changes {
+        let mut new = None;
+        let mut old = None;
         if c.status != FileStatus::Deleted
             && let Some(v) = version(model, vcs, cache, c.new.as_deref(), head, &c.path)?
         {
             for it in &v.items {
                 now.entry(it.id.clone()).or_insert((it.clone(), v.clone()));
             }
+            new = Some(v);
         }
         if c.status != FileStatus::Added
             && let Some(v) = version(model, vcs, cache, c.old.as_deref(), base, &c.path)?
@@ -649,9 +700,19 @@ pub(super) fn versions(
                     .entry(it.id.clone())
                     .or_insert((it.clone(), v.clone()));
             }
+            old = Some(v);
         }
+        files.insert(
+            c.path.clone(),
+            FileVersions {
+                old,
+                new,
+                made: OnceCell::new(),
+                back: OnceCell::new(),
+            },
+        );
     }
-    Ok((before, now))
+    Ok(Versions { before, now, files })
 }
 
 /// The items `changes` added, modified or removed between two versions (read from the
@@ -667,19 +728,14 @@ fn diff_items(
     scope: &Scope,
 ) -> Result<Vec<ChangedItem>> {
     let working_tree = matches!(at.1, At::WorkingTree);
-    let (before, now) = versions(&ws.project().model, vcs, cache, at, changes)?;
-    Ok(classify(ws, &before, &now, working_tree, scope))
+    let v = versions(&ws.project().model, vcs, cache, at, changes)?;
+    Ok(classify(ws, &v, working_tree, scope))
 }
 
 /// The items added, modified or removed between the two versions of changed files, in
 /// `scope`, by file and line.
-fn classify(
-    ws: &Workspace,
-    before: &ItemsById,
-    now: &ItemsById,
-    working_tree: bool,
-    scope: &Scope,
-) -> Vec<ChangedItem> {
+fn classify(ws: &Workspace, vs: &Versions, working_tree: bool, scope: &Scope) -> Vec<ChangedItem> {
+    let (before, now) = (&vs.before, &vs.now);
     let project = ws.project();
     let graph = ws.graph();
     let summary = |it: &Item| match graph.by_id.get(&it.id) {
@@ -706,10 +762,15 @@ fn classify(
             Some(_) => continue,
         };
         if scope.contains(&it.file) {
+            let made = change == Change::Added;
             changed.push(ChangedItem {
                 change,
                 item: summary(it),
                 affects,
+                prose: made
+                    .then(|| vs.prose(&project.model, it, true))
+                    .flatten()
+                    .map(|f| f.prose.clone()),
             });
         }
     }
@@ -721,6 +782,7 @@ fn classify(
                 change: Change::Removed,
                 item: ItemSummary::new(project, b),
                 affects: true,
+                prose: vs.prose(&project.model, b, false).map(|f| f.prose.clone()),
             });
         }
     }
@@ -1126,11 +1188,10 @@ fn item_diff(
         .into_iter()
         .filter(|c| in_project(model, &c.path))
         .collect();
-    let (before, now) = versions(model, vcs, &mut ScanCache::default(), at, &changes)?;
+    let v = versions(model, vcs, &mut ScanCache::default(), at, &changes)?;
     Ok(item_diffs(
         ws,
-        &before,
-        &now,
+        &v,
         &[id.to_string()],
         &args.selection(),
         &args.options(),
@@ -1407,16 +1468,15 @@ pub fn project_log_each(
                       files: &[FileChange]|
      -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
         let working_tree = matches!(at.1, At::WorkingTree);
-        let (before, now) = versions(model, vcs.as_ref(), cache, at, files)?;
-        let mut changed = classify(ws, &before, &now, working_tree, &scope);
+        let v = versions(model, vcs.as_ref(), cache, at, files)?;
+        let mut changed = classify(ws, &v, working_tree, &scope);
         if !diffs {
             return Ok((changed, Vec::new()));
         }
         let ids: Vec<String> = changed.iter().map(|c| c.item.id.clone()).collect();
         let found = item_diffs(
             ws,
-            &before,
-            &now,
+            &v,
             &ids,
             &args.selection(),
             &args.options(),
@@ -1969,21 +2029,14 @@ fn external_changed_in(
     files: &[FileChange],
 ) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
     let working_tree = matches!(at.1, At::WorkingTree);
-    let (before, now) = versions(&project.model, vcs, cache, at, files)?;
-    let mut changed = classify_external(ws, k, project, &before, &now, working_tree);
+    let v = versions(&project.model, vcs, cache, at, files)?;
+    let mut changed = classify_external(ws, k, project, &v, working_tree);
     if !args.with_diffs() {
         return Ok((changed, Vec::new()));
     }
     let pid = ws.snapshot().world().ids[k].unwrap_or_default().to_string();
-    let found = super::diff::external_item_diffs(
-        ws,
-        project,
-        &pid,
-        &before,
-        &now,
-        &args.selection(),
-        &args.options(),
-    );
+    let found =
+        super::diff::external_item_diffs(ws, project, &pid, &v, &args.selection(), &args.options());
     changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
     Ok((changed, found))
 }

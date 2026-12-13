@@ -76,6 +76,14 @@ fn prose_only(doc: &Doc) -> String {
     out
 }
 
+/// The prose of the Markdown text `text` of the file `path`, as [`find_prose`] finds text
+/// to make items of: every line of an item, a tag block or a tag other than a reference
+/// blanked. `None` for a file that is not Markdown.
+pub fn prose_text(model: &Model, path: &Path, text: String) -> Option<String> {
+    let doc = Doc::from_text(model, path, text).ok()?;
+    doc.layout.markdown.then(|| prose_only(&doc))
+}
+
 /// Find each text of `quotes` (with the line it stands on or after) in the prose of the
 /// Markdown document `path`: whole top-level blocks outside every item, starting at a
 /// block's first line and ending at a block's last, with no heading after its first line

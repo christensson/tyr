@@ -1,4 +1,5 @@
 use super::*;
+use tyr_core::api::from_text::Prose;
 
 impl Text for ImpactResult {
     fn text(&self, s: &Styles) -> String {
@@ -65,8 +66,15 @@ fn changed_line(c: &ChangedItem, s: &Styles) -> String {
     } else {
         format!("  {}", s.dim("(affects nothing downstream)"))
     };
+    let prose = match &c.prose {
+        Some(_) => {
+            let added = c.change == Change::Added;
+            format!("  {}", s.dim(&format!("({})", Prose::what(added))))
+        }
+        None => String::new(),
+    };
     format!(
-        "  {what}  {}  {}{quiet}\n",
+        "  {what}  {}  {}{prose}{quiet}\n",
         c.item.one_line(s),
         s.dim(&format!("{}:{}", c.item.file, c.item.line))
     )

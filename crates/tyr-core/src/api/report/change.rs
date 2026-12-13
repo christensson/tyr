@@ -230,6 +230,7 @@ pub(super) fn change(
                 item: i.item.clone(),
                 moved: i.moved.clone(),
                 formatting_only: i.formatting_only,
+                prose: i.prose.clone(),
                 fields: i.fields.clone(),
                 links: (i.links.iter())
                     .filter(|l| l.change != LinkChange::Reviewed)
@@ -271,6 +272,7 @@ pub(super) fn change(
                     item,
                     moved: None,
                     formatting_only: false,
+                    prose: None,
                     fields: Vec::new(),
                     links: Vec::new(),
                     text,

@@ -217,6 +217,10 @@ impl DiffText<'_> {
         if d.formatting_only {
             out.push_str("  only the way the item is written changed, not its content\n");
         }
+        if let Some(p) = &d.prose {
+            let added = d.change == ItemChange::Added;
+            out.push_str(&format!("  {}\n", p.describe(added)));
+        }
         if !d.fields.is_empty() {
             out.push_str(&format!("{}\n", s.bold("fields")));
             let one = |v: &str| v.replace('\n', " ⏎ ");
@@ -728,6 +732,7 @@ mod tests {
             }],
             links: Vec::new(),
             text_changed: false,
+            prose: None,
             text: Some(TextDiff {
                 old: "one\n".into(),
                 new: "two\n".into(),

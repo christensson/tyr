@@ -429,6 +429,10 @@ pub struct ChangedItem {
     /// Only the way it is written changed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub formatting_only: bool,
+    /// Added: made from the document's text; removed: turned back into text (as `diff`
+    /// gives it; `text` is then compared with that prose).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prose: Option<super::from_text::Prose>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldDiff>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

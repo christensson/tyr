@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::history::{At, ItemsById, ScanCache, in_project, item_lines, versions};
+use super::from_text::Prose;
+use super::history::{At, ItemsById, ScanCache, Versions, in_project, item_lines, versions};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::diff::{self, Hunk, Options};
@@ -203,6 +204,11 @@ pub struct ItemDiff {
     /// With `summary`: the text changed (its diff is left out).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_changed: bool,
+    /// Added: its text stood as prose in the same file before (made from the text), and
+    /// `text` is diffed against that prose. Removed: its text stays there as prose (turned
+    /// back into text), `text` diffed against it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prose: Option<Prose>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -335,11 +341,12 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         .into_iter()
         .filter(|c| in_project(model, &c.path))
         .collect();
-    let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let (before, now) = (&v.before, &v.now);
 
     let ids: Vec<String> = match (own, gone) {
         (Some(i), _) => vec![ws.item(i).id.clone()],
-        (None, Some(r)) => match find(ws, &before, &now, r) {
+        (None, Some(r)) => match find(ws, before, now, r) {
             Some(id) => vec![id],
             // A version given where the item goes (`tyr diff HEAD~1`): say where it goes.
             None if vcs.show(r).is_ok() => bail!(
@@ -356,12 +363,12 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 head.label
             ),
         },
-        (None, None) => ids_in(&before, &now, &scope),
+        (None, None) => ids_in(before, now, &scope),
     };
 
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
-    let mut items = item_diffs(ws, &before, &now, &ids, &sel, &opts, working_tree, single);
+    let mut items = item_diffs(ws, &v, &ids, &sel, &opts, working_tree, single);
     // The external projects' changes, each read through its own version control, as
     // `impact` counts them.
     let mut notes = Vec::new();
@@ -486,12 +493,12 @@ fn external_item(
         .into_iter()
         .filter(|c| in_project(model, &c.path))
         .collect();
-    let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
     let id = &m.project.items[t.item].id;
-    let d = match (before.get(id), now.get(id)) {
+    let d = match (v.before.get(id), v.now.get(id)) {
         // Its file did not change: neither did the item.
         (None, None) => unchanged(ws.summary_ref(t)),
-        (old, new) => compare(ws, m.project, Some(pid), old, new, sel, opts),
+        (old, new) => compare(ws, m.project, Some(pid), &v, (old, new), sel, opts),
     };
     // As for this project's item: only when everything was compared by default.
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
@@ -638,10 +645,8 @@ fn external_diffs(
         .into_iter()
         .filter(|c| in_project(model, &c.path))
         .collect();
-    let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
-    Ok(external_item_diffs(
-        ws, project, pid, &before, &now, sel, opts,
-    ))
+    let v = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    Ok(external_item_diffs(ws, project, pid, &v, sel, opts))
 }
 
 /// The diffs of an external project's items between two versions of its changed files,
@@ -650,24 +655,16 @@ pub(super) fn external_item_diffs(
     ws: &Workspace,
     project: &crate::scan::Project,
     pid: &str,
-    before: &ItemsById,
-    now: &ItemsById,
+    v: &Versions,
     sel: &Selection,
     opts: &Options,
 ) -> Vec<ItemDiff> {
-    let ids: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    let ids: BTreeSet<&String> = v.before.keys().chain(v.now.keys()).collect();
     let mut out: Vec<ItemDiff> = ids
         .into_iter()
         .map(|id| {
-            compare(
-                ws,
-                project,
-                Some(pid),
-                before.get(id),
-                now.get(id),
-                sel,
-                opts,
-            )
+            let pair = (v.before.get(id), v.now.get(id));
+            compare(ws, project, Some(pid), v, pair, sel, opts)
         })
         .filter(|d| d.change != ItemChange::Unchanged)
         .collect();
@@ -696,8 +693,7 @@ pub(super) fn ids_in(before: &ItemsById, now: &ItemsById, scope: &Scope) -> Vec<
 #[allow(clippy::too_many_arguments)]
 pub(super) fn item_diffs(
     ws: &Workspace,
-    before: &ItemsById,
-    now: &ItemsById,
+    v: &Versions,
     ids: &[String],
     sel: &Selection,
     opts: &Options,
@@ -706,14 +702,14 @@ pub(super) fn item_diffs(
 ) -> Vec<ItemDiff> {
     let mut items = Vec::new();
     for id in ids {
-        let d = match (before.get(id), now.get(id)) {
+        let d = match (v.before.get(id), v.now.get(id)) {
             // Its file did not change: neither did the item.
             (None, None) => match ws.graph().by_id.get(id) {
                 Some(&i) => unchanged(ws.summary(i)),
                 None => continue,
             },
             (old, new) => {
-                let mut d = compare(ws, ws.project(), None, old, new, sel, opts);
+                let mut d = compare(ws, ws.project(), None, v, (old, new), sel, opts);
                 if working_tree
                     && d.change != ItemChange::Removed
                     && let Some(&i) = ws.graph().by_id.get(id)
@@ -775,24 +771,33 @@ fn unchanged(item: ItemSummary) -> ItemDiff {
         links: Vec::new(),
         text: None,
         text_changed: false,
+        prose: None,
     }
 }
 
 type Versioned<'a> = Option<&'a (Item, std::rc::Rc<super::history::Scanned>)>;
 
-/// Compare the two versions of an item; one of them may be missing.
+/// Compare the two versions of an item; one of them may be missing. An item added where
+/// its text stood as prose in its file's other version in `v`, or removed where it stays
+/// as prose, is marked so and its text compared with that prose.
 /// `project` is the opened project, or an external one whose id is `pid`.
 fn compare(
     ws: &Workspace,
     project: &crate::scan::Project,
     pid: Option<&str>,
-    old: Versioned,
-    new: Versioned,
+    v: &Versions,
+    (old, new): (Versioned, Versioned),
     sel: &Selection,
     opts: &Options,
 ) -> ItemDiff {
     let a = old.map(|(it, _)| it);
     let b = new.map(|(it, _)| it);
+    // Only for an item in one version, of a Markdown file in both.
+    let prose = match (a, b) {
+        (None, Some(it)) => v.prose(&project.model, it, true),
+        (Some(it), None) => v.prose(&project.model, it, false),
+        _ => None,
+    };
     let shown = b.or(a).expect("one version exists");
     let mut d = unchanged(ItemSummary {
         project: pid.map(str::to_string),
@@ -903,8 +908,15 @@ fn compare(
         fn text(it: Option<&Item>) -> &str {
             it.map(|it| it.data.as_str()).unwrap_or_default()
         }
-        let (o, n) = (text(a), text(b));
-        if diff::differ(o, n, opts) {
+        let (mut o, mut n) = (text(a), text(b));
+        match (prose, a) {
+            (Some(p), None) => o = &p.text,
+            (Some(p), Some(_)) => n = &p.text,
+            _ => {}
+        }
+        // The same words as the prose, and no title added: the text did not change.
+        let same = prose.is_some_and(|p| !p.prose.differs());
+        if !same && diff::differ(o, n, opts) {
             d.text = Some(TextDiff {
                 old: o.to_string(),
                 new: n.to_string(),
@@ -913,6 +925,7 @@ fn compare(
         }
     }
 
+    d.prose = prose.map(|p| p.prose.clone());
     let (Some((a, av)), Some((b, bv))) = (old, new) else {
         d.change = if new.is_some() {
             ItemChange::Added
