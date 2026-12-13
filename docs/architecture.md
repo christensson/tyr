@@ -19,6 +19,7 @@ and how to add a command, a frontend or a file format. Decisions are recorded in
 ```mermaid
 flowchart TB
   subgraph frontends["Frontends (crate tyr, and future crates)"]
+    direction TB
     cli["CLI\ncli.rs, main.rs, render.rs"]
     comp["Completion\ncomplete.rs"]
     tui["TUI\ntui/ (feature tui)"]
@@ -26,16 +27,18 @@ flowchart TB
     web["Web UI + MCP over HTTP\ntyr-server, tyr-web (features webui, mcp-http)"]
   end
   subgraph api["API (tyr_core::api)"]
+    direction TB
     ws["Workspace + Snapshot\nAccess, refresh"]
     ops["Operations registry\nops.rs: name, kind, schemas, run"]
     fns["Typed operations\ncheck, info, coverage, list, show, trace, doc,\nimpact, log, diff, review, create, set, edit_doc,\nlink, unlink, ref, obsolete, delete, move,\nedit_model, init, …"]
     err["Error + ErrorKind"]
   end
   subgraph domain["Domain"]
+    direction TB
     model["model/\ntyr-model.yaml"]
     scan["scan.rs\nfiles to items"]
     parse["parse.rs\ntag parser"]
-    graph["graph.rs\nlinks, resolve"]
+    graph_["graph.rs\nlinks, resolve"]
     check["check.rs\ndiagnostics"]
     query["query.rs\nCEL"]
     edit["edit.rs\nverified text edits"]
@@ -43,11 +46,13 @@ flowchart TB
     vcs["vcs/\nVcs trait, git backend\n(optional: vcs in the model)"]
   end
   subgraph formats["Formats (tyr_core::formats)"]
+    direction TB
     reg["Registry"]
     md["MarkdownFormat"]
     cf["CommentFormat\n(CommentSpec table)"]
   end
   subgraph platform["Platform"]
+    direction TB
     walk["ignore: parallel walk,\n.gitignore, .tyrignore"]
     fs["std::fs: atomic write"]
     gitp["git program\n(only with vcs: git)"]
