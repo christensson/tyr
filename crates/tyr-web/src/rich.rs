@@ -998,7 +998,9 @@ pub struct ReadBack {
     pub edited: Edited,
 }
 
-pub fn assemble(read: &[ReadBack], tail: &str) -> String {
+/// The text: `lead` (what preceded the text's first block) before the block written
+/// first, whichever it is, and `tail` after the last.
+pub fn assemble(read: &[ReadBack], lead: &str, tail: &str) -> String {
     let mut out = String::new();
     let mut before: Option<usize> = None;
     for (k, r) in read.iter().enumerate() {
@@ -1008,8 +1010,8 @@ pub fn assemble(read: &[ReadBack], tail: &str) -> String {
         // paragraph would take the paragraph into its line.
         let follows = matches!((before, r.at), (Some(b), Some(a)) if b + 1 == a);
         let gap = match &r.gap {
-            Some(g) if k == 0 || follows || g.matches('\n').count() >= 2 => g.clone(),
-            None if k == 0 => String::new(),
+            _ if k == 0 => lead.to_string(),
+            Some(g) if follows || g.matches('\n').count() >= 2 => g.clone(),
             _ => "\n\n".to_string(),
         };
         before = r.at;
@@ -1232,6 +1234,7 @@ mod tests {
                     edited: Edited::Heading(2, vec![t("New")]),
                 },
             ],
+            "",
             &tail,
         );
         assert_eq!(out, "* one\n* 2\n\nkept  as   written\n\n## New\n");
@@ -1603,7 +1606,7 @@ mod tests {
                 },
             })
             .collect();
-        assemble(&read, &tail)
+        assemble(&read, bs.first().map_or("", |b| b.gap.as_str()), &tail)
     }
 
     /// Where block `k` of `text` stands: its source's range.
@@ -1765,16 +1768,18 @@ mod tests {
                 },
             );
         }
-        assemble(&read, &tail)
+        assemble(&read, bs.first().map_or("", |b| b.gap.as_str()), &tail)
     }
 
     /// <tyr-item id="81065465-7771-4873-bb78-27e1a1022ec6" type="unittest">
     /// A heading typed on a new line above an item's first paragraph (Enter at its start,
     /// the line above made a heading, which the browser makes without the paragraph's
     /// attributes) is written as a block of its own, a blank line before the paragraph,
-    /// in an item's text and in prose between items; a block typed between a heading and
-    /// the paragraph right under it, or a block taken out from between two, leaves a
-    /// blank line too, and blocks that still follow theirs keep their gap.
+    /// in an item's text and in prose between items, where it takes the blank line the
+    /// text started with; a block typed between a heading and the paragraph right under
+    /// it, or a block taken out from between two, leaves a blank line too, the first
+    /// block taken out leaves the text's start as it was, and blocks that still follow
+    /// theirs keep their gap.
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1794,7 +1799,7 @@ mod tests {
         let prose = format!("\n{para}\n\nA second paragraph.\n");
         assert_eq!(
             with_new(&prose, 0, h(), None),
-            format!("## Hold on a slope\n\n{para}\n\nA second paragraph.\n")
+            format!("\n## Hold on a slope\n\n{para}\n\nA second paragraph.\n")
         );
         assert_eq!(
             with_new(&prose, 1, h(), None),
@@ -1819,6 +1824,11 @@ mod tests {
                 Some(1)
             ),
             "Before.\n\nThe car stays still.\n"
+        );
+        // The first block taken out: the next one first, after what preceded the text.
+        assert_eq!(
+            with_new("\n### Hold\nThe car stays still.\n", 0, None, Some(0)),
+            "\nThe car stays still.\n"
         );
         // Left alone, the gaps stay byte for byte.
         assert_eq!(read_with(titled, None), titled);

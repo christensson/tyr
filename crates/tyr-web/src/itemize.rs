@@ -1465,21 +1465,49 @@ mod tests {
             chosen.contains(&format!("{bar}px 0 0 var(--accent)")),
             "{chosen}"
         );
-        let ring = px(&rule(".blk-h:focus-visible"), "outline-offset") + 2;
-        assert!(
-            left + width + ring <= bar - 1,
-            "{left} {width} {ring} {bar}"
-        );
-        // Room for it: the document's padding (16 px wide, 8 px in one column) and gap;
-        // one column's gutter.
+        // The focus ring's outer edge past the box: the outline's width plus its offset.
+        let outline = rule("\n:focus-visible");
+        let width_of_ring: i32 = outline[outline.find("outline: ").unwrap() + 9..]
+            .split("px")
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let ring = (width_of_ring + px(&rule(".blk-h:focus-visible"), "outline-offset")).max(0);
+        assert!(left + width + ring < bar, "{left} {width} {ring} {bar}");
+        // Room for it, ring and all: the document's left padding and column gap (an
+        // empty margin column), and in one column its padding and the prose's gutter.
+        let root = rule(":root");
+        let space = |v: &str| -> i32 {
+            let v = v.trim();
+            match v.strip_prefix("var(") {
+                Some(name) => px(&root, name.trim_end_matches(')')),
+                None => v.trim_end_matches("px").parse().unwrap(),
+            }
+        };
         let doc = rule("\n.doc");
-        assert!(
-            doc.contains("64px var(--s4);") && doc.contains("column-gap: var(--s4)"),
-            "{doc}"
+        let padding = &doc[doc.find("padding: ").unwrap() + 9..];
+        let padding: Vec<&str> = padding[..padding.find(';').unwrap()].split(' ').collect();
+        let gap = &doc[doc.find("column-gap: ").unwrap() + 12..];
+        let gap = space(&gap[..gap.find(';').unwrap()]);
+        assert!(space(padding[3]) + gap >= ring - left, "{doc}");
+        let narrow = css
+            .match_indices("@media (max-width: 759.98px) {")
+            .map(|(at, _)| &css[at..])
+            .find(|b| {
+                b.find("\n}")
+                    .is_some_and(|e| b[..e].contains(".doc-item { grid-template-columns"))
+            })
+            .unwrap();
+        let narrow = &narrow[..narrow.find("\n}").unwrap()];
+        let one = &narrow[narrow.find("  .doc {").unwrap()..];
+        let one = &one[..one.find('}').unwrap()];
+        let pad = &one[one.find("padding-left: ").unwrap() + 14..];
+        let pad = space(&pad[..pad.find(';').unwrap()]);
+        let gutter = px(
+            &rule("@media (max-width: 759.98px) { .md[data-part]"),
+            "padding-left",
         );
-        assert!(16 + 16 >= -left);
-        let gutter = px(&rule("{ .md[data-part]"), "padding-left");
-        assert!(rule("  .doc").contains("padding-left: var(--s2)"));
-        assert!(8 + gutter >= -left, "{gutter}");
+        assert!(pad + gutter >= ring - left, "{pad} {gutter}");
     }
 }

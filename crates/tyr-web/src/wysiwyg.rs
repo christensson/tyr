@@ -146,13 +146,14 @@ pub fn inline_html(
 }
 
 /// The text as the editor's HTML: each block an element carrying its source and the gap
-/// before it, so that an unchanged block is written back as it was.
+/// before it, so that an unchanged block is written back as it was; and what precedes
+/// the first block and follows the last.
 pub fn editor_html(
     md: &str,
     is_key: &dyn Fn(&str) -> bool,
     label: &dyn Fn(&str) -> String,
     atom: &dyn Fn(&str) -> String,
-) -> (String, String) {
+) -> (String, String, String) {
     let (blocks, tail) = rich::blocks(md);
     let mut out = String::new();
     for (k, b) in blocks.iter().enumerate() {
@@ -180,7 +181,8 @@ pub fn editor_html(
     if blocks.is_empty() {
         out.push_str("<p><br></p>");
     }
-    (out, tail)
+    let lead = blocks.first().map(|b| b.gap.clone()).unwrap_or_default();
+    (out, lead, tail)
 }
 
 /// A block the editor shows rendered and edits as source, with `attrs`, `html` its view.
@@ -414,19 +416,6 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
             continue;
         }
         let Some(e) = el(&c) else { continue };
-        // A block the browser split keeps the attributes of the one it came from: only
-        // the first counts as that block.
-        let b = e.get_attribute("data-b");
-        let first = b.clone().is_some_and(|b| seen.insert(b));
-        let (gap, at, src) = if first {
-            (
-                e.get_attribute("data-gap"),
-                b.and_then(|b| b.parse().ok()),
-                e.get_attribute("data-src"),
-            )
-        } else {
-            (None, None, None)
-        };
         let tag = e.tag_name();
         let edited = if e
             .get_attribute("class")
@@ -466,17 +455,32 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
                 "HR" => Edited::Source("---".into()),
                 _ => {
                     let r = runs_of(&c);
-                    if r.is_empty() && src.is_none() {
+                    if r.is_empty() {
+                        // An empty paragraph (one emptied, or the empty half of a
+                        // paragraph split at its start): gone, and the block it shares its
+                        // attributes with, if any, keeps them.
                         continue;
                     }
                     Edited::Paragraph(r)
                 }
             }
         };
-        if matches!(&edited, Edited::Paragraph(r) if r.is_empty()) && src.is_some() {
-            // An emptied paragraph: gone.
-            continue;
-        }
+        // A block the browser split keeps the attributes of the one it came from: only
+        // the first that is read counts as that block. A block the editor drew has a gap
+        // (an element pasted from Document's view has `data-b` alone).
+        let b = e
+            .get_attribute("data-b")
+            .filter(|_| e.has_attribute("data-gap"));
+        let first = b.clone().is_some_and(|b| seen.insert(b));
+        let (gap, at, src) = if first {
+            (
+                e.get_attribute("data-gap"),
+                b.and_then(|b| b.parse().ok()),
+                e.get_attribute("data-src"),
+            )
+        } else {
+            (None, None, None)
+        };
         out.push(ReadBack {
             gap,
             at,
@@ -985,7 +989,7 @@ pub fn rich_editor(
     };
     // The Markdown the editor shows, and what follows its last block.
     let shown = StoredValue::new(String::new());
-    let tail = StoredValue::new(String::new());
+    let tail = StoredValue::new((String::new(), String::new()));
     let range = StoredValue::new_local(None::<web_sys::Range>);
     let popup = RwSignal::new(None::<(Popup, f64, f64)>);
     let query = RwSignal::new(String::new());
@@ -996,10 +1000,10 @@ pub fn rich_editor(
         let Some(r) = root.get_untracked() else {
             return;
         };
-        let (html, t) = editor_html(md, &is_key, &label, &atom_view);
+        let (html, l, t) = editor_html(md, &is_key, &label, &atom_view);
         r.set_inner_html(&html);
         shown.set_value(md.to_string());
-        tail.set_value(t);
+        tail.set_value((l, t));
     };
     // Also called after the editor closed (a blur as it goes): then it does nothing.
     let emit = move || {
@@ -1009,7 +1013,7 @@ pub fn rich_editor(
         let (Some(t), Some(was)) = (tail.try_get_value(), shown.try_get_value()) else {
             return;
         };
-        let md = rich::assemble(&read_back(&r), &t);
+        let md = rich::assemble(&read_back(&r), &t.0, &t.1);
         if md != was {
             shown.set_value(md.clone());
             changed.try_run(md);
@@ -1534,7 +1538,7 @@ pub fn rich_editor(
         let plain = dt.get_data("text/plain").unwrap_or_default();
         if html.is_empty() && plain.contains('\n') {
             ev.prevent_default();
-            let (h, _) = editor_html(&plain, &is_key, &label, &atom_view);
+            let (h, ..) = editor_html(&plain, &is_key, &label, &atom_view);
             // Pasted blocks are new: they take no place of a block of the text.
             let h = document()
                 .and_then(|d| d.create_element("div").ok())
@@ -1767,20 +1771,20 @@ mod tests {
                 t.to_string()
             }
         };
-        let (h, tail) = editor_html(
+        let (h, lead, tail) = editor_html(
             "# T\n\nSee SW-1 and <tyr-ref target=\"8b8e724f\"/> <b>.\n\n```\nx\n```\n",
             &is_key,
             &label,
             &|src| format!("[{src}]"),
         );
-        assert_eq!(tail, "\n");
+        assert_eq!((lead.as_str(), tail.as_str()), ("", "\n"));
         assert!(
             h.starts_with("<h1 data-b=\"0\" data-gap=\"\" data-src=\"# T\">T</h1>"),
             "{h}"
         );
         // A `<b>` is HTML: the paragraph is an atom, shown rendered.
         assert!(h.contains("class=\"atom\""), "{h}");
-        let (h, _) = editor_html(
+        let (h, ..) = editor_html(
             "See SW-1, and **SW-1x** <tyr-ref target=\"8b8e724f\"/>.",
             &is_key,
             &label,
