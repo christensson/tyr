@@ -159,7 +159,13 @@ pub(super) fn markdown(r: &Report) -> String {
         out += &cases(&res.team_cases);
     }
     out += &known_issues(r);
-    out += "\n## Cases\n\nA difference shows the expected lines with `-`, those given with `+`.\n";
+    out += concat!(
+        "\n## Cases\n\n",
+        "Each case is described (its fault, near miss, expected report and the malfunction ",
+        "it would reveal) by its item in `validation/cases.md` of this version, in the ",
+        "release's validation bundle; the index (its SHA-256 above) gives each item's hash. ",
+        "A difference shows the expected lines with `-`, those given with `+`.\n",
+    );
     out += &cases(&res.cases);
     out
 }
@@ -205,16 +211,13 @@ fn known_issues(r: &Report) -> String {
     out
 }
 
-/// Each case with its verdict, title, text, requirements and differences.
+/// Each case with its verdict, title, requirements and differences.
 fn cases(list: &[CaseResult]) -> String {
     let mut out = String::new();
     for c in list {
         let mut parts = vec![format!("### `{}`: {}", c.case, c.verdict)];
         if !c.title.is_empty() {
             parts.push(format!("**{}**", c.title));
-        }
-        if !c.text.is_empty() {
-            parts.push(c.text.trim_end().to_string());
         }
         if !c.verifies.is_empty() {
             parts.push(format!("Verifies {}.", c.verifies.join(", ")));

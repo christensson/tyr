@@ -41,9 +41,22 @@ tyr trace SW-CHECK-3 --down          # the tests and cases that verify one
 ```
 
 `validation/index.json` lists the same: each use with its requirements, each requirement with
-its cases, and the known issues. It is written from the items by
-`TYR_BLESS=1 cargo test -p tyr-core cases`, and a test fails when it is stale or when a
-classified requirement has no case.
+its cases, and the known issues, each requirement, case and known issue by its key (a case by
+its name), id, title and hash, the hash `tyr list --select hash` gives; only the known issues
+keep their texts. It is written from the items by `TYR_BLESS=1 cargo test -p tyr-core cases`,
+and a test fails when it is stale or when a classified requirement has no case.
+
+To check the index against the items, in the release's validation bundle or a clone at its
+tag, with that release's tyr (it prints nothing when they match):
+
+```sh
+export LC_ALL=C
+comm -13 \
+  <(tyr list -t sw-req -t case -t known-issue --select key,case,hash --format json \
+      | jq -r '.rows[] | "\(.[0] // .[1]) \(.[2])"' | sort) \
+  <(jq -r '(.requirements[], .known_issues[] | "\(.key) \(.hash)"),
+           (.cases[] | "\(.case) \(.hash)")' validation/index.json | sort)
+```
 
 Deliberately not classified, with the reason:
 
@@ -64,7 +77,7 @@ Deliberately not classified, with the reason:
 | Classified requirements | `reqs/sw/*.md`, field `uses` | the behaviour each use relies on, in plain words |
 | Cases | `validation/cases/` | one small project per decision: a fault beside a near miss, and the reports expected of it (`expected.json`, compared whole) |
 | Case descriptions | `validation/cases.md` | one `case` item per case: its fault, near miss, expected report and the malfunction it would reveal, linked to the requirements it verifies |
-| Index | `validation/index.json` | uses → requirements → cases, and the known issues |
+| Index | `validation/index.json` | uses → requirements → cases by key and hash, and the known issues |
 | Control | `validation/control/` | a case whose expected report is wrong in one line on purpose |
 | Self-test | `tyr self-test` | the binary run on every case it carries, in your environment |
 | Stamp and report | `--stamp`, `tyr report` | reports that name the tyr, model and commit that made them |
@@ -116,7 +129,8 @@ and fails.
 The report names tyr's version and build commit, the target, the binary and its SHA-256,
 the system, the date, the SHA-256 of the cases and of the index, the control's difference,
 each classified use with its requirements, their cases and a verdict, the known issues of
-the version as known when it was built, and every case with its description and verdict.
+the version as known when it was built, and every case with its title and verdict; the
+cases' descriptions are their items in `validation/cases.md`.
 Its `results_sha256` is taken over the results only (no date, duration, path or system): two
 runs of one binary where the same cases run give the same value, so you can compare one value
 with the one published for the release (below) instead of reading the report. A case not

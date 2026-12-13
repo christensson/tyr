@@ -1065,7 +1065,8 @@ The report, Markdown (`--format json` for JSON), names tyr's version and build, 
 target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases, the
 control's difference, each classified use (U2 structure and fields, U3 coverage, U4
 suspect links, U5 reports) with its requirements, their cases and a verdict, and every
-case with what it shows, and the known issues of its version as known when it was built
+case with its title, the requirements it verifies and its verdict (the descriptions are in
+`validation/cases.md`), and the known issues of its version as known when it was built
 (from [docs/known-issues.md](docs/known-issues.md), which holds the current list). Its
 `results_sha256` leaves out the date, duration, paths and system: two runs of one binary
 give the same value. The exit status is 0 when it passed,

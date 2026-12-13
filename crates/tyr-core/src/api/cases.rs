@@ -548,8 +548,9 @@ mod tests {
     /// software requirements and by no item of another type but the known issues; every
     /// requirement so marked is verified by at least one case of a committed directory (or
     /// `*`), and `validation/index.json` lists the uses with their requirements and cases,
-    /// and the known issues with their uses, versions and the requirements they affect,
-    /// as the items say (`TYR_BLESS=1` rewrites it).
+    /// each by key, id, title and hash, and the known issues with their texts, uses,
+    /// versions and the requirements they affect, as the items say, with no `<` written
+    /// as such (`TYR_BLESS=1` rewrites it).
     /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
     /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
     /// </tyr-item>
@@ -594,9 +595,9 @@ mod tests {
                     .filter_map(|l| by_id.get(l.target.as_str()).map(|t| key(t)))
                     .collect();
                 let mut issue = json!({
-                    "key": key(item), "id": item.id, "title": item.title, "text": text(item),
-                    "kind": field("kind"), "uses": marked, "found_in": field("found_in"),
-                    "affects": affects,
+                    "key": key(item), "id": item.id, "title": item.title, "hash": item.hash(),
+                    "text": text(item), "kind": field("kind"), "uses": marked,
+                    "found_in": field("found_in"), "affects": affects,
                 });
                 for name in ["fixed_in", "issue"] {
                     if let Some(v) = field(name) {
@@ -624,7 +625,7 @@ mod tests {
                 by_use.entry(u).or_default().push(key(item));
             }
             requirements.push(json!({
-                "key": key(item), "id": item.id, "title": item.title, "text": text(item),
+                "key": key(item), "id": item.id, "title": item.title, "hash": item.hash(),
                 "uses": marked, "cases": names,
             }));
         }
@@ -650,18 +651,26 @@ mod tests {
                     .filter(|l| l.link_type == "verifies")
                     .filter_map(|l| by_id.get(l.target.as_str()).map(|t| key(t)))
                     .collect();
-                json!({"case": name, "title": item.title, "text": text(item), "verifies": verifies})
+                json!({
+                    "case": name, "id": item.id, "title": item.title, "hash": item.hash(),
+                    "verifies": verifies,
+                })
             })
             .collect();
         let index = json!({
             "about": "The classified uses of tyr, the requirements each relies on and the \
-                cases that verify them, from validation/cases.md and reqs/, and the known \
-                issues, from docs/known-issues.md; written by \
+                cases that verify them, by key and hash, from validation/cases.md and reqs/, \
+                and the known issues, from docs/known-issues.md; written by \
                 `TYR_BLESS=1 cargo test -p tyr-core cases`.",
             "uses": uses, "requirements": requirements, "cases": cases,
             "known_issues": known_issues,
         });
-        let want = serde_json::to_string_pretty(&index).unwrap() + "\n";
+        // In JSON `<` occurs only in strings: escaped, no tag is read in the index.
+        let want = serde_json::to_string_pretty(&index)
+            .unwrap()
+            .replace('<', "\\u003c")
+            + "\n";
+        assert!(!want.contains('<'));
         let path = cases_dir().join("../index.json");
         let have = std::fs::read_to_string(&path).unwrap_or_default();
         if std::env::var_os("TYR_BLESS").is_some() {

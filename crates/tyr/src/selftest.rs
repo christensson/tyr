@@ -113,7 +113,6 @@ pub(crate) struct RequirementResult {
 pub(crate) struct CaseResult {
     pub case: String,
     pub title: String,
-    pub text: String,
     /// The requirements it verifies, by key.
     pub verifies: Vec<String>,
     /// `pass`, `fail` or `not run`.
@@ -172,7 +171,6 @@ struct IndexRequirement {
 struct IndexCase {
     case: String,
     title: String,
-    text: String,
     verifies: Vec<String>,
 }
 
@@ -960,7 +958,6 @@ fn results(
         cases.push(CaseResult {
             case: name.clone(),
             title: item.map(|c| c.title.clone()).unwrap_or_default(),
-            text: item.map(|c| c.text.clone()).unwrap_or_default(),
             verifies: item.map(|c| c.verifies.clone()).unwrap_or_default(),
             verdict: verdict.to_string(),
             reason,
@@ -974,7 +971,6 @@ fn results(
             CaseResult {
                 case: EVERY_CASE.to_string(),
                 title: item.title.clone(),
-                text: item.text.clone(),
                 verifies: item.verifies.clone(),
                 verdict: if every.is_empty() { "pass" } else { "fail" }.to_string(),
                 reason: None,
@@ -1144,7 +1140,6 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
         results.push(CaseResult {
             case: case.name.clone(),
             title: String::new(),
-            text: String::new(),
             verifies: Vec::new(),
             verdict: verdict.to_string(),
             reason,
@@ -1407,7 +1402,8 @@ mod tests {
     /// The self-test's report: its date in UTC; a results digest that the date,
     /// duration, paths and system do not change, and a case's verdict does; and Markdown
     /// whose head names the binary, the cases and the verdict, and lists each use with its
-    /// requirements and every case with its verdict.
+    /// requirements and every case with its verdict, title and the requirements it
+    /// verifies, its description named as its item in `validation/cases.md`.
     /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1477,5 +1473,18 @@ mod tests {
         assert!(md.contains("\n### `coverage-any-of`: fail\n"), "{md}");
         assert!(md.contains("coverage:\n\n```diff\n- 1\n+ 2\n```\n"), "{md}");
         assert!(md.contains("\n### `*`: fail\n"), "{md}");
+        let cases = &md[md.find("\n## Cases\n").unwrap()..];
+        assert!(
+            cases.contains("by its item in `validation/cases.md`"),
+            "{md}"
+        );
+        assert!(
+            cases.contains(concat!(
+                "\n### `outside-item`: pass\n\n",
+                "**A link outside any item is a structural error**\n\n",
+                "Verifies SW-PARSE-3, SW-PARSE-1.\n",
+            )),
+            "{md}"
+        );
     }
 }

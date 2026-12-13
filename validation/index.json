@@ -1,9 +1,10 @@
 {
-  "about": "The classified uses of tyr, the requirements each relies on and the cases that verify them, from validation/cases.md and reqs/, and the known issues, from docs/known-issues.md; written by `TYR_BLESS=1 cargo test -p tyr-core cases`.",
+  "about": "The classified uses of tyr, the requirements each relies on and the cases that verify them, by key and hash, from validation/cases.md and reqs/, and the known issues, from docs/known-issues.md; written by `TYR_BLESS=1 cargo test -p tyr-core cases`.",
   "cases": [
     {
       "case": "*",
-      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info` and `report` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
+      "hash": "e8616e1840a0e75f",
+      "id": "dd461d98-f900-4257-8646-ed618482dfcd",
       "title": "What is checked over every case",
       "verifies": [
         "SW-CLI-1",
@@ -18,7 +19,8 @@
     },
     {
       "case": "blank-unique-values",
-      "text": "Fault: none; the case holds only near misses.\n\nNear miss: Three items of a type with a unique `key`: one has `key=\"\"`, one `key=\" \"`, one no key at all.\n\nExpected: `check` reports nothing; `coverage` has no rules.\n\nMalfunction it reveals: An empty or blank value compared for uniqueness, so that `duplicate-unique-value` is reported between items that have no key.",
+      "hash": "1ad5cbb1ca07ac00",
+      "id": "bb1135d3-65fc-4a9e-b48f-b2c8c81e7e86",
       "title": "Blank values of a unique field are no duplicates",
       "verifies": [
         "SW-MODEL-3"
@@ -26,7 +28,8 @@
     },
     {
       "case": "blank-values",
-      "text": "Fault: A required string `owner` is `\"\"` in one item and `\" \"` in another; a required int `level` is `\"\"` in a third.\n\nNear miss: A fourth item has every required field and an empty `size`, an int field that is not required.\n\nExpected: Three `missing-field` errors (`required field ... is empty`), one per faulty item, and nothing for the fourth.\n\nMalfunction it reveals: A blank value taken as given, or an empty int checked as a number (`invalid-field-value`), or an empty optional field reported.",
+      "hash": "e3ec0108f3b0df1d",
+      "id": "cd4e7d7c-769f-476d-80ca-2c283a44ede6",
       "title": "An empty or blank required field is missing, not invalid",
       "verifies": [
         "SW-MODEL-3",
@@ -35,7 +38,8 @@
     },
     {
       "case": "coverage-any-of",
-      "text": "Fault: A requirement has no link of the rule's name or of its `any_of` alternative.\n\nNear miss: One requirement is verified by a test, one inspected by an analysis, the alternative.\n\nExpected: Both count as covered; the third, `R-3`, is reported missing by `coverage` (2 of 3) and by `check` (`missing-incoming-link`, an error), also with `--rule inspects`.\n\nMalfunction it reveals: Alternatives ignored, so that a covered item is reported missing or an uncovered one passes; or `--rule` failing to keep a rule whose `any_of` names the link.",
+      "hash": "c9d37b3b51587b9c",
+      "id": "3ff3b754-a56c-4585-ae13-12e0d3bb842d",
       "title": "A link of an alternative name covers the rule",
       "verifies": [
         "SW-MODEL-12",
@@ -44,7 +48,8 @@
     },
     {
       "case": "coverage-any-type",
-      "text": "Fault: The link `owned_by` has no `from` or `to` and `require_outgoing: true`; requirement `R-2` has no such link.\n\nNear miss: `R-1` and a `note` each have an `owned_by` link, so the note, of another type, is a covered subject too.\n\nExpected: One `missing-outgoing-link` error on `R-2`; `coverage` counts 2 of 3, for `any`, with no other types.\n\nMalfunction it reveals: A typeless rule applied to no items or only to some types, giving a wrong total or missing `R-2`.",
+      "hash": "221c12494ba89984",
+      "id": "0eccae6d-567c-4193-9948-3b8ed7692ad1",
       "title": "A rule naming no type applies to items of every type",
       "verifies": [
         "SW-CHECK-3",
@@ -53,7 +58,8 @@
     },
     {
       "case": "coverage-every-format",
-      "text": "Fault: Requirement `R-2` sits in a C++ comment and `R-3` in a Python comment; no test verifies them.\n\nNear miss: `R-1` is in Markdown `xml tyr` blocks and is verified by a test written in a C++ block comment.\n\nExpected: Two `missing-incoming-link` errors, on `src/a.cpp` and `src/b.py` at their comment columns; `coverage` counts 1 of 3.\n\nMalfunction it reveals: Items or links in source comments left out of coverage, or a link from a comment not counted, giving a wrong count or a missed fault.",
+      "hash": "d413d8d8edc56ef0",
+      "id": "788cf976-5938-439f-8c1e-e3028c83ddb3",
       "title": "Coverage counts items in every file format alike",
       "verifies": [
         "SW-CHECK-3",
@@ -64,7 +70,8 @@
     },
     {
       "case": "coverage-external-subject",
-      "text": "Fault: A `require_incoming` rule names the external type `up:need`; need `N-2` in project `up` has no `satisfies` link from this project.\n\nNear miss: `N-1` is satisfied by `R-1`; `N-3` is obsolete and not counted.\n\nExpected: One `missing-incoming-link` error on `up:N-2`, in `[up] n.md`; `coverage` counts 1 of 2.\n\nMalfunction it reveals: External items not counted for the rule, so `N-2` passes, or the obsolete external item counted.",
+      "hash": "0549197755735fc3",
+      "id": "b6f3b479-fdbe-406e-9884-12978ab146e8",
       "title": "Items of an external project are subjects of a rule on their type",
       "verifies": [
         "SW-PROJ-6",
@@ -73,7 +80,8 @@
     },
     {
       "case": "coverage-external-target",
-      "text": "Fault: `R-2` links only to an obsolete external need; `R-3` has no link at all.\n\nNear miss: `R-1` links to a current need in project `up` and is covered.\n\nExpected: `missing-outgoing-link` errors on `R-2` (naming the obsolete link that does not count) and `R-3`, plus a `link-to-obsolete` warning on `R-2`'s link; `coverage` counts 1 of 3.\n\nMalfunction it reveals: A link into another project not counted, or a link to an obsolete external item counted as cover.",
+      "hash": "1e75c674ecfa1598",
+      "id": "9a015637-caae-43c6-9d7f-ad618db92d07",
       "title": "A link into an external project covers, unless its target is obsolete",
       "verifies": [
         "SW-PROJ-6",
@@ -83,7 +91,8 @@
     },
     {
       "case": "coverage-incoming",
-      "text": "Fault: Requirement `R-2` has no `verifies` link from a test.\n\nNear miss: `R-1` is verified by a test.\n\nExpected: One `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2 (50 %).\n\nMalfunction it reveals: The basic incoming rule not applied, or a covered item reported.",
+      "hash": "5f6089cec245fb56",
+      "id": "77b4dd04-c460-47a7-bfb4-774170e4254a",
       "title": "A required incoming link is missing on an unverified item",
       "verifies": [
         "SW-CHECK-3",
@@ -92,7 +101,8 @@
     },
     {
       "case": "coverage-link-by-key",
-      "text": "Fault: A test links to `R-1` by its key (`target=\"R-1\"`) rather than its id.\n\nNear miss: The same test links to `R-2` by id, which covers it.\n\nExpected: One `link-by-key` error naming the id that `tyr check --fix` writes; `coverage` lists `R-1` as uncovered (1 of 2), with no `missing-incoming-link` for it.\n\nMalfunction it reveals: A link by key counted as cover, or reported twice (also as a missing link), or not reported at all.",
+      "hash": "273771c388ad1684",
+      "id": "ef06909a-08b6-4e1c-93d9-aeb57ea1eb72",
       "title": "A link written by key gives no coverage until fixed",
       "verifies": [
         "SW-CHECK-16",
@@ -101,7 +111,8 @@
     },
     {
       "case": "coverage-link-cycle",
-      "text": "Fault: `R-1` and `R-2` refine each other, `R-3` refines itself, and `R-4` refines nothing.\n\nNear miss: The items in cycles each have an outgoing `refines` link, so they are covered.\n\nExpected: Two `link-cycle` warnings (`R-1 → R-2 → R-1` on `R-2`, `R-3 → R-3` on `R-3`) and one `missing-outgoing-link` error on `R-4`; `coverage` counts 3 of 4.\n\nMalfunction it reveals: A cycle missed or reported twice, a self-link not seen as a cycle, or items in a cycle treated as uncovered.",
+      "hash": "90abca91eb89b5b8",
+      "id": "4d81e62b-827a-418b-9100-682e5dbcdf87",
       "title": "Links in a cycle still cover their items",
       "verifies": [
         "SW-CHECK-20",
@@ -110,7 +121,8 @@
     },
     {
       "case": "coverage-none-written",
-      "text": "Fault: The model has a `require_incoming` rule, but the project holds no item.\n\nExpected: `check` gives a `no-items` warning on `tyr-model.yaml`; `coverage` gives the rule a total of 0 and no `percent`.\n\nMalfunction it reveals: A rule over nothing reported as 100 % covered, or an empty project passing without a warning.",
+      "hash": "003d2975c7b0c510",
+      "id": "a5ec297f-9d00-4521-8e40-33bea284e176",
       "title": "A rule over no items is not called met",
       "verifies": [
         "SW-CHECK-26",
@@ -119,7 +131,8 @@
     },
     {
       "case": "coverage-obsolete-ends",
-      "text": "Fault: `R-1` is verified only by an obsolete test.\n\nNear miss: `R-2` is obsolete and has no link: not counted. `R-3` is verified by a current test.\n\nExpected: One `missing-incoming-link` error on `R-1`; `coverage` counts 1 of 2, leaving `R-2` out.\n\nMalfunction it reveals: An obsolete test counted as cover, or an obsolete requirement counted as a subject and reported.",
+      "hash": "94fa95c3afff0242",
+      "id": "d6865715-c7c7-4d2e-acfc-219d2d8a8b28",
       "title": "Obsolete items neither need nor give coverage",
       "verifies": [
         "SW-OBS-3",
@@ -128,7 +141,8 @@
     },
     {
       "case": "coverage-obsolete-target",
-      "text": "Fault: `R-1` refines only `S-1`, which is obsolete.\n\nNear miss: `R-2` refines the current `S-2` and is covered.\n\nExpected: A `missing-outgoing-link` error on `R-1` that names the link to `S-1` as not counting, and a `link-to-obsolete` warning on that link; `coverage` counts 1 of 2.\n\nMalfunction it reveals: A link to an obsolete target counted as cover, or the message not saying why the link does not count.",
+      "hash": "f9e2e51e0fc0ea26",
+      "id": "91b689fa-56cd-4c73-bc54-73653a0de845",
       "title": "A link only to an obsolete item does not cover",
       "verifies": [
         "SW-OBS-3",
@@ -138,7 +152,8 @@
     },
     {
       "case": "coverage-outgoing",
-      "text": "Fault: A test has no `verifies` link, under a `require_outgoing` rule.\n\nNear miss: Requirement `R-1`, the target, needs nothing; the other test links to it.\n\nExpected: One `missing-outgoing-link` error on the unlinked test, named by its id; `coverage` counts 1 of 2 tests.\n\nMalfunction it reveals: The rule applied in the wrong direction, so the requirement is reported or the test passes.",
+      "hash": "016482200f5294ac",
+      "id": "186a04cd-3205-49fd-bb77-f5cc3f6fb9e3",
       "title": "A required outgoing link is checked on the source, not the target",
       "verifies": [
         "SW-CHECK-3"
@@ -146,7 +161,8 @@
     },
     {
       "case": "coverage-path-scope",
-      "text": "Fault: `check` and `coverage` are run with the path `reqs`; `R-2` in `reqs/r.md` is not verified.\n\nNear miss: `R-1` in `reqs/` is verified by a test in `tests/`, outside the path; `R-3` in `other/` is unverified but out of scope.\n\nExpected: One `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2 and names the scope (`reqs/`, 2 of 4 items).\n\nMalfunction it reveals: A link from outside the path ignored, so `R-1` is reported, or an item outside the path counted.",
+      "hash": "30dedadd55c1d1ec",
+      "id": "2605fe86-66cb-4de8-a37b-f43a3e91e306",
       "title": "Paths limit the subjects but links from outside still count",
       "verifies": [
         "SW-ARCH-7",
@@ -155,7 +171,8 @@
     },
     {
       "case": "coverage-several-types",
-      "text": "Fault: The rule `verifies` goes to `[req, sys]`; `S-1`, a `sys`, is not verified.\n\nNear miss: `R-1` is verified; a `note` has no link but no rule applies to it.\n\nExpected: One `missing-incoming-link` error on `S-1`; `coverage` counts 1 of 2 for `req|sys`, saying `Every req and every sys needs ...`.\n\nMalfunction it reveals: Only the first listed type counted, or a type with no rule counted.",
+      "hash": "d197215b227f2455",
+      "id": "fe25d689-28b7-4ca1-b109-1365bcc2046b",
       "title": "A rule over several types counts each of them",
       "verifies": [
         "SW-CHECK-3",
@@ -164,7 +181,8 @@
     },
     {
       "case": "coverage-strict",
-      "text": "Fault: Requirement `R-2` has no `verifies` link under `require_incoming: warn`, and the link to `R-1` was never reviewed; the case runs with `--strict`.\n\nNear miss: `R-1` counts as covered though its link waits for review; the case `coverage-strict-met` gives each gate a project that meets it.\n\nExpected: `check` fails on the `missing-incoming-link` warning on `R-2` and the `unreviewed-link` warning, `coverage` counts 1 of 2 and exits 1, `review --list` lists the link and exits 1, `info` and `report` exit 0.\n\nMalfunction it reveals: A gate that passes with a `warn` rule's gap or a link to review, so CI accepts an incomplete baseline.",
+      "hash": "d856539fde381f59",
+      "id": "e0796a49-fe17-4567-8b5b-6a04d0d85753",
       "title": "With --strict, coverage and the list of links to review are gates",
       "verifies": [
         "SW-CHECK-3",
@@ -174,7 +192,8 @@
     },
     {
       "case": "coverage-strict-met",
-      "text": "Fault: None: `R-1` is verified by a link reviewed against it as it is, and the case runs with `--strict`.\n\nNear miss: The case `coverage-strict`, the same model with a gap and a link to review.\n\nExpected: No diagnostic; `coverage` counts 1 of 1, `review --list` lists nothing, and every command exits 0.\n\nMalfunction it reveals: A gate that fails a complete project, so that CI is made to ignore it.",
+      "hash": "c4dceba50a7573b8",
+      "id": "24ba390e-bc67-49bd-a9de-e57a58a0ea1c",
       "title": "With --strict, a project that meets every gate passes",
       "verifies": [
         "SW-CHECK-3",
@@ -184,7 +203,8 @@
     },
     {
       "case": "coverage-two-rules-one-name",
-      "text": "Fault: Two link rules are named `verifies` (from `test` and from `review`), only the first required; `R-2` has neither.\n\nNear miss: `R-1` is verified only by a review, under the rule that is not required: still covered.\n\nExpected: One `missing-incoming-link` error on `R-2`, naming `test or review`; `coverage` counts 2 of 3.\n\nMalfunction it reveals: A link counted only under the rule it matches, so `R-1` is reported missing.",
+      "hash": "cf33f16a2af7d808",
+      "id": "ae4f742c-48f8-4022-a54e-f83b131fa797",
       "title": "A link counts under any rule of the same name",
       "verifies": [
         "SW-MODEL-12",
@@ -193,7 +213,8 @@
     },
     {
       "case": "coverage-type",
-      "text": "Fault: Requirement `R-1` is neither verified nor refines anything; `S-1` is not checked by a test.\n\nNear miss: With `--type req` the rule on `sys` is left out of `coverage`.\n\nExpected: `coverage` keeps the two rules on `req`, each 0 of 1, and is `narrowed`; `check` still reports all three missing links (two `missing-incoming-link`, one `missing-outgoing-link`).\n\nMalfunction it reveals: `--type` keeping the wrong rules, or an item under two rules counted once.",
+      "hash": "dc164739027584ab",
+      "id": "cb81eef6-c151-4d92-8f4c-2bcd23946f30",
       "title": "`--type` limits coverage, not check",
       "verifies": [
         "SW-CHECK-3"
@@ -201,7 +222,8 @@
     },
     {
       "case": "coverage-warn",
-      "text": "Fault: Requirement `R-2` has no `verifies` link, under `require_incoming: warn`.\n\nNear miss: `R-1` is verified.\n\nExpected: One `missing-incoming-link` warning (not an error) on `R-2`; `coverage` counts 1 of 2 and gives the rule `severity: warning`.\n\nMalfunction it reveals: A `warn` rule reported as an error, or not reported at all.",
+      "hash": "c0bb042cbcd42a2d",
+      "id": "fc447ffe-9c10-47a6-ae4f-44df84be84a4",
       "title": "A rule set to warn reports a missing link as a warning",
       "verifies": [
         "SW-MODEL-10"
@@ -209,7 +231,8 @@
     },
     {
       "case": "crlf-and-bom",
-      "text": "Fault: none; the case holds only near misses.\n\nNear miss: `crlf.md` has CRLF line ends; `bom.md` starts with a UTF-8 byte-order mark before its tag.\n\nExpected: `check` reports nothing and counts 2 items in 3 files scanned.\n\nMalfunction it reveals: A tag after a BOM not read, or CRLF breaking tag parsing, so that items go missing or a structural error appears.",
+      "hash": "818c4c5b6c1b5585",
+      "id": "4be6f291-f3c7-4ddb-91f6-42ba97a58a36",
       "title": "Files with CRLF line ends or a byte-order mark are read",
       "verifies": [
         "SW-PLAT-1",
@@ -218,7 +241,8 @@
     },
     {
       "case": "dangling-link",
-      "text": "Fault: A test links to an id no item has.\n\nNear miss: Its second link goes to an existing requirement.\n\nExpected: One `dangling-link` error on the test's first link, giving the `tyr unlink` command.\n\nMalfunction it reveals: A link to nothing accepted, or a valid link reported.",
+      "hash": "e3964187e9af9a39",
+      "id": "b61204cd-5dbc-4d98-ad71-a658fb4331f0",
       "title": "A link to an id that does not exist is an error",
       "verifies": [
         "SW-CHECK-1",
@@ -227,7 +251,8 @@
     },
     {
       "case": "dangling-ref",
-      "text": "Fault: `R-1` holds a `<tyr-ref>` whose target id no item has.\n\nNear miss: `R-2` refers to `R-1`, which exists.\n\nExpected: One `dangling-ref` error on `R-1` at the reference's column, quoting its text and giving the `tyr ref --remove` command.\n\nMalfunction it reveals: A reference to nothing accepted, or a valid reference reported.",
+      "hash": "202d1746bf22f06b",
+      "id": "8419dc2f-7f90-4f6e-8e3c-4375ad911e9f",
       "title": "A reference to a missing item is an error",
       "verifies": [
         "SW-TREF-3"
@@ -235,7 +260,8 @@
     },
     {
       "case": "declared-comments",
-      "text": "Fault: `src/pump.vhd`, of a file type the model declares with `--` line comments and `\"` strings, holds `R-2`, which no test verifies.\n\nNear miss: `R-1` in the same file is verified from `t.md`; a string literal there holds `--` and the start of an item tag, which is neither a comment nor an item.\n\nExpected: one `missing-incoming-link` error on `R-2` at `src/pump.vhd:7:4`; `coverage` gives 1 of 2, `R-2` uncovered with its title read without the comment marker; 3 items.\n\nMalfunction it reveals: items in a declared comment format not read, so that their missing links go unreported; or a tag in a string taken as an item.",
+      "hash": "3a1ee7f42a24bb7c",
+      "id": "bd5d2aad-67ec-4384-a428-41730eaf1799",
       "title": "Items in a comment format the model declares are read",
       "verifies": [
         "SW-FMT-3",
@@ -246,7 +272,8 @@
     },
     {
       "case": "derive-failed",
-      "text": "Fault: The derived field `ratio` is `{n / d}` and one item has `d=\"0\"`.\n\nNear miss: The other item has `d=\"2\"` and computes.\n\nExpected: One `derive-failed` warning (division by zero) on the first item; `check` stays ok.\n\nMalfunction it reveals: A failed derivation silently dropped, made an error, or reported for an item that computes.",
+      "hash": "65af36fc42d9bd19",
+      "id": "c199f309-4aee-49da-9d53-658abf18550a",
       "title": "A derived value that cannot be computed is a warning",
       "verifies": [
         "SW-MODEL-15"
@@ -254,7 +281,8 @@
     },
     {
       "case": "duplicate-field",
-      "text": "Fault: `R-1` gives `asil` as an attribute and again in a `<tyr-field>`.\n\nNear miss: `R-2` gives `asil` once, in a `<tyr-field>`.\n\nExpected: One `duplicate-field` error on `R-1`, at the `<tyr-field>` line.\n\nMalfunction it reveals: One of the two values silently kept, or a single `<tyr-field>` reported.",
+      "hash": "f0f1f073aa1327d8",
+      "id": "0891c12a-ff38-496a-bfc4-a238fc96b776",
       "title": "A field given both as attribute and as child is an error",
       "verifies": [
         "SW-PARSE-1",
@@ -263,7 +291,8 @@
     },
     {
       "case": "duplicate-id",
-      "text": "Fault: `a.md` and `b.md` each hold an item with the same id.\n\nNear miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it; `R-3`, with an id of its own and no link, is still reported as missing its link.\n\nExpected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, and nothing else on `R-2`: the copy is no subject of the coverage rule; a `missing-incoming-link` error on `R-3`; `coverage` counts 1 of 2 (`R-1` and `R-3`).\n\nMalfunction it reveals: The first item reported instead of the later, the copy taking the link meant for the first, the copy also reported as missing its link and counted by `coverage`, or the coverage rule not applied beside a duplicate.",
+      "hash": "4899c5ca69cf354f",
+      "id": "fe633c63-13bc-49d4-853e-85fc0ae827c9",
       "title": "The later of two items with one id is reported",
       "verifies": [
         "SW-CHECK-1",
@@ -272,7 +301,8 @@
     },
     {
       "case": "duplicate-id-documents",
-      "text": "Fault: `a.md` and `b.md` both carry a `<tyr-doc>` with the same `id`.\n\nNear miss: `c.md` has a document id of its own, and the item `R-1` in `a.md` has an id no document uses.\n\nExpected: One `duplicate-id` error at `b.md:1`, the later document, naming `a.md` as the one that has the id first.\n\nMalfunction it reveals: Document ids not compared with each other, both documents reported, or a unique document id reported.",
+      "hash": "f6679612dd3d9241",
+      "id": "d4fcd8b9-103e-4159-ab03-cac1d915c63d",
       "title": "A document that reuses another document's id is a duplicate",
       "verifies": [
         "SW-PARSE-9",
@@ -281,7 +311,8 @@
     },
     {
       "case": "duplicate-link",
-      "text": "Fault: A `test` item gives the same `verifies` link to `R-1` twice.\n\nNear miss: The same item links `R-2` once.\n\nExpected: One `duplicate-link` warning on the second link (`r.md:3`); the check still passes (`ok` true).\n\nMalfunction it reveals: A repeated link missed or made an error, or the single link to `R-2` reported.",
+      "hash": "27f7f0518dd81b3b",
+      "id": "7643c672-1d8d-4106-8917-32c1b90b28d6",
       "title": "A link given twice by one item is a warning",
       "verifies": [
         "SW-CHECK-1",
@@ -291,7 +322,8 @@
     },
     {
       "case": "duplicate-unique-value",
-      "text": "Fault: Two `req` items share `key=\"R-1\"`, a field the model marks `unique`.\n\nNear miss: `R-3` has a key of its own.\n\nExpected: One `duplicate-unique-value` error on the second item, named by short id, pointing at the first (`r.md:1`) and giving `tyr set` with the next free key `R-4`.\n\nMalfunction it reveals: A duplicate missed, the first item reported instead of the later, a wrong next free value, or the unique `R-3` reported.",
+      "hash": "a25c66f3f1b8a879",
+      "id": "c8e72dca-643c-4257-97be-67b13bd5c021",
       "title": "A unique key used by two items names the first and the next free",
       "verifies": [
         "SW-MODEL-3",
@@ -301,7 +333,8 @@
     },
     {
       "case": "external-unavailable",
-      "text": "Fault: The model lists an external project `up` at a `path` that does not exist, and `R-1` has a `satisfies` link into it that a `require_outgoing` rule asks for.\n\nExpected: One `external-unavailable` warning at `tyr-model.yaml:1` counting 1 link not checked; the check passes. `coverage` names `up` as unavailable and leaves the item out: 0 of 0, 1 `unchecked`.\n\nMalfunction it reveals: The run failing on an absent external, the link reported as dangling or missing, or coverage counting an unchecked link as covered.",
+      "hash": "a820e06982dbd054",
+      "id": "c6e85e27-a3ac-4c99-8e9f-3714c9f80b25",
       "title": "A missing external project is one warning, its links unchecked",
       "verifies": [
         "SW-PROJ-4",
@@ -312,7 +345,8 @@
     },
     {
       "case": "external-unavailable-required",
-      "text": "Fault: The same project as `external-unavailable`: external `up` at a missing path, with one `satisfies` link into it.\n\nExpected: With `--require-externals`, one `external-unavailable` error at `tyr-model.yaml:1` and `ok` false. `coverage` is as without the flag: `up` unavailable, 1 item `unchecked`.\n\nMalfunction it reveals: The flag ignored so the check passes, or the flag changing coverage.",
+      "hash": "bf1854b5716f6bcd",
+      "id": "c4ea55bd-c592-405d-8eff-4a598e9c4842",
       "title": "With `--require-externals` a missing external project is an error",
       "verifies": [
         "SW-PROJ-4",
@@ -321,7 +355,8 @@
     },
     {
       "case": "file-type-not-allowed",
-      "text": "Fault: The model allows `req` only in `markdown`, but `t.py` holds `R-2` in a Python comment.\n\nNear miss: `R-1` is a `req` in `r.md`.\n\nExpected: One `file-type-not-allowed` error at `t.py:1:3` on `R-2`, naming the allowed file types.\n\nMalfunction it reveals: The `files` list of an item type not applied, or applied to the allowed Markdown file.",
+      "hash": "ba1aa7ec96e1ae5f",
+      "id": "a94cd50a-3771-4aa4-8258-47be2b6fea09",
       "title": "An item type is refused in a file type its model does not allow",
       "verifies": [
         "SW-MODEL-2",
@@ -330,7 +365,8 @@
     },
     {
       "case": "fingerprint-across-projects",
-      "text": "Fault: after the review, the note of `R-1` here and a word of `N-2` in the external project `up` changed; and `up` holds a link of its own into this project that was never reviewed.\n\nNear miss: the note of `N-1` in `up` changed too, but `up`'s model marks the note `suspect: false`, while this model counts the note of its own `R-1`.\n\nExpected: `suspect-link` warnings for `R-1` and `N-2` only; `review --list` lists those two and counts the link from `up` apart, as waiting for review there, with the `tyr --project up review --list` command.\n\nMalfunction it reveals: a target's fingerprint taken by the wrong model, which makes a link suspect for a field its owner left out or misses a change; or another project's links listed or counted as this project's.",
+      "hash": "37c8159cb643fbbd",
+      "id": "6b4810bc-fd61-417d-b590-2f5fa83a8d2d",
       "title": "The target's own model decides what its fingerprint counts",
       "verifies": [
         "SW-PROJ-9",
@@ -341,7 +377,8 @@
     },
     {
       "case": "fingerprint-differs",
-      "text": "Fault: a test's 16 `verifies` links were reviewed, then each target was changed in one way that counts: a number in the text, the title, letter case, a list item, a list marker, the heading level, a paragraph wrapped again, two spaces, an HTML comment, a no-break space, the key, a field changed, added or removed, a value of a multiple field added, and the item type.\n\nExpected: `check` gives 16 `suspect-link` warnings, one per link, and a hint with the `tyr trace` command; `review --list` lists the 16 links as `suspect`.\n\nMalfunction it reveals: a change to a reviewed target that leaves its link reviewed, so that a test is never looked at again after the requirement it verifies changed.",
+      "hash": "466499ed047bd825",
+      "id": "77c85db0-73f6-446d-b106-d68dc2d06eec",
       "title": "A reviewed link turns suspect with each of these changes",
       "verifies": [
         "SW-PARSE-8",
@@ -352,7 +389,8 @@
     },
     {
       "case": "fingerprint-same",
-      "text": "Near miss: a test's 10 `verifies` links were reviewed, then each target was changed in one way that does not count: trailing spaces, blank lines, line endings, a byte-order mark, the order of attributes, a field written as a tag of its own, the order of a multiple field's values, a field marked `suspect: false`, the target's own links, and the file it is in.\n\nExpected: `check` reports nothing; `review --list` lists no link.\n\nMalfunction it reveals: links made suspect by changes of layout or of what the target's model leaves out, which teaches a team to confirm suspect links without reading them.",
+      "hash": "90e1dc651cab659d",
+      "id": "3263b967-1ad5-408c-bb89-9d450286788e",
       "title": "A reviewed link stays reviewed when only the layout changes",
       "verifies": [
         "SW-PARSE-8",
@@ -362,7 +400,8 @@
     },
     {
       "case": "heading-in-field",
-      "text": "Fault: A `markdown` field `rationale` starts with the heading `# Why`.\n\nNear miss: Another item's `rationale` uses bold text `**Why**` instead.\n\nExpected: One `heading-in-field` warning on the first item (`r.md:2`), saying to use bold text; the check passes.\n\nMalfunction it reveals: A heading in a field missed, or bold text taken for a heading.",
+      "hash": "244a2903a596d8e4",
+      "id": "182b7fe1-ce28-4ac7-bbc8-198793e51f2d",
       "title": "A heading inside a Markdown field is a warning",
       "verifies": [
         "SW-EDIT-18",
@@ -371,7 +410,8 @@
     },
     {
       "case": "invalid-field-value",
-      "text": "Fault: `R-1` has `asil=\"d\"` and `R-3` `asil=\"qm\"`, where the enum lists `D` and `QM`.\n\nNear miss: `R-2` has `asil=\"D\"` as the model writes it.\n\nExpected: Two `invalid-field-value` errors, on `R-1` and `R-3`, each listing the allowed values and asking `did you mean` the value in its case.\n\nMalfunction it reveals: Enum values compared without case, the hint missing, or the exact value `D` refused.",
+      "hash": "c5247575adbe41d0",
+      "id": "34a49188-4b8f-4a6b-94d4-c4e2a6eb34a2",
       "title": "Enum values are compared with their letter case",
       "verifies": [
         "SW-MODEL-3",
@@ -380,7 +420,8 @@
     },
     {
       "case": "invalid-field-value-kinds",
-      "text": "Fault: `R-1x` has a key off its pattern, `priority` 6 over the range 1..5, `weight` -1 under 0 and `done=\"yes\"`; `R-2` has `priority=\"one\"` and `weight=\"x\"`.\n\nNear miss: `R-3` has each value at its bound (`priority` 5, `weight` 0, `done` false), and `R-2`'s key and `done` are valid.\n\nExpected: Six `invalid-field-value` errors: four on `R-1x` (pattern, range, range, bool) and two on `R-2` (not an integer, not a number).\n\nMalfunction it reveals: A range bound treated as outside, a type not checked, or a wrong message for a kind.",
+      "hash": "a600c305cad296d8",
+      "id": "a1ac420b-3d7b-4190-a9ea-ab1abb4985f0",
       "title": "Int, float, bool and pattern values are checked against their type",
       "verifies": [
         "SW-MODEL-3"
@@ -388,7 +429,8 @@
     },
     {
       "case": "invalid-id",
-      "text": "Fault: An item has `id=\"R-1\"`, which is not a UUID.\n\nNear miss: `R-2` has a UUID.\n\nExpected: One `invalid-id` error at `r.md:1` on `R-1`.\n\nMalfunction it reveals: Ids not checked for shape, or a valid UUID refused.",
+      "hash": "28806313cfed2d26",
+      "id": "8b768190-7719-493f-bff0-a5078c44f325",
       "title": "An id that is not a UUID is an error",
       "verifies": [
         "SW-CHECK-1",
@@ -397,7 +439,8 @@
     },
     {
       "case": "invalid-model",
-      "text": "Fault: the model gives the field `colour` the type `shade`, which it does not define.\n\nExpected: the project does not open: every report is the error `invalid model …: items 'req' field 'colour': unknown type 'shade'`, and no item is read.\n\nMalfunction it reveals: a model with a mistake loaded anyway, so that a check passes on rules that were never what the team wrote.",
+      "hash": "3fa3fca3eabd873e",
+      "id": "e22e5bf9-76f0-4a51-a6cf-fbc498402adf",
       "title": "A model that is not valid is refused, with what is wrong",
       "verifies": [
         "SW-MODEL-4",
@@ -406,7 +449,8 @@
     },
     {
       "case": "invalid-obsolete",
-      "text": "Fault: `R-1` has `obsolete=\"yes\"`.\n\nNear miss: `R-2` has `obsolete=\"true\"`.\n\nExpected: One `invalid-obsolete` error on `R-1` saying the value must be `true` or `false`.\n\nMalfunction it reveals: Any value read as obsolete without a report, or the valid `true` reported.",
+      "hash": "c6c994f1b6076ef9",
+      "id": "834bf2a8-8542-40b9-97fd-6ff41b2b3822",
       "title": "An obsolete attribute other than true or false is an error",
       "verifies": [
         "SW-OBS-1"
@@ -414,7 +458,8 @@
     },
     {
       "case": "invalid-query",
-      "text": "Fault: One `<tyr-query>` has `type ==`, which does not compile; another looks for `<tyr-link` in `text`.\n\nNear miss: A third query `type == \"req\"` holds the one item it finds, as tyr writes it.\n\nExpected: An `invalid-query` error at `r.md:3` with the syntax error, and an `invalid-query` warning at `r.md:9` saying to use `data`; the valid query gets no `stale-query`.\n\nMalfunction it reveals: A broken query passed, a query on `text` for tags not flagged, or a correct query reported stale.",
+      "hash": "5f468e128fbd941e",
+      "id": "9f6e9c57-77e8-4b14-8450-d5fcddc8fda4",
       "title": "A query that fails is an error, a tag sought in text a warning",
       "verifies": [
         "SW-LIST-2",
@@ -424,7 +469,8 @@
     },
     {
       "case": "link-by-key",
-      "text": "Fault: A `test` item links `R-1` with `target=\"R-1\"`, the key, not the id.\n\nNear miss: Its second link names `R-2` by id.\n\nExpected: One `link-by-key` error at `r.md:2` naming the id to write and that `tyr check --fix` writes it; no `dangling-link`.\n\nMalfunction it reveals: A key target reported as dangling or taken silently, or the link by id reported.",
+      "hash": "df57fd46ec06b38a",
+      "id": "22c61b0d-c886-46b8-9b36-a6450600004b",
       "title": "A link whose target is a key is an error that `--fix` repairs",
       "verifies": [
         "SW-CHECK-16"
@@ -432,7 +478,8 @@
     },
     {
       "case": "link-cycle",
-      "text": "Fault: `R-1` refines `R-2` and `R-2` refines `R-1`.\n\nNear miss: `R-3` refines `R-1` without closing a cycle, and `R-1` and `R-3` relate to each other with `relates`, which names no types.\n\nExpected: One `link-cycle` warning on `R-2` (`r.md:8`), the link that closes it, naming the path `R-1 → R-2 → R-1`; the check passes.\n\nMalfunction it reveals: A cycle missed or reported twice, a chain without a cycle reported, or `relates` checked for cycles.",
+      "hash": "2cc1d723e6ad3f17",
+      "id": "747c27cd-f5f9-449a-83ff-62f8736debc5",
       "title": "A cycle of typed links is warned once, untyped links not at all",
       "verifies": [
         "SW-CHECK-20"
@@ -440,7 +487,8 @@
     },
     {
       "case": "link-not-allowed",
-      "text": "Fault: A `note` item links `R-1` with `verifies`, a link the model allows only from `test`.\n\nNear miss: A `test` item verifies `R-2`.\n\nExpected: A `link-not-allowed` error on the note and a `missing-incoming-link` error on `R-1`, since the refused link does not count. `coverage` gives 1 of 2 (50 %), `R-1` uncovered.\n\nMalfunction it reveals: A link from the wrong type allowed, or counted toward coverage.",
+      "hash": "2a34b0a42937ebe4",
+      "id": "40fc2abd-ad9b-4b9f-84ea-d5cdccd9075b",
       "title": "A link from a type the rule does not allow neither passes nor covers",
       "verifies": [
         "SW-CHECK-1",
@@ -450,7 +498,8 @@
     },
     {
       "case": "link-to-obsolete",
-      "text": "Fault: An active `test` verifies `R-1`, which is obsolete.\n\nNear miss: An obsolete `test` also verifies `R-1`, and the active test verifies the current `R-2`.\n\nExpected: One `link-to-obsolete` warning at `r.md:10` with the `tyr unlink` command; the check passes. `coverage` counts only `R-2`: 1 of 1, as the obsolete `R-1` needs no link.\n\nMalfunction it reveals: A link to an obsolete item not warned, an obsolete source warned, or an obsolete item counted as uncovered.",
+      "hash": "95443fe9170a4948",
+      "id": "548a0a87-8f94-4e5b-9b32-9e9bbf3a88b0",
       "title": "An active item linking an obsolete one is warned",
       "verifies": [
         "SW-OBS-3",
@@ -460,7 +509,8 @@
     },
     {
       "case": "long-tag",
-      "text": "Fault: With `line_width: 60`, `R-1`'s opening tag is on one line past 60 characters.\n\nNear miss: `R-2` has the same attributes wrapped, one per line.\n\nExpected: One `long-tag` warning on `R-1` saying `tyr check --fix` puts each attribute on a line of its own; the check passes.\n\nMalfunction it reveals: The width not applied, or a wrapped tag measured as one line.",
+      "hash": "a2195d5a1a803594",
+      "id": "f55507d2-6070-44fe-a5b5-99a79e5b5351",
       "title": "An opening tag longer than the line width is a warning",
       "verifies": [
         "SW-CHECK-8",
@@ -469,7 +519,8 @@
     },
     {
       "case": "malformed-tag",
-      "text": "Fault: `R-1`'s opening tag has `key=R-1` without quotes.\n\nNear miss: `R-2` is well formed.\n\nExpected: A `malformed-tag` error at `r.md:1` and a `stray-close` error at `r.md:3`, as the item's close has no open; 1 item read.\n\nMalfunction it reveals: A malformed tag read as an item, or the scan stopping before `R-2`.",
+      "hash": "a67577fdb9ae330d",
+      "id": "d159b90e-0159-486b-b562-d11f690d58be",
       "title": "An unquoted attribute is malformed and its item is not read",
       "verifies": [
         "SW-PARSE-3"
@@ -477,7 +528,8 @@
     },
     {
       "case": "misplaced-doc-tag",
-      "text": "Fault: `a.md` has a `<tyr-doc>` inside `R-1`; `b.md` has two `<tyr-doc>` tags.\n\nNear miss: The first `<tyr-doc>` of each file, outside every item.\n\nExpected: Two `misplaced-doc-tag` errors: on `R-1` at `a.md:4` and at `b.md:2`, the second tag.\n\nMalfunction it reveals: A document tag inside an item or a second one taken silently, or the first, valid tag reported.",
+      "hash": "e273a3cdc0900649",
+      "id": "de7ab8d5-2430-4312-9682-2d4fa643e3ad",
       "title": "A document tag inside an item or written twice is misplaced",
       "verifies": [
         "SW-PARSE-7"
@@ -485,7 +537,8 @@
     },
     {
       "case": "misplaced-ref",
-      "text": "Fault: `R-1`'s `note` field holds a `<tyr-ref>`, which is read as plain text there.\n\nNear miss: `R-2` has a `<tyr-ref>` in its text.\n\nExpected: One `misplaced-ref` error at `r.md:2:24` on `R-1`, saying to move it into the item's text; `refs` counts 1.\n\nMalfunction it reveals: A reference in a field counted or missed, or the reference in the text reported.",
+      "hash": "ef0eb592391cc956",
+      "id": "2dc6bedf-281a-434e-b9c0-e76cf539f464",
       "title": "A reference inside a field is misplaced",
       "verifies": [
         "SW-TREF-1",
@@ -494,7 +547,8 @@
     },
     {
       "case": "missing-field",
-      "text": "Fault: The model makes `key` required, and the first `req` has none.\n\nNear miss: `R-2` has its key.\n\nExpected: One `missing-field` error on the first item, by short id, naming the field and its type.\n\nMalfunction it reveals: A required field not enforced, or an item with the field reported.",
+      "hash": "0bb5410f5d4c7bcb",
+      "id": "d5ada4db-3021-4ad0-ad1e-feb2e58e23ca",
       "title": "A required field that is absent is an error",
       "verifies": [
         "SW-MODEL-3",
@@ -503,7 +557,8 @@
     },
     {
       "case": "missing-field-multiple",
-      "text": "Fault: A required `multiple` field `tags` is `\"\"` on one item and `\" , \"` on another.\n\nNear miss: A third item has `tags=\"x\"`: one value is enough.\n\nExpected: Two `missing-field` errors saying `tags` is empty, at `r.md:1` and `r.md:5`.\n\nMalfunction it reveals: Separators taken for values, an empty value checked as a value, or one value refused.",
+      "hash": "505951bcbab0084f",
+      "id": "ff973780-ba83-4e6f-bbac-1b90853d66d7",
       "title": "A required multiple field with only separators is empty",
       "verifies": [
         "SW-CHECK-11",
@@ -513,7 +568,8 @@
     },
     {
       "case": "missing-id",
-      "text": "Fault: The `req` with `key=\"R-1\"` has no `id`.\n\nNear miss: `R-2` has an id.\n\nExpected: One `missing-id` error on `R-1`, named by key, saying `tyr check --fix` assigns one.\n\nMalfunction it reveals: An item without an id skipped or not named.",
+      "hash": "05c5632d32643c82",
+      "id": "bef7056a-0578-4dfc-b4f5-b30b3b5599f5",
       "title": "An item without an id is an error that `--fix` repairs",
       "verifies": [
         "SW-CHECK-1",
@@ -522,7 +578,8 @@
     },
     {
       "case": "missing-links",
-      "text": "Fault: `R-1` has no `verifies` link from a test (`require_incoming`); one `test` has no `traces` link (`require_outgoing`).\n\nNear miss: `R-2` is verified, and the other test traces `R-2`.\n\nExpected: A `missing-incoming-link` error on `R-1` and a `missing-outgoing-link` error on the first test with the `tyr link` command. `coverage` gives each rule 1 of 2 (50 %) with that item uncovered.\n\nMalfunction it reveals: A missing link in either direction not found, the satisfied items reported, or a wrong coverage share.",
+      "hash": "5acd5e9fc3dd2daf",
+      "id": "b2a80bf1-5854-4fd8-8778-393b40fa7ecd",
       "title": "A required incoming or outgoing link that is missing is an error",
       "verifies": [
         "SW-CHECK-3",
@@ -533,7 +590,8 @@
     },
     {
       "case": "missing-type",
-      "text": "Fault: One item has no `type` (and an `asil` not in the enum); another has `type=\"\"`.\n\nNear miss: `R-3` has a type.\n\nExpected: Two `missing-type` errors, at `r.md:1` and `r.md:5`; the bad `asil` of the first is not reported.\n\nMalfunction it reveals: An empty type taken as a type, or an untyped item checked against a type's fields.",
+      "hash": "bca922ffb83ac5b9",
+      "id": "8fbecf55-baed-46ca-8f2a-b5f7629110c1",
       "title": "An item without a type is reported and checked no further",
       "verifies": [
         "SW-CHECK-1"
@@ -541,7 +599,8 @@
     },
     {
       "case": "nested-item",
-      "text": "Fault: `R-1` has no `</tyr-item>`, so `R-2` starts inside it.\n\nNear miss: `R-3` stands on its own after them.\n\nExpected: One `nested-item` error on `R-1` at `r.md:4`, naming the item read as part of it by short id and asking whether `</tyr-item>` is missing; 2 items read.\n\nMalfunction it reveals: Several errors for one cause, the inner item counted twice, or `R-3` swallowed too.",
+      "hash": "8c09d5b3130e22e1",
+      "id": "996ead1b-e123-4b81-bd2a-9a461bce75f5",
       "title": "An item missing its close gives one nested-item error",
       "verifies": [
         "SW-CHECK-18",
@@ -550,7 +609,8 @@
     },
     {
       "case": "no-items",
-      "text": "Fault: `check --strict notes` names a directory whose one file holds no item.\n\nNear miss: `r.md` holds an item, outside the paths given.\n\nExpected: With `--strict notes`, one `no-items` warning naming `notes/`, and `ok` false. `coverage` gives 0 items in scope of 1 in total.\n\nMalfunction it reveals: A check over nothing passing, or items outside the paths counted in scope.",
+      "hash": "1d708ad4e0ac7b80",
+      "id": "ad3c0045-c108-4342-bd80-e687d23a6465",
       "title": "A check over paths that hold no item warns and fails when strict",
       "verifies": [
         "SW-CHECK-26",
@@ -560,7 +620,8 @@
     },
     {
       "case": "not-utf8",
-      "text": "Fault: `latin1-tag.md` is Latin-1 and holds an item; `utf16.md` is UTF-16 and holds an item; `latin1-plain.md` is Latin-1 without a tag.\n\nNear miss: `ok.md` is UTF-8 and is read.\n\nExpected: `not-utf8` errors for `latin1-tag.md` (at the first bad byte) and `utf16.md`, a `not-utf8` warning for `latin1-plain.md`; 1 item read.\n\nMalfunction it reveals: A file not in UTF-8 skipped without a word, a UTF-16 tag not seen, or a file without tags made an error.",
+      "hash": "9bfb7806181d2055",
+      "id": "82078d17-4e70-48bf-b21e-f3c467d6c330",
       "title": "A file not in UTF-8 is an error when it holds a tag, else a warning",
       "verifies": [
         "SW-SCAN-5"
@@ -568,7 +629,8 @@
     },
     {
       "case": "old-fingerprint",
-      "text": "Fault: Three `verifies` links of a reviewed type record fingerprints. The link to `R-1` records an older-form `sha256:` fingerprint that still matches; the link to `R-2` records an older-form one that no longer matches.\n\nNear miss: The link to `R-3` records a current `v2:sha256:` fingerprint that matches: nothing is reported for it.\n\nExpected: `check` gives an `old-fingerprint` warning on the link to `R-1`, saying it stays reviewed and `tyr check --fix` writes the current form, and a `suspect-link` warning on the link to `R-2`.\n\nMalfunction it reveals: Links reviewed before the fingerprint changed form turning suspect all at once, an older-form fingerprint that no longer matches passing as reviewed, or a current one reported.",
+      "hash": "0aa127cd475cdccb",
+      "id": "7ec1d126-ce83-41a9-a7ab-25891ab70440",
       "title": "A fingerprint in the older form stays reviewed while it matches",
       "verifies": [
         "SW-PARSE-8",
@@ -578,7 +640,8 @@
     },
     {
       "case": "other-markup",
-      "text": "Near miss: a Markdown file holds HTML (a heading with `<small>`, a `<div>` with `<br>` and an anchor, `<b>` and `<em>` inside an item, an HTML comment) and comparisons such as `p < 2 bar`; a C++ file holds `#include <vector>`, templates and `a < b` in and beside an item's comment.\n\nExpected: `check` reports nothing and counts 2 items.\n\nMalfunction it reveals: markup that is not tyr's read as a tag, which gives false errors or cuts an item's text.",
+      "hash": "073fc004eef29f06",
+      "id": "75a2c9f9-6c99-47a1-9d14-26c028d3c0a9",
       "title": "Other markup beside items is text",
       "verifies": [
         "SW-PARSE-2",
@@ -588,7 +651,8 @@
     },
     {
       "case": "outside-item",
-      "text": "Fault: A `<tyr-link>` stands at the top of `r.md`, before any `<tyr-item>`.\n\nNear miss: Item `R-1` below holds a `<tyr-field>` inside it: that one is read and not reported.\n\nExpected: `check` gives one `outside-item` error at line 1 of `r.md`.\n\nMalfunction it reveals: A stray link silently dropped or attached to the next item, or a field inside an item reported as outside.",
+      "hash": "c2b92331b4f72d35",
+      "id": "ec0e7a17-8cd7-4294-9edb-8ba58544b34a",
       "title": "A link outside any item is a structural error",
       "verifies": [
         "SW-PARSE-3",
@@ -597,7 +661,8 @@
     },
     {
       "case": "path-not-allowed",
-      "text": "Fault: The `req` type allows only `reqs/**`, but item `R-2` is in `other/r.md`.\n\nNear miss: Item `R-1` in `reqs/r.md` lies within the allowed paths and is not reported.\n\nExpected: `check` gives one `path-not-allowed` error on `R-2`, naming the file and the allowed glob `reqs/**`.\n\nMalfunction it reveals: Path globs of an item type not applied, or applied so that an item inside them is refused.",
+      "hash": "c8edeab51ba2f3a8",
+      "id": "89353d3b-f7d8-4951-8a22-07e7137f1398",
       "title": "An item outside its type's paths is reported",
       "verifies": [
         "SW-CHECK-1",
@@ -606,7 +671,8 @@
     },
     {
       "case": "placeholder",
-      "text": "Fault: Item `R-1` still has the template's `TODO: title` heading and `TODO: describe the requirement.` text.\n\nNear miss: Item `R-2` has a real title and text and is not reported.\n\nExpected: `check` gives one `placeholder` warning on `R-1`, naming `tyr set R-1 --title TITLE`.\n\nMalfunction it reveals: An item left as `create` wrote it passing unnoticed, or a written item taken for a placeholder.",
+      "hash": "bfa7288468175c66",
+      "id": "b3b12753-b58a-4621-8bca-47679bcbbd09",
       "title": "A title still holding the template placeholder is reported",
       "verifies": [
         "SW-CHECK-14",
@@ -615,7 +681,8 @@
     },
     {
       "case": "plain-key",
-      "text": "Fault: With `plain_keys: fix` in the model, the text of `R-1` names `R-2` as plain text.\n\nNear miss: `R-2` names its own key in its text, and `R-1` in a code span: neither is reported.\n\nExpected: `check` gives one `plain-key` warning in `R-1` at line 2, column 9, saying `tyr check --fix` writes it as a reference.\n\nMalfunction it reveals: A plain key missed, or an item's own key or a key in code reported.",
+      "hash": "fa2784e8c92bea62",
+      "id": "a61f1728-c608-4de9-b95b-18fff6687b3e",
       "title": "A key typed as plain text is offered as a reference",
       "verifies": [
         "SW-TREF-22",
@@ -624,7 +691,8 @@
     },
     {
       "case": "ref-to-obsolete",
-      "text": "Fault: Active item `R-2` holds a `<tyr-ref>` to `R-1`, which is obsolete.\n\nNear miss: Obsolete item `R-3` holds the same reference to `R-1`: not reported.\n\nExpected: `check` gives one `ref-to-obsolete` warning in `R-2` at line 6.\n\nMalfunction it reveals: A reference to a retired item going unnoticed, or a retired item warned about its own references.",
+      "hash": "16d9c83271c8f2a2",
+      "id": "06c1fcfc-3b0d-4384-a607-e99e3d0633c5",
       "title": "A reference to an obsolete item warns only from an active item",
       "verifies": [
         "SW-TREF-3",
@@ -633,7 +701,8 @@
     },
     {
       "case": "repeated-value",
-      "text": "Fault: Item `...0001` gives the multiple enum field `market` as `eu, uk, eu`, with `eu` twice.\n\nNear miss: Item `...0002` gives `us, eu`, each value once: not reported.\n\nExpected: `check` gives one `repeated-value` warning on the first item, naming field `market` and value `eu`.\n\nMalfunction it reveals: A duplicate silently merged without a finding, or distinct values taken for repeats.",
+      "hash": "765a52654145d42e",
+      "id": "7f3aec23-3104-42b6-bd36-50ab355b12a4",
       "title": "A value given twice in a multiple field warns",
       "verifies": [
         "SW-CHECK-11",
@@ -642,7 +711,8 @@
     },
     {
       "case": "report-change-base-model",
-      "text": "Fault: The base's `tyr-model.yaml` is not valid YAML; the head's is.\n\nNear miss: The head is reported as usual: its check, coverage and changed items; its reviewed link from `T-1` is not called a review done.\n\nExpected: `report --base HEAD` says that findings, gaps, suspect links and reviews were not compared, with the base model's error in a note, and that the model changed.\n\nMalfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced and every reviewed link as a review done, or the report failing as a whole.",
+      "hash": "d0a74a0b83610b62",
+      "id": "b4ad3a6a-ead5-41d4-ba8b-18637ccc3d05",
       "title": "A base whose model does not load",
       "verifies": [
         "SW-REP-5"
@@ -650,7 +720,8 @@
     },
     {
       "case": "report-change-findings",
-      "text": "Fault: Between the base (in `base/`, committed at run time) and the head, `R-1`'s text changes under a reviewed link from `T-1`, `R-3` is added without a test, `R-2` gets its test `T-2`, and the link of `T-4` to `R-4`, unreviewed at the base, is reviewed.\n\nNear miss: `T-4`, whose only change is the review, is not among the changed items; the findings that stay are not listed as introduced or closed.\n\nExpected: `report --base HEAD` gives the three changed items with their word diffs, `T-1` affected and its link made suspect, the findings on `R-3` and `T-1` introduced and those on `R-2` and `T-4` closed, the rule's gap on `R-3` introduced and on `R-2` closed (2 of 3 before, 3 of 4 after), and two reviews done; `report --since HEAD` lists the four items changed and `T-1` affected.\n\nMalfunction it reveals: A finding of the base taken for one of the head (or the other way round), a review counted as a change of the text, or a gap compared across rules.",
+      "hash": "eb0938a8e8dca89c",
+      "id": "52275c55-5eb1-4f77-8b72-c1af29f425b3",
       "title": "A change's findings, gaps, suspect links and reviews",
       "verifies": [
         "SW-REP-3",
@@ -660,7 +731,8 @@
     },
     {
       "case": "report-change-input",
-      "text": "Fault: The external project `up`, in the same repository, rewords `N-1`, which `R-1` satisfies through a reviewed link, and adds `N-2`, which a rule requires a `satisfies` link to.\n\nNear miss: The project's own items do not change.\n\nExpected: `report --base HEAD` lists `up` under the inputs with `N-1` modified (`suspect now: R-1 satisfies up:N-1`) and `N-2` added (`needed now:` the rule), names `up` at the base's commit, and gives the finding and the gap on `N-2` and the suspect link as introduced.\n\nMalfunction it reveals: An external project read as it is now when the base is meant, or an input's change that the project must answer left out of the report.",
+      "hash": "b1ac0a4ef1deb7b5",
+      "id": "b5714be9-00a0-47a3-8b29-565ae6c60ed7",
       "title": "An input project's changes and what they ask here",
       "verifies": [
         "SW-REP-5",
@@ -669,7 +741,8 @@
     },
     {
       "case": "report-change-model",
-      "text": "Fault: At the head the rule `refines` is set from `require_outgoing: true` to `warn`, its review is turned off, and the field `asil` is no longer required.\n\nNear miss: The finding on `W-1`, an error at the base and a warning at the head, is the same finding: neither introduced nor closed.\n\nExpected: `report --base HEAD` says the model changed, with its three changed lines, and names the three rules made weaker for the tool owner.\n\nMalfunction it reveals: A weakened gate that a change report does not flag, or a finding counted again because its severity changed.",
+      "hash": "b88d3d6a6e88afd2",
+      "id": "e6ee6673-6ca9-4cce-9827-9b0694bec941",
       "title": "A model made weaker by a change",
       "verifies": [
         "SW-REP-5",
@@ -678,7 +751,8 @@
     },
     {
       "case": "reviewed-links",
-      "text": "Fault: Links of the reviewed type `verifies` record a fingerprint that no longer matches `R-1`, no fingerprint for `R-3`, and `not-a-fingerprint` for `R-4`.\n\nNear miss: The link to `R-2` records its current `v2:sha256:` fingerprint; `R-2`'s `status` field is `suspect: false` and left out of it. Not reported.\n\nExpected: `check` gives a `suspect-link` warning (link to `R-1`), an `unreviewed-link` warning (link to `R-3`) and a `malformed-tag` error (link to `R-4`), each naming the `tyr review` command.\n\nMalfunction it reveals: A changed target not making the link suspect, a missing or malformed fingerprint passing, or a field marked `suspect: false` counted in the fingerprint.",
+      "hash": "7acbcf5b0045f5f7",
+      "id": "78bb9822-b982-4a3f-8940-fd415784e9e3",
       "title": "A reviewed link is suspect, unreviewed or malformed by its fingerprint",
       "verifies": [
         "SW-CHECK-9",
@@ -688,7 +762,8 @@
     },
     {
       "case": "run-time/scale",
-      "text": "Fault: tyr self-test builds a project of 1,000 Markdown files, one item each, in a tree 40 directories deep, every hundredth file's extension written in upper case (`.MD`). Expected: `check` and `info` count 1,000 items, no diagnostic, and every command exits 0, twice. Not committed: a thousand files would make the cases' bundle large for one fact.\n\nMalfunction it reveals: a file left out of the scan in a deep tree, a walk that stops early, or an extension read in one letter case only.",
+      "hash": "58a2b6115254ff4c",
+      "id": "59092c20-55cc-4a38-ab87-65965968ed0f",
       "title": "A thousand files forty directories deep, built at run time",
       "verifies": [
         "SW-SCAN-1",
@@ -697,7 +772,8 @@
     },
     {
       "case": "run-time/symbolic-links",
-      "text": "Fault: tyr self-test builds a project of three files with an item each, a symbolic link to a file outside the project and one to a directory outside it, each holding an item. Expected: `check` and `info` count 3 items, no diagnostic. Not run on Windows, where a symbolic link needs a privilege; git cannot be relied on to keep a link in the cases.\n\nMalfunction it reveals: a link followed, so that items outside the project count, or counted twice.",
+      "hash": "c865745adff90014",
+      "id": "7893ba28-ef47-4857-b302-e26fb1a83e51",
       "title": "Symbolic links are not followed, built at run time",
       "verifies": [
         "SW-SCAN-1",
@@ -706,7 +782,8 @@
     },
     {
       "case": "run-time/unreadable",
-      "text": "Fault: tyr self-test builds a project of three files with an item each, then takes away the permission to read one file and to enter the directory of another. Near miss: the third file, readable. Expected: `check` fails with an `unreadable` error at line 1 of the file and of the directory, and counts the one item it read. Not run on Windows (file modes do not deny reading there) nor as root (they deny root nothing); git keeps no such permissions in the cases.\n\nMalfunction it reveals: a file or a directory left out without a word, so that a check passes over items it never read.",
+      "hash": "83cf795c2b4f2f0c",
+      "id": "34f2002c-8812-4ac5-96ca-18d9c6ab5288",
       "title": "Paths the scan cannot read, built at run time",
       "verifies": [
         "SW-SCAN-5"
@@ -714,7 +791,8 @@
     },
     {
       "case": "self-closing-tag",
-      "text": "Fault: In `t.rs`, a `///` documentation comment holds a self-closing `<tyr-link .../>`.\n\nNear miss: A paired `<tyr-link></tyr-link>` in a `///` comment, and a self-closing link in a plain `//` comment: neither is reported.\n\nExpected: `check` gives one `self-closing-tag` warning at `t.rs` line 3, saying `tyr check --fix` writes it paired.\n\nMalfunction it reveals: A tag rustdoc warns about going unnoticed, or plain comments and paired tags reported.",
+      "hash": "3e72160b2f4edc55",
+      "id": "9f935466-1851-421b-abef-135b87f26ca0",
       "title": "A self-closing tag warns only in a documentation comment",
       "verifies": [
         "SW-CHECK-12",
@@ -723,7 +801,8 @@
     },
     {
       "case": "stale-link-text",
-      "text": "Fault: With `link_text: true`, a link to `R-1` reads `R-9`, and a link to `R-3` has no text.\n\nNear miss: The link to `R-2` reads `R-2`, its target's key: not reported.\n\nExpected: `check` gives two `stale-link-text` warnings, on lines 2 and 4 of `r.md`, saying `tyr check --fix` writes the key.\n\nMalfunction it reveals: A link text naming the wrong key or none passing, or current text reported.",
+      "hash": "e8ff12b7d1d300e8",
+      "id": "04018d4c-b419-4405-8849-c6b9d3f3506c",
       "title": "A link's text must carry its target's key with link_text",
       "verifies": [
         "SW-CHECK-17",
@@ -732,7 +811,8 @@
     },
     {
       "case": "stale-query",
-      "text": "Fault: A `<tyr-query>` in a `<tyr-list>` lists `- R-9`, but the query now gives `R-1`.\n\nExpected: `check` gives one `stale-query` warning at line 3, quoting the line written and the line the query gives, and saying `tyr check --fix` rewrites it.\n\nMalfunction it reveals: A list that no longer matches its query passing as current.",
+      "hash": "a675cf1ea34a3a14",
+      "id": "539e5045-7f7d-4a52-b2ed-704a3fab360c",
       "title": "A query whose written result is out of date warns",
       "verifies": [
         "SW-TREF-13",
@@ -741,7 +821,8 @@
     },
     {
       "case": "stale-ref",
-      "text": "Fault: In `R-1`, a `<tyr-ref>` to `R-2` reads `R-9`, an old key, and a second `<tyr-ref>` names its target by key (`target=\"R-2\"`).\n\nExpected: `check` gives two `stale-ref` warnings in `R-1` on line 2: one saying the text is out of date, one that the target is named by key and `--fix` writes its id.\n\nMalfunction it reveals: Outdated reference text passing, or a reference by key accepted without asking for the id.",
+      "hash": "7eb585fa2cf972c1",
+      "id": "041119ff-db38-4879-860f-065aedd52b70",
       "title": "A reference with old text or a key target is stale",
       "verifies": [
         "SW-TREF-3"
@@ -749,7 +830,8 @@
     },
     {
       "case": "stale-table",
-      "text": "Fault: A `<tyr-table>` with a query that matches `R-1` has no text written.\n\nExpected: `check` gives one `stale-table` warning at line 1, saying `tyr check --fix` writes its 1 row.\n\nMalfunction it reveals: A table whose rows were never written passing as current.",
+      "hash": "d35278b268085991",
+      "id": "09b34dcb-244e-47d4-92af-cc9ccd372293",
       "title": "A table without its rows written warns",
       "verifies": [
         "SW-TREF-16",
@@ -758,7 +840,8 @@
     },
     {
       "case": "stray-close",
-      "text": "Fault: `r.md` closes item `R-1` and then has a second `</tyr-item>`.\n\nNear miss: The first `</tyr-item>` closes `R-1` as it should: `R-1` is read and not reported.\n\nExpected: `check` gives one `stray-close` error at line 4 of `r.md`.\n\nMalfunction it reveals: An extra close ignored silently, or the matching close taken as the stray one.",
+      "hash": "e4dbd77496826c51",
+      "id": "73cf8872-b0e2-448b-9cb5-142b8da49a76",
       "title": "A closing item tag without an opening one is an error",
       "verifies": [
         "SW-PARSE-3"
@@ -766,7 +849,8 @@
     },
     {
       "case": "tag-style",
-      "text": "Fault: The model leaves the markdown file type at its default `tags: fenced`, but item `R-1` is written with plain tags.\n\nNear miss: Item `R-2` is written in ```` ```xml tyr ```` blocks: not reported.\n\nExpected: `check` gives one `tag-style` warning on `R-1`, saying `tyr check --fix` rewrites the tags.\n\nMalfunction it reveals: Plain tags passing where fenced ones are asked for, or fenced tags reported.",
+      "hash": "1c97116a09ea9fc6",
+      "id": "ec4856eb-2f10-48eb-872b-219c0df25b9d",
       "title": "Plain tags warn where the model wants them fenced",
       "verifies": [
         "SW-PARSE-4",
@@ -775,7 +859,8 @@
     },
     {
       "case": "text-in-tag-block",
-      "text": "Fault: Item `R-1`'s ```` ```xml tyr ```` block holds the line `Text inside the block.` after its open tag.\n\nNear miss: Item `R-2` keeps its text outside the blocks: not reported.\n\nExpected: `check` gives one `text-in-tag-block` warning in `R-1` at line 5.\n\nMalfunction it reveals: Text hidden as code in rendered Markdown going unnoticed, or text outside the block reported.",
+      "hash": "80774ff397cb8c22",
+      "id": "9545288d-1549-456e-9639-114c5424af32",
       "title": "Text inside an xml tyr block warns",
       "verifies": [
         "SW-PARSE-6",
@@ -784,7 +869,8 @@
     },
     {
       "case": "unclosed-code",
-      "text": "Fault: In `open.md` a ```` ```text ```` fence is never closed, so the item after it is not read; in `open_test.py` a `\"\"\"` string is never closed, so the item in the comment after it is not read.\n\nNear miss: `closed.md` and `closed_test.py` close their fence and string, and `closed_test.sh` has a quote inside a here-document: their items are read and not reported.\n\nExpected: `check` gives two `unclosed-code` errors: `open.md` line 3 and `open_test.py` line 1, each naming the line of the first `<tyr-item` not read. Three items are read.\n\nMalfunction it reveals: Items lost silently behind an open fence or string, or a here-document's quote taken as an open string.",
+      "hash": "05591f1a44eb8d46",
+      "id": "4a3c4863-d64b-4d6c-8fbe-46ff25b3fa67",
       "title": "A fence or string never closed hides the items after it",
       "verifies": [
         "SW-SCAN-5",
@@ -794,7 +880,8 @@
     },
     {
       "case": "unknown-attribute",
-      "text": "Fault: A `<tyr-link>` in a test item carries `reviewd=\"x\"`, which no link takes.\n\nNear miss: A second test item's link carries only `type` and `target`: not reported.\n\nExpected: `check` gives one `unknown-attribute` warning at line 2, naming the attributes a link takes and asking `did you mean 'reviewed'?`.\n\nMalfunction it reveals: A typo in an attribute ignored silently, or no suggestion for a near name.",
+      "hash": "1b43a039068db67c",
+      "id": "8e51223e-0c0a-4aec-9f6b-739f0583729f",
       "title": "A misspelt link attribute warns and suggests the right one",
       "verifies": [
         "SW-CHECK-15"
@@ -802,7 +889,8 @@
     },
     {
       "case": "unknown-field",
-      "text": "Fault: Item `R-1` carries `asl=\"B\"`, a field the `req` type does not have.\n\nNear miss: Item `R-2` carries the declared field `asil=\"B\"`: not reported.\n\nExpected: `check` gives one `unknown-field` error on `R-1`, naming the known fields and asking `did you mean 'asil'?`.\n\nMalfunction it reveals: A misspelt field read as data without a finding, or a declared field refused.",
+      "hash": "16b10678499365be",
+      "id": "cb110e51-f61b-4a49-a467-4878c271f706",
       "title": "A field the model does not declare is an error",
       "verifies": [
         "SW-CHECK-1",
@@ -812,7 +900,8 @@
     },
     {
       "case": "unknown-item-type",
-      "text": "Fault: An item is written with `type=\"reqq\"`, which the model does not define.\n\nNear miss: Item `R-2` has the defined type `req`: not reported.\n\nExpected: `check` gives one `unknown-item-type` error on the first item, naming the types the model defines (`req`, `test`).\n\nMalfunction it reveals: An item of a misspelt type accepted or skipped without a finding.",
+      "hash": "e257ad7437990653",
+      "id": "d9788c1a-947f-4f47-b01d-4c13bd122a09",
       "title": "An item of a type the model lacks is an error",
       "verifies": [
         "SW-CHECK-1"
@@ -820,7 +909,8 @@
     },
     {
       "case": "unknown-layout",
-      "text": "Fault: `a.md` has `<tyr-doc tyr-layout=\"nope\"/>`, a layout the model does not define.\n\nNear miss: `b.md` names the defined layout `spec`: not reported.\n\nExpected: `check` gives one `unknown-layout` error at `a.md` line 1, naming the layouts the model has.\n\nMalfunction it reveals: A misspelt layout ignored silently, or a defined one refused.",
+      "hash": "78b98aa8df843a15",
+      "id": "61eb4de2-3573-4212-a0b6-589da372e273",
       "title": "A document naming an undefined layout is an error",
       "verifies": [
         "SW-PARSE-7"
@@ -828,7 +918,8 @@
     },
     {
       "case": "unknown-link-type",
-      "text": "Fault: A test item has a link of type `verfies`, which the model does not define.\n\nNear miss: The same item's second link, of type `verifies`, is not reported.\n\nExpected: `check` gives one `unknown-link-type` error at line 2, naming the link types the model defines.\n\nMalfunction it reveals: A misspelt link type accepted, or counted, without a finding.",
+      "hash": "7a0abc38b719177f",
+      "id": "b8f6f59d-0995-4764-a362-d46d2e0a8991",
       "title": "A link of a type the model lacks is an error",
       "verifies": [
         "SW-CHECK-1"
@@ -836,7 +927,8 @@
     },
     {
       "case": "unknown-project",
-      "text": "Fault: Item `R-1` has a `satisfies` link with `project=\"upp\"`, which the model does not list under `externals`.\n\nNear miss: A second link names `project=\"up\"`, a listed and available external with the target: not reported.\n\nExpected: `check` gives one `unknown-project` error at line 2, naming `upp`.\n\nMalfunction it reveals: A link into an unlisted project accepted or reported as dangling, or a link into a listed one refused.",
+      "hash": "e2cb0d13fce6454c",
+      "id": "2089a140-d465-4045-bbb6-f3bbe29e8ebf",
       "title": "A link to a project not listed under externals is an error",
       "verifies": [
         "SW-PROJ-4",
@@ -845,7 +937,8 @@
     },
     {
       "case": "unreadable-ignore-line",
-      "text": "Fault: `notes/.gitignore` has the line `[z-a]`, which is not a valid pattern.\n\nNear miss: The comment line above it is no finding, and the item in `notes/a.md` is still read.\n\nExpected: `check` gives one `unreadable` warning at `notes/.gitignore` line 2, naming the glob error. One item is read.\n\nMalfunction it reveals: A broken ignore file failing the scan, hiding files, or going unreported.",
+      "hash": "36a6c24e10e676da",
+      "id": "757d7707-1ae1-46f5-b225-8135f58aae7c",
       "title": "A broken ignore line is not applied and warns",
       "verifies": [
         "SW-SCAN-5",
@@ -854,7 +947,8 @@
     },
     {
       "case": "unscanned-tag",
-      "text": "Fault: `notes.txt` holds a `<tyr-item`, but no file type reads `.txt`.\n\nNear miss: `plain.txt` has no tag, and `.hidden/n.txt` is in a hidden directory, never searched: neither is reported. `r.md` is read as usual.\n\nExpected: With `args` `--unscanned`, `check` gives one `unscanned-tag` error at `notes.txt` line 3, saying to add the extension or ignore the file.\n\nMalfunction it reveals: Items in unread files going unnoticed, or files without tags or in hidden directories reported.",
+      "hash": "3f14f057d65901a5",
+      "id": "52c423fb-d440-4271-975f-661ddc21ea7d",
       "title": "With --unscanned, a tag in a file no type reads is an error",
       "verifies": [
         "SW-CHECK-25",
@@ -863,7 +957,8 @@
     },
     {
       "case": "unterminated-item",
-      "text": "Fault: Item `R-2` in `b.md` is never closed with `</tyr-item>`.\n\nNear miss: Item `R-1` in `a.md` is closed: not reported.\n\nExpected: `check` gives one `unterminated-item` error on `R-2` at `b.md` line 1.\n\nMalfunction it reveals: An open item read on silently to the end of the file, or the error spilling into another file.",
+      "hash": "a414675548fdf5b3",
+      "id": "ce50c94f-b849-49a5-9edd-ddbeafa88dc3",
       "title": "An item never closed is an error",
       "verifies": [
         "SW-PARSE-3"
@@ -871,7 +966,8 @@
     },
     {
       "case": "unterminated-node",
-      "text": "Fault: A `<tyr-link>` in a test item ends in `>` and has no `</tyr-link>`.\n\nNear miss: A second test item's link is self-closing: not reported.\n\nExpected: `check` gives one `unterminated-node` error at line 2, saying to write it self-closing or close it.\n\nMalfunction it reveals: An open link swallowing the item's text without a finding, or a well-formed link reported.",
+      "hash": "604d911550a90317",
+      "id": "0f4b3ec6-fd3b-4291-b08b-35cb8bd7cd90",
       "title": "A link neither self-closing nor closed is an error",
       "verifies": [
         "SW-PARSE-3",
@@ -880,7 +976,8 @@
     },
     {
       "case": "upper-case-extension",
-      "text": "Fault: None: `doc/R.MD` and `src/T.CPP` carry their extensions in upper case.\n\nExpected: `check` reports nothing; both items are read (two documents, `markdown` and `cpp`).\n\nMalfunction it reveals: Files skipped because the extension's letter case differs from the file type's.",
+      "hash": "5efd028a43f916e4",
+      "id": "4ed81185-6ccb-420a-87ca-9cbab7ec0a5d",
       "title": "Files with upper-case extensions are read",
       "verifies": [
         "SW-SCAN-1",
@@ -889,7 +986,8 @@
     },
     {
       "case": "wording",
-      "text": "Fault: `req` sets `required_words`, `forbidden_words`, `required_paragraphs` and `one_requirement`. `R-1` has no `shall` or `must`, says `easily` and has no `Acceptance:` paragraph; `R-2` says `as appropriate` and holds two requirement sentences; a `note` item is empty.\n\nNear miss: `R-3` has one `shall` sentence and an `Acceptance:` paragraph: not reported.\n\nExpected: With `args` `--strict`, `check` gives errors: `missing-required-word`, `forbidden-word` and `missing-paragraph` on `R-1`; `forbidden-word` and `several-requirements` on `R-2`; `missing-title` on the note.\n\nMalfunction it reveals: A wording rule not applied, applied to a type that does not set it, or a compliant item reported.",
+      "hash": "1d58e3dc65f5e54f",
+      "id": "336e6c3e-ba9c-4abc-958e-f5bd3ed20904",
       "title": "Strict wording rules are applied per item type",
       "verifies": [
         "SW-CHECK-19",
@@ -899,7 +997,8 @@
     },
     {
       "case": "written-derived-field",
-      "text": "Fault: Item `...0001` writes `code=\"R-9\"`, but `code` is derived from `R-{n}`.\n\nNear miss: Item `...0002` writes only `n` and lets `code` be computed: not reported.\n\nExpected: `check` gives one `written-derived-field` error on the first item, saying the written value is ignored.\n\nMalfunction it reveals: A written value overriding the derived one, or passing unnoticed.",
+      "hash": "8676c741c923ba98",
+      "id": "b00880d3-cbc1-4133-8356-da9f66e6be8c",
       "title": "A value written for a derived field is an error",
       "verifies": [
         "SW-MODEL-15",
@@ -914,10 +1013,11 @@
         "SW-SCAN-5"
       ],
       "found_in": "0.2.0",
+      "hash": "0c78621e1c553115",
       "id": "48965f9a-5a26-4967-a3b2-9bdfe43fe49c",
       "key": "KI-1",
       "kind": "limit",
-      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `<tyr-item` as an `unscanned-tag` error. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
+      "text": "An item in a file reached through a symbolic link, or in a directory behind one, is not read: `check` neither validates it nor counts it, and `coverage` neither counts it as a subject nor sees its links. Notice it with `tyr check --unscanned`, which reports a symbolic link to a file or directory outside the project that holds `\u003ctyr-item` as an `unscanned-tag` error. Workaround: keep requirement files in the project as plain files, and pass `--unscanned` in CI.",
       "title": "Symbolic links are not followed",
       "uses": [
         "U2",
@@ -929,6 +1029,7 @@
         "SW-SCAN-1"
       ],
       "found_in": "0.2.0",
+      "hash": "ae6a0b476ca7cd4d",
       "id": "31c59493-793f-497d-9f97-d7fb81fa6424",
       "key": "KI-2",
       "kind": "limit",
@@ -945,6 +1046,7 @@
         "SW-SCAN-5"
       ],
       "found_in": "0.2.0",
+      "hash": "70f90c752ba0f767",
       "id": "85f77d82-2847-441d-ac97-9d016a9892a3",
       "key": "KI-3",
       "kind": "limit",
@@ -962,6 +1064,7 @@
       ],
       "fixed_in": "0.2.0",
       "found_in": "0.2.0",
+      "hash": "adb00b86b918e7b1",
       "id": "633cde8d-cd77-46df-a241-8f44cfac408b",
       "key": "KI-4",
       "kind": "limit",
@@ -978,6 +1081,7 @@
         "SW-CLI-14"
       ],
       "found_in": "0.2.0",
+      "hash": "31b95cf075594177",
       "id": "03b020b5-bf64-4585-bd18-338360abdd96",
       "key": "KI-5",
       "kind": "limit",
@@ -990,6 +1094,7 @@
     {
       "affects": [],
       "found_in": "0.2.0",
+      "hash": "1c9d8243aadef0f0",
       "id": "ce18079c-0ffb-4fcb-9ce0-63df52da1399",
       "key": "KI-6",
       "kind": "limit",
@@ -1006,6 +1111,7 @@
         "SW-PROJ-6"
       ],
       "found_in": "0.2.0",
+      "hash": "28a007c671b6a292",
       "id": "33c160fc-539e-423f-98b8-d8d136d937c9",
       "key": "KI-7",
       "kind": "limit",
@@ -1021,6 +1127,7 @@
       ],
       "fixed_in": "0.2.0",
       "found_in": "0.2.0",
+      "hash": "42b742eb5526c3f5",
       "id": "99fbd00f-b3f2-4fa4-a388-2d3104f73691",
       "key": "KI-8",
       "kind": "malfunction",
@@ -1037,9 +1144,9 @@
       "cases": [
         "*"
       ],
+      "hash": "afc3ac4d0370e92a",
       "id": "282b3a55-8604-4b5d-ac10-b637776107a7",
       "key": "SW-ARCH-6",
-      "text": "Every operation result shall be a JSON object, identical from the CLI's `--format json` and the MCP tools; `list` shall return `{items}` and, with `full`, each item's fields, text and outgoing links, without what repeats (the short id beside the id, the key among the fields), and each link's target with its key.",
       "title": "Consistent JSON results",
       "uses": [
         "U5"
@@ -1050,9 +1157,9 @@
         "coverage-path-scope",
         "no-items"
       ],
+      "hash": "4dbc6c506a8a84c6",
       "id": "c1643eb7-8b15-46b6-ae18-ed1b2d884960",
       "key": "SW-ARCH-7",
-      "text": "The `list`, `info`, `coverage` and `check` operations shall accept `paths`: files, directories (everything below them, matched by whole path components) or globs (`*` within a directory, `**` across), relative to the workspace's directory (the user's current directory for the CLI, the project root for MCP) or absolute. They shall then report only items, counts, coverage subjects and diagnostics in those files, while reading the whole project so that links across the boundary resolve and count; `check` with `fix` shall change only files in scope. A path outside the project shall fail with `invalid-input`, a missing one with `not-found`; results shall name the scope.",
       "title": "Operations limited to paths",
       "uses": [
         "U3"
@@ -1087,9 +1194,9 @@
         "unknown-item-type",
         "unknown-link-type"
       ],
+      "hash": "be1287686b2f1256",
       "id": "4501c9cd-14c4-4059-952f-e9c84516d537",
       "key": "SW-CHECK-1",
-      "text": "`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count. An item without a type shall be reported as such and checked no further; of two items with one id, the later shall be reported, naming the first, and only so: it shall be no coverage rule's subject (SW-CHECK-3).",
       "title": "Validation",
       "uses": [
         "U2"
@@ -1119,9 +1226,9 @@
         "link-to-obsolete",
         "missing-links"
       ],
+      "hash": "072a4a30014455af",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
-      "text": "`tyr coverage` (alias `tyr cov`, MCP `coverage`) shall report, for every required-link rule, how many of its items satisfy it out of how many, as a share, and then the items that do not, ending with a line that says how many rules there are and how many items lack their link. `--summary` shall leave the items out; `--rule LINKTYPE` (repeatable) shall keep the rules of those link names and those whose `any_of` lists one, refusing a name the model does not define; `--type` shall keep the items of those types and the rules they are subject to; PATHs the items in those files. Its exit status shall be 0 whatever the coverage; with `--strict` (on the command line only) it shall be 1 unless every rule shown is met in full: no rule, a rule with no items, an item without its link (of a `warn` rule too) and a rule with links into, or items of, a project not available each fail it, the report printed all the same. An item shall be counted for a rule when it is of one of the rule's subject types (any type when it names none), not obsolete, not the later of two items with one id (reported as `duplicate-id`; links to the id reach the first) and within the paths and types asked for; it shall be covered when it has a link of the rule's name or of one in its `any_of` with an item that is not obsolete, between types some rule of that name allows. An external item shall be counted for a `require_incoming` rule naming its type and be covered by a link from this project; an item whose only counted link goes into a project not available is `not checked`, neither covered nor counted. The items listed, and those `tyr check` reports as missing their link, shall be exactly those counted and not covered.",
       "title": "Coverage",
       "uses": [
         "U3"
@@ -1133,9 +1240,9 @@
         "coverage-several-types",
         "missing-links"
       ],
+      "hash": "98d9ffed9391c31e",
       "id": "8d5a5016-424c-4389-884a-a12fa95eed7e",
       "key": "SW-CHECK-23",
-      "text": "The coverage of each rule (`coverage`, `info`) shall also give the rule as a sentence that names the types whose items need the link, the link and the other link names that meet it, and the types at the link's other end, or any item (`Every sw_req and every sys_req needs a verifies link from test`), with those other types (`other_types`, empty for any). The core shall say the model's coverage rules the same way, in the order `check` applies them and without rules switched off, each required (an error) or wanted (a warning) and with the query (as `tyr list --query` takes it) for this project's items without a link of its names (from or to any item, obsolete ones too), so that every front end uses the same words; and the model's trace schema: which item types may link to which, rules of one link name merged, and the types in trace order, the most upstream first, a cycle broken where few links turn (a greedy feedback arc set). The text of `coverage` and `info` shall show each rule by its sentence, with its count, `(wanted)` after a wanted rule, and `none written yet` for a rule over no items (`none in scope` when paths limit the count) in place of a share; `tyr model` shall list the coverage rules as sentences, each required or wanted, and its JSON the same rules (`coverage_rules`) with `coverage`'s keys.",
       "title": "Coverage rules in words",
       "uses": [
         "U3"
@@ -1145,9 +1252,9 @@
       "cases": [
         "*"
       ],
+      "hash": "e83bcbe92827f61b",
       "id": "eea2e843-2d28-4208-836c-5250d4fcc6df",
       "key": "SW-CHECK-13",
-      "text": "`tyr info` (MCP `info`) shall show what the project holds: its id, root, model file and version control, and the `tyr-index.yaml` that opened it, if one did (text: `via tyr-index.yaml (DIR)`; JSON: `project.index`); the check's result as counts of errors and warnings, as `tyr check` reports them for the same paths; the documents, per file type, with items and with only references, lists or tables, and the files scanned; items and links per type, obsolete items apart; suspect and unreviewed links when the model reviews a link type; references, lists, tables and queries (SW-TREF-7); each external project with its items, or that it is unavailable, and the links and references written here into it; each coverage rule in numbers, pointing to `tyr coverage` for the items; and the load time (SW-CHECK-6). PATHs shall limit it as `tyr list`. The command was called `tyr stats`; that name shall be gone.",
       "title": "Project information",
       "uses": [
         "U5"
@@ -1158,9 +1265,9 @@
         "unknown-attribute",
         "unknown-field"
       ],
+      "hash": "1be49a4990246f0a",
       "id": "ce13f460-8685-474f-a122-23b32e2f33be",
       "key": "SW-CHECK-15",
-      "text": "`tyr check` shall warn (`unknown-attribute`) about an attribute that a `<tyr-link>`, `<tyr-field>`, `<tyr-ref>`, `<tyr-list>` or `<tyr-table>` does not take, naming the attributes it takes; the attribute is kept but means nothing to tyr (another tool may have written it, SW-EDIT-2). That message, `unknown-field` and a `<tyr-query>`'s unknown attribute shall end in `did you mean 'NAME'?` when a known name is at most two edits away.",
       "title": "Unknown attributes",
       "uses": [
         "U2"
@@ -1176,9 +1283,9 @@
         "long-tag",
         "misplaced-ref"
       ],
+      "hash": "b160eab9b1bddcfc",
       "id": "5fdfffaf-15fb-4009-a19d-654e1d2aed0f",
       "key": "SW-CHECK-5",
-      "text": "Every diagnostic shall carry a stable code (such as `dangling-link`) that scripts may match on, and `docs/diagnostics.md` shall list every code with a one-sentence explanation; each code shall have a case in `validation/cases` whose expected report gives it with its severity and place, beside a near miss that is not reported.",
       "title": "Documented diagnostic codes",
       "uses": [
         "U2"
@@ -1188,9 +1295,9 @@
       "cases": [
         "wording"
       ],
+      "hash": "d39222123f9a290d",
       "id": "ef293417-dbed-49b5-9b27-48318f77792a",
       "key": "SW-CHECK-7",
-      "text": "`tyr check --strict` (and the `check` operation with `strict`) shall also report, as errors, every item without a title (`missing-title`) and every item whose type lists `required_words` in the model but whose text contains none of them as a whole word, ignoring case (`missing-required-word`, naming the words). Words inside an alert (a quote starting with `[!NOTE]` or another alert type) shall not count, since the obligation belongs in the requirement's own text, and the message shall say so when a required word occurs only there. Without `--strict` these rules shall not run. The model shall refuse an empty `required_words` list and entries that are not single words.",
       "title": "Strict wording check",
       "uses": [
         "U2"
@@ -1201,9 +1308,9 @@
         "no-items",
         "wording"
       ],
+      "hash": "86256eadee417124",
       "id": "42212ede-3b50-45c3-9f68-a364464a6708",
       "key": "SW-CHECK-24",
-      "text": "`tyr check --strict` (and the `check` operation with `strict`) shall fail on warnings as it does on errors: `ok` false and exit status 1 when any warning is reported, such as a suspect or unreviewed link, a missing link of a `warn` rule or an unavailable external project, so that CI can gate on them; without `--strict` warnings shall not fail the check.",
       "title": "Strict check fails on warnings",
       "uses": [
         "U2"
@@ -1213,9 +1320,9 @@
       "cases": [
         "wording"
       ],
+      "hash": "57c475ec7ea83b94",
       "id": "693c78c2-335f-498c-b2c8-ce229464651c",
       "key": "SW-CHECK-19",
-      "text": "`tyr check --strict` shall also apply, per item type, the wording rules the model sets, as errors, reading only the text's prose (not alerts, code, HTML comments or a blockquote's `>`): `forbidden_words`, words or phrases the text, its headings, tables and footnotes included, must not contain as whole words in any case (`forbidden-word`, naming each as the model writes it); `required_paragraphs`, starts of which each must begin a paragraph or list item, in any case and whatever the emphasis (`missing-paragraph`, naming the missing ones and saying to add one); and `one_requirement: true`, at most one sentence of the paragraphs and list items holding one of `required_words` (`several-requirements`, naming the sentences' first words and saying to split the item). For `one_requirement`, the paragraphs `required_paragraphs` asks for, and the list right after one that ends with a colon, shall not count, and a sentence shall not end after an abbreviation such as `e.g.`. The model shall refuse an empty list, an entry without a word, and `one_requirement` without `required_words`. The starter model shall list a few `forbidden_words`. `tyr check --strict` shall add a note (`notes` in JSON) naming the item types with items in its scope but no wording rule, whose text it does not check.",
       "title": "Wording rules per item type",
       "uses": [
         "U2"
@@ -1228,9 +1335,9 @@
         "old-fingerprint",
         "reviewed-links"
       ],
+      "hash": "9cf57e1ada18a473",
       "id": "c33ef0d1-5b0a-4dcb-8172-ee42547cc84e",
       "key": "SW-CHECK-9",
-      "text": "`tyr check` shall report a link of a reviewed type whose fingerprint no longer matches its target as `suspect-link`, and one without a fingerprint as `unreviewed-link`, both warnings naming the `tyr review` command that confirms the link, and a `reviewed` value that is not a fingerprint as a malformed tag. It shall report nothing for links of other types, links from obsolete items, dangling links, links to obsolete items or links the model does not allow (each reported on its own, and to be retargeted or removed, not reviewed). `tyr check --fix` shall never write a fingerprint. With suspect links, `check` shall end with a hint (`hint` in JSON, the status line of the terminal UI's Check view) naming the `tyr trace KEY --down` command that lists the items further down from each item holding one.",
       "title": "Suspect and unreviewed links",
       "uses": [
         "U4"
@@ -1241,9 +1348,9 @@
         "missing-field-multiple",
         "repeated-value"
       ],
+      "hash": "392254dc6cd12d7c",
       "id": "63055caa-f339-48c7-9f5a-6b7646c7cf0b",
       "key": "SW-CHECK-11",
-      "text": "`tyr check` shall check each value of a multiple field against the field's type, report a value given twice as a `repeated-value` warning, and report a required multiple field without a value as missing. A field that holds one value but is given several valid values separated by commas shall be reported with the hint to make it `multiple: true` in the model.",
       "title": "Check multi-valued fields",
       "uses": [
         "U2"
@@ -1253,9 +1360,9 @@
       "cases": [
         "self-closing-tag"
       ],
+      "hash": "a6e235cf08a66270",
       "id": "574e53ed-e40e-4856-9f02-9eca58442892",
       "key": "SW-CHECK-12",
-      "text": "In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes without content (links, fields, references, queries, lists, tables) shall be written paired (`<tyr-link …></tyr-link>`), since rustdoc warns about a self-closing tag it does not know (`invalid_html_tags`); only the tags in the part an edit changes shall be paired, so tags the user wrote keep their bytes. `tyr check` shall warn about a self-closing tag in a documentation comment (`self-closing-tag`), and `tyr check --fix` shall write it paired, changing no item's id, fields, links or text. Other comments and Markdown shall keep self-closing tags. Doxygen shows tyr's tags as text; that is accepted.",
       "title": "Tags in documentation comments",
       "uses": [
         "U2"
@@ -1266,9 +1373,9 @@
         "coverage-link-by-key",
         "link-by-key"
       ],
+      "hash": "37d7895ca6c9f2fe",
       "id": "33373212-51e4-4b27-9ea2-d152223aafe3",
       "key": "SW-CHECK-16",
-      "text": "`tyr check` shall report a link whose `target` is not an id but names exactly one item by key, unique field value or short id, or is the id of exactly one other project's item without `project=\"…\"` (in the project its `project` attribute names, else in this project, else in exactly one external project) as an error (`link-by-key`) naming the id (and project), not as `dangling-link`, and not also as a missing link of the coverage rule the link, allowed by the model, would meet; a key that names items of several other projects shall be reported as such, asking for `project=\"…\"`; `tyr check --fix` shall write the id as the target, and `project=\"…\"` for an item of another project (ADR 0016). A link written by key that the model does not allow between the two items shall be reported as `link-not-allowed` instead of `link-by-key`, and `--fix` shall leave it as written.",
       "title": "Links written by key",
       "uses": [
         "U2"
@@ -1281,9 +1388,9 @@
         "missing-id",
         "nested-item"
       ],
+      "hash": "a726f709f30d408e",
       "id": "66eb2c29-42bc-4c9d-aa12-cce7533fd90a",
       "key": "SW-CHECK-18",
-      "text": "Each diagnostic of `tyr check` shall name the item it is in: by key, else by short id, else (an item without an id) by its title, quoted and cut at 40 characters. An item whose key another item shares shall be named by its short id instead, in the diagnostic and in the commands it gives, so that the name finds one item. An item missing its closing tag shall give one `nested-item` error naming the item read as part of it (by short id), and not also `duplicate-field`, `duplicate-link` or `text-in-tag-block` for what follows in that item.",
       "title": "One diagnostic per cause, named by item",
       "uses": [
         "U2"
@@ -1294,9 +1401,9 @@
         "coverage-link-cycle",
         "link-cycle"
       ],
+      "hash": "6cde17e3672f8b0a",
       "id": "fc356e8c-6451-4f9b-abf1-71e43cf13722",
       "key": "SW-CHECK-20",
-      "text": "`tyr check` shall warn (`link-cycle`) about each cycle among the links of one type whose rules name the types they link (`A refines B`, `B refines A`, or a link from an item to itself), once per cycle, on the link that closes it, naming the path by key (`A → B → A`); the write that closes it (`link`, `create`) shall answer it in its findings. A link type whose rules name no types (any to any, such as `relates`) shall not be checked for cycles.",
       "title": "Link cycles",
       "uses": [
         "U2"
@@ -1306,9 +1413,9 @@
       "cases": [
         "unscanned-tag"
       ],
+      "hash": "4300a6af649d3eb2",
       "id": "e378f115-c475-48ea-b222-bc802a148028",
       "key": "SW-CHECK-25",
-      "text": "`tyr check --unscanned` shall search the files below the root that the scan walks but does not read (an extension no scanned file type has), those behind a symbolic link to a target outside the root (a file, or the files of a directory not holding the root), and those in a directory skipped as a nested project whose model does not load, leaving out binary files (a NUL byte in the first 8 KiB) and reading at most 1 MiB of each, and report an error (`unscanned-tag`) at the first `<tyr-item` in each, naming the extension or file type, the link or the nested project, and how to have it read or left out, and an `unreadable` error for a file it cannot read. Hidden and ignored paths and the model file shall not be searched, and without the flag nothing more shall be read. The terminal UI's Check opened with it shall search again when the project is read whole (`r`).",
       "title": "Tags in files not read",
       "uses": [
         "U2"
@@ -1319,9 +1426,9 @@
         "coverage-none-written",
         "no-items"
       ],
+      "hash": "c0a182bae9c882cb",
       "id": "28009434-ea4b-4c9c-891f-dc8ee79e9fb0",
       "key": "SW-CHECK-26",
-      "text": "`tyr check` shall warn `no-items` when the project, or the paths given, hold no item, so that `--strict` fails; `tyr coverage` shall give a rule over no items no share (`percent` absent, `none written yet`), and its last line shall count such rules apart (`no items yet`) and never call them met.",
       "title": "No pass over nothing",
       "uses": [
         "U2",
@@ -1332,9 +1439,9 @@
       "cases": [
         "*"
       ],
+      "hash": "653abe608aead110",
       "id": "63192457-75ca-4ffd-9ff7-91138bca2a03",
       "key": "SW-CLI-1",
-      "text": "Every read command shall print JSON with `--format json`.",
       "title": "JSON output",
       "uses": [
         "U5"
@@ -1347,9 +1454,9 @@
         "fingerprint-across-projects",
         "fingerprint-differs"
       ],
+      "hash": "044b5c15c167ca3b",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
-      "text": "`tyr review ITEM|PATH…` shall mark the links of reviewed types (`review: true`) written in the items named, or in the items of the files and directories given, as reviewed by writing their targets' current fingerprints, and print one line per link it changed (`reviewed: …`) or `nothing to review`. When the links of an item cannot be marked after those of another item were, or the files written cannot be read after, every file written shall be put back as it was, byte for byte, and the error say that nothing was changed. `--link TYPE` and `--to ITEM` shall narrow the links; a `--link` type that is not reviewed shall be an error naming the reviewed types. `--list` shall list the suspect and unreviewed links (without arguments, of the whole project) and change nothing (with `--strict`, on the command line only, exiting with status 1 when any link is listed, to review or under `not reviewed:`, the links other projects write to items here not counted; refused without `--list` when ITEM|PATH is given), and `tyr review` without arguments shall do the same and add a hint that ITEM|PATH marks them reviewed; so shall the `review` operation without `items` (MCP `tyr_review {}`). With version control, a listed suspect link shall name the commit of the version its target was reviewed against (`reviewed against COMMIT`), found as SW-VCS-14 says, and the listing shall add, once for each target and version, a hint with the `tyr diff TARGET --base COMMIT` that shows what changed since; when the version is not in the history (reviewed before it was committed), for a target in another project and without version control, there shall be neither. `--no-reviewed-version` (`reviewed_version: false`) shall list the links without those versions and hints, reading no history (`history` is still given); `tyr review --list ITEM --to TARGET --link TYPE` then gives one link's. A link that would need review but whose target is obsolete, or that the model does not allow, shall be left unchanged and listed under `not reviewed:` after the links to review, with the reason and the `tyr unlink ITEM TYPE TARGET` command, and counted in the last line (`; N not reviewed`) (`skipped` in JSON, with `reason`), also with `--list`; `show`, `trace` and the TUI shall not mark it `(suspect)` or `(unreviewed)`. In a model without a reviewed link type nothing can wait for review: `--list` (and `tyr review` without arguments) shall list nothing but the links other projects write to items here, saying that no link type is reviewed and how to turn review on (`note` in JSON), so that `--strict` passes; marking links reviewed, and `--link`, shall be refused, saying how to turn review on. An item of an external project, and a read-only workspace, shall be refused. With `--format json` it shall give the links reviewed, or listed, with their item, type, target, project and state: for a listed link `suspect` or `unreviewed`, for a link marked `reviewed` with the state it had before as `was`, for a listed suspect link that commit as `reviewed_version`, and for a listed link `history`: whether its target's history can be read (its project has version control, or is in the repository of this project's), false for a target of another project that sets no `vcs:` and is in no such repository. The MCP server shall offer the operation only in read-write mode. `tyr show` and `tyr trace` shall mark such a link `(suspect)` in the warning colour or `(unreviewed)` dimmed after the linked item, and give its state as `review` in JSON.",
       "title": "Review links",
       "uses": [
         "U4"
@@ -1359,9 +1466,9 @@
       "cases": [
         "coverage-every-format"
       ],
+      "hash": "8c6daab243c182da",
       "id": "987ccdba-1c4d-4dc8-a183-51b9bbe9833f",
       "key": "SW-FMT-2",
-      "text": "tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql and lua, each defined by its comment markers and string-literal rules, the cpp format reading `.cpp .cc .cxx .h .hpp .hh .hxx .ipp .inl .tcc .tpp .ixx .cppm .cu .cuh`.",
       "title": "Built-in comment languages",
       "uses": [
         "U2"
@@ -1371,9 +1478,9 @@
       "cases": [
         "declared-comments"
       ],
+      "hash": "46e909e21681bb36",
       "id": "48fc231b-f20e-4fac-aa00-41744680c545",
       "key": "SW-FMT-3",
-      "text": "A file type in the model shall be able to declare a comment format with `comments:` (line markers, block marker pairs, quote characters), instead of `syntax:`; tyr shall read and write items in such files, and report a model error for an invalid declaration.",
       "title": "Comment formats declared in the model",
       "uses": [
         "U2"
@@ -1385,9 +1492,9 @@
         "link-not-allowed",
         "path-not-allowed"
       ],
+      "hash": "0ec18eadd883d3cc",
       "id": "0a68948b-f4c7-4631-8b42-6d8af300eff8",
       "key": "SW-MODEL-2",
-      "text": "The model shall define file types (with a built-in file type for every built-in format, which the model may override or extend, and new ones with a built-in or declared format, an extension the model gives a file type being taken from a built-in file type it does not list), item types (allowed file types, path globs, template, fields) and link types (allowed source and target item types, direction, required incoming or outgoing links). `tyr model` shall show every rule `check` applies: an item type's wording rules (`required_words`, `forbidden_words`, `required_paragraphs`, `one_requirement`) in its text and JSON, left out when not set, and every link type's direction in JSON.",
       "title": "Model elements",
       "uses": [
         "U2",
@@ -1406,9 +1513,9 @@
         "missing-field-multiple",
         "unknown-field"
       ],
+      "hash": "1e8b4ba33097edf5",
       "id": "1d879d63-2d19-4476-a3d6-903c049c509f",
       "key": "SW-MODEL-3",
-      "text": "Fields shall have one of the types string, int, float, bool, enum or pattern; int and float may have a range, enum lists its values and pattern is a regex the whole value must match. Enum values shall be compared exactly, letter case included, and a value that differs from one only in letter case shall be named in the message. A field may be required and may be unique across the project. A required field shall be missing when it is absent or its value is empty or only spaces; such a value shall count as no value everywhere: it is not checked against the field's type, compared for uniqueness, counted in a fingerprint, seen by queries or used as the item's key.",
       "title": "Typed fields",
       "uses": [
         "U2"
@@ -1418,9 +1525,9 @@
       "cases": [
         "invalid-model"
       ],
+      "hash": "a9f910ade4c6fce7",
       "id": "d362e0fd-1fa4-4674-9b79-cce4851e5865",
       "key": "SW-MODEL-4",
-      "text": "tyr shall refuse a model with unknown keys, unknown references, invalid types, ranges or regexes, duplicate names or missing templates, and say what is wrong.",
       "title": "Invalid models rejected",
       "uses": [
         "U2"
@@ -1433,9 +1540,9 @@
         "old-fingerprint",
         "reviewed-links"
       ],
+      "hash": "5a479c2f567fb266",
       "id": "3de47a3b-7f23-4153-80e3-4705e60047dc",
       "key": "SW-MODEL-8",
-      "text": "The model shall accept `review: true` on a link type, which makes its links reviewed, and `suspect: false` on a field, which leaves the field out of the fingerprints reviewed links record of their targets. Without `review: true` on any link type, no part of the review of links shall show or change anything, but for `review --list` saying that no link type is reviewed (SW-CLI-14). `tyr model` shall show both settings. Since a link records a fingerprint by its link name, rules that share a name shall agree on `review`; a model where they do not shall be refused, naming the link.",
       "title": "Reviewed link types",
       "uses": [
         "U4"
@@ -1445,9 +1552,9 @@
       "cases": [
         "coverage-warn"
       ],
+      "hash": "9d2212aceb1840e1",
       "id": "a8fc3bda-3070-4e27-aadd-4c12ba1e0073",
       "key": "SW-MODEL-10",
-      "text": "`require_incoming` and `require_outgoing` shall take `warn` besides `true` and `false`: a missing link of a `warn` rule shall be reported as a warning with the same code as for `true`, so that `check` passes and `check --strict` fails, and `coverage` and `info` shall count the rule as for `true` and mark it as a warning, so that a level still being written is measured without failing the check. Any other value shall be a model error naming the allowed ones.",
       "title": "Coverage that warns",
       "uses": [
         "U3"
@@ -1458,9 +1565,9 @@
         "coverage-any-of",
         "coverage-two-rules-one-name"
       ],
+      "hash": "719213d1658269fd",
       "id": "7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc",
       "key": "SW-MODEL-12",
-      "text": "A `require_incoming` or `require_outgoing` rule shall count a link of its name under any rule of that name, and shall take `{any_of: [names], severity: error|warn}`, so that a link of any listed name meets it; the rule's own name always counts. A name in `any_of` that is not a link name shall be a model error. `model` shall print the requirement as written, and `check` and `coverage` shall name every counted link (ADR 0012).",
       "title": "Coverage by link name, with alternatives",
       "uses": [
         "U3"
@@ -1471,9 +1578,9 @@
         "missing-field-multiple",
         "repeated-value"
       ],
+      "hash": "ecb8968393f82c6f",
       "id": "cc795d23-362b-4ae5-963b-8ad5aa21415e",
       "key": "SW-MODEL-13",
-      "text": "A field with `multiple: true` shall hold several values of its type, written in one attribute or `<tyr-field>` node separated by commas (`market=\"eu, uk\"`, any spacing read, `, ` written). The model shall refuse `multiple` on a field that is not of type enum, pattern or string, together with `unique`, and on an enum with a value that holds a comma. The typed value shall be a list (also for one value) without duplicates, in the enum's order for an enum and sorted otherwise, so that reordering values changes neither the item's typed fields nor the fingerprint of links to it. `tyr model` shall show the property, and its JSON shall leave it out when false.",
       "title": "Multi-valued fields",
       "uses": [
         "U2"
@@ -1484,9 +1591,9 @@
         "derive-failed",
         "written-derived-field"
       ],
+      "hash": "a7d492be1c8beeaa",
       "id": "4c852b31-a71e-4147-b69e-87542e0c14ba",
       "key": "SW-MODEL-15",
-      "text": "A field of an item type or of documents shall be derived when the model gives it `derive:`, a template whose `{…}` holes each hold a CEL expression (`{{` and `}}` write braces). A hole shall read the owner's fields by name, an item's `id`, `type`, `file`, `line` and `title`, its document's fields and built-in values as `doc.NAME` (a document's own derived field reads them by name), other derived fields of the owner, and `pad(VALUE, WIDTH)`, which adds zeros on the left. A template that is one hole shall keep the hole's type; any other shall give text. A hole that reads a decimal field or writes a decimal number shall compute in decimals; others in whole numbers. A `type:` on the field, optional, shall check the value. The model shall refuse a hole that does not compile or reads a name its owner lacks, derived fields that read each other in a cycle, and `required`, `show` or `multiple` on a derived field. Derived values shall be computed once per scan, when the model has any, on several cores for a large project, and `tyr info` shall show the time they took; they shall not count in review fingerprints. `tyr model` shall show each field's template.",
       "title": "Derived fields",
       "uses": [
         "U2"
@@ -1496,9 +1603,9 @@
       "cases": [
         "invalid-obsolete"
       ],
+      "hash": "08fd91e726868125",
       "id": "d13da0f9-f315-45e6-a2a5-2762294f361f",
       "key": "SW-OBS-1",
-      "text": "tyr shall read `obsolete=\"true\"` on an item's open tag as retiring it, shall report any other value than true or false, shall reserve the name for fields, shall offer it as the CEL variable `obsolete` and in JSON results, and `tyr obsolete ITEM [--undo]` shall add or remove the attribute, keeping every other attribute and link as written, and list the active items that still link to it.",
       "title": "Obsolete flag",
       "uses": [
         "U2"
@@ -1513,9 +1620,9 @@
         "link-to-obsolete",
         "ref-to-obsolete"
       ],
+      "hash": "1079fbf5569a86db",
       "id": "de0600a2-4ff6-4b3f-927d-0d7d8b1db422",
       "key": "SW-OBS-3",
-      "text": "`tyr check` shall apply every rule to obsolete items, including unique values, so retired keys are not reused, except the required-link rules: obsolete items shall neither need links nor count as links for other items, and a link from an active item to an obsolete one shall be a `link-to-obsolete` warning.",
       "title": "Obsolete items still checked",
       "uses": [
         "U2",
@@ -1531,9 +1638,9 @@
         "self-closing-tag",
         "unterminated-node"
       ],
+      "hash": "f64a3e85ab1b7e80",
       "id": "8454cb39-8c77-495a-a5b4-a4a71848f773",
       "key": "SW-PARSE-1",
-      "text": "tyr shall read items as `<tyr-item id type ...>` nodes whose other attributes and `<tyr-field>` children are fields and whose `<tyr-link type target>` children are links; the remaining text is the item's data and its first line the title.",
       "title": "Item syntax",
       "uses": [
         "U2"
@@ -1543,9 +1650,9 @@
       "cases": [
         "other-markup"
       ],
+      "hash": "27a40ef9d016a891",
       "id": "ce1360d8-608b-4da4-aa45-f3ea7863d740",
       "key": "SW-PARSE-2",
-      "text": "tyr shall recognise only its own tags and treat any other `<` (HTML, generics, comparisons) as text.",
       "title": "Tolerant of other markup",
       "uses": [
         "U2"
@@ -1560,9 +1667,9 @@
         "unterminated-item",
         "unterminated-node"
       ],
+      "hash": "9a01f1363ebb3de0",
       "id": "7f58930a-86e1-466c-9f5f-d1e028bc3c37",
       "key": "SW-PARSE-3",
-      "text": "tyr shall report malformed tags, nested or unterminated items, stray closing tags and links or fields outside an item, with file, line and column, and keep scanning.",
       "title": "Structural errors",
       "uses": [
         "U2"
@@ -1572,9 +1679,9 @@
       "cases": [
         "unclosed-code"
       ],
+      "hash": "a4743b892256e9e2",
       "id": "ad0bc157-46fd-45e4-8864-f08fc43fec0e",
       "key": "SW-SYN-1",
-      "text": "Tags inside fenced code blocks and inline code spans shall be ignored, in Markdown files and in source comments, except in Markdown `xml tyr` blocks and code spans that hold a whole-line tag.",
       "title": "Code in Markdown ignored",
       "uses": [
         "U2"
@@ -1586,9 +1693,9 @@
         "other-markup",
         "unclosed-code"
       ],
+      "hash": "b0f3411ea3d19f8b",
       "id": "7335ed05-2433-4fea-b261-212490165526",
       "key": "SW-SYN-2",
-      "text": "In files of comment-based formats, tyr shall read items only from comments, skipping string literals (including raw and template strings) so that comment markers inside them do not start comments.",
       "title": "Items only in comments",
       "uses": [
         "U2"
@@ -1599,9 +1706,9 @@
         "coverage-every-format",
         "declared-comments"
       ],
+      "hash": "0d90fbc6371531ee",
       "id": "9ef9e776-4cc3-4b73-87d0-95c702affe5d",
       "key": "SW-SYN-3",
-      "text": "Item data read from comments shall have comment markers, continuation stars and common indentation removed.",
       "title": "Comment markers stripped",
       "uses": [
         "U2"
@@ -1615,9 +1722,9 @@
         "unscanned-tag",
         "upper-case-extension"
       ],
+      "hash": "f9c472c2242d3cb6",
       "id": "46c6c6e5-a7a6-4bed-9492-d14bd6caa245",
       "key": "SW-SCAN-1",
-      "text": "tyr shall scan all files below the root whose extension, in any letter case, belongs to a file type of the model, skipping hidden files, paths listed in `.gitignore` and `.tyrignore`, and directories containing their own model. Symbolic links shall not be followed.",
       "title": "Project scan",
       "uses": [
         "U2"
@@ -1627,9 +1734,9 @@
       "cases": [
         "*"
       ],
+      "hash": "446faa5603dacecd",
       "id": "0403e48c-a1ae-4bfe-bdfe-5a4568555461",
       "key": "SW-SCAN-4",
-      "text": "The same files and model shall give byte-identical `check`, `coverage` and `info` results (timings apart) whatever the number of threads, the run and the system: items in path and position order, diagnostics in file, line and column order, paths project-relative with `/`; with `stamp` (`--stamp`, SW-CLI-23) the same also for the same binary and commit.",
       "title": "Same files, same report",
       "uses": [
         "U5"
@@ -1645,9 +1752,9 @@
         "unreadable-ignore-line",
         "upper-case-extension"
       ],
+      "hash": "644f2e10ed8c970c",
       "id": "91e9c913-8c07-44fb-b99d-dbb07c6777b8",
       "key": "SW-SCAN-5",
-      "text": "Every file below the root whose extension, in any letter case, a scanned file type has shall be read, or named by a diagnostic: `unreadable`, an error, for a file the scan cannot read and for a directory its walk cannot enter (in a long-running front end as in a one-shot check, gone once the path can be read); an `unreadable` warning for a line of an ignore file that is not a pattern; `not-utf8` at the first byte that is not UTF-8 for a file that is not, an error when it holds the start of a tyr tag in ASCII or UTF-16, else a warning; and `unclosed-code`, an error, for a code fence or a string literal of several lines that runs to the end of the file with the start of an item tag after its opener. Hidden and ignored paths, symbolic links and nested projects are not read; `tyr check --unscanned` (SW-CHECK-25) reports tags in files skipped for their type.",
       "title": "Every file read or reported",
       "uses": [
         "U2"
@@ -1658,9 +1765,9 @@
         "tag-style",
         "text-in-tag-block"
       ],
+      "hash": "77f832ae0f22b708",
       "id": "e027db37-cc87-4262-a221-6eab95dd17ce",
       "key": "SW-PARSE-4",
-      "text": "In Markdown, tyr shall read tags written plainly, in `xml tyr` blocks, or as code spans alone on their lines. It shall write them in `xml tyr` blocks by default (`tags: fenced`), so that GitLab and GitHub show an item's tags together when rendering the file, and as plain tags with `tags: hidden` on the markdown file type.",
       "title": "Tag styles in Markdown",
       "uses": [
         "U2"
@@ -1672,9 +1779,9 @@
         "tag-style",
         "text-in-tag-block"
       ],
+      "hash": "fda83208cb0e22e2",
       "id": "67d96271-b176-4936-8a8c-e4d06e01fb5c",
       "key": "SW-PARSE-6",
-      "text": "In Markdown, tyr shall read the content of a fenced code block whose info string starts with the word `xml` and holds the word `tyr` as tyr tags, shall not count the fence lines as item text, and shall keep treating every other code block as an example. `tyr check` shall warn about text in such a block that is not a tag.",
       "title": "Tag blocks in Markdown",
       "uses": [
         "U2"
@@ -1685,9 +1792,9 @@
         "misplaced-doc-tag",
         "unknown-layout"
       ],
+      "hash": "13e3b86b7dfd850d",
       "id": "0ce1465f-f8ce-4256-afb6-9d33d78c0715",
       "key": "SW-PARSE-7",
-      "text": "A document shall be able to carry one self-closing `<tyr-doc tyr-layout=\"…\"/>` outside its items, in an `xml tyr` block or as a plain tag, naming the layout of the document view with its built-in attribute `tyr-layout` (the prefix `tyr-` keeps built-in attributes apart from field names). The document view shall show neither it nor any other tyr tag, and `tyr check` shall report one inside an item, a second one or one not self-closing (`misplaced-doc-tag`), and a layout the model does not define (`unknown-layout`). Rewrites of item tags shall leave it as written.",
       "title": "The document tag",
       "uses": [
         "U2"
@@ -1701,9 +1808,9 @@
         "old-fingerprint",
         "reviewed-links"
       ],
+      "hash": "79ed630f4165cf15",
       "id": "b01830d1-a2af-4fd3-b4f5-fc25fc4079eb",
       "key": "SW-PARSE-8",
-      "text": "A `<tyr-link>` shall accept the attribute `reviewed=\"v2:sha256:…\"`: the fingerprint of its target when it was last reviewed, starting with the version of its calculation. The fingerprint shall be the first 16 hex digits of a SHA-256 over the target's item type, its cleaned text and its field values in name order, except fields marked `suspect: false` in the target's own model or derived. It shall change with a word, the title, letter case, a list, a heading level, the wrapping of a paragraph, the spaces inside a line (a no-break space for a space too), an HTML comment, the key, a counted field or one of its values, the target of a reference and the item type (a blank field counts as none); it shall not change with trailing spaces, blank lines, indentation, line endings, a byte-order mark, fenced or plain tags, comment markers, the file the target is in, a reference's text, the order of attributes, a field written as an attribute or as a tag of its own, the order of a multiple field's values, a field marked `suspect: false` or derived, the target's own links, or its being made obsolete. A fingerprint written by another tool with 8 to 64 hex digits shall be compared by its first digits. A fingerprint of the older form, without a version (`sha256:…`, the item type not counted), shall be compared by that calculation: a link whose one still matches stays reviewed and shall be reported as `old-fingerprint` (a warning), and `tyr check --fix` shall write it in the current form; one that no longer matches is suspect.",
       "title": "Fingerprint of a reviewed link",
       "uses": [
         "U4"
@@ -1713,9 +1820,9 @@
       "cases": [
         "duplicate-id-documents"
       ],
+      "hash": "2928d53aa5aab707",
       "id": "07c34bad-d990-4338-913a-ce915300d82f",
       "key": "SW-PARSE-9",
-      "text": "A document's fields shall be written as attributes of its `<tyr-doc>` tag beside `tyr-layout`, and the tag may give the document an `id`. Without an id the document shall be known by its path. `tyr check` shall report a field the model does not declare for documents (`unknown-field`, naming `tyr-layout` for a `layout` attribute), a value its type refuses, a required field missing from a document `documents: paths` covers (`missing-field`, at line 1 without a tag), an id that is not a UUID (`invalid-id`) or that an item or another document also has (`duplicate-id`), and a link that names a document (`dangling-link`, saying that links point to items).",
       "title": "Document fields in the document tag",
       "uses": [
         "U2"
@@ -1725,9 +1832,9 @@
       "cases": [
         "crlf-and-bom"
       ],
+      "hash": "766197a3f756c715",
       "id": "31d12a9c-2409-44c7-90c2-3c47a4949c24",
       "key": "SW-PLAT-1",
-      "text": "tyr shall read files with LF or CRLF line endings and keep a file's line endings when editing it.",
       "title": "Line endings",
       "uses": [
         "U2"
@@ -1737,9 +1844,9 @@
       "cases": [
         "*"
       ],
+      "hash": "87b2b1d9bdad0141",
       "id": "430f6f47-3f8e-48a5-a9b6-d01b99596632",
       "key": "SW-PLAT-2",
-      "text": "Paths that tyr prints, matches against globs and passes to queries shall be relative to the project root and use `/` on every platform.",
       "title": "Portable paths",
       "uses": [
         "U5"
@@ -1749,9 +1856,9 @@
       "cases": [
         "unknown-project"
       ],
+      "hash": "2a1d7188003962e1",
       "id": "dc40fe3d-50aa-4978-bd26-0b6c7328ad53",
       "key": "SW-PROJ-1",
-      "text": "The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' and '-' joined by '/') and a list `externals` of other projects' ids, each with an optional `path` relative to the model, and shall reject an invalid or repeated id, the project's own id among its externals, and externals in a model without an id. `tyr init` shall propose the directory's name as the id, and `tyr model` shall show both.",
       "title": "Project id and externals",
       "uses": [
         "U2"
@@ -1761,9 +1868,9 @@
       "cases": [
         "external-unavailable"
       ],
+      "hash": "68f19c643b10d2f0",
       "id": "f1f60819-8d63-4e7f-9f80-d5f1cdc0765b",
       "key": "SW-PROJ-2",
-      "text": "An external project's directory shall be taken from the first source that names its id: an override for the run (`--project-path`, `TYR_PROJECTS`), a `tyr-projects.yml` in the declaring project's directory or above it (nearest first), the model's `path`, then the user's `tyr-projects.yml`. The directory must hold a model with that id; otherwise, or when no source names it, the project shall be unavailable with the reason, and the opened project shall still load. Externals of externals shall be loaded too, each project once.",
       "title": "Where a project is",
       "uses": [
         "U2"
@@ -1776,9 +1883,9 @@
         "fingerprint-across-projects",
         "unknown-project"
       ],
+      "hash": "2b2a41a6140274f7",
       "id": "41cd19df-ec94-4065-8f4c-f046727e0e6e",
       "key": "SW-PROJ-4",
-      "text": "A link shall name the project of its target with a `project` attribute holding that project's id when the target is in another project, and `link`, `unlink` and `create --link` shall write and remove such links, taking the target by id or key, or as `PROJECT:REF` when several projects match. Link rules shall name an external item type as `<project id>:<type>`, or `<project id>:*` for any, only as a target and only for a listed external. `check` shall report a link naming an unlisted project (`unknown-project`), and for an available project a missing target, an obsolete target and a link the rules do not allow; for an unavailable one it shall give one `external-unavailable` warning with the number of unchecked links, an error with `--require-externals`.",
       "title": "Links into external projects",
       "uses": [
         "U2"
@@ -1790,9 +1897,9 @@
         "coverage-external-target",
         "external-unavailable"
       ],
+      "hash": "63a2520d68bd1638",
       "id": "c0ed239b-99f7-4702-8572-be5ae4e86555",
       "key": "SW-PROJ-6",
-      "text": "A `require_incoming` rule that names an external item type shall count each such item of an available external project and report those that no item of this project links to, in `check` and `coverage`; a `require_outgoing` rule shall accept a link into an external project, and one into an unavailable project shall count as given by `check` (SW-PROJ-10 says how coverage counts it).",
       "title": "Coverage across projects",
       "uses": [
         "U3"
@@ -1803,9 +1910,9 @@
         "external-unavailable",
         "external-unavailable-required"
       ],
+      "hash": "40c8b787a5e4468c",
       "id": "ff826de4-29e9-4d40-833f-e30b578626fb",
       "key": "SW-PROJ-10",
-      "text": "Coverage (`coverage`, `info`, the terminal UI's and the web UI's Check and Model views) shall not count as covered what it could not check because an external project is not available: a `require_incoming` rule on that project's item types shall not count its items, and an item whose only link a `require_outgoing` rule counts goes into such a project shall be left out of the rule's covered and total items (`unchecked` in JSON). Such a rule shall name the projects (`unavailable`) and say `not checked: links into PROJECT (not available)`, with the number of items left out when any; a rule nothing of which could be checked shall read `not checked` instead of a count and have no `percent`, and the last line of `coverage` shall not count it among the rules met but end with what was not checked.",
       "title": "Coverage without an external project",
       "uses": [
         "U3"
@@ -1815,9 +1922,9 @@
       "cases": [
         "fingerprint-across-projects"
       ],
+      "hash": "9abd2b152d226b6e",
       "id": "6920683f-4a67-45a0-84ab-0a04200c5a83",
       "key": "SW-PROJ-9",
-      "text": "Listing the links to review (`review --list`, `tyr review` without arguments, MCP `tyr_review {}`) shall also count, for each external project, the links of reviewed types it writes to this project's items that are suspect or unreviewed as `show` marks them, limited to the items, paths and `--to` given and left out with `--link`; they are reviewed in their own project and are neither listed as this project's links nor counted in its total. A model without a reviewed link type of its own shall list them too, with the note SW-CLI-14 gives (marking still refuses). The text shall add one line per project after the count, `N links from ID wait for review there` with the command that lists them there (`tyr --project ID review --list`, or `tyr -C DIR review --list` for an external this model marks `readonly: true`, SW-PROJ-8); JSON gives them as `elsewhere`, with the project, its name, that command and the links (item with its project, type, target, state). The terminal UI's Review shall say the same line with `tyr --project ID review --list --tui` (SW-TUI-31), the web UI's Review the line with a link to the project's Review (SW-WEB-18).",
       "title": "Links from other projects to review",
       "uses": [
         "U4"
@@ -1829,9 +1936,9 @@
         "ref-to-obsolete",
         "stale-ref"
       ],
+      "hash": "1c40130da2a62212",
       "id": "cea337a6-7328-431c-bf64-ebdfcdf5669f",
       "key": "SW-TREF-3",
-      "text": "tyr check shall report a reference to an item that does not exist as an error (`dangling-ref`), one naming a project not listed under externals as `unknown-project`, and as warnings a reference whose text is empty or differs from what tyr writes, or that names its target by key or short id (`stale-ref`), and a reference to an obsolete item from outside an obsolete item (`ref-to-obsolete`). References into an external project that is not available shall be counted in its `external-unavailable` warning.",
       "title": "Reference checks",
       "uses": [
         "U2"
@@ -1841,9 +1948,9 @@
       "cases": [
         "*"
       ],
+      "hash": "aa93813d6682f030",
       "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
       "key": "SW-REP-1",
-      "text": "`tyr report` shall give the manifest (the stamp of `--stamp`), a verdict per gate (the check, as `check` or with `--strict` as `check --strict` judges it; the coverage rules met and the items missing a required link; with a reviewed link type, the suspect and unreviewed links), every item in its paths with its id, key, type, title, `status` or the fields `--field` names, obsolete flag, file, line and hash (what `impact` and `expected` compare), and every open check finding and suspect or unreviewed link with its reason, saying `none open` when there is none. It shall exit 0 whatever it reports.",
       "title": "Baseline report",
       "uses": [
         "U5"
@@ -1853,9 +1960,9 @@
       "cases": [
         "*"
       ],
+      "hash": "3c0db9bc09de7409",
       "id": "c45c2b5b-ca82-4af9-b793-141727e33326",
       "key": "SW-REP-2",
-      "text": "For each coverage rule, in the model's order, the report shall give the items the rule applies to with the items whose links cover them, and the items at the other end with the items they cover, both sorted by name, and list the rule's uncovered items and those whose link goes into a project that is not available before them.",
       "title": "Trace matrices",
       "uses": [
         "U5"
@@ -1865,9 +1972,9 @@
       "cases": [
         "report-change-findings"
       ],
+      "hash": "9c4c96ec85e072ea",
       "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
       "key": "SW-REP-3",
-      "text": "With `--since REV`, the report shall list the items added, changed (with the parts that changed), retired and removed since that version, the items affected downstream as `impact` finds them, and the model's changes with the rules made weaker; without `vcs: git` it shall fail as `impact` does.",
       "title": "Changes since a baseline",
       "uses": [
         "U5"
@@ -1877,9 +1984,9 @@
       "cases": [
         "report-change-findings"
       ],
+      "hash": "9192032542591ec6",
       "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
       "key": "SW-REP-4",
-      "text": "With `--base REV` (the version compared with, as in `impact`) and the working tree or `--head REV`, the report shall give the base and head versions with their commits and model hashes, each changed item with its field and link changes and its text as a word diff, marked `<del>`/`<ins>` or, with `--diff-marks markdown`, `~~old~~ **new**`, and for an item whose text changed in more words than `--diff-limit` (300 by default) the counts and the `tyr diff` command instead; the items affected downstream as `impact` finds them; the links suspect at the head and not at the base; and the links whose review the change wrote, with their state at the base. An item whose only change is a review is under the reviews, not the changed items.",
       "title": "Change report",
       "uses": [
         "U5"
@@ -1892,9 +1999,9 @@
         "report-change-input",
         "report-change-model"
       ],
+      "hash": "d91156c356687d01",
       "id": "c109c155-f76f-40c4-abea-c8192dbf0b78",
       "key": "SW-REP-5",
-      "text": "With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after; a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are. When the base's model does not load, the report shall say that findings and gaps were not compared.",
       "title": "Findings and gaps a change opens and closes",
       "uses": [
         "U5"
@@ -1905,9 +2012,9 @@
         "report-change-input",
         "report-change-model"
       ],
+      "hash": "1fdf68274a51cbea",
       "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
       "key": "SW-REP-6",
-      "text": "With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the weakenings tyr detects (not every one possible: a required link no longer required or set to warn, a rule met by more link names or over fewer types, a review turned off, a required field no longer required or removed, a unique field no longer unique, a field whose change no longer makes links suspect, an item or link type removed with its rules, a file type or extension no longer read), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.",
       "title": "Model and input changes",
       "uses": [
         "U5"
@@ -1917,9 +2024,9 @@
       "cases": [
         "*"
       ],
+      "hash": "215d0d47a6ef90c1",
       "id": "cdc32f90-0cbd-441f-b1aa-9d216a04b619",
       "key": "SW-REP-7",
-      "text": "The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->` and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.",
       "title": "Report output",
       "uses": [
         "U5"

@@ -21,7 +21,9 @@ give the same reports twice; a few seconds on threads. The case files are about 
 
 - **`tyr self-test`, the cases built in.** `crates/tyr/build.rs` embeds every file of
   `validation/cases` and `validation/control`, and `validation/index.json` (the uses,
-  requirements and cases, as the items say), with `include_bytes!` of the files
+  requirements and cases, as the items say, each by its key, id, title and hash, not its
+  text; amended 2026-12: the texts are in `reqs/` and `validation/cases.md`, and a copy
+  made every re-bless noisy and held tags), with `include_bytes!` of the files
   themselves: one download holds the tool and its cases, which cannot be mixed up with
   another version's. Rejected: a bundle beside each release run by a script (bash or
   Python in the team's image, a second artifact to pin, a bundle of one version run
@@ -52,7 +54,9 @@ give the same reports twice; a few seconds on threads. The case files are about 
 - **The report.** Markdown, or JSON, naming tyr's version and build (the stamp's), the
   target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases and
   of the index, the control's difference, each use with its requirements, their cases and
-  verdicts, and every case with its description and differences. `results_sha256` is
+  verdicts, and every case with its title, the requirements it verifies and its
+  differences (its description is its item in `validation/cases.md`; amended 2026-12).
+  `results_sha256` is
   taken over the results only (no date, duration, path or system): the same for one
   binary on every run where the same cases ran, so a release can publish it per target.
 - **Known issues, as known at the build** (added 2026-12). The malfunctions and limits
@@ -76,3 +80,5 @@ give the same reports twice; a few seconds on threads. The case files are about 
 - A crate published on its own would lack `validation/`: `build.rs` fails without cases.
 - A run that blesses a team's case does not pass: the case is checked by the next run.
 - Changing a case's expected report changes the digest: a changed decision is visible.
+- The report does not repeat the cases' descriptions: an assessor reads them in the
+  validation bundle, whose items the index's hashes identify.
