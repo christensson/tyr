@@ -1,5 +1,6 @@
 //! The self-test's report in Markdown: what ran, the verdict, each classified use with its
-//! requirements and their cases, and every case with what it shows.
+//! requirements and their cases, the known issues of its version, and every case with what
+//! it shows.
 
 use super::{CaseResult, Report};
 
@@ -157,8 +158,50 @@ pub(super) fn markdown(r: &Report) -> String {
         }
         out += &cases(&res.team_cases);
     }
+    out += &known_issues(r);
     out += "\n## Cases\n\nA difference shows the expected lines with `-`, those given with `+`.\n";
     out += &cases(&res.cases);
+    out
+}
+
+/// The known issues of this version, as known when it was built, and where the current
+/// list is.
+fn known_issues(r: &Report) -> String {
+    let res = &r.results;
+    let mut out = format!(
+        "\n## Known issues of tyr {}, as known when it was built\n",
+        res.tyr
+    );
+    if res.known_issues.is_empty() {
+        out += "\nNone.\n";
+    }
+    for k in &res.known_issues {
+        let mut about = format!(
+            "A {} of {}, since {}",
+            k.kind,
+            k.uses.join(", "),
+            k.found_in
+        );
+        if let Some(fixed) = &k.fixed_in {
+            about += &format!(", fixed in {fixed}");
+        }
+        if !k.affects.is_empty() {
+            about += &format!("; affects {}", k.affects.join(", "));
+        }
+        if let Some(issue) = &k.issue {
+            about += &format!("; {issue}");
+        }
+        out += &format!(
+            "\n### {}: {}\n\n{about}.\n\n{}\n",
+            k.key,
+            k.title,
+            k.text.trim_end()
+        );
+    }
+    out += &format!(
+        "\nIssues found after this build are added to the current list: {}\n",
+        res.known_issues_list
+    );
     out
 }
 

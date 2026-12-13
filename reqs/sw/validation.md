@@ -45,6 +45,20 @@ Each software requirement that a team's classified use relies on shall name the 
 ```
 
 ```xml tyr
+<tyr-item id="5a329f26-be7f-4500-bfe6-656ca9917729" type="sw-req" status="implemented">
+```
+
+### Known issues per version
+
+The known issues of tyr shall be items of type `known-issue` in `docs/known-issues.md`, each with a key (`KI-n`), its kind (`malfunction` or `limit`), the classified uses it affects, the first version it affects (`found_in`), the version that fixed it (`fixed_in`, absent while it is open), optionally its issue in the tracker, and links (`affects`) to the requirements whose behaviour it is about; its text shall say the symptom, how to notice it and the workaround. `validation/index.json` shall list them. `tyr self-test` shall report, from the list it carries, those that affect its version (`found_in` at or below it and `fixed_in`, if any, above it, compared as dotted numbers), with their texts, and name the address of the current list, where issues found after the build are added.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-4</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="d7b345ac-99cc-4215-bab1-57a0b50e973b" type="sw-req" status="implemented">
 ```
 

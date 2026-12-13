@@ -34,6 +34,16 @@ field_types:
       U3: U3 coverage
       U4: U4 suspect links
       U5: U5 reports
+  - name: ki_key
+    type: pattern
+    regex: 'KI-\d+'
+  - name: issue_kind
+    type: enum
+    values: [malfunction, limit]
+  # A version of tyr, as Cargo.toml and the release tags write it (without the `v`).
+  - name: version
+    type: pattern
+    regex: '\d+\.\d+\.\d+'
 
 items:
   - name: stakeholder-req
@@ -67,6 +77,19 @@ items:
     paths: [validation/*.md]
     fields:
       - {name: case, type: string, required: true, unique: true, show: true}
+  # A known issue of tyr (SW-VAL-4): a malfunction or a limit of a classified use, the
+  # first version it affects and the one that fixed it; `tyr self-test` lists those of
+  # its version.
+  - name: known-issue
+    files: [markdown]
+    paths: [docs/known-issues.md]
+    fields:
+      - {name: key, type: ki_key, required: true, unique: true, show: true}
+      - {name: kind, type: issue_kind, required: true}
+      - {name: uses, type: tool_use, multiple: true, required: true}
+      - {name: found_in, type: version, required: true}
+      - {name: fixed_in, type: version}
+      - {name: issue, type: url}
 
 links:
   # A software requirement refines a stakeholder requirement or a parent software
@@ -89,3 +112,8 @@ links:
     direction: up
     require_incoming: true
     require_outgoing: true
+  # A known issue names the requirements whose behaviour it is about (no coverage rule).
+  - name: affects
+    from: known-issue
+    to: sw-req
+    direction: up

@@ -5,10 +5,12 @@ use super::*;
 /// and external project locations set that a child must not read, passes: the control is
 /// noticed in its one wrong line, every case passes, every classified requirement has a
 /// passing case; `--out` writes the Markdown and JSON reports and prints the head; the
-/// report names this binary's SHA-256, and a second run (`--format json`) gives the same
+/// report names this binary's SHA-256 and the known issues of its version with the
+/// address of the current list, and a second run (`--format json`) gives the same
 /// results digest.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
 /// </tyr-item>
 #[test]
 fn self_test_passes_on_this_binary() {
@@ -49,12 +51,19 @@ fn self_test_passes_on_this_binary() {
         &format!("reports/{}", json_file.replace(".json", ".md")),
     );
     assert!(md.starts_with(&first.stdout[..first.stdout.find("\nwritten: ").unwrap()]));
+    let known_heading = format!(
+        "## Known issues of tyr {}, as known when it was built",
+        env!("CARGO_PKG_VERSION")
+    );
     for part in [
         "## The control",
         "## U2 structure and fields",
         "## U3 coverage",
         "## U4 suspect links",
         "## U5 reports",
+        known_heading.as_str(),
+        "### KI-1: ",
+        "docs/known-issues.md\n",
         "## Cases",
         "### `coverage-any-of`: pass",
         "### `run-time/scale`: pass",
@@ -97,6 +106,10 @@ fn self_test_passes_on_this_binary() {
             .unwrap()
             .is_empty()
     );
+    // The known issues carried, those of this version: KI-1 is open since 0.2.0.
+    let known = results["known_issues"].as_array().unwrap();
+    assert!(known.iter().any(|k| k["key"] == "KI-1"), "{known:?}");
+    assert!((results["known_issues_list"].as_str().unwrap()).ends_with("/docs/known-issues.md"));
     assert!(report["run"]["date"].as_str().unwrap().ends_with('Z'));
     let second = tyr_env(&dir, &["self-test", "--format", "json"], &env);
     assert_eq!(second.code, 0, "{}", second.stderr);

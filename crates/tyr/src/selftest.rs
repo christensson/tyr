@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 mod built;
 mod change;
+mod known;
 mod report;
 
 /// The files of the cases, embedded by `build.rs`.
@@ -74,6 +75,10 @@ pub(crate) struct Results {
     /// `blessed` when this run wrote their expected report.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub team_cases: Vec<CaseResult>,
+    /// The known issues that affect this version, as known when it was built.
+    pub known_issues: Vec<known::KnownIssue>,
+    /// Where the current list of known issues is.
+    pub known_issues_list: String,
 }
 
 /// The control case: its expected report is wrong on purpose.
@@ -145,6 +150,7 @@ struct Index {
     uses: Vec<IndexUse>,
     requirements: Vec<IndexRequirement>,
     cases: Vec<IndexCase>,
+    known_issues: Vec<known::KnownIssue>,
 }
 
 #[derive(Deserialize)]
@@ -1014,6 +1020,8 @@ fn results(
         uses,
         cases,
         team_cases,
+        known_issues: known::of_version(&index.known_issues, tyr),
+        known_issues_list: known::CURRENT_LIST.to_string(),
     }
 }
 

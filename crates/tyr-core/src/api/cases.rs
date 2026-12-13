@@ -545,11 +545,13 @@ mod tests {
 
     /// <tyr-item id="f57b1b4f-81c3-4481-8129-05bbc458f795" type="unittest">
     /// Each classified use, U2 to U5, is named by the field `uses` of some of tyr's own
-    /// software requirements and by no item of another type; every requirement so marked
-    /// is verified by at least one case of a committed directory (or `*`), and
-    /// `validation/index.json` lists the uses with their requirements and cases as the
-    /// items say (`TYR_BLESS=1` rewrites it).
+    /// software requirements and by no item of another type but the known issues; every
+    /// requirement so marked is verified by at least one case of a committed directory (or
+    /// `*`), and `validation/index.json` lists the uses with their requirements and cases,
+    /// and the known issues with their uses, versions and the requirements they affect,
+    /// as the items say (`TYR_BLESS=1` rewrites it).
     /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
+    /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
     /// </tyr-item>
     #[test]
     fn classified_requirements_have_cases() {
@@ -581,8 +583,29 @@ mod tests {
         let mut without = Vec::new();
         let mut requirements = Vec::new();
         let mut by_use = std::collections::BTreeMap::<&str, Vec<String>>::new();
+        let mut known_issues = Vec::new();
         for item in &project.items {
             let marked = values(item, "uses");
+            // A known issue names the uses it affects: listed apart.
+            if item.item_type == "known-issue" && !item.obsolete {
+                let field = |name: &str| item.fields.get(name).and_then(Value::as_str);
+                let affects: Vec<String> = (item.links.iter())
+                    .filter(|l| l.link_type == "affects")
+                    .filter_map(|l| by_id.get(l.target.as_str()).map(|t| key(t)))
+                    .collect();
+                let mut issue = json!({
+                    "key": key(item), "id": item.id, "title": item.title, "text": text(item),
+                    "kind": field("kind"), "uses": marked, "found_in": field("found_in"),
+                    "affects": affects,
+                });
+                for name in ["fixed_in", "issue"] {
+                    if let Some(v) = field(name) {
+                        issue[name] = json!(v);
+                    }
+                }
+                known_issues.push(issue);
+                continue;
+            }
             if marked.is_empty() {
                 continue;
             }
@@ -632,9 +655,11 @@ mod tests {
             .collect();
         let index = json!({
             "about": "The classified uses of tyr, the requirements each relies on and the \
-                cases that verify them, from validation/cases.md and reqs/; written by \
+                cases that verify them, from validation/cases.md and reqs/, and the known \
+                issues, from docs/known-issues.md; written by \
                 `TYR_BLESS=1 cargo test -p tyr-core cases`.",
             "uses": uses, "requirements": requirements, "cases": cases,
+            "known_issues": known_issues,
         });
         let want = serde_json::to_string_pretty(&index).unwrap() + "\n";
         let path = cases_dir().join("../index.json");

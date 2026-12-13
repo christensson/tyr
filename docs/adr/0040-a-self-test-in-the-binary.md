@@ -55,6 +55,13 @@ give the same reports twice; a few seconds on threads. The case files are about 
   verdicts, and every case with its description and differences. `results_sha256` is
   taken over the results only (no date, duration, path or system): the same for one
   binary on every run where the same cases ran, so a release can publish it per target.
+- **Known issues, as known at the build** (added 2026-12). The malfunctions and limits
+  of the classified uses are `known-issue` items in `docs/known-issues.md`, each with the
+  uses it affects, the first version it affects (`found_in`) and the one that fixed it
+  (`fixed_in`), and `validation/index.json` lists them. The report gives those whose
+  range holds the binary's version, compared as dotted numbers, and the address of the
+  current list: an issue found after the build is the tool owner's to watch there.
+  Rejected: a table in prose (no versions to filter by, nothing the report can read).
 - **A command, not an operation** (ADR 0003): it asks no project anything; it is about the
   binary and works by starting it. Over MCP it would start children of a server, and in
   the UIs it would show a process that is not the one validated. It is in every build,
