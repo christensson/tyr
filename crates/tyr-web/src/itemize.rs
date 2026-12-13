@@ -630,6 +630,8 @@ struct Planned {
     title: String,
     first: String,
     mark: Option<String>,
+    /// Its text starts with a heading: that is its title.
+    headed: bool,
 }
 
 fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec<Planned> {
@@ -648,6 +650,7 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
                 title: p.title,
                 first,
                 mark: p.mark,
+                headed: matches!(a.kind, BlockKind::Heading(_)),
             }
         })
         .collect()
@@ -699,7 +702,6 @@ fn form_body() -> AnyView {
     // What the choice makes for the type and split, worked out where it is read (cheap
     // for a choice's few blocks; a memo of its own costs the wasm more).
     let hash = StoredValue::new(part.hash.clone());
-    let headed = (blocks.first()).is_some_and(|b| matches!(b.kind, BlockKind::Heading(_)));
     let split = RwSignal::new(None::<Split>);
     let chosen = StoredValue::new((part, blocks, types));
     let plan = move || -> Plan {
@@ -910,7 +912,7 @@ fn form_body() -> AnyView {
             });
             let mut a = json!({"prose": it.prose, "line": it.line, "fields": f, "link": link});
             let t = title.get();
-            if n == 1 && !t.trim().is_empty() {
+            if n == 1 && !it.headed && !t.trim().is_empty() {
                 a["title"] = json!(t.trim());
             }
             a
@@ -935,10 +937,15 @@ fn form_body() -> AnyView {
             a["file"].as_str().unwrap_or("").to_string(),
         );
         if n == 1 {
+            // The text shortened to its first line: what is run quotes it whole.
             let mut cmd = format!(
-                "tyr create {t} {f} --prose {}",
-                shell_word(&first_line(a["prose"].as_str().unwrap_or("")))
+                "tyr create {t} {f} --prose {} --line {}",
+                shell_word(&first_line(a["prose"].as_str().unwrap_or(""))),
+                a["line"]
             );
+            if let Some(x) = a["title"].as_str() {
+                cmd.push_str(&format!(" --title {}", shell_word(x)));
+            }
             for x in a["fields"].as_array().into_iter().flatten() {
                 cmd.push_str(&format!(" -f {}", shell_word(x.as_str().unwrap_or(""))));
             }
@@ -1027,7 +1034,7 @@ fn form_body() -> AnyView {
             h.push_str(&format!("<option{sel}>{}</option>", escape(&x)));
         }
         h.push_str("</select></label>");
-        if p.items.len() == 1 && !headed {
+        if p.items.len() == 1 && !p.items[0].headed {
             let first: String = p.items[0].title.chars().take(80).collect();
             h.push_str(&format!(
                 "<label class=\"row\"><span class=\"label\">Title</span><input type=\"text\" data-title placeholder=\"None: the first line is the title\" value=\"{}\"><span class=\"muted hint\">“{}”</span></label>",

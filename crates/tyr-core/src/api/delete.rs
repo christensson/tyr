@@ -28,8 +28,7 @@ pub struct DeleteArgs {
     /// refuse.
     #[serde(default)]
     pub force: bool,
-    /// Keep each item's text in place as prose; only tags, fields and links go (undoes
-    /// `create` with `prose`).
+    /// Keep each item's text as prose; only its tags, fields and links go.
     #[serde(default)]
     pub keep_text: bool,
 }
@@ -42,8 +41,7 @@ pub struct KeptText {
     pub file: String,
     pub line: usize,
     pub end_line: usize,
-    /// The heading the text starts with, which stays as the document's heading (a title
-    /// `create` added with `prose` and `title` too).
+    /// The heading the text starts with, which stays (also one `create` added).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heading: Option<String>,
 }

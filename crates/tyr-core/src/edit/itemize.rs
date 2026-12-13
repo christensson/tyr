@@ -112,15 +112,42 @@ pub fn find_prose(
                 "the text holds tyr tags (an item's, a document's, a list's or a table's); give text outside items, without them"
             )
         };
-        let q = q.replace('\n', nl);
-        let hits: Vec<Range<usize>> = doc
+        // A byte order mark is the file's, never the item's (a front end's quote may
+        // start with it): the text after it starts the first line.
+        let q = q.trim_start_matches('\u{feff}').replace('\n', nl);
+        let bom = if doc.text.starts_with('\u{feff}') {
+            '\u{feff}'.len_utf8()
+        } else {
+            0
+        };
+        let line_start = |at: usize| at == bom || at == 0 || doc.text[..at].ends_with('\n');
+        let line_end = |at: usize| at == doc.text.len() || doc.text[at..].starts_with(['\n', '\r']);
+        // Whole blocks: a match inside a line or a paragraph does not count.
+        let whole = |r: &Range<usize>| {
+            let (first, last) = (
+                line_of(r.start),
+                line_of(r.end.saturating_sub(1).max(r.start)),
+            );
+            line_start(r.start)
+                && line_end(r.end)
+                && all.iter().any(|b| b.lines.start == first)
+                && all.iter().any(|b| b.lines.end == last + 1)
+        };
+        let found: Vec<Range<usize>> = doc
             .text
             .match_indices(q.as_str())
             .map(|(at, m)| at..at + m.len())
             .filter(|r| !items.iter().any(|i| i.start < r.end && r.start < i.end))
             .filter(|r| line.is_none_or(|l| line_of(r.start) + 1 >= l))
-            .take(if line.is_some() { 1 } else { usize::MAX })
             .collect();
+        let mut hits: Vec<Range<usize>> = found.iter().filter(|r| whole(r)).cloned().collect();
+        // None whole: the first match, to say where it falls short.
+        if hits.is_empty() {
+            hits.extend(found.first().cloned());
+        }
+        if line.is_some() {
+            hits.truncate(1);
+        }
         let rel = model.rel_path(path);
         if hits.is_empty() && has_tags_but_refs(&q) {
             tags()?;
@@ -151,9 +178,8 @@ pub fn find_prose(
         }
         let first = line_of(range.start);
         let last = line_of(range.end.saturating_sub(1).max(range.start));
-        let at_line_start = range.start == 0 || doc.text[..range.start].ends_with('\n');
-        let at_line_end =
-            range.end == doc.text.len() || doc.text[range.end..].starts_with(['\n', '\r']);
+        let at_line_start = line_start(range.start);
+        let at_line_end = line_end(range.end);
         let inside = |k: usize| {
             all.iter()
                 .find(|b| b.lines.contains(&k))
@@ -386,7 +412,7 @@ fn text_range(doc: &Doc, raw: &RawItem) -> Result<Option<Range<usize>>> {
             let (a, b) = (t.start.max(r.start) - r.start, t.end.min(r.end) - r.start);
             rest.replace_range(a..b, &" ".repeat(b - a));
         }
-        let left = rest.trim_matches(|c: char| c.is_whitespace() || c == '`');
+        let left = rest.trim_matches(|c: char| c.is_whitespace() || c == '`' || c == '\u{feff}');
         if tagged {
             if !left.is_empty() {
                 bail!(
@@ -441,7 +467,11 @@ pub fn unwrap_item(
         delete_item(model, path, id)?;
         return Ok(None);
     };
-    let span = doc.item_span(raw);
+    let mut span = doc.item_span(raw);
+    // A byte order mark before the first item stays the file's.
+    if doc.text.starts_with('\u{feff}') {
+        span.start = span.start.max('\u{feff}'.len_utf8());
+    }
     // Up to the line end, which the text's last line keeps (CRLF too).
     let mut end = doc.item_end(&close);
     if end > 0 && doc.text[..end].ends_with('\r') {
@@ -651,6 +681,62 @@ mod tests {
         }
         assert!(items > 60 && again * 10 > items * 8, "{again} of {items}");
         assert!(blocks_made >= 90, "{blocks_made}");
+    }
+
+    /// <tyr-item id="a4dd7c3e-5c15-4e6a-be11-55c15adbf4d8" type="unittest">
+    /// A file's byte order mark stays the file's: the first paragraph after it, quoted with
+    /// or without it, is made an item after it and turned back byte for byte. Only whole
+    /// blocks count: a match inside another paragraph is neither counted nor taken.
+    /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
+    /// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn byte_order_mark_and_whole_blocks() {
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(
+            "items:\n  - name: req\n",
+            d.path(),
+            &d.path().join("tyr-model.yaml"),
+        )
+        .unwrap();
+        let path = d.path().join("a.md");
+        let text = "\u{feff}It shall brake.\n\nNot It shall brake.\n";
+        let make = |quote: &str, line: Option<usize>| {
+            let (file, spots) = find_prose(&model, &path, &[(quote.to_string(), line)])?;
+            let id = new_id();
+            let item = NewItem {
+                id: id.clone(),
+                item_type: "req",
+                body: String::new(),
+                attr_fields: Vec::new(),
+                node_fields: Vec::new(),
+                links: Vec::new(),
+            };
+            let at = spots[0].range.clone();
+            prose_to_items(
+                &model,
+                &path,
+                &file,
+                &[ProseItem {
+                    at,
+                    item,
+                    heading: None,
+                }],
+            )?;
+            Ok::<_, crate::Error>(id)
+        };
+        for quote in ["It shall brake.", "\u{feff}It shall brake."] {
+            std::fs::write(&path, text).unwrap();
+            let id = make(quote, None).unwrap();
+            let made = read(&path);
+            assert!(made.starts_with("\u{feff}```xml tyr"), "{made:?}");
+            unwrap_item(&model, &path, &id).unwrap().unwrap();
+            assert_eq!(read(&path), text);
+        }
+        // From line 2 on, only the match inside a paragraph is left: refused, saying so.
+        std::fs::write(&path, text).unwrap();
+        let e = make("It shall brake.", Some(2)).unwrap_err();
+        assert!(e.to_string().contains("starts inside a paragraph"), "{e}");
     }
 
     /// <tyr-item id="e64c4c5e-f01c-4745-a4d5-652213e417ae" type="unittest">

@@ -5,9 +5,14 @@ impl Text for DeleteResult {
         let mut out = String::new();
         // With `keep_text`, the items whose text stays; one without text went whole.
         for k in &self.kept {
+            let at = if k.line == k.end_line {
+                k.line.to_string()
+            } else {
+                format!("{}-{}", k.line, k.end_line)
+            };
             out.push_str(&format!(
-                "turned {} back into text: {}:{}-{}\n",
-                k.item, k.file, k.line, k.end_line
+                "turned {} back into text: {}:{at}\n",
+                k.item, k.file
             ));
             if let Some(h) = &k.heading {
                 out.push_str(&format!("  its heading stays: {h}\n"));

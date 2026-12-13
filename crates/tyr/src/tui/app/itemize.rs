@@ -423,7 +423,9 @@ impl App {
         let n = items.len();
         // 3. A title, for one item whose text starts without a heading.
         let mut title = String::new();
-        let headed = (ch.blocks.first()).is_some_and(|b| matches!(b.kind, BlockKind::Heading(_)));
+        // The item's own first block, not the choice's: per section it starts at a heading.
+        let headed = (tyr_core::markdown::blocks(&items[0].prose).first())
+            .is_some_and(|b| matches!(b.kind, BlockKind::Heading(_)));
         if n == 1 && !headed {
             if a.len() == i {
                 let first: String = items[0].title.chars().take(60).collect();
@@ -740,7 +742,12 @@ impl App {
             )?;
             app.reload_written()?;
             let Some(k) = r.kept.first() else {
-                anyhow::bail!("nothing was turned back");
+                // An item without text goes whole.
+                let name = r.deleted.first().map(|d| d.name()).unwrap_or_default();
+                return Ok(with_findings(
+                    format!("deleted {name}: it had no text"),
+                    &r.findings,
+                ));
             };
             // The document stays open where the text is.
             if app.open_doc(0, &k.file)
@@ -755,8 +762,10 @@ impl App {
             };
             Ok(with_findings(
                 format!(
-                    "turned {} back into text: {}:{}-{}{heading}",
-                    k.item, k.file, k.line, k.end_line
+                    "turned {} back into text: {}:{}{heading}",
+                    k.item,
+                    k.file,
+                    lines(k.line, k.end_line)
                 ),
                 &r.findings,
             ))
@@ -766,5 +775,14 @@ impl App {
         }
         let msg = done.unwrap_or_else(|e| format!("error: {e:#}"));
         self.status = self.after_write(msg);
+    }
+}
+
+/// Lines `a` to `b` as a place: `12-14`, or `12` alone.
+fn lines(a: usize, b: usize) -> String {
+    if a == b {
+        a.to_string()
+    } else {
+        format!("{a}-{b}")
     }
 }

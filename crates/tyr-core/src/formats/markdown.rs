@@ -142,7 +142,13 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
     let mut blocks = Vec::new();
     while pos < bytes.len() {
         let end = memchr_nl(bytes, pos);
-        let line = &text[pos..end];
+        // A byte order mark before the first line is the file's: the line starts after it.
+        let at = if pos == 0 && text.starts_with('\u{feff}') {
+            '\u{feff}'.len_utf8()
+        } else {
+            pos
+        };
+        let line = &text[at..end];
         let trimmed = line.trim_start_matches(' ');
         let indent = line.len() - trimmed.len();
         let fence_here = if indent <= max_fence_indent {
@@ -162,13 +168,13 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                 // An opening backtick fence may not contain backticks in its info string.
                 let info = trimmed[f.1..].trim_end_matches('\r');
                 if f.0 == b'`' && info.contains('`') {
-                    mask_inline_code(bytes, pos, end, &mut keep, &mut delimiters);
+                    mask_inline_code(bytes, at, end, &mut keep, &mut delimiters);
                 } else {
                     let tags = tag_blocks && is_tag_block_info(info);
                     fence = Some((f.0, f.1, tags, (end + 1).min(bytes.len())));
-                    keep[pos..end].iter_mut().for_each(|k| *k = false);
+                    keep[at..end].iter_mut().for_each(|k| *k = false);
                     if tags {
-                        delimiters.push(pos..end);
+                        delimiters.push(at..end);
                     }
                 }
             }
@@ -178,15 +184,15 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                     && trimmed[close.1..].trim().is_empty() =>
             {
                 fence = None;
-                keep[pos..end].iter_mut().for_each(|k| *k = false);
+                keep[at..end].iter_mut().for_each(|k| *k = false);
                 if open.2 {
-                    delimiters.push(pos..end);
+                    delimiters.push(at..end);
                     blocks.push(open.3..pos);
                 }
             }
             (Some((_, _, true, _)), _) => {}
-            (Some(_), _) => keep[pos..end].iter_mut().for_each(|k| *k = false),
-            (None, None) => mask_inline_code(bytes, pos, end, &mut keep, &mut delimiters),
+            (Some(_), _) => keep[at..end].iter_mut().for_each(|k| *k = false),
+            (None, None) => mask_inline_code(bytes, at, end, &mut keep, &mut delimiters),
         }
         pos = end + 1;
     }

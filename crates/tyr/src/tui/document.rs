@@ -690,17 +690,28 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 if v.doc.markdown {
                     // Block by block: each has rows to choose (`V`), a heading one to
                     // scroll to.
+                    // Front matter is drawn as written, not chosen: `bk` counts the rest.
                     let lines: Vec<&str> = text.lines().collect();
-                    for (bk, b) in v.blocks(pk).iter().enumerate() {
+                    let mut bk = 0;
+                    for b in tyr_core::markdown::blocks(text) {
                         let chunk = lines[b.lines.clone()].join("\n");
                         let start = out.lines.len();
                         out.anchors.push((line + b.lines.start, start));
-                        let rendered = if s.rendered {
+                        let front = b.kind == tyr_core::markdown::BlockKind::FrontMatter;
+                        let rendered = if front {
+                            plain_lines(&chunk, width, dim)
+                        } else if s.rendered {
                             super::markdown::render(&shown_text(v.project, &chunk), width.max(10))
                         } else {
                             plain_lines(&chunk, width, Style::new())
                         };
                         out.lines.extend(rendered);
+                        if front {
+                            out.lines.push(Line::default());
+                            continue;
+                        }
+                        bk += 1;
+                        let bk = bk - 1;
                         if out.lines.len() > start {
                             out.blocks.push(LaidBlock {
                                 part: pk,

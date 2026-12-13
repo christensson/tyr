@@ -331,7 +331,8 @@ pub enum Command {
     /// For a directory (or a pattern, or without PATH the whole project): every document below
     /// it, recursively (a file with items, references, lists or a `<tyr-doc>` tag), with how
     /// many items (and references and lists) each holds; `--tree` shows them as a tree of their
-    /// directories. For a file: its items as `tyr show FILE --use-layout` shows them, without
+    /// directories; `--all` adds the Markdown files without items yet. For a file: its items
+    /// as `tyr show FILE --use-layout` shows them, without
     /// headings and prose; `--outline` gives its prose with its items' keys and titles, and
     /// `--item-text` adds the items' text and, in JSON, their ids and the values their layout places (the `doc` operation). `--containing ITEM` lists the
     /// document holding an item, and those that only refer to it; `--tui` opens a document in
@@ -389,7 +390,9 @@ pub enum Command {
 
     /// Create an item from its type's template.
     ///
-    /// It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON). A new item's missing incoming link is left out.
+    /// With `--prose TEXT`, the item is made of a Markdown document's existing text where it
+    /// stands, byte for byte (whole paragraphs, headings, lists and tables outside items);
+    /// `tyr delete ITEM --keep-text` turns it back into text. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON). A new item's missing incoming link is left out.
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
 
@@ -441,7 +444,8 @@ pub enum Command {
     /// For samples or drafts that were never released: their tags and text are removed from
     /// their Markdown files, all or nothing. Links and references between the items deleted
     /// together do not count. An item that a reference, list or table names is refused,
-    /// saying where, unless --force. A released item is retired with `tyr obsolete` instead,
+    /// saying where, unless --force. With --keep-text only the tags, fields and links go and
+    /// the text stays as the document's prose. A released item is retired with `tyr obsolete` instead,
     /// so that its key and history stay. It ends with what the write changed in `tyr check`'s
     /// report about the items around (`findings` in JSON).
     Delete(DeleteCli),
@@ -1747,7 +1751,7 @@ pub struct CreateCli {
     /// every item, as `tyr doc FILE` shows them. A leading heading is the title, else the
     /// first line; --title adds a heading one level below the section's. `-` reads it from
     /// standard input. `tyr delete ITEM --keep-text` turns it back into text.
-    #[arg(long, value_name = "TEXT", conflicts_with_all = ["text", "after", "before", "heading", "doc_title", "intro"])]
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true, conflicts_with_all = ["text", "after", "before", "heading", "doc_title", "intro"])]
     pub prose: Option<String>,
     /// With --prose: the `hash` of its prose part as `tyr doc FILE --outline --format json`
     /// gave it; refused if the text changed since.

@@ -177,7 +177,18 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
                     ),
                 ));
             }
-            (None, Some(t)) if !t.is_empty() => {
+            (None, Some(t)) if t.contains(['\n', '\r']) => {
+                return Err(numbered(
+                    k,
+                    crate::err!(
+                        InvalidInput,
+                        "the title is one line; give it without line breaks"
+                    ),
+                ));
+            }
+            (None, Some(t)) if !t.trim_start_matches('#').trim().is_empty() => {
+                // Written as a heading: `#`s typed before it are the heading's, not the title's.
+                let t = t.trim_start_matches('#').trim();
                 let level = spot.section.map_or(3, |l| (l + 1).min(6));
                 Some(format!("{} {t}", "#".repeat(level)))
             }
@@ -583,7 +594,7 @@ mod tests {
     /// a leading heading is the title, and `title` adds a heading one level below the
     /// section's (`###` without one); a text starting or ending inside a block, holding a
     /// heading after its first line or tags, standing twice without `line`, given twice a
-    /// title, changed since `expected`, or with `text` is refused, saying what to give.
+    /// title or one of two lines, changed since `expected`, or with `text` is refused, saying what to give.
     /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -629,6 +640,12 @@ mod tests {
         }
 
         let (d, mut ws) = project(MODEL, LEGACY);
+        let e = make(
+            &mut ws,
+            serde_json::json!({"prose": "A note on it.", "title": "Two\nlines", "fields": {"key": "R-9", "status": "draft"}}),
+        )
+        .unwrap_err();
+        assert!(e.message.contains("the title is one line"), "{}", e.message);
         // Under a `###` of the text a `####`.
         let CreateOutput::One(_) = make(
             &mut ws,

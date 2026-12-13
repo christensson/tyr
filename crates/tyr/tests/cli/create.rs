@@ -781,7 +781,7 @@ fn turn_an_item_back_into_text() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(
         r.stdout
-            .contains(&format!("turned {one} back into text: {file}:5-5")),
+            .contains(&format!("turned {one} back into text: {file}:5\n")),
         "{}",
         r.stdout
     );

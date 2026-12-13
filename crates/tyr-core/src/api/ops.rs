@@ -580,7 +580,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order (`item_text`: the items' text too). Without `file`: the documents with their counts.",
+            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order (`item_text`: the items' text too). Without `file`: the documents and counts (`all`: also files without items).",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
@@ -625,7 +625,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template, in `file` (above the code at its `line` in a source file) or `after`/`before` an item; `items` makes several in one call. Returns each new id and key, `code_below` in a source file, and `findings`.",
+            description: "Create items from their type's template (or of a document's text: `prose`) in `file` (above the code at its `line` in a source file) or `after`/`before` an item; `items` makes several in one call. Returns each new id and key, `code_below` (source files) and `findings`.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -696,7 +696,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items never released (samples, drafts) from their files, all or nothing. Refused while another item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`.",
+            description: "Remove items never released (samples, drafts) from their files, all or nothing. Refused while another item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`; `keep_text` keeps text as prose.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,
@@ -714,7 +714,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) and `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`; not with `reviewed_version: false`) and, when readable, `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,

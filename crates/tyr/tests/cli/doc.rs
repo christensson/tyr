@@ -948,6 +948,8 @@ fn doc_lists_files_without_items() {
         .find(|l| l.starts_with("specs/legacy.md"))
         .unwrap_or_default();
     assert!(row.ends_with("no items yet"), "{}", r.stdout);
+    // Counted apart from the documents.
+    assert!(r.stdout.contains("without items yet\n"), "{}", r.stdout);
     assert!(
         r.stdout.lines().any(|l| l.starts_with("README.md")),
         "{}",

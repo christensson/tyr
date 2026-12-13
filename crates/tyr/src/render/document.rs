@@ -393,12 +393,23 @@ fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
 impl DocList {
     /// The line after the documents, or what says there are none.
     fn summary(&self, s: &Styles) -> String {
+        // Files without items yet (`--all`) are not documents yet: counted apart.
+        let fresh = (self.documents.iter())
+            .filter(|d| {
+                d.items == 0 && d.refs == 0 && d.lists == 0 && d.tables == 0 && d.id.is_none()
+            })
+            .count();
+        let more = if fresh > 0 {
+            format!(", {} without items yet", count_of(fresh, "file"))
+        } else {
+            String::new()
+        };
         let mut out = format!(
             "\n{}\n",
             s.dim(&format!(
-                "{} in {}",
+                "{} in {}{more}",
                 count_of(self.items, "item"),
-                count_of(self.documents.len(), "document")
+                count_of(self.documents.len() - fresh, "document")
             ))
         );
         if !self.referring.is_empty() {
