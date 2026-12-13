@@ -238,6 +238,44 @@ pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
     builder
 }
 
+/// One problem a walk met: the path it is about (a directory it could not list, an ignore
+/// file it could not apply), the line of an ignore file, whether it is an I/O error, and
+/// why.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WalkProblem {
+    pub path: Option<PathBuf>,
+    pub line: Option<u64>,
+    pub io: bool,
+    pub why: String,
+}
+
+/// The problems of a walk error, one per cause.
+pub(crate) fn walk_problems(e: &ignore::Error) -> Vec<WalkProblem> {
+    let mut out = Vec::new();
+    fn go(e: &ignore::Error, path: Option<&Path>, line: Option<u64>, out: &mut Vec<WalkProblem>) {
+        match e {
+            ignore::Error::Partial(errs) => errs.iter().for_each(|e| go(e, path, line, out)),
+            ignore::Error::WithDepth { err, .. } => go(err, path, line, out),
+            ignore::Error::WithLineNumber { line, err } => go(err, path, Some(*line), out),
+            ignore::Error::WithPath { path, err } => go(err, Some(path), line, out),
+            ignore::Error::Io(io) => out.push(WalkProblem {
+                path: path.map(Path::to_path_buf),
+                line,
+                io: true,
+                why: io.to_string(),
+            }),
+            other => out.push(WalkProblem {
+                path: path.map(Path::to_path_buf),
+                line,
+                io: false,
+                why: other.to_string(),
+            }),
+        }
+    }
+    go(e, None, None, &mut out);
+    out
+}
+
 /// A walk down from `start`, at most `depth` deep, in name order: hidden and `.gitignore`d
 /// paths (with or without git) left out. The caller adds its own filter.
 pub(crate) fn walk_down(start: &Path, depth: usize) -> ignore::WalkBuilder {

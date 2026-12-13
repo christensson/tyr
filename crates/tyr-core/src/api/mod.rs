@@ -841,12 +841,15 @@ impl Workspace {
         if touched.contains(&true) {
             let mut read = vec![Vec::new(); touched.len()];
             let mut total = vec![0; touched.len()];
+            // Not walked: what the last walk could not read stands.
+            let mut unreadable = vec![Vec::new(); touched.len()];
             for (i, m) in w.members.iter().enumerate() {
                 let Some(m) = m.as_ref().filter(|_| touched[i]) else {
                     continue;
                 };
                 let p = m.project;
                 total[i] = p.files_scanned;
+                unreadable[i] = p.walk_unreadable();
                 read[i] = (p.known_files.iter())
                     .map(|rel| {
                         let f = rel.split('/').fold(p.model.root.clone(), |f, c| f.join(c));
@@ -865,7 +868,7 @@ impl Workspace {
             // Keyed by the path built here from the root; an edit's path differing in
             // form (a verbatim `\\?\` root on Windows) only misses the parse.
             let handed = crate::edit::take_handed(self.wrote, peek);
-            self.rescan(&read, &total, &touched, handed, t0);
+            self.rescan(&read, &total, &touched, handed, &unreadable, t0);
         }
         self.wrote = wrote;
         Ok(())
@@ -949,7 +952,7 @@ impl Workspace {
         // files of a scanned type the walk found.
         let members = 1 + old.externals.len();
         let mut touched = vec![false; members];
-        for (m, _) in &changes.files {
+        for m in (changes.files.iter().map(|(m, _)| m)).chain(&changes.unreadable) {
             if let Some(t) = touched.get_mut(*m) {
                 *t = true;
             }
@@ -973,20 +976,24 @@ impl Workspace {
                 r.push((e.path.clone(), e.stamp));
             }
         }
-        self.rescan(&read, &total, &touched, HashMap::new(), t0);
+        let unreadable: Vec<Vec<crate::diagnostic::Diagnostic>> =
+            (0..members).map(|m| now.unreadable(m)).collect();
+        self.rescan(&read, &total, &touched, HashMap::new(), &unreadable, t0);
         Ok(())
     }
 
     /// The snapshot again with the projects `touched` (as `Entry::member` counts them)
     /// scanned from their files `read`, of the `total` files of a scanned type each has
     /// ([`Project::scan_files`]); the others kept as they are. `handed`: the parses the
-    /// edits made of the files they wrote. `t0`: when the work began.
+    /// edits made of the files they wrote. `unreadable`: what each project's walk could
+    /// not read. `t0`: when the work began.
     fn rescan(
         &mut self,
         read: &[Vec<(PathBuf, crate::disk::Stamp)>],
         total: &[usize],
         touched: &[bool],
         handed: HashMap<PathBuf, crate::edit::Handed>,
+        unreadable: &[Vec<crate::diagnostic::Diagnostic>],
         t0: Instant,
     ) {
         let old = &self.snapshot;
@@ -1004,8 +1011,16 @@ impl Workspace {
             let mine = (read[m].iter())
                 .filter_map(|(f, _)| handed.borrow_mut().remove_entry(f))
                 .collect();
-            let project =
-                Project::scan_files(p.model.clone(), &read[m], total[m], keep, &p.parses, mine);
+            let walked = unreadable.get(m).map_or(&[][..], Vec::as_slice);
+            let project = Project::scan_files(
+                p.model.clone(),
+                &read[m],
+                total[m],
+                keep,
+                &p.parses,
+                mine,
+                walked,
+            );
             // A template read again may have changed: the check reads it (placeholders).
             let template = (read[m].iter())
                 .any(|(path, _)| (p.model.items.iter()).any(|d| d.template.as_ref() == Some(path)));

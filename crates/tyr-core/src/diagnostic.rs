@@ -9,7 +9,7 @@ pub enum Severity {
     Warning,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct Diagnostic {
     /// Project-relative path, with `/`.
     pub file: String,
@@ -54,7 +54,7 @@ macro_rules! codes {
 codes! {
     // Reading files
     NotUtf8 = "not-utf8": "The file is not valid UTF-8 and was skipped.",
-    Unreadable = "unreadable": "The file could not be read.",
+    Unreadable = "unreadable": "A file or directory could not be read: its items are not checked. A warning for a line of an ignore file that is not a pattern, which is not applied.",
     UnscannedTag = "unscanned-tag": "A file the scan does not read, since no item type's file type has its extension, holds `<tyr-item`: the item in it is not read. Reported only by `tyr check --unscanned`, which leaves out hidden and ignored paths, binary files and all after a file's first MiB. Add the extension to a file type, list the file type in an item type's `files`, or add the file to `.tyrignore`.",
     // Tag structure
     MalformedTag = "malformed-tag": "A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute.",

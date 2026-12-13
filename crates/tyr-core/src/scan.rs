@@ -1073,6 +1073,58 @@ pub(crate) fn is_scanned(exts: &[String], path: &Path) -> bool {
         .is_some_and(|e| exts.contains(&format!(".{}", e.to_lowercase())))
 }
 
+/// The `unreadable` diagnostics of an error the walk met (ADR 0038): a directory it could
+/// not list (or an entry it could not look at) is an error, since its files are not
+/// scanned; an ignore file it could not read or a line of one that is not a pattern is a
+/// warning (more is read, not less). `ignore_file`: the error came with an entry, as
+/// `ignore` reports an ignore file it could not apply.
+pub(crate) fn walk_diagnostics(
+    model: &Model,
+    e: &ignore::Error,
+    ignore_file: bool,
+) -> Vec<Diagnostic> {
+    let model_file = model.rel_path(&model.model_path);
+    (crate::store::walk_problems(e).into_iter())
+        .map(|p| {
+            let file = p
+                .path
+                .as_deref()
+                .map_or(model_file.clone(), |p| model.rel_path(p));
+            let name = (p.path.as_deref().and_then(Path::file_name)).map_or_else(
+                || "an ignore file".into(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            let why = p.why;
+            let (severity, message) = match (ignore_file, p.io, &p.path) {
+                (false, true, Some(path)) if crate::store::is_file(path) => {
+                    (Severity::Error, format!("cannot read file: {why}"))
+                }
+                (false, true, Some(_)) => (
+                    Severity::Error,
+                    format!("cannot read directory, its files are not scanned: {why}"),
+                ),
+                (_, true, _) => (
+                    Severity::Warning,
+                    format!("cannot read {name}, so it is not applied: {why}"),
+                ),
+                (_, false, _) => (
+                    Severity::Warning,
+                    format!("a line of {name} is not a valid pattern, so it is not applied: {why}"),
+                ),
+            };
+            Diagnostic {
+                item: None,
+                file,
+                line: p.line.map_or(1, |l| l as usize),
+                col: 1,
+                severity,
+                code: Code::Unreadable,
+                message,
+            }
+        })
+        .collect()
+}
+
 /// What a scan found in the files it read, gathered from several threads.
 #[derive(Default)]
 struct Found {
@@ -1219,7 +1271,11 @@ impl Found {
                 Code::NotUtf8,
                 "file is not valid UTF-8 and was skipped".into(),
             ),
-            Err(e) => problem(Code::Unreadable, format!("cannot read file: {e}")),
+            // Nothing can be said of a file that cannot be read: an error (ADR 0038).
+            Err(e) => Diagnostic {
+                severity: Severity::Error,
+                ..problem(Code::Unreadable, format!("cannot read file: {e}"))
+            },
         };
         self.count.fetch_add(1, Relaxed);
         self.known.lock().unwrap().push(rel);
@@ -1325,9 +1381,18 @@ impl Project {
         let found = Found::new(keep);
         builder.build_parallel().run(|| {
             Box::new(|entry| {
-                let Ok(entry) = entry else {
-                    return ignore::WalkState::Continue;
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(e) => {
+                        let d = walk_diagnostics(&model, &e, false);
+                        found.errors.lock().unwrap().extend(d);
+                        return ignore::WalkState::Continue;
+                    }
                 };
+                if let Some(e) = entry.error() {
+                    let d = walk_diagnostics(&model, e, true);
+                    found.errors.lock().unwrap().extend(d);
+                }
                 if entry.file_type().is_some_and(|t| t.is_file()) && is_scanned(&exts, entry.path())
                 {
                     found.read(&model, entry.path());
@@ -1352,6 +1417,8 @@ impl Project {
     /// text a parse there was kept whole with takes that parse ([`Parsed::for_edit`]).
     /// With [`Keep::Nothing`] nothing is reused or kept. A file holding the text an edit
     /// parsed before writing it (`handed`, [`crate::edit::take_handed`]) takes that parse.
+    /// `walked`: what the walk could not read ([`walk_diagnostics`]), reported as the full
+    /// scan reports it.
     pub(crate) fn scan_files(
         model: Model,
         files: &[(PathBuf, crate::disk::Stamp)],
@@ -1359,8 +1426,10 @@ impl Project {
         keep: Keep,
         kept: &std::sync::Arc<Parses>,
         handed: std::collections::HashMap<PathBuf, crate::edit::Handed>,
+        walked: &[Diagnostic],
     ) -> Project {
         let found = Found {
+            errors: Mutex::new(walked.to_vec()),
             handed: Mutex::new(handed),
             before: match keep {
                 Keep::Nothing => Default::default(),
@@ -1413,13 +1482,20 @@ impl Project {
     /// Whether this project, scanned keeping its parses, was read from files holding what
     /// `old`'s held: the same files with tags, each parsed the same (and the same text,
     /// where the check reads prose for plain keys), every one of them with a parse kept on
-    /// both sides, and as many files scanned. It is then `old` but for what a scan counts
+    /// both sides, as many files scanned, and the same paths it could not read. It is then `old` but for what a scan counts
     /// of its own work (bytes read, time) and the parses' stamps. The parses are compared
     /// whole, not by a hash (a collision would keep a wrong state), but for the raw tags,
     /// which a parse kept whole has and others not ([`FileScan::same_kept`]).
     pub fn reads_as(&self, old: &Project) -> bool {
+        let unreadable = |p: &Project| -> Vec<(String, usize, String)> {
+            (p.diagnostics.iter())
+                .filter(|d| d.code == Code::Unreadable)
+                .map(|d| (d.file.clone(), d.line, d.message.clone()))
+                .collect()
+        };
         self.files_scanned == old.files_scanned
             && self.known_files == old.known_files
+            && unreadable(self) == unreadable(old)
             && self.parses.len() == self.known_files.len()
             && old.parses.len() == old.known_files.len()
             && self.parses.iter().all(|(rel, p)| {
@@ -1428,6 +1504,16 @@ impl Project {
                         || (p.scan.same_kept(&q.scan) && p.text == q.text)
                 })
             })
+    }
+
+    /// What the walk could not read ([`walk_diagnostics`]): the `unreadable` diagnostics
+    /// of paths other than the files it found.
+    pub(crate) fn walk_unreadable(&self) -> Vec<Diagnostic> {
+        (self.diagnostics.iter())
+            .filter(|d| d.code == Code::Unreadable)
+            .filter(|d| self.known_files.binary_search(&d.file).is_err())
+            .cloned()
+            .collect()
     }
 
     /// Set each item's [`Item::ref_targets`]: what its references name, keys and short ids

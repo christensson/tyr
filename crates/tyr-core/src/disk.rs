@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::api::Snapshot;
+use crate::diagnostic::Diagnostic;
 use crate::model::Model;
 use crate::scan::{SETTLED, is_scanned, scanned_extensions, walker};
 
@@ -55,10 +56,14 @@ impl Entry {
     }
 }
 
-/// Every path a scan of a project and its externals reads, sorted by path, each once.
+/// Every path a scan of a project and its externals reads, sorted by path, each once,
+/// and what the walk could not read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiskState {
     entries: Vec<Entry>,
+    /// What the walk could not read, by project (as [`Entry::member`]): the `unreadable`
+    /// diagnostics the scan reports ([`crate::scan::walk_diagnostics`]), in path order.
+    unreadable: Vec<(usize, Diagnostic)>,
 }
 
 /// What differs between two [`DiskState`]s.
@@ -72,11 +77,14 @@ pub struct Changes {
     pub walk: bool,
     /// A model file changed: what is scanned, and how, may have changed.
     pub model: bool,
+    /// The projects (as [`Entry::member`]) whose walk could not read other paths than
+    /// before: a directory turned unreadable or readable again.
+    pub unreadable: Vec<usize>,
 }
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && !self.walk && !self.model
+        self.files.is_empty() && !self.walk && !self.model && self.unreadable.is_empty()
     }
 }
 
@@ -91,12 +99,13 @@ pub fn racy(stamp: &Stamp, taken: SystemTime) -> bool {
 /// The walk of one project: its model file, and what [`crate::scan::Project::scan`]
 /// walks: every directory with its ignore files, and every file of a scanned type,
 /// `Known` when `known` says so of its project-relative path. The tree is walked on
-/// several threads, as the scan walks it; the walked entries are sorted after.
+/// several threads, as the scan walks it; the walked entries are sorted after. With them,
+/// what the walk could not read, as the scan reports it.
 pub fn walk_project(
     model: &Model,
     member: usize,
     known: &(dyn Fn(&str) -> bool + Sync),
-) -> Vec<Entry> {
+) -> (Vec<Entry>, Vec<Diagnostic>) {
     let exts = scanned_extensions(model);
     // Before any stat: a time after it is racy.
     let taken = SystemTime::now();
@@ -108,6 +117,7 @@ pub fn walk_project(
         member,
     };
     let all = std::sync::Mutex::new(Vec::new());
+    let unreadable = std::sync::Mutex::new(Vec::new());
     /// One thread's entries with their [`order_key`]s, handed over when the walk drops the
     /// thread's visitor.
     struct Batch<'a> {
@@ -130,11 +140,20 @@ pub fn walk_project(
             out: Vec::new(),
             all: &all,
         };
-        let (exts, entry) = (&exts, &entry);
+        let (exts, entry, unreadable) = (&exts, &entry, &unreadable);
         Box::new(move |e| {
-            let Ok(e) = e else {
-                return ignore::WalkState::Continue;
+            let e = match e {
+                Ok(e) => e,
+                Err(err) => {
+                    let found = crate::scan::walk_diagnostics(model, &err, false);
+                    unreadable.lock().unwrap().extend(found);
+                    return ignore::WalkState::Continue;
+                }
             };
+            if let Some(err) = e.error() {
+                let found = crate::scan::walk_diagnostics(model, err, true);
+                unreadable.lock().unwrap().extend(found);
+            }
             let path = e.path();
             let kind = match e.file_type() {
                 Some(t) if t.is_dir() => {
@@ -175,7 +194,9 @@ pub fn walk_project(
         Kind::Model,
     )];
     out.extend(walked.into_iter().map(|(_, e)| e));
-    out
+    let mut unreadable = unreadable.into_inner().unwrap_or_else(|e| e.into_inner());
+    crate::diagnostic::sort_diagnostics(&mut unreadable);
+    (out, unreadable)
 }
 
 /// A path's bytes with each separator made the lowest byte: as bytes, keys are in the
@@ -201,24 +222,41 @@ impl DiskState {
         tests::WALKS.with(|n| n.set(n.get() + 1));
         let w = snap.world();
         let mut entries = Vec::new();
+        let mut unreadable = Vec::new();
         for (member, m) in w.members.iter().enumerate() {
             if let Some(m) = m {
                 let p = m.project;
-                entries.extend(walk_project(&p.model, member, &known_in(&p.known_files)));
+                let (found, problems) = walk_project(&p.model, member, &known_in(&p.known_files));
+                entries.extend(found);
+                unreadable.extend(problems.into_iter().map(|d| (member, d)));
             }
         }
-        DiskState::from_entries(entries)
+        DiskState {
+            unreadable,
+            ..DiskState::from_entries(entries)
+        }
     }
 
     /// A state of these entries: sorted by path, each path once (the first given).
     pub fn from_entries(mut entries: Vec<Entry>) -> DiskState {
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         entries.dedup_by(|a, b| a.path == b.path);
-        DiskState { entries }
+        DiskState {
+            entries,
+            unreadable: Vec::new(),
+        }
     }
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// What the walk of project `member` could not read, as the scan reports it.
+    pub fn unreadable(&self, member: usize) -> Vec<Diagnostic> {
+        (self.unreadable.iter())
+            .filter(|(m, _)| *m == member)
+            .map(|(_, d)| d.clone())
+            .collect()
     }
 
     /// The entry of `path`, if the state has it.
@@ -319,6 +357,13 @@ impl DiskState {
                 }
             }
         }
+        let members = |s: &DiskState| s.unreadable.iter().map(|(m, _)| *m).collect::<Vec<_>>();
+        let mut touched: Vec<usize> = members(self).into_iter().chain(members(now)).collect();
+        touched.sort_unstable();
+        touched.dedup();
+        out.unreadable = (touched.into_iter())
+            .filter(|m| self.unreadable(*m) != now.unreadable(*m))
+            .collect();
         out
     }
 
@@ -327,6 +372,7 @@ impl DiskState {
         self.entries.len() == other.entries.len()
             && (self.entries.iter().zip(&other.entries))
                 .all(|(a, b)| a.path == b.path && a.stamp == b.stamp)
+            && self.unreadable == other.unreadable
     }
 
     /// The state after a write that started from this one, the files `written` (written or
@@ -482,7 +528,10 @@ impl DiskState {
                 }
             })
             .collect();
-        DiskState::from_entries(entries)
+        DiskState {
+            unreadable: now.unreadable.clone(),
+            ..DiskState::from_entries(entries)
+        }
     }
 
     /// Mark as known the files the snapshot's scans found tags in, the others not: after
@@ -1307,7 +1356,7 @@ pub(crate) mod tests {
         let serial = DiskState::from_entries(serial);
         // The walk itself is in order, but for the model entry first.
         let p = &snap.project;
-        let walked = walk_project(&p.model, 0, &known_in(&p.known_files));
+        let (walked, _) = walk_project(&p.model, 0, &known_in(&p.known_files));
         assert!(walked[1..].is_sorted_by(|a, b| a.path <= b.path));
         let parallel = DiskState::walk(&snap);
         assert_eq!(parallel, serial);
@@ -1433,5 +1482,60 @@ pub(crate) mod tests {
         assert!(!std::sync::Arc::ptr_eq(&old.memo, &ws.snapshot().memo));
         assert!(!held(&ws));
         crate::api::check::tests::assert_as_fresh(&ws, "template");
+    }
+
+    /// <tyr-item id="dd2caf17-b367-4504-a57d-30aa02c6d471" type="unittest">
+    /// A long-running workspace reports a directory its walk cannot read as a fresh check
+    /// does, an `unreadable` error, and drops it once the directory is readable again.
+    /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_walk_error_is_kept_as_the_scan_reports_it() {
+        use crate::api::{Access, Workspace};
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("p");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("tyr-model.yaml"),
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+        )
+        .unwrap();
+        let item = "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\">\nA.\n</tyr-item>\n";
+        std::fs::write(root.join("a.md"), item).unwrap();
+        std::fs::write(root.join("src/b.md"), item.replace("01\"", "02\"")).unwrap();
+        let mut ws = Workspace::open(&root, Access::ReadOnly).unwrap().watched();
+        let mut state = DiskState::walk(ws.snapshot());
+        let mode = |m: u32| {
+            std::fs::set_permissions(root.join("src"), std::fs::Permissions::from_mode(m)).unwrap()
+        };
+        let unreadable = |ws: &Workspace| -> Vec<String> {
+            (ws.project().diagnostics.iter())
+                .filter(|d| d.code == crate::diagnostic::Code::Unreadable)
+                .map(|d| format!("{} {:?}", d.file, d.severity))
+                .collect()
+        };
+        mode(0o000);
+        if std::fs::read_dir(root.join("src")).is_ok() {
+            mode(0o755);
+            eprintln!("a_walk_error_is_kept_as_the_scan_reports_it: skipped as root");
+            return;
+        }
+        let now = DiskState::walk(ws.snapshot());
+        let changes = state.changes(&now);
+        let read = ws.refresh_files(&now, &changes);
+        let (seen, items) = (unreadable(&ws), ws.project().items.len());
+        crate::api::check::tests::assert_as_fresh(&ws, "unreadable");
+        mode(0o755);
+        read.unwrap();
+        assert_eq!(changes.unreadable, [0]);
+        assert_eq!((seen, items), (vec!["src Error".to_string()], 1));
+        state = now;
+        let now = DiskState::walk(ws.snapshot());
+        ws.refresh_files(&now, &state.changes(&now)).unwrap();
+        assert_eq!(unreadable(&ws), Vec::<String>::new());
+        assert_eq!(ws.project().items.len(), 2);
+        crate::api::check::tests::assert_as_fresh(&ws, "readable again");
     }
 }

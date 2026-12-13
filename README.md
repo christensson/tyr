@@ -441,7 +441,9 @@ in are read (every file type when some item type lists no `files`); a `<tyr-item
 other file is ignored, without a word. To have such files read, add their extension to a
 file type (`files:`, below), or list the file type in the item type's `files`.
 `tyr check --unscanned` names the files tyr skipped that hold a `<tyr-item` (hidden and
-ignored paths are never searched).
+ignored paths are never searched). A file or a directory tyr cannot read is an
+`unreadable` error of `tyr check`, so that no item goes missing without a word; an ignore
+file's line that is not a pattern is a warning.
 
 When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
 repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,

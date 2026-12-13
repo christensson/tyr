@@ -143,6 +143,21 @@ The same files and model shall give byte-identical `check`, `coverage` and `info
 ```
 
 ```xml tyr
+<tyr-item id="91e9c913-8c07-44fb-b99d-dbb07c6777b8" type="sw-req" status="implemented">
+```
+
+### Every file read or reported
+
+Every file below the root whose extension, in any letter case, a scanned file type has shall be read, or named by a diagnostic: `unreadable`, an error, for a file the scan cannot read and for a directory its walk cannot enter (in a long-running front end as in a one-shot check, gone once the path can be read); an `unreadable` warning for a line of an ignore file that is not a pattern. Hidden and ignored paths, symbolic links and nested projects are not read; `tyr check --unscanned` (SW-CHECK-25) reports tags in files skipped for their type.
+
+```xml tyr
+<tyr-field name="key">SW-SCAN-5</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented">
 ```
 

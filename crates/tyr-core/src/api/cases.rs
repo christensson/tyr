@@ -398,9 +398,9 @@ mod tests {
 
     /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest">
     /// The cases that cannot be committed, built at run time (Unix): a symbolic link to a
-    /// file is not followed; and, not as root, a file the scan cannot read is an
-    /// `unreadable` warning at its first line, a directory it cannot enter is today passed
-    /// over without a word.
+    /// file is not followed; and, not as root, a file the scan cannot read and a directory
+    /// it cannot enter are each an `unreadable` error at their path's first line.
+    /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
     /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
     /// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
     /// </tyr-item>
@@ -460,7 +460,7 @@ mod tests {
         let check = &r["check"];
         assert_eq!(
             (check["ok"].as_bool(), check["items"].as_u64()),
-            (Some(true), Some(1))
+            (Some(false), Some(1))
         );
         let found: Vec<(&str, u64, u64, &str, &str)> = (check["diagnostics"].as_array())
             .into_iter()
@@ -471,8 +471,23 @@ mod tests {
                 (s("file"), n("line"), n("col"), s("severity"), s("code"))
             })
             .collect();
-        assert_eq!(found, [("b.md", 1, 1, "warning", "unreadable")]);
-        let message = check["diagnostics"][0]["message"].as_str().unwrap();
-        assert!(message.starts_with("cannot read file: "), "{message}");
+        assert_eq!(
+            found,
+            [
+                ("b.md", 1, 1, "error", "unreadable"),
+                ("src", 1, 1, "error", "unreadable")
+            ]
+        );
+        let message = |i: usize| check["diagnostics"][i]["message"].as_str().unwrap();
+        assert!(
+            message(0).starts_with("cannot read file: "),
+            "{}",
+            message(0)
+        );
+        assert!(
+            message(1).starts_with("cannot read directory, its files are not scanned: "),
+            "{}",
+            message(1)
+        );
     }
 }
