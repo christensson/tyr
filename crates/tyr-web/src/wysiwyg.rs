@@ -173,10 +173,7 @@ pub fn editor_html(
                 Some(items) => list_html(&items, &format!("{attrs}{}", list_start(&b.src)), &h),
                 None => String::new(),
             },
-            _ => format!(
-                "<div class=\"atom\" contenteditable=\"false\"{attrs}><button type=\"button\" class=\"mini atom-edit\" title=\"Edit this block as Markdown\">Edit source</button><div class=\"md\">{}</div></div>",
-                atom(&b.src)
-            ),
+            _ => atom_html(&attrs, &atom(&b.src)),
         };
         out.push_str(&html);
     }
@@ -184,6 +181,19 @@ pub fn editor_html(
         out.push_str("<p><br></p>");
     }
     (out, tail)
+}
+
+/// A block the editor shows rendered and edits as source, with `attrs`, `html` its view.
+fn atom_html(attrs: &str, html: &str) -> String {
+    format!(
+        "<div class=\"atom\" contenteditable=\"false\"{attrs}><button type=\"button\" class=\"mini atom-edit\" title=\"Edit this block as Markdown\">Edit source</button><div class=\"md\">{html}</div></div>"
+    )
+}
+
+/// An atom's view: a list or table of items not filled yet says so, anything else is
+/// rendered.
+fn atom_view(src: &str) -> String {
+    crate::md::unfilled(src).unwrap_or_else(|| crate::shell::markdown(src, false))
 }
 
 /// The `start` of a numbered list whose first number is not 1, as the viewer draws it
@@ -875,22 +885,31 @@ const BLOCK_MENU: &[(&str, &str)] = &[
     ("items-table", "Table of items…"),
 ];
 
-/// Opens the reference builder with a kind.
-pub type Builder = StoredValue<Box<dyn Fn(crate::build::Kind)>, LocalStorage>;
-
-/// The levels the toolbar offers with `levels` (a document's prose): the outline lists
-/// 1–3, level 4 is for a sub-section it leaves out.
-pub const LEVELS: [(u8, &str); 4] = [(1, "h1"), (2, "h2"), (3, "h3"), (4, "h4")];
-
-/// A heading level button's tooltip: its name, the Markdown it writes, and for level 4
-/// that the outline leaves it out.
-pub fn level_title(n: u8) -> String {
-    format!(
-        "Heading {n} ({} at a line's start){}; again: a paragraph",
-        "#".repeat(n as usize),
-        if n > 3 { ", not in the outline" } else { "" }
-    )
-}
+/// The levels the toolbar offers with `levels` (a document's prose): the block's tag, its
+/// icon (Lucide's heading-n), and its tooltip, also its name for a screen reader. The
+/// outline lists levels 1–3; level 4 is for a sub-section it leaves out.
+pub const LEVELS: [(&str, Icon, &str); 4] = [
+    (
+        "h1",
+        Icon::Heading1,
+        "Heading 1 (# at a line's start); again: a paragraph",
+    ),
+    (
+        "h2",
+        Icon::Heading,
+        "Heading 2 (## at a line's start); again: a paragraph",
+    ),
+    (
+        "h3",
+        Icon::Heading3,
+        "Heading 3 (### at a line's start); again: a paragraph",
+    ),
+    (
+        "h4",
+        Icon::Heading4,
+        "Heading 4 (#### at a line's start), not in the outline; again: a paragraph",
+    ),
+];
 
 /// The heading level of a block's tag (`H2` → 2), 0 for any other block.
 pub fn heading_of(tag: &str) -> u8 {
@@ -909,9 +928,10 @@ fn editor_number() -> usize {
 }
 
 /// The rich editor of `text`. `changed` gets the Markdown after each change; `save` runs
-/// on Ctrl+Enter; `builder` opens the reference builder (`list` or `table`) when the text
-/// has no unsaved changes. Without `builder` (a field's value, ADR 0027) it offers no
-/// references at all: a field holds none.
+/// on Ctrl+Enter. `refs`: the file the text is written in, whose references, lists and
+/// tables `check --fix` writes after the save; `/`'s List of items… and Table of items…
+/// open the builder, which inserts the block's tags at the caret. Without it (a field's
+/// value, ADR 0027) it offers no references at all: a field holds none.
 ///
 /// The handlers are `Callback`s, not generic closures: each caller's closure types would
 /// copy the whole editor into the wasm. They run with `try_run`: a blur may come after
@@ -924,11 +944,13 @@ pub fn rich_editor(
     label_text: String,
     changed: Callback<String>,
     save: Callback<()>,
-    builder: Option<Builder>,
+    refs_in: Option<String>,
     levels: bool,
 ) -> AnyView {
     let s = store();
-    let refs = builder.is_some();
+    let refs = refs_in.is_some();
+    // The builder open at the caret (`/` List of items…, Table of items…).
+    let inserting = RwSignal::new(None::<crate::build::Kind>);
     let root = NodeRef::<leptos::html::Div>::new();
     let wrap = NodeRef::<leptos::html::Div>::new();
     let n = editor_number();
@@ -940,8 +962,10 @@ pub fn rich_editor(
         if !levels {
             return;
         }
+        // Also run after a key closed the editor: then it does nothing.
         let at = root
-            .get_untracked()
+            .try_get_untracked()
+            .flatten()
             .and_then(|r| caret_block(&r))
             .map_or(0, |b| heading_of(&b.tag_name()));
         if level.try_get_untracked() != Some(at) {
@@ -961,9 +985,7 @@ pub fn rich_editor(
         let Some(r) = root.get_untracked() else {
             return;
         };
-        let (html, t) = editor_html(md, &is_key, &label, &|src| {
-            crate::shell::markdown(src, false)
-        });
+        let (html, t) = editor_html(md, &is_key, &label, &atom_view);
         r.set_inner_html(&html);
         shown.set_value(md.to_string());
         tail.set_value(t);
@@ -1101,15 +1123,9 @@ pub fn rich_editor(
                 } else {
                     crate::build::Kind::Table
                 };
-                match builder {
-                    Some(b) if text.get_untracked() == shown.get_value() => {
-                        b.with_value(|f| f(kind))
-                    }
-                    _ => s.toast(
-                        "Save the text first: a list or table of items is written by tyr ref.",
-                        true,
-                    ),
-                }
+                // The caret, where the block goes once the builder hands it over.
+                range.set_value(saved_range());
+                inserting.set(Some(kind));
                 return;
             }
             _ => {}
@@ -1117,6 +1133,11 @@ pub fn rich_editor(
         emit();
     };
     let on_key = move |ev: web_sys::KeyboardEvent| {
+        // The level buttons follow the caret once the key moved it. (No handler of its
+        // own on the editor: each attribute more copies its whole view in the wasm.)
+        if levels {
+            set_timeout(read_level, std::time::Duration::from_millis(0));
+        }
         let in_source = ev
             .target()
             .and_then(|t| t.dyn_into::<Element>().ok())
@@ -1327,6 +1348,7 @@ pub fn rich_editor(
         read_level();
     };
     let on_click = move |ev: web_sys::MouseEvent| {
+        read_level();
         let Some(t) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
             return;
         };
@@ -1381,6 +1403,100 @@ pub fn rich_editor(
             emit();
         }
     };
+    // The builder's block, at the caret kept when `/` chose it: in place of the empty
+    // paragraph or heading the `/` was typed in, else after the top-level block holding
+    // the caret. Inserted as the browser's edit, so that Ctrl+Z takes it out again.
+    let insert_block = Callback::new(move |src: String| {
+        inserting.set(None);
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        let _ = r.focus();
+        let kids = r.child_nodes();
+        let top = range.get_value().and_then(|rg| {
+            let c = rg.start_container().ok()?;
+            if c.is_same_node(Some(&r)) {
+                let o = rg.start_offset().ok()?;
+                kids.get(o).or_else(|| kids.get(o.saturating_sub(1)))
+            } else {
+                code::top_of(&r, &c)
+            }
+        });
+        let empty = top.as_ref().and_then(el).is_some_and(|e| {
+            !is_atom(e)
+                && matches!(
+                    e.tag_name().as_str(),
+                    "P" | "DIV" | "H1" | "H2" | "H3" | "H4" | "H5" | "H6"
+                )
+                && e.text_content()
+                    .unwrap_or_default()
+                    .replace('\u{200b}', "")
+                    .trim()
+                    .is_empty()
+        });
+        // The place among the editor's blocks, by index.
+        let index = |n: &Node| {
+            (0..kids.length()).find(|&k| kids.get(k).is_some_and(|x| x.is_same_node(Some(n))))
+        };
+        let at = match &top {
+            Some(t) if empty => {
+                let k = index(t);
+                if let Some(p) = t.parent_node() {
+                    let _ = p.remove_child(t);
+                }
+                k
+            }
+            Some(t) => index(t).map(|k| k + 1),
+            None => None,
+        }
+        .unwrap_or(kids.length());
+        if let Some(d) = document()
+            && let Ok(rg) = d.create_range()
+            && rg.set_start(&r, at.min(r.child_nodes().length())).is_ok()
+        {
+            rg.collapse_with_to_start(true);
+            restore(&rg);
+        }
+        exec(
+            "insertHTML",
+            &atom_html(&format!(" data-src=\"{}\"", escape(&src)), &atom_view(&src)),
+        );
+        // The caret at the start of the block after it (a new paragraph at the end), so
+        // that typing goes on below the block, never into it.
+        let new = (0..r.child_nodes().length())
+            .filter_map(|k| r.child_nodes().get(k))
+            .filter_map(|n| n.dyn_into::<Element>().ok())
+            .rfind(|e| {
+                is_atom(e)
+                    && e.get_attribute("data-b").is_none()
+                    && e.get_attribute("data-src").as_deref() == Some(src.as_str())
+            });
+        if let (Some(a), Some(d)) = (new, document()) {
+            let next = match a.next_element_sibling() {
+                Some(n) if !is_atom(&n) => Some(n),
+                _ => d.create_element("p").ok().inspect(|p| {
+                    p.set_inner_html("<br>");
+                    let _ = r.insert_before(p, a.next_sibling().as_ref());
+                }),
+            };
+            if let (Some(n), Some(sel)) = (
+                next,
+                web_sys::window().and_then(|w| w.get_selection().ok().flatten()),
+            ) {
+                let _ = sel.collapse_with_offset(Some(&n), 0);
+            }
+        }
+        emit();
+    });
+    let close_insert = Callback::new(move |()| {
+        inserting.set(None);
+        if let Some(r) = root.get_untracked() {
+            let _ = r.focus();
+        }
+        if let Some(rg) = range.get_value() {
+            restore(&rg);
+        }
+    });
     // Markdown pasted as text becomes blocks; HTML is read back as the editor knows it.
     let on_paste = move |ev: web_sys::ClipboardEvent| {
         let Some(dt) = ev.clipboard_data() else {
@@ -1390,9 +1506,7 @@ pub fn rich_editor(
         let plain = dt.get_data("text/plain").unwrap_or_default();
         if html.is_empty() && plain.contains('\n') {
             ev.prevent_default();
-            let (h, _) = editor_html(&plain, &is_key, &label, &|src| {
-                crate::shell::markdown(src, false)
-            });
+            let (h, _) = editor_html(&plain, &is_key, &label, &atom_view);
             // Pasted blocks are new: they take no place of a block of the text.
             let h = document()
                 .and_then(|d| d.create_element("div").ok())
@@ -1419,6 +1533,10 @@ pub fn rich_editor(
     let tool = move |cmd: &'static str, i: Icon, label: &'static str, title: &'static str| {
         view! {
             <button type="button" class="tool" title=title aria-label=title
+                // A heading level of prose's toolbar: pressed at a heading of its level.
+                aria-pressed=move || (levels && cmd.starts_with('h')).then(|| {
+                    (level.get() == heading_of(&cmd.to_uppercase())).to_string()
+                })
                 on:mousedown=move |ev| ev.prevent_default()
                 on:click=move |_| {
                     match cmd {
@@ -1436,7 +1554,11 @@ pub fn rich_editor(
                                 code::code_block_at(&r);
                             }
                         }
-                        "h2" => exec("formatBlock", "h2"),
+                        // Pressed again in prose: a paragraph.
+                        h @ ("h1" | "h2" | "h3" | "h4") => exec(
+                            "formatBlock",
+                            if levels && level.get_untracked() == heading_of(&h.to_uppercase()) { "p" } else { h },
+                        ),
                         "p" => exec("formatBlock", "p"),
                         "quote" => exec("formatBlock", "blockquote"),
                         c => exec(c, ""),
@@ -1444,20 +1566,6 @@ pub fn rich_editor(
                     emit();
                     read_level();
                 }>{icon(i)}{(!label.is_empty()).then_some(label)}</button>
-        }
-    };
-    // Prose's heading levels: a button per level, pressed at a heading of its level;
-    // pressed again, the heading becomes a paragraph.
-    let heading = move |(n, tag): (u8, &'static str)| {
-        view! {
-            <button type="button" class="tool level" title=level_title(n) aria-label=format!("Heading {n}")
-                aria-pressed=move || (level.get() == n).to_string()
-                on:mousedown=move |ev| ev.prevent_default()
-                on:click=move |_| {
-                    exec("formatBlock", if level.get_untracked() == n { "p" } else { tag });
-                    emit();
-                    read_level();
-                }>{format!("H{n}")}</button>
         }
     };
     view! {
@@ -1468,11 +1576,8 @@ pub fn rich_editor(
                 {tool("code", Icon::Code, "", "Inline code")}
                 <span class="sep" aria-hidden="true"></span>
                 {tool("p", Icon::Paragraph, "", "Paragraph")}
-                {if levels {
-                    view! { <span class="levels" role="group" aria-label="Heading level">{LEVELS.map(heading).collect_view()}</span> }.into_any()
-                } else {
-                    tool("h2", Icon::Heading, "", "Heading").into_any()
-                }}
+                {levels.then(|| LEVELS.map(|(h, i, title)| tool(h, i, "", title)))}
+                {(!levels).then(|| tool("h2", Icon::Heading, "", "Heading"))}
                 {tool("insertUnorderedList", Icon::List, "", "Bulleted list")}
                 {tool("insertOrderedList", Icon::ListOrdered, "", "Numbered list")}
                 {tool("quote", Icon::Quote, "", "Quote")}
@@ -1484,13 +1589,13 @@ pub fn rich_editor(
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
                 aria-label=label_text spellcheck="true"
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
-                on:keyup=move |_| read_level() on:mouseup=move |_| read_level() on:focus=move |_| read_level()
                 on:blur=move |_| emit()></div>
             {move || plain_key.get().map(|(key, x, y)| view! {
                 <div class="popup" style=format!("left:{x}px;top:{y}px")>
                     <button class="primary" on:mousedown=|ev| ev.prevent_default() on:click=make_ref>{format!("Make {key} a reference")}</button>
                 </div>
             })}
+            {move || inserting.get().map(|k| crate::build::insert_form(refs_in.clone().unwrap_or_default(), k, insert_block, close_insert))}
             {move || popup.get().map(|(p, x, y)| {
                 let is_picker = matches!(p, Popup::Picker { .. });
                 view! {
@@ -1714,28 +1819,30 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn prose_has_heading_levels() {
-        assert_eq!(LEVELS.map(|(n, _)| n), [1, 2, 3, 4]);
         assert_eq!(
-            level_title(2),
-            "Heading 2 (## at a line's start); again: a paragraph"
+            LEVELS.map(|(h, ..)| heading_of(&h.to_uppercase())),
+            [1, 2, 3, 4]
         );
-        assert!(level_title(4).contains("#### at a line's start), not in the outline"));
+        assert!(
+            LEVELS[3]
+                .2
+                .contains("#### at a line's start), not in the outline")
+        );
         assert_eq!(heading_of("H3"), 3);
         assert_eq!(heading_of("P"), 0);
         assert_eq!(heading_of("HR"), 0);
         let src = include_str!("wysiwyg.rs");
         for part in [
-            r#"<span class="levels" role="group" aria-label="Heading level">"#,
-            r#"aria-label=format!("Heading {n}")"#,
-            r#"aria-pressed=move || (level.get() == n).to_string()"#,
-            r#"tool("h2", Icon::Heading, "", "Heading")"#,
+            r#"{levels.then(|| LEVELS.map(|(h, i, title)| tool(h, i, "", title)))}"#,
+            r#"{(!levels).then(|| tool("h2", Icon::Heading, "", "Heading"))}"#,
+            "aria-pressed=move || (levels && cmd.starts_with('h'))",
             r#".filter(|(w, _)| levels || *w != "h4")"#,
         ] {
             assert!(src.contains(part), "{part}");
         }
         let build = include_str!("build.rs");
         let prose = &build[build.find("pub fn prose_editor(").unwrap()..];
-        assert!(prose.contains(r#"rich_editor(draft, "Text between items".into(), changed, saving, Some(builder), true)"#));
+        assert!(prose.contains(r#"rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), true)"#));
         assert!(prose.contains(r#""assign_ids""#));
         assert!(prose.contains(r#"saved("tyr-editor")"#));
         let css = include_str!("../static/tyr.css");

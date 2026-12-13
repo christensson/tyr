@@ -1556,10 +1556,10 @@ pub fn text_editor(
     // The rich editor unless the user chose Markdown; text with CR is edited as written.
     let rich =
         RwSignal::new(saved("tyr-editor").as_deref() != Some("plain") && !text.contains('\r'));
-    let referring = RwSignal::new(None::<crate::build::Kind>);
     // Where the draft started, for the three-way compare (unknown for a restored draft).
     let started = RwSignal::new((!restored).then(|| start_text.clone()));
     let file = row.file.clone();
+    let refs_in = StoredValue::new(field.is_none().then(|| file.clone()));
     // The text as it was on disk: a restored draft differs from it, and is not replaced
     // when the item changes (the banner asks instead).
     let orig = RwSignal::new(start_text.clone());
@@ -1630,11 +1630,11 @@ pub fn text_editor(
     let do_save = move |expected: String| {
         let (p, i) = (p2.clone(), i2.clone());
         let f2 = file.clone();
-        // References added in the editor name their target only: their text is written
-        // after the save, as `check --fix` does, in this file. Decided now: the editor
-        // may be gone when the answer comes.
+        // References, lists and tables added in the editor are tags only: their text is
+        // written after the save, as `check --fix` does, in this file. Decided now: the
+        // editor may be gone when the answer comes.
         let fix_refs = fd.with_value(Option::is_none)
-            && adds_refs(&orig.get_untracked(), &text.get_untracked());
+            && needs_fix(&orig.get_untracked(), &text.get_untracked());
         busy.set(true);
         let args = match fd.get_value() {
             Some(f) => {
@@ -1650,12 +1650,7 @@ pub fn text_editor(
                 Ok(_) => {
                     drop_draft(&p, &i);
                     if fix_refs {
-                        write(
-                            "assign_ids",
-                            json!({"paths": [f2.clone()]}),
-                            "References written",
-                            |_| {},
-                        );
+                        write("assign_ids", json!({"paths": [f2.clone()]}), FILLED, |_| {});
                     }
                     // The editor may be gone by now (the user moved on): try.
                     close.try_run(());
@@ -1667,7 +1662,6 @@ pub fn text_editor(
     };
     let do_save = StoredValue::new_local(do_save);
     let pid = StoredValue::new((project.clone(), id.clone()));
-    let n3 = StoredValue::new(name.clone());
     let n4 = StoredValue::new(name.clone());
     let n2 = name.clone();
     let lb = StoredValue::new(label);
@@ -1728,19 +1722,7 @@ pub fn text_editor(
                     </div>
                 }
             }))}
-            <div class="seg mode" role="group" aria-label="Editor">
-                <button type="button" aria-pressed=move || rich.get().to_string() class:active=move || rich.get()
-                    on:click=move |_| { rich.set(true); save("tyr-editor", "rich"); }
-                    disabled=move || orig.with(|t| t.contains('\r'))
-                    title=move || if orig.with(|t| t.contains('\r')) {
-                        "This text has CR LF line ends, which only the Markdown editor keeps"
-                    } else {
-                        "Edit as rendered text; blocks it cannot keep are edited as Markdown"
-                    }>"Rich text"</button>
-                <button type="button" aria-pressed=move || (!rich.get()).to_string() class:active=move || !rich.get()
-                    on:click=move |_| { rich.set(false); save("tyr-editor", "plain"); }
-                    title="Edit the Markdown as written in the file">"Markdown"</button>
-            </div>
+            {mode_switch(rich, Signal::derive(move || orig.with(|t| t.contains('\r'))))}
             {move || if rich.get() {
                 let pid = pid;
                 crate::wysiwyg::rich_editor(
@@ -1752,7 +1734,7 @@ pub fn text_editor(
                     }),
                     Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
                     // References are written into an item's text, not into a field.
-                    fd.with_value(Option::is_none).then(|| StoredValue::new_local(Box::new(move |k| referring.set(Some(k))) as Box<dyn Fn(crate::build::Kind)>)),
+                    refs_in.get_value(),
                     false,
                 )
             } else {
@@ -1772,9 +1754,6 @@ pub fn text_editor(
                         }></textarea>
                 }.into_any()
             }}
-            {move || referring.get().map(|k| crate::build::refer_form(
-                n3.get_value(), format!("Write into the text of {}", n3.get_value()), Some(base.get_untracked()), k,
-                Vec::new(), move || referring.set(None)))}
             {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
             <div class="form-actions">
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
@@ -1788,13 +1767,45 @@ pub fn text_editor(
     .into_any()
 }
 
-/// Whether `after` holds more references without their text (written by the editor,
-/// `<tyr-ref target="…"/>`) than `before`: then `assign_ids` on the file writes it after
-/// the save.
-pub fn adds_refs(before: &str, after: &str) -> bool {
+/// What a save that needed [`needs_fix`] says after `assign_ids` wrote the text.
+pub const FILLED: &str = "References, lists and tables written";
+
+/// Whether `after` holds more than `before` of what the editor writes as tags only:
+/// references without their text (`<tyr-ref target="…"/>`), lists, queries and tables
+/// (`/` List of items…, Table of items…). Then `assign_ids` on the file writes their
+/// text after the save.
+pub fn needs_fix(before: &str, after: &str) -> bool {
     let bare =
         |t: &str| t.matches("<tyr-ref").count() as i64 - t.matches("</tyr-ref>").count() as i64;
-    bare(after) > bare(before)
+    let blocks = |t: &str| {
+        ["<tyr-query", "<tyr-list", "<tyr-table"]
+            .iter()
+            .map(|tag| t.matches(tag).count())
+            .sum::<usize>()
+    };
+    bare(after) > bare(before) || blocks(after) > blocks(before)
+}
+
+/// The text editors' **Rich text | Markdown** switch (an item's text, a document's prose),
+/// the choice kept in `tyr-editor`; `cr`: the text has CR line ends, which only the
+/// Markdown editor keeps. One view for both editors: two copies cost the wasm.
+pub fn mode_switch(rich: RwSignal<bool>, cr: Signal<bool>) -> AnyView {
+    view! {
+        <div class="seg mode" role="group" aria-label="Editor">
+            <button type="button" aria-pressed=move || rich.get().to_string() class:active=move || rich.get()
+                on:click=move |_| { rich.set(true); save("tyr-editor", "rich"); }
+                disabled=move || cr.get()
+                title=move || if cr.get() {
+                    "This text has CR LF line ends, which only the Markdown editor keeps"
+                } else {
+                    "Edit as rendered text; blocks it cannot keep are edited as Markdown"
+                }>"Rich text"</button>
+            <button type="button" aria-pressed=move || (!rich.get()).to_string() class:active=move || !rich.get()
+                on:click=move |_| { rich.set(false); save("tyr-editor", "plain"); }
+                title="Edit the Markdown as written in the file">"Markdown"</button>
+        </div>
+    }
+    .into_any()
 }
 
 /// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE); `then` learns whether
@@ -2339,5 +2350,43 @@ mod tests {
         assert_eq!(value_text(&json!(["a", "b"])), "a,b");
         assert_eq!(value_text(&Value::Null), "");
         assert_eq!(value_text(&json!("D")), "D");
+    }
+
+    /// <tyr-item id="64640141-f042-4c79-8938-b9bf567588d8" type="unittest">
+    /// A save is followed by `assign_ids` on the file when the text gained a reference
+    /// without its text, a list, a query or a table, never when it holds the same tags
+    /// or lost one; the rich editor puts the builder's block at the caret, and the item
+    /// editor no longer calls `ref` for it.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn needs_fix_after_new_tags() {
+        let table = "<tyr-table columns=\"key, title\">\n<tyr-query q='true'/>\n</tyr-table>";
+        let base = "One.\n\nTwo.";
+        assert!(needs_fix(
+            base,
+            "One.\n\nSee <tyr-ref target=\"a\"/>.\n\nTwo."
+        ));
+        assert!(needs_fix(base, &format!("One.\n\n{table}\n\nTwo.")));
+        assert!(needs_fix(
+            base,
+            "One.\n\n<tyr-list>\n\n- <tyr-ref target=\"a\"/>\n\n</tyr-list>"
+        ));
+        let with = format!("One.\n\n{table}\n\nTwo.");
+        assert!(!needs_fix(&with, &with.replace("Two.", "Two, edited.")));
+        assert!(!needs_fix(&with, base));
+        assert!(!needs_fix(
+            "<tyr-ref target=\"a\">A-1</tyr-ref>",
+            "Now <tyr-ref target=\"a\">A-1</tyr-ref>."
+        ));
+        let w = include_str!("wysiwyg.rs");
+        assert!(w.contains("inserting.set(Some(kind));"));
+        assert!(w.contains(
+            r#"&atom_html(&format!(" data-src=\"{}\"", escape(&src)), &atom_view(&src)),"#
+        ));
+        assert!(!w.contains("Save the text first"));
+        let src = include_str!("edit.rs");
+        let editor = &src[src.find("pub fn text_editor(").unwrap()..];
+        assert!(!editor[..editor.find("pub fn mark_reviewed(").unwrap()].contains("refer_form"));
     }
 }

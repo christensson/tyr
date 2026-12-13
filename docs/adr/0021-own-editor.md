@@ -31,6 +31,11 @@ keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr ow
   Markdown-only rule. Its toolbar offers headings of levels 1 to 4 where an item's offers
   one: a document's sections are its headings. A test checks every prose part of the
   repository and its examples the same way.
+- **Lists and tables at the caret** (amended 2026-12): a list or table of items chosen in
+  the editor (`/`) is inserted at the caret as its tags, written by tyr-core's
+  `refs::new_block` as `ref` writes them, and filled after the save by `check --fix` on
+  that file, as a reference is; `ref` keeps placing new blocks at the end of an item's
+  text or by `before`/`after` in a document.
 - **An item in a source comment** is edited on its data view, without comment markers;
   `set` writes it back with the comment's prefix (ADR 0008).
 - **Explicit save** (Ctrl+S, or Esc with a prompt) for text; fields and links are saved

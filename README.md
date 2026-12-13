@@ -249,7 +249,9 @@ The pedal signal is filtered as <tyr-ref target="8454cb39-8c77-495a-a5b4-a4a7184
 `tyr ref ITEM SW-BRK-3` turns the item's mention of `SW-BRK-3` into such a reference, and
 `tyr ref FILE SW-BRK-1 SW-BRK-2 --list` lists items in a document; `--query` and
 `--columns` write the [queries and tables](#references-in-text) below; `--after HEADING`
-places a new list or table at the end of that heading's section. `tyr ref FROM SW-BRK-3
+places a new list or table at the end of that heading's section. Elsewhere in a text, write
+a list or table as its tags (`tyr set ITEM --replace`, `tyr doc FILE --replace`) and
+`tyr check --fix` writes its content where it stands. `tyr ref FROM SW-BRK-3
 --remove` takes the references to `SW-BRK-3` out again (a mention keeps its text, a list
 entry goes, a list left empty too; a target no item has is given by the id the reference
 writes; with `--line N` only from the list or table on line N,
@@ -1615,7 +1617,11 @@ is opened again.
 **Insert reference…** (on an item, or on a document's bar) writes a reference, a list or a
 table with `tyr ref`: pick items by key or give a query, whose items show while you type,
 and the form shows the command it runs; in a document it also asks where a new list or
-table goes (at the end, or at the end of a heading's section). In Document, **Remove** on a
+table goes (at the end, or at the end of a heading's section). In the text editor, `/` and
+**List of items…** or **Table of items…** open the same form, whose **Insert** puts the list
+or table where the caret is, also in text not saved yet: it shows the Markdown it inserts,
+the editor shows the block saying its rows are written when you save, and saving writes them
+(`tyr check --fix FILE`). In Document, **Remove** on a
 table or a list a query fills removes it (after a second click, which names the written
 references that go with it), and **Unlist** on an item a list names, or on a table's row a
 reference names, takes it out alone (`tyr ref FILE --remove`). In the Document perspective, **Edit** in an item's

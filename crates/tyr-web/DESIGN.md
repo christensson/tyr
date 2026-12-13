@@ -610,16 +610,28 @@ shows its error and a link to the Source.
   Browse (`Store::field_edit`, `edit::edits_in_place`); the rich editor then offers no references.
 - **The rich editor's toolbar** has three groups: inline marks (Bold, Italic, Inline code) |
   blocks (Paragraph, Heading, lists, Quote, Code block) | Reference, then the hint. Editing
-  a document's prose, Heading is a group of four text buttons **H1**–**H4**
-  (`role=group` "Heading level", each `aria-label` "Heading n", its tooltip the Markdown
-  it writes; H4: "not in the outline", which lists 1–3), the caret's level `aria-pressed`
-  (accent-soft); pressed again it makes a paragraph. An item's text keeps one Heading
-  (h2): its heading is the item's. Its
+  a document's prose, Heading is four buttons, Lucide heading-1 to heading-4
+  (`wysiwyg::LEVELS`; tooltip and name "Heading n (## at a line's start); again: a
+  paragraph", level 4 "not in the outline", which lists 1–3), the caret's level
+  `aria-pressed` (accent-soft); pressed again it makes a paragraph. They are the toolbar's
+  `tool` buttons, not a view of their own: each view or attribute more in the editor
+  copies its view in the wasm. An item's text keeps one Heading (h2): its heading is the
+  item's. Its
   buttons never shrink: the toolbar wraps, the hint moving to a row of its own (an ellipsis
   only when that is too narrow). Code block (`wysiwyg/code.rs`, also `/`, and ```` ``` ````
   alone in a top-level paragraph then Enter or a space) makes an atom
   with its source open, the caret at the end of the opening fence (after a typed language,
   on Enter, at the code).
+- **Lists and tables at the caret.** `/` List of items… and Table of items… open the
+  builder below the editor in insert mode (`build::insert_form`: List | Table, no
+  Reference tab or Place, **Insert**, the Markdown it inserts in a `pre.cmd.source` and
+  "rows written when you save (tyr check --fix FILE)"; Escape closes it); Insert hands the tags
+  (`block_source`, tyr-core's `refs::new_block`) to the editor, which puts them as an atom
+  in place of the empty paragraph the `/` was typed in, else after the top-level block at
+  the caret, by `insertHTML` so that Ctrl+Z takes it out. A block not filled yet is a
+  `.tyr-block.unfilled` frame (accent border on accent-soft): "Table of items · query `…`
+  · rows are written when you save" (`md::unfilled`), below the atom's Edit source.
+  The save then runs `assign_ids` on the file (`edit::needs_fix`).
 - **Derived values are marked, never edited.** A derived field (ADR 0026) carries Lucide
   `sigma` after its name, its template as the tooltip on name and value; the field form
   leaves it out and names the derived fields under the inputs. Without a value it shows

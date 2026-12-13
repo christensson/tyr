@@ -1395,7 +1395,7 @@ mod tests {
     }
 
     /// <tyr-item id="3c5d2ce7-a3b4-4c63-9ae9-21d96997d7e7" type="unittest">
-    /// A button that writes (Save, Create, Write, Check and Save of the model, Mark
+    /// A button that writes (Save, Create, Write or Insert, Check and Save of the model, Mark
     /// reviewed, Fix what tyr can) shows the loading icon and is marked busy while its
     /// write is on its way.
     /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
@@ -1407,7 +1407,7 @@ mod tests {
             (
                 "build.rs",
                 include_str!("build.rs"),
-                &["Write", "Save (Ctrl+Enter)"],
+                &["{action}", "Save (Ctrl+Enter)"],
             ),
             ("model.rs", include_str!("model.rs"), &["Check", "Save"]),
             (
@@ -1418,7 +1418,11 @@ mod tests {
         ];
         for (name, src, labels) in files {
             for label in labels {
-                let end = format!("\"{label}\"</button>");
+                // A label chosen in code (`{action}`: Write, or Insert) as written.
+                let end = match label.strip_prefix('{') {
+                    Some(_) => format!("{label}</button>"),
+                    None => format!("\"{label}\"</button>"),
+                };
                 let found: Vec<_> = src.match_indices(&end).map(|(i, _)| i).collect();
                 assert!(!found.is_empty(), "{name}: no {label}");
                 for i in found {

@@ -446,6 +446,66 @@ fn alignments(l: &str) -> Option<Vec<&'static str>> {
 }
 
 /// A tyr tag on a line of its own: its name, attributes, and whether it closes there.
+/// A list or table of items whose content tyr has not written yet (its references
+/// self-closing, its query empty, a table without rows), as the editor shows one just
+/// inserted: a frame saying what it is and that `check --fix` writes it when the text is
+/// saved. `None` for anything else, which is rendered.
+pub fn unfilled(src: &str) -> Option<String> {
+    let lines: Vec<&str> = src.lines().map(str::trim).collect();
+    let (name, _, _) = tyr_tag(lines.first()?)?;
+    let table = match name {
+        "table" => true,
+        "list" => false,
+        _ => return None,
+    };
+    let written = src.contains("</tyr-ref>")
+        || src.contains("</tyr-query>")
+        || lines[1..]
+            .iter()
+            .any(|l| !l.is_empty() && !l.starts_with('<') && !l.starts_with("- <tyr-ref"));
+    if written {
+        return None;
+    }
+    let mut parts = vec![
+        if table {
+            "Table of items"
+        } else {
+            "List of items"
+        }
+        .to_string(),
+    ];
+    let q = (lines.iter().filter_map(|l| tyr_tag(l)))
+        .find(|(n, ..)| *n == "query")
+        .and_then(|(_, attrs, _)| attr(attrs, "q"));
+    if let Some(q) = q {
+        let q = q
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&");
+        parts.push(format!("query <code>{}</code>", escape(&q)));
+    }
+    let named = src.matches("<tyr-ref").count();
+    if named > 0 {
+        parts.push(format!(
+            "{named} item{} named",
+            if named == 1 { "" } else { "s" }
+        ));
+    }
+    parts.push(
+        if table {
+            "rows are written when you save"
+        } else {
+            "its items are written when you save"
+        }
+        .into(),
+    );
+    Some(format!(
+        "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">{}</div></div>",
+        parts.join(" · ")
+    ))
+}
+
 fn tyr_tag(l: &str) -> Option<(&str, &str, bool)> {
     let t = l.trim();
     let rest = t.strip_prefix("<tyr-")?;
@@ -1529,5 +1589,41 @@ mod tests {
             include_str!("wysiwyg.rs").contains("<div class=\"rich md\""),
             "the rich editor shares the Markdown rules"
         );
+    }
+
+    /// <tyr-item id="87f8f0e7-c9fc-41c6-bc9b-5f477276519a" type="unittest">
+    /// In the editor, a list or table of items not written yet is a frame naming what it
+    /// is, its query and the items it names, saying that its rows are written when the
+    /// text is saved; one whose rows or references are written is rendered as before.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unfilled_blocks_say_when_they_fill() {
+        let table = "<tyr-table columns=\"key, title\">\n<tyr-query q='type == &apos;req&apos; &amp;&amp; a &lt; 2'/>\n</tyr-table>";
+        let h = unfilled(table).unwrap();
+        assert!(h.contains("class=\"tyr-block unfilled\""), "{h}");
+        assert!(
+            h.contains("Table of items · query <code>type == &#39;req&#39; &amp;&amp; a &lt; 2</code> · rows are written when you save"),
+            "{h}"
+        );
+        let list =
+            "<tyr-list>\n\n- <tyr-ref target=\"a\"/>\n- <tyr-ref target=\"b\"/>\n\n</tyr-list>";
+        assert_eq!(
+            unfilled(list).unwrap(),
+            "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">List of items · 2 items named · its items are written when you save</div></div>"
+        );
+        // Written: rendered as before.
+        let rows = "<tyr-table columns=\"key\">\n<tyr-query q='true'/>\n| Key |\n| --- |\n| A-1 |\n</tyr-table>";
+        assert_eq!(unfilled(rows), None);
+        assert_eq!(
+            unfilled("<tyr-list>\n\n- <tyr-ref target=\"a\">A-1</tyr-ref>\n\n</tyr-list>"),
+            None
+        );
+        assert_eq!(
+            unfilled("<tyr-list>\n<tyr-query q='true'>\n\n- A-1\n\n</tyr-query>\n</tyr-list>"),
+            None
+        );
+        assert_eq!(unfilled("<div>\n</div>"), None);
+        assert_eq!(unfilled("Text."), None);
     }
 }

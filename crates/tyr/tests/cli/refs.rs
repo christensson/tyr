@@ -1559,3 +1559,91 @@ fn table_headings_follow_the_display_names() {
     let r = tyr(p, &["check"]);
     assert!(!r.stdout.contains("stale-table"), "{}", r.stdout);
 }
+
+/// <tyr-item id="eb39ea23-23a3-47c8-92bc-d1863c490d2c" type="integrationtest">
+/// An empty list or table written as its tags in the middle of a text (an item's text,
+/// an item in a documentation comment, a document's prose), as the web editor writes one
+/// at its caret, gets its rows from `tyr check --fix FILE` where it stands: the text
+/// around it unchanged, in the comment the rows in a `text` fence with the comment's
+/// prefix.
+/// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+/// </tyr-item>
+#[test]
+fn tags_written_mid_text_are_filled_where_they_stand() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        r
+    };
+    let table =
+        "<tyr-table columns=\"key, title\">\n<tyr-query q='key == \"SW-BRK-1\"'/>\n</tyr-table>";
+    // An item's text in Markdown: between two paragraphs.
+    let sw = "requirements/software/brake-sw.md";
+    ok(&[
+        "set",
+        "SW-BRK-2",
+        "--replace",
+        "While the actuator",
+        "--with",
+        &format!("Lead.\n\n{table}\n\nWhile the actuator"),
+    ]);
+    ok(&["check", "--fix", sw]);
+    let text = read(p, sw);
+    let at = text.find("Lead.\n\n<tyr-table").unwrap();
+    let rest = &text[at..];
+    let end = rest
+        .find("</tyr-table>\n\nWhile the actuator command")
+        .unwrap();
+    assert!(
+        rest[..end].contains(
+            "| [SW-BRK-1](brake-sw.md#pedal-to-actuator-latency) | Pedal to actuator latency |"
+        ),
+        "{text}"
+    );
+    // An item in a documentation comment: the comment's prefix on every line, the rows
+    // in a `text` fence.
+    let lib = "src/lib.rs";
+    ok(&[
+        "set",
+        "a40ea637",
+        "--replace",
+        "Brake light switches on",
+        "--with",
+        &format!("Lead.\n\n{table}\n\nBrake light switches on"),
+    ]);
+    ok(&["check", "--fix", lib]);
+    let code = read(p, lib);
+    let from = code.find("    /// Lead.\n").unwrap();
+    let to = code.find("    /// Brake light switches on").unwrap();
+    let block = &code[from..to];
+    assert!(block.lines().all(|l| l.starts_with("    ///")), "{block}");
+    assert!(block.contains("    /// ```text\n"), "{block}");
+    assert!(
+        block.contains("SW-BRK-1  Pedal to actuator latency"),
+        "{block}"
+    );
+    assert!(code.starts_with("//! Brake controller (example).\n\n/// Applies the brakes.\n"));
+    // A document's prose.
+    let doc = "requirements/overview.md";
+    let before = read(p, doc);
+    let para = "This document holds no requirement of its own.";
+    ok(&[
+        "doc",
+        doc,
+        "--replace",
+        para,
+        "--with",
+        &format!("{para}\n\n{table}\n\nIt refers"),
+    ]);
+    ok(&["check", "--fix", doc]);
+    let text = read(p, doc);
+    let at = text.find(&format!("{para}\n\n<tyr-table")).unwrap();
+    assert!(
+        text[at..].contains("| [SW-BRK-1](software/brake-sw.md#pedal-to-actuator-latency) | Pedal to actuator latency |\n\n</tyr-table>\n\nIt refers"),
+        "{text}"
+    );
+    let tail = &before[before.find("## Software requirements").unwrap()..];
+    assert!(text.ends_with(tail), "{text}");
+}

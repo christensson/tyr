@@ -1,6 +1,9 @@
 //! Builders (ADR 0021, M4): a reference, a list, a list kept by a query and a table, each
 //! written by one `ref` call; and prose between items, edited with `edit_doc`. The form
 //! shows the `tyr ref` command it runs, so the user learns the words an agent uses.
+//! Opened from the text editor (`/` List of items…, Table of items…), the form inserts
+//! the list's or table's tags at the caret instead ([`insert_form`], [`block_source`]),
+//! and `check --fix` on the file writes their rows after the save.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -154,6 +157,65 @@ pub fn ref_command(args: &Value) -> String {
     c.join(" ")
 }
 
+/// What is wrong with a table's columns in `model` (the model's JSON), by the rule
+/// `ref` and `check` apply (`tyr_core::refs::column_problem`).
+pub fn column_problem(model: &Value, columns: &[String]) -> Option<String> {
+    tyr_core::refs::column_problem_with(columns, |c| {
+        (model["items"].as_array().into_iter().flatten())
+            .flat_map(|t| t["fields"].as_array().into_iter().flatten())
+            .any(|f| f["name"] == c)
+    })
+}
+
+/// The tags a list or table of the builder's choices is written as, by tyr-core's
+/// `refs::new_block` (as `ref` writes a new one), in the data view (no comment prefix,
+/// `\n`): the items chosen by their ids (`id_of` a key or short id), then the query.
+/// What is missing or wrong is said instead.
+pub fn block_source(
+    kind: Kind,
+    s: &Spec,
+    model: &Value,
+    id_of: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
+    use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
+    // The same checks as `ref`'s arguments: items or a query, a limit that is a number.
+    ref_args(kind, "", None, s).map_err(str::to_string)?;
+    let show = if s.key_title {
+        Show::KeyTitle
+    } else {
+        Show::Key
+    };
+    let mut tags = Vec::new();
+    for t in &s.to {
+        let id = id_of(t).ok_or_else(|| format!("No item {t} in this project"))?;
+        tags.push(ref_tag(&id, None, show));
+    }
+    let q = s.query.trim();
+    if !q.is_empty() {
+        let limit = s.limit.trim().parse::<usize>().ok();
+        tags.push(query_tag(
+            q,
+            s.by_key.then_some("key"),
+            limit,
+            s.key_title.then_some(Show::KeyTitle),
+        ));
+    }
+    let columns = (kind == Kind::Table).then(|| words(&s.columns));
+    if let Some(c) = &columns
+        && let Some(m) = column_problem(model, c)
+    {
+        return Err(m);
+    }
+    let joined = columns.map(|c| c.join(", "));
+    Ok(new_block(&tags, joined.as_deref(), "", "\n").text)
+}
+
+/// What the insert form says will be written, and when.
+pub fn written_when_saved(kind: Kind, file: &str) -> String {
+    let what = if kind == Kind::Table { "rows" } else { "items" };
+    format!("{what} written when you save (tyr check --fix {file})")
+}
+
 /// The query box's example: a query for the model's first item type, so that it runs as
 /// written.
 pub fn query_example(model: &Value) -> String {
@@ -196,7 +258,48 @@ pub fn refer_form(
     // One form for every caller: a closure type of its own would copy it. Run with
     // `try_run`: a write's answer may come after the form is gone.
     let close = Callback::new(move |()| close());
-    refer_form_built(from, place, expected, start, headings, close)
+    refer_form_built(from, place, expected, start, headings, None, close)
+}
+
+/// The builder opened from the text editor: a list or table of items whose tags `insert`
+/// gets (the editor puts them at its caret), written into `file` when the text is saved.
+/// Escape or Cancel inserts nothing.
+pub fn insert_form(
+    file: String,
+    start: Kind,
+    insert: Callback<String>,
+    close: Callback<()>,
+) -> AnyView {
+    let place = match start {
+        Kind::Table => "Table of items at the caret",
+        _ => "List of items at the caret",
+    };
+    // The keys go to the form (its first field), so that Escape closes it.
+    set_timeout(
+        || {
+            if let Some(i) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| {
+                    d.query_selector(".rich-wrap form.builder input")
+                        .ok()
+                        .flatten()
+                })
+                .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
+            {
+                let _ = i.focus();
+            }
+        },
+        std::time::Duration::from_millis(0),
+    );
+    refer_form_built(
+        file,
+        place.into(),
+        None,
+        start,
+        Vec::new(),
+        Some(insert),
+        close,
+    )
 }
 
 fn refer_form_built(
@@ -205,9 +308,12 @@ fn refer_form_built(
     expected: Option<String>,
     start: Kind,
     headings: Vec<String>,
+    insert: Option<Callback<String>>,
     close: Callback<()>,
 ) -> AnyView {
     let s = store();
+    let inserting = insert.is_some();
+    let action = if inserting { "Insert" } else { "Write" };
     let kind = RwSignal::new(start);
     let spec = RwSignal::new(Spec {
         columns: "key, title".into(),
@@ -217,6 +323,14 @@ fn refer_form_built(
     let from_c = from.clone();
     let args =
         Memo::new(move |_| spec.with(|sp| ref_args(kind.get(), &from_c, expected.as_deref(), sp)));
+    // In insert mode: the tags it inserts, or what is wrong.
+    let source = Memo::new(move |_| {
+        if !inserting {
+            return Err(String::new());
+        }
+        let id_of = |name: &str| s.index.with(|i| i.find(name).map(|r| r.id.clone()));
+        spec.with(|sp| s.model.with(|m| block_source(kind.get(), sp, m, &id_of)))
+    });
     // The query's items now: asked 300 ms after the query (or the kind) last changed,
     // the late answers dropped. The builder may be gone by then.
     let preview = RwSignal::new(None::<Result<Vec<String>, String>>);
@@ -309,9 +423,23 @@ fn refer_form_built(
         }
     };
     view! {
-        <form class="edit-form builder" on:submit=move |ev| {
+        <form class="edit-form builder"
+            on:keydown=move |ev| if ev.key() == "Escape" {
+                // Nothing inserted; the editor around keeps its Escape for itself.
+                ev.prevent_default();
+                ev.stop_propagation();
+                close.try_run(());
+            }
+            on:submit=move |ev| {
             ev.prevent_default();
             if busy.get_untracked() { return; }
+            if let Some(ins) = insert {
+                // Refused while the query fails: what it inserts would not fill.
+                if let (Ok(src), false) = (source.get_untracked(), matches!(preview.get_untracked(), Some(Err(_)))) {
+                    ins.run(src);
+                }
+                return;
+            }
             if let Ok(a) = args.get_untracked() {
                 let done = match kind.get_untracked() { Kind::Reference => "Reference written", Kind::List => "List written", Kind::Table => "Table written" };
                 busy.set(true);
@@ -320,7 +448,7 @@ fn refer_form_built(
         }>
             <h4>{place}</h4>
             <div class="seg" role="group" aria-label="What to write">
-                {tab(Kind::Reference, "Reference", "Turn a mention in the text into a <tyr-ref>")}
+                {(!inserting).then(|| tab(Kind::Reference, "Reference", "Turn a mention in the text into a <tyr-ref>"))}
                 {tab(Kind::List, "List", "Add items to a <tyr-list>, or keep it filled by a query")}
                 {tab(Kind::Table, "Table", "Add items to a <tyr-table> with columns")}
             </div>
@@ -374,9 +502,19 @@ fn refer_form_built(
             }}
             <label class="check"><input type="checkbox" prop:checked=move || spec.with(|sp| sp.key_title)
                 on:change=move |ev| { let c = event_target_checked(&ev); spec.update(|sp| sp.key_title = c); }/>"show the title too"</label>
-            <p class="cmd small"><code>{move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() }}</code></p>
+            {if inserting {
+                let f = from.clone();
+                view! {
+                    <pre class="cmd small source" aria-label="Markdown it inserts"><code>{move || match source.get() { Ok(src) => src, Err(e) => e }}</code></pre>
+                    <p class="muted small written-when">{move || written_when_saved(kind.get(), &f)}</p>
+                }.into_any()
+            } else {
+                view! { <p class="cmd small"><code>{move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() }}</code></p> }.into_any()
+            }}
             <div class="form-actions">
-                <button type="submit" class="primary" prop:disabled=move || busy.get() || args.with(Result::is_err) aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Write"</button>
+                <button type="submit" class="primary"
+                    prop:disabled=move || busy.get() || if inserting { source.with(Result::is_err) || matches!(preview.get(), Some(Err(_))) } else { args.with(Result::is_err) }
+                    aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}{action}</button>
                 <button type="button" on:click=move |_| { close.try_run(()); }>"Cancel"</button>
             </div>
         </form>
@@ -392,7 +530,8 @@ fn refer_form_built(
 /// As rich text (the item editor's, with its **Rich text | Markdown** choice) or as
 /// written. `doc` gives prose without CR and `edit_doc` writes the file's line ends, so a
 /// CRLF document needs no Markdown-only rule; blocks left alone keep their bytes (ADR
-/// 0021). References inserted get their text after the save, as in items.
+/// 0021). References, lists and tables inserted get their text after the save, as in
+/// items.
 pub fn prose_editor(
     file: String,
     line: u64,
@@ -423,7 +562,7 @@ pub fn prose_editor(
             return;
         }
         // Decided now: the editor may be gone when the answer comes.
-        let fix = crate::edit::adds_refs(&text, &now);
+        let fix = crate::edit::needs_fix(&text, &now);
         busy.set(true);
         write(
             "edit_doc",
@@ -438,7 +577,7 @@ pub fn prose_editor(
                             write(
                                 "assign_ids",
                                 json!({"paths": [f]}),
-                                "References written",
+                                crate::edit::FILLED,
                                 |_| {},
                             );
                         }
@@ -483,13 +622,6 @@ pub fn prose_editor(
         draft.set(md);
     });
     let saving = Callback::new(move |()| save());
-    // References work as in items; lists and tables of items come from the bar's builder.
-    let builder: crate::wysiwyg::Builder = StoredValue::new_local(Box::new(move |_| {
-        st.toast(
-            "A list or table of items is written by the bar's Insert reference…",
-            false,
-        )
-    }) as Box<dyn Fn(Kind)>);
     view! {
         <div class="edit-form prose-edit" node_ref=wrap
             on:keydown=move |ev| {
@@ -522,16 +654,10 @@ pub fn prose_editor(
                     </div>
                 }.into_any(),
             })}
-            <div class="seg mode" role="group" aria-label="Editor">
-                <button type="button" aria-pressed=move || rich.get().to_string() class:active=move || rich.get()
-                    on:click=move |_| { rich.set(true); crate::state::save("tyr-editor", "rich"); }
-                    title="Edit as rendered text; blocks it cannot keep are edited as Markdown">"Rich text"</button>
-                <button type="button" aria-pressed=move || (!rich.get()).to_string() class:active=move || !rich.get()
-                    on:click=move |_| { rich.set(false); crate::state::save("tyr-editor", "plain"); }
-                    title="Edit the Markdown as written in the file">"Markdown"</button>
-            </div>
+            // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
+            {crate::edit::mode_switch(rich, Signal::stored(false))}
             {move || if rich.get() {
-                crate::wysiwyg::rich_editor(draft, "Text between items".into(), changed, saving, Some(builder), true)
+                crate::wysiwyg::rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), true)
             } else {
                 view! {
                     <textarea rows=rows aria-label="Text between items" prop:value=move || draft.get()
@@ -676,5 +802,96 @@ mod tests {
             Some(("## R".into(), Some("b".into()), 9))
         );
         assert_eq!(nearest_prose(&json!({}), 8), None);
+    }
+
+    /// <tyr-item id="21006716-af67-4fe5-a892-0655b35a709b" type="unittest">
+    /// Opened from the text editor, the builder writes the list's or table's tags as
+    /// tyr-core's `new_block` writes a new one for `ref`: items by their ids, the query
+    /// with its order and limit, a table's columns; an unknown item, a wrong column and a
+    /// missing choice are said instead, and the form says the rows are written on save.
+    /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn insert_mode_writes_the_block() {
+        use tyr_core::refs::{Show, new_block, query_tag, ref_tag};
+        let model = json!({"items": [{"name": "req", "fields": [{"name": "asil"}]}]});
+        let ids = |k: &str| match k {
+            "SW-1" => Some("1111aaaa".to_string()),
+            "SW-2" => Some("2222bbbb".to_string()),
+            _ => None,
+        };
+        let spec = |to: &[&str], q: &str| Spec {
+            to: to.iter().map(|s| s.to_string()).collect(),
+            query: q.into(),
+            columns: "key, title asil".into(),
+            ..Spec::default()
+        };
+        // A list by keys: references by id.
+        let got = block_source(Kind::List, &spec(&["SW-1", "SW-2"], ""), &model, &ids).unwrap();
+        let want = new_block(
+            &[
+                ref_tag("1111aaaa", None, Show::Key),
+                ref_tag("2222bbbb", None, Show::Key),
+            ],
+            None,
+            "",
+            "\n",
+        );
+        assert_eq!(got, want.text);
+        assert!(
+            got.starts_with("<tyr-list>\n\n- <tyr-ref target=\"1111aaaa\"/>"),
+            "{got}"
+        );
+        // A list by a query, ordered by key, with a limit, the titles shown.
+        let mut q = spec(&[], "type == \"req\"");
+        q.by_key = true;
+        q.limit = "3".into();
+        q.key_title = true;
+        let got = block_source(Kind::List, &q, &model, &ids).unwrap();
+        let tag = query_tag(
+            "type == \"req\"",
+            Some("key"),
+            Some(3),
+            Some(Show::KeyTitle),
+        );
+        assert_eq!(got, new_block(&[tag], None, "", "\n").text);
+        // A table with its columns, joined as `ref` joins them.
+        let got = block_source(Kind::Table, &spec(&["SW-1"], ""), &model, &ids).unwrap();
+        assert_eq!(
+            got,
+            "<tyr-table columns=\"key, title, asil\">\n<tyr-ref target=\"1111aaaa\"/>\n</tyr-table>"
+        );
+        // Refused with what is wrong.
+        let mut bad = spec(&["SW-1"], "");
+        bad.columns = "key, size".into();
+        let e = block_source(Kind::Table, &bad, &model, &ids).unwrap_err();
+        assert!(e.contains("column 'size'"), "{e}");
+        assert_eq!(
+            block_source(Kind::List, &spec(&["SW-9"], ""), &model, &ids),
+            Err("No item SW-9 in this project".into())
+        );
+        assert_eq!(
+            block_source(Kind::List, &spec(&[], ""), &model, &ids),
+            Err("Choose items, or give a query".into())
+        );
+        assert_eq!(
+            written_when_saved(Kind::Table, "reqs/sw.md"),
+            "rows written when you save (tyr check --fix reqs/sw.md)"
+        );
+        assert_eq!(
+            written_when_saved(Kind::List, "a.md"),
+            "items written when you save (tyr check --fix a.md)"
+        );
+        // The form: Insert instead of Write, no Reference tab, the source shown.
+        let src = include_str!("build.rs");
+        let form = &src[src.find("fn refer_form_built(").unwrap()..];
+        for part in [
+            r#"let action = if inserting { "Insert" } else { "Write" };"#,
+            r#"{(!inserting).then(|| tab(Kind::Reference"#,
+            r#"aria-label="Markdown it inserts""#,
+            "ins.run(src);",
+        ] {
+            assert!(form.contains(part), "{part}");
+        }
     }
 }

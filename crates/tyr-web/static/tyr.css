@@ -492,6 +492,9 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .footnote { font-size: 12.5px; color: var(--muted); }
 .tyr-block { border: 1px dashed var(--border); border-radius: var(--r); padding: 4px var(--s3); margin: .6em 0; }
 .tyr-block-label { font: var(--t-xs) var(--mono); color: var(--muted); }
+.tyr-block.unfilled { border-color: var(--accent); background: var(--accent-soft); }
+.tyr-block.unfilled .tyr-block-label { color: var(--text); }
+.rich .atom .tyr-block.unfilled { margin: 28px 0 4px; }
 .task.done { color: var(--ok); }
 
 /* Browse */
@@ -924,7 +927,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .edit-form.inline input { min-width: 0; width: 100%; }
 .edit-form.inline button { width: max-content; }
 .edit-form label { display: grid; gap: 2px; font-size: var(--t-sm); color: var(--muted); }
-.edit-form h4 { margin: 0; font-size: var(--t-ui); }
+.edit-form > h4 { margin: 0; font-size: var(--t-ui); }
 .form-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: var(--s2); }
 .text-editor { margin-top: var(--s2); }
 textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); padding: 10px var(--s3); resize: vertical; tab-size: 4; }
@@ -967,6 +970,7 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .chip button:hover { color: var(--err); background: none; }
 .preview { margin: -4px 0 0; }
 .cmd code { font: var(--t-sm) var(--mono); color: var(--muted); word-break: break-all; }
+pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); max-height: 10em; overflow: auto; }
 .prose.editable { position: relative; }
 .prose.editable .edit-prose { position: absolute; right: 0; top: 6px; opacity: 0; background: var(--panel); }
 .prose.editable:hover .edit-prose, .prose.editable .edit-prose:focus-visible { opacity: 1; }
@@ -986,8 +990,6 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .rich-tools > * { flex: none; }
 .rich-tools .tool { height: var(--h-sm); min-width: var(--h-sm); padding: 0 6px; border-color: transparent; background: none; color: var(--muted); }
 .rich-tools .tool:hover { background: var(--hover); color: var(--text); }
-.rich-tools .levels { display: inline-flex; gap: 2px; }
-.rich-tools .tool.level { font: 600 var(--t-xs) var(--sans); }
 .rich-tools .tool[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .rich-tools .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: none; }
 .rich-tools .hint { flex: 1 1 auto; min-width: 0; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }

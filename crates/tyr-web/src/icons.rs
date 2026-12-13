@@ -41,6 +41,9 @@ pub enum Icon {
     Code,
     Paragraph,
     Heading,
+    Heading1,
+    Heading3,
+    Heading4,
     List,
     ListOrdered,
     Quote,
@@ -120,6 +123,9 @@ impl Icon {
         Icon::Code,
         Icon::Paragraph,
         Icon::Heading,
+        Icon::Heading1,
+        Icon::Heading3,
+        Icon::Heading4,
         Icon::List,
         Icon::ListOrdered,
         Icon::Quote,
@@ -270,6 +276,18 @@ impl Icon {
             // heading-2
             Icon::Heading => {
                 r#"<path d="M4 12h8"/> <path d="M4 18V6"/> <path d="M12 18V6"/> <path d="M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1"/>"#
+            }
+            // heading-1
+            Icon::Heading1 => {
+                r#"<path d="M4 12h8"/> <path d="M4 18V6"/> <path d="M12 18V6"/> <path d="m17 12 3-2v8"/>"#
+            }
+            // heading-3
+            Icon::Heading3 => {
+                r#"<path d="M4 12h8"/> <path d="M4 18V6"/> <path d="M12 18V6"/> <path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2"/> <path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2"/>"#
+            }
+            // heading-4
+            Icon::Heading4 => {
+                r#"<path d="M12 18V6"/> <path d="M17 10v3a1 1 0 0 0 1 1h3"/> <path d="M21 10v8"/> <path d="M4 12h8"/> <path d="M4 18V6"/>"#
             }
             // list
             Icon::List => {

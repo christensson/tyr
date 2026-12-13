@@ -73,6 +73,9 @@ written apart from the text.
 - `tyr ref` writes them all: a reference in place of a mention, items into the last list
   or table (or a new one), and a query (`--query`) into a list or table, then their text
   as `check --fix` writes it, so that what one call writes is current at once.
+  Elsewhere in a text, a list or table is written as its tags with `set` or `edit_doc`,
+  and `tyr check --fix` writes its content (the web editor does so at the caret; amended
+  2026-12).
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 

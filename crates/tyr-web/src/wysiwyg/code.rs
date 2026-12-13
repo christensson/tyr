@@ -83,7 +83,7 @@ pub(super) fn focus_source(atom: &Element, at: u32) {
 }
 
 /// The child of `root` holding `n` (`n` itself when it is one).
-fn top_of(root: &Element, n: &Node) -> Option<Node> {
+pub(super) fn top_of(root: &Element, n: &Node) -> Option<Node> {
     let mut n = n.clone();
     loop {
         let p = n.parent_node()?;
