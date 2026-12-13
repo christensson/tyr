@@ -257,6 +257,249 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Proposals: how chosen blocks become items, one rule for both UIs.
+
+/// How chosen blocks of a document's text are made items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Split {
+    /// All of them one item: only without a heading after the first block (headings
+    /// stay the document's structure).
+    One,
+    /// One per section of the deepest heading level, its heading the title; higher
+    /// headings stay the document's.
+    Sections,
+    /// One per paragraph, list, table or code block; one without the type's required
+    /// words joins the item before it, as its note.
+    Paragraphs,
+}
+
+impl Split {
+    pub const ALL: [Split; 3] = [Split::One, Split::Sections, Split::Paragraphs];
+
+    /// Its name in both UIs.
+    pub fn label(self) -> &'static str {
+        match self {
+            Split::One => "One item",
+            Split::Sections => "One per section",
+            Split::Paragraphs => "One per paragraph",
+        }
+    }
+}
+
+/// An item to make of chosen blocks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proposal {
+    /// Its blocks, as indices into the blocks given (whole, in order).
+    pub blocks: std::ops::Range<usize>,
+    /// Its title: the heading it starts with, else its first line.
+    pub title: String,
+    /// Said when its text (headings left out) holds the type's required words more than
+    /// once: "2 × shall: one requirement per item?". Never split by itself.
+    pub mark: Option<String>,
+}
+
+/// The lines of `text` a block holds, joined.
+fn block_text(lines: &[&str], b: &crate::markdown::Block) -> String {
+    lines[b.lines.clone()].join("\n")
+}
+
+/// How often `text` holds each of `required` as a whole word, in any case.
+fn required_count(text: &str, required: &[String]) -> Vec<(String, usize)> {
+    let words: Vec<String> = (text.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    (required.iter())
+        .map(|r| {
+            (
+                r.clone(),
+                words.iter().filter(|w| **w == r.to_lowercase()).count(),
+            )
+        })
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
+/// Chosen `blocks` in words, as both UIs say them: "2 paragraphs, 1 heading", each kind
+/// in the order it first comes.
+pub fn chosen_words(blocks: &[crate::markdown::Block]) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for b in blocks {
+        let noun = b.kind.noun();
+        match counts.iter_mut().find(|(n, _)| *n == noun) {
+            Some((_, c)) => *c += 1,
+            None => counts.push((noun, 1)),
+        }
+    }
+    (counts.iter())
+        .map(|(n, c)| match c {
+            1 => format!("1 {n}"),
+            _ => format!("{c} {n}s"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The item types `rel`, a Markdown file, may hold, by the model's `files` and `paths`, in
+/// the model's order.
+pub fn types_for(model: &crate::model::Model, rel: &str) -> Vec<String> {
+    let Some(ft) = model.file_type_for(std::path::Path::new(rel)) else {
+        return Vec::new();
+    };
+    (model.items.iter())
+        .filter(|d| d.allows_file_type(&ft.name) && d.allows_path(rel))
+        .map(|d| d.name.clone())
+        .collect()
+}
+
+/// The items to make of `blocks` (top-level blocks of `text`, as
+/// [`crate::markdown::blocks`] gives them, contiguous) split as `split`, for an item type
+/// whose `required_words` are `required`. Blocks in no proposal stay the document's text.
+pub fn proposals(
+    text: &str,
+    blocks: &[crate::markdown::Block],
+    required: &[String],
+    split: Split,
+) -> Vec<Proposal> {
+    use crate::markdown::BlockKind;
+    let lines: Vec<&str> = text.lines().collect();
+    let level = |b: &crate::markdown::Block| match b.kind {
+        BlockKind::Heading(l) => Some(l),
+        _ => None,
+    };
+    let holds = |b: &crate::markdown::Block| {
+        level(b).is_none() && !required_count(&block_text(&lines, b), required).is_empty()
+    };
+    let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
+    match split {
+        // Text under at most a heading first: a heading alone is no item.
+        Split::One if blocks.len() > 1 && !blocks[1..].iter().any(|b| level(b).is_some()) => {
+            groups.push(0..blocks.len())
+        }
+        Split::One if blocks.len() == 1 && level(&blocks[0]).is_none() => groups.push(0..1),
+        Split::One => {}
+        Split::Sections => {
+            let deepest = blocks.iter().filter_map(level).max();
+            for (k, b) in blocks.iter().enumerate() {
+                match level(b) {
+                    Some(l) if Some(l) == deepest => groups.push(k..k + 1),
+                    // A higher heading ends the section; it stays the document's.
+                    Some(_) => groups.push(k..k),
+                    None => {
+                        if let Some(g) = groups.last_mut().filter(|g| g.end == k && g.start < g.end)
+                        {
+                            g.end = k + 1;
+                        }
+                    }
+                }
+            }
+            // A heading with no text after it in the choice stays the document's too.
+            groups.retain(|g| g.end - g.start > 1);
+        }
+        Split::Paragraphs => {
+            for (k, b) in blocks.iter().enumerate() {
+                if level(b).is_some() {
+                    continue;
+                }
+                let joins = !required.is_empty() && !holds(b);
+                match groups.last_mut() {
+                    Some(g) if joins && g.end == k => g.end = k + 1,
+                    // A leading block without a required word stays the document's.
+                    _ if joins => {}
+                    _ => groups.push(k..k + 1),
+                }
+            }
+        }
+    }
+    groups
+        .into_iter()
+        .map(|g| {
+            let first = &blocks[g.start];
+            let title = match first.kind {
+                BlockKind::Heading(_) => crate::markdown::headings(&block_text(&lines, first))
+                    .into_iter()
+                    .next()
+                    .map(|(_, _, t)| t)
+                    .unwrap_or_default(),
+                _ => lines
+                    .get(first.lines.start)
+                    .map(|l| l.trim().to_string())
+                    .unwrap_or_default(),
+            };
+            let body: Vec<String> = (blocks[g.clone()].iter())
+                .filter(|b| level(b).is_none())
+                .map(|b| crate::markdown::without_alerts(&block_text(&lines, b)))
+                .collect();
+            let counts = required_count(&body.join("\n"), required);
+            let n: usize = counts.iter().map(|(_, n)| n).sum();
+            let mark = (n > 1).then(|| {
+                let names: Vec<&str> = counts.iter().map(|(w, _)| w.as_str()).collect();
+                format!("{n} × {}: one requirement per item?", names.join("/"))
+            });
+            Proposal {
+                blocks: g,
+                title,
+                mark,
+            }
+        })
+        .collect()
+}
+
+/// The ways `blocks` may be split, each with how many items it makes: one item always,
+/// the others only where they differ from the ones before them.
+pub fn splits(
+    text: &str,
+    blocks: &[crate::markdown::Block],
+    required: &[String],
+) -> Vec<(Split, usize)> {
+    let mut seen: Vec<Vec<std::ops::Range<usize>>> = Vec::new();
+    let mut out = Vec::new();
+    for s in Split::ALL {
+        let p = proposals(text, blocks, required, s);
+        let shape: Vec<_> = p.iter().map(|p| p.blocks.clone()).collect();
+        if p.is_empty() || seen.contains(&shape) {
+            continue;
+        }
+        seen.push(shape);
+        out.push((s, p.len()));
+    }
+    out
+}
+
+/// The split offered first: per section when the blocks hold headings of one level, else
+/// per paragraph when the type has required words and two or more blocks hold them, else
+/// one item. Only one of `offered` ([`splits`]).
+pub fn default_split(
+    text: &str,
+    blocks: &[crate::markdown::Block],
+    required: &[String],
+    offered: &[(Split, usize)],
+) -> Split {
+    use crate::markdown::BlockKind;
+    let has = |s: Split| offered.iter().any(|(o, _)| *o == s);
+    let mut levels: Vec<usize> = (blocks.iter())
+        .filter_map(|b| match b.kind {
+            BlockKind::Heading(l) => Some(l),
+            _ => None,
+        })
+        .collect();
+    levels.sort_unstable();
+    levels.dedup();
+    let lines: Vec<&str> = text.lines().collect();
+    let holding = (blocks.iter())
+        .filter(|b| !matches!(b.kind, BlockKind::Heading(_)))
+        .filter(|b| !required_count(&block_text(&lines, b), required).is_empty())
+        .count();
+    if levels.len() == 1 && has(Split::Sections) {
+        Split::Sections
+    } else if !required.is_empty() && holding >= 2 && has(Split::Paragraphs) {
+        Split::Paragraphs
+    } else {
+        Split::One
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,5 +874,96 @@ mod tests {
             "{:?}",
             ws.project().diagnostics
         );
+    }
+
+    /// <tyr-item id="a25fdf1b-e560-4997-a261-b3972177173f" type="unittest">
+    /// On a regulation whose tags were removed, chosen blocks become items one per
+    /// section (the heading the title, the regulation's title heading staying the
+    /// document's), one per paragraph (a note without `shall` or `must` joining the
+    /// requirement before it, a leading one staying text) or all as one; a mode that
+    /// gives the same items as one before it is not offered; text holding the required
+    /// words more than once is marked, never split; a type without required words gets
+    /// one item per paragraph.
+    /// <tyr-link type="verifies" target="6dd7e113-e82b-4dbe-9dad-c081b3000f0c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn proposals_by_mode() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/tractor-regulations/sources/eu-2015-68-braking.md");
+        let tagged = std::fs::read_to_string(path).unwrap();
+        // The tag blocks removed: a legacy specification under a title.
+        let mut text = String::from("# Braking\n\n");
+        let mut block = false;
+        for l in tagged.lines() {
+            if l.starts_with("```xml tyr") || (block && l == "```") {
+                block = !block;
+            } else if !block {
+                text.push_str(l);
+                text.push('\n');
+            }
+        }
+        let text = text.replace("\n\n\n\n", "\n\n").replace("\n\n\n", "\n\n");
+        let blocks = crate::markdown::blocks(&text);
+        let required = vec!["shall".to_string(), "must".to_string()];
+        let titles = |s: Split| -> Vec<(String, usize, bool)> {
+            proposals(&text, &blocks, &required, s)
+                .into_iter()
+                .map(|p| (p.title, p.blocks.len(), p.mark.is_some()))
+                .collect()
+        };
+        let t = |x: &str, n: usize, m: bool| (x.to_string(), n, m);
+        assert_eq!(
+            titles(Split::Sections),
+            [
+                t(
+                    "Delegated Regulation (EU) 2015/68 - vehicle braking requirements (RVBR)",
+                    3,
+                    false
+                ),
+                t("Service brake performance", 3, true),
+                t("Parking brake performance", 3, true),
+                t("Control and supply of trailer brakes", 3, true),
+            ]
+        );
+        let per = titles(Split::Paragraphs);
+        assert_eq!(per.len(), 4, "{per:?}");
+        // The intro's first paragraph has no required word: it stays text; its second
+        // (with `must`) is an item; each requirement takes its "To verify" note.
+        assert!(per[0].0.starts_with("Applies to the tractor"), "{per:?}");
+        assert!(
+            per[1].0.starts_with("The vehicle shall meet") && per[1].1 == 2,
+            "{per:?}"
+        );
+        let mark = proposals(&text, &blocks, &required, Split::Paragraphs)[1]
+            .mark
+            .clone();
+        assert_eq!(
+            mark.as_deref(),
+            Some("2 × shall: one requirement per item?")
+        );
+        // Headings after the first block: not one item (the core would refuse it).
+        assert_eq!(titles(Split::One), []);
+        let offered = splits(&text, &blocks, &required);
+        assert_eq!(offered, [(Split::Sections, 4), (Split::Paragraphs, 4)]);
+        // Headings of two levels: per paragraph when two or more blocks hold the words.
+        assert_eq!(
+            default_split(&text, &blocks, &required, &offered),
+            Split::Paragraphs
+        );
+        // One section chosen: per section is the same as one item, so not offered; per
+        // paragraph leaves the heading out, the note joining.
+        let one = &blocks[4..7];
+        assert_eq!(one[0].kind, crate::markdown::BlockKind::Heading(3));
+        let offered = splits(&text, one, &required);
+        assert_eq!(offered, [(Split::One, 1), (Split::Paragraphs, 1)]);
+        assert_eq!(default_split(&text, one, &required, &offered), Split::One);
+        // No required words: every paragraph its own item.
+        assert_eq!(proposals(&text, one, &[], Split::Paragraphs).len(), 2);
+        // Text and then a heading: the heading, nothing after it, stays text.
+        let tail = &blocks[2..5];
+        assert_eq!(tail[2].kind, crate::markdown::BlockKind::Heading(3));
+        assert_eq!(proposals(&text, tail, &required, Split::Sections), []);
+        // A heading alone: nothing to make.
+        assert!(splits(&text, &blocks[4..5], &required).is_empty());
     }
 }

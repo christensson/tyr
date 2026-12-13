@@ -129,6 +129,21 @@
 ```
 
 ```xml tyr
+<tyr-item id="6dd7e113-e82b-4dbe-9dad-c081b3000f0c" type="sw-req" status="implemented">
+```
+
+### Proposed items of chosen text
+
+For whole blocks of a document's text and an item type, tyr shall propose the items to make: one item, one per section of the deepest heading level (the heading its title, higher headings staying the document's), or one per paragraph, a block without any of the type's `required_words` joining the item before it and a leading one staying text; a way that gives the same items as one before it shall not be offered, and the first offered shall be per section for headings of one level, else per paragraph when two or more blocks hold required words, else one item. A proposal whose text holds the type's required words more than once shall be marked ("2 × shall: one requirement per item?"), never split by itself. Both UIs shall offer the same proposals with the same words.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-10</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+<tyr-link type="refines" target="c3e1e257-7392-40df-9d7b-b79eeb3b70c8"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

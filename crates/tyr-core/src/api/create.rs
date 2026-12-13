@@ -14,7 +14,7 @@ use crate::model::{FieldKind, FileType, ItemType};
 use crate::scan::Project;
 use crate::template::{self, TemplateContext};
 
-mod prose;
+pub mod prose;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
