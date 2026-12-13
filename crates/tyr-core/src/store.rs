@@ -204,6 +204,13 @@ pub(crate) fn list_dir(dir: &Path) -> io::Result<std::fs::ReadDir> {
 
 // Walks
 
+#[cfg(test)]
+thread_local! {
+    /// The threads of the walks this thread starts (0: as many as the system has), so
+    /// that a test can compare walks on one thread and on several.
+    pub(crate) static WALK_THREADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and
 /// `.tyrignore`d paths and nested projects (a directory with its own model) left out.
 pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
@@ -219,6 +226,8 @@ pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
         .ignore(false)
         .parents(false)
         .add_custom_ignore_filename(".tyrignore");
+    #[cfg(test)]
+    builder.threads(WALK_THREADS.get());
     builder.filter_entry(move |e| {
         // Do not descend into a nested project with its own model.
         if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root {

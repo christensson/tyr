@@ -128,6 +128,21 @@ Reading and checking a file shall take time that grows with its size, not with t
 ```
 
 ```xml tyr
+<tyr-item id="0403e48c-a1ae-4bfe-bdfe-5a4568555461" type="sw-req" status="implemented">
+```
+
+### Same files, same report
+
+The same files and model shall give byte-identical `check`, `coverage` and `info` results (timings apart) whatever the number of threads, the run and the system: items in path and position order, diagnostics in file, line and column order, paths project-relative with `/`.
+
+```xml tyr
+<tyr-field name="key">SW-SCAN-4</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented">
 ```
 

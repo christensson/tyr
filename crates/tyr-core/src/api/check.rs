@@ -1176,4 +1176,41 @@ pub(crate) mod tests {
         codes.dedup();
         assert!(n >= 30 && codes.len() >= 20, "{n} diagnostics: {codes:?}");
     }
+
+    /// <tyr-item id="58a5b75d-ef21-45ce-b5a9-7c0e07e49cc2" type="unittest">
+    /// The same files give byte-identical `check`, `coverage` and `info` reports (timings
+    /// apart), with the walk on one thread and on eight, three times each: the examples
+    /// and three cases of `validation/cases`.
+    /// <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_same_files_give_the_same_report() {
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases = crate::api::cases::cases_dir();
+        let projects = [
+            (top.join("examples/brake"), vec![]),
+            (top.join("examples/tractor"), vec![]),
+            (top.join("examples/markdown"), vec![]),
+            (cases.join("not-utf8"), vec![]),
+            (cases.join("wording"), vec!["--strict".to_string()]),
+            (cases.join("coverage-external-subject"), vec![]),
+        ];
+        for (dir, args) in &projects {
+            let mut reports = Vec::new();
+            for threads in [1, 8, 1, 8, 1, 8] {
+                crate::store::WALK_THREADS.set(threads);
+                let r = crate::api::cases::report(dir, args);
+                reports.push((threads, serde_json::to_string(&r).unwrap()));
+            }
+            crate::store::WALK_THREADS.set(0);
+            for (threads, r) in &reports[1..] {
+                assert!(
+                    *r == reports[0].1,
+                    "{} on {threads} threads differs:\n{r}\n{}",
+                    dir.display(),
+                    reports[0].1
+                );
+            }
+        }
+    }
 }
