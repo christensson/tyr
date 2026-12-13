@@ -191,8 +191,9 @@ The tool descriptions are short; what they leave out is here.
   type, when the item shares its comment with other text, and when it would not read the
   same where it lands.
 - **`tyr_assign_ids`** also writes links' target keys as their text (`link_text: true`),
-  keys typed as plain text as references (`plain_keys: fix`), and self-closing tags in
-  documentation comments paired.
+  keys typed as plain text as references (`plain_keys: fix`), self-closing tags in
+  documentation comments paired, and a reviewed link's fingerprint of an older form
+  (`old-fingerprint`) that still matches in the current form.
 
 ## Changes and review
 
@@ -346,7 +347,7 @@ The controller shall command the actuator within 10 ms of a pedal press.
 - Then run `tyr check --fix` (`tyr_assign_ids` over MCP). It gives a new item its `id`, turns a link `target` written by
   key, unique field value or short id into the target's id (adding `project="…"` for another
   project's item), writes what references, lists and tables show, and with `link_text: true`
-  each link's target key between its tags. Never write an id or a `reviewed="sha256:…"`
+  each link's target key between its tags. Never write an id or a `reviewed="v2:sha256:…"`
   yourself: a fingerprint is written by `tyr review` after someone read both items.
 - To mention an item in text, write `<tyr-ref target="SW-BRK-1"/>`; `--fix` writes its id
   and its key between the tags. With `plain_keys: fix` in the model, a key written as plain

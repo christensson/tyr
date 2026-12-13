@@ -617,7 +617,8 @@ pub struct CheckCli {
     /// keys typed as plain text as references, rewrite stale references,
     /// the items stale queries find and
     /// the rows of stale tables, write self-closing tags in documentation comments paired,
-    /// then check (the `assign_ids` operation, `tyr_assign_ids` over MCP).
+    /// write a reviewed link's fingerprint of an older form that still matches in the
+    /// current form, then check (the `assign_ids` operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,
     /// Also check wording: every item has a title, and the item types' wording rules in

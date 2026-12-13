@@ -70,6 +70,10 @@ pub struct Fixed {
     /// target's text became a reference (`plain_keys: fix`; ADR 0018).
     #[serde(skip_serializing_if = "is_zero")]
     pub reviewed: usize,
+    /// Reviewed links whose fingerprint, of an older form and still matching its target,
+    /// was written in the current form: still reviewed (ADR 0006).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub upgraded: usize,
     /// References whose text (and target, for one written by key) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub refs: usize,
@@ -772,6 +776,33 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if rewrote {
+            ws.refresh_written()?;
+        }
+        // Fingerprints of an older form that still match: the same review, written in the
+        // current form, once the targets' text is final.
+        let mut by_item: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
+        {
+            let world = ws.snapshot().world();
+            let keep = |it: &crate::scan::Item| scope.contains(&it.file);
+            for (i, k, value) in crate::review::upgrades(&world, &keep) {
+                by_item.entry(i).or_default().push((k, value));
+            }
+        }
+        if !by_item.is_empty() {
+            for (i, values) in &by_item {
+                let project = ws.project();
+                let it = &project.items[*i];
+                let n = crate::edit::set_links_reviewed(&project.model, &it.path, &it.id, values)?;
+                let rel = it.file.clone();
+                match fixed.iter_mut().find(|f| f.file == rel) {
+                    Some(f) => f.upgraded += n,
+                    None => fixed.push(Fixed {
+                        file: rel,
+                        upgraded: n,
+                        ..Fixed::default()
+                    }),
+                }
+            }
             ws.refresh_written()?;
         }
         // Self-closing tags in documentation comments, last: every other fix writes its

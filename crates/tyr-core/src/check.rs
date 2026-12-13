@@ -39,8 +39,8 @@ fn review_diags(
             Severity::Error,
             Code::MalformedTag,
             format!(
-                "reviewed=\"{r}\" is not a fingerprint (sha256: and hex digits): review the \
-                 link again (`tyr review {from} --to {to}`)"
+                "reviewed=\"{r}\" is not a fingerprint (v2:sha256: and hex digits): review \
+                 the link again (`tyr review {from} --to {to}`)"
             ),
         ));
         return;
@@ -58,6 +58,24 @@ fn review_diags(
                 l.link_type
             ),
         )),
+        Some(crate::review::LinkReview::Current)
+            if l.reviewed
+                .as_deref()
+                .is_some_and(crate::review::is_old_form) =>
+        {
+            out.push(diag(
+                it,
+                l.line,
+                l.col,
+                Severity::Warning,
+                Code::OldFingerprint,
+                format!(
+                    "'{}' link to {to} records its fingerprint in an older form; the link \
+                     stays reviewed, and `tyr check --fix` writes it in the current form",
+                    l.link_type
+                ),
+            ))
+        }
         Some(crate::review::LinkReview::Unreviewed) => out.push(diag(
             it,
             l.line,

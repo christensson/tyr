@@ -1,6 +1,6 @@
 <tyr-item id="aaaaaaaa-0000-4000-8000-00000000000a" type="test">
 <tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000001" reviewed="sha256:0000000000000000"/>
-<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000002" reviewed="sha256:bb1d020b47388dc6"/>
+<tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000002" reviewed="v2:sha256:f59d37a332e3ab20"/>
 <tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000003"/>
 <tyr-link type="verifies" target="aaaaaaaa-0000-4000-8000-000000000004" reviewed="not-a-fingerprint"/>
 </tyr-item>

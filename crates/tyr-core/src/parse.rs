@@ -16,7 +16,7 @@ pub struct RawLink {
     pub target: Option<String>,
     /// The id of the project the target is in, for a link into another project.
     pub project: Option<String>,
-    /// The fingerprint of the target as last reviewed (`reviewed="sha256:…"`).
+    /// The fingerprint of the target as last reviewed (`reviewed="v2:sha256:…"`).
     pub reviewed: Option<String>,
     /// The whole node, from `<tyr-link` to the end of its closing tag.
     pub span: Range<usize>,

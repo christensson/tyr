@@ -26,7 +26,7 @@
         "file": "r.md",
         "item": "aaaaaaaa-0000-4000-8000-00000000000a",
         "line": 5,
-        "message": "reviewed=\"not-a-fingerprint\" is not a fingerprint (sha256: and hex digits): review the link again (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-4`)",
+        "message": "reviewed=\"not-a-fingerprint\" is not a fingerprint (v2:sha256: and hex digits): review the link again (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-4`)",
         "severity": "error"
       }
     ],

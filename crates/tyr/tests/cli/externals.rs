@@ -66,7 +66,7 @@ fn links_into_another_project() {
     // `satisfies` is reviewed: the link records CUS-BRK-3 as it is in its own project.
     assert!(
         read(p, "requirements/system/brake.md")
-            .contains("\" project=\"tyr/brake-customer-reqs\" reviewed=\"sha256:")
+            .contains("\" project=\"tyr/brake-customer-reqs\" reviewed=\"v2:sha256:")
     );
     assert_eq!(
         tyr(p, &["link", "SYS-BRK-2", "CUS-BRK-3", "--format", "json"]).json()["changed"],

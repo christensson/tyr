@@ -59,6 +59,16 @@ impl Text for CheckResult {
                     }
                 ));
             }
+            if f.upgraded > 0 {
+                out.push_str(&format!(
+                    "{}: wrote {} fingerprint{} of an older form in the current form: the link{} stay{} reviewed\n",
+                    f.file,
+                    f.upgraded,
+                    plural(f.upgraded),
+                    plural(f.upgraded),
+                    if f.upgraded == 1 { "s" } else { "" }
+                ));
+            }
             if f.reviewed > 0 {
                 out.push_str(&format!(
                     "{}: recorded {} reviewed link{} again: the text its target shows is unchanged\n",

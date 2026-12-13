@@ -1,25 +1,60 @@
 //! Reviewed links (ADR 0006): a link of a type with `review: true` records a fingerprint of
-//! its target as reviewed (`reviewed="sha256:…"`), and is suspect when the target's
+//! its target as reviewed (`reviewed="v2:sha256:…"`), and is suspect when the target's
 //! fingerprint has changed since.
+//!
+//! Fingerprints carry the version of their calculation. The current one, `v2:`, counts the
+//! target's item type; an older one, written without a version (`sha256:…`), did not. A
+//! link still holding an older one is compared by that older calculation, and `tyr check
+//! --fix` writes it in the current form where it still matches (ADR 0006).
 
 use sha2::{Digest, Sha256};
 
 use crate::model::Model;
 use crate::scan::{Item, Link};
 
-/// The prefix of a fingerprint as written.
+/// The prefix of a fingerprint's digest as written.
 pub const PREFIX: &str = "sha256:";
+/// The version of the calculation the fingerprints tyr writes carry, before [`PREFIX`].
+pub const VERSION: &str = "v2:";
 /// Hex digits written: 64 bits, short enough to read in a tag.
 const WRITTEN: usize = 16;
 /// The fewest hex digits accepted from a file.
 const SHORTEST: usize = 8;
 
-/// The full SHA-256 (hex) of what a reviewer saw of `it`: its cleaned text, then each field
-/// in name order (`name=value` as JSON), except those its type marks `suspect: false`.
-/// `model` is the model of `it`'s own project.
-fn digest(model: &Model, it: &Item) -> String {
+/// The calculation a fingerprint was made with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// Without a version: the item type not counted.
+    Old,
+    /// `v2:`: the item type counted.
+    Current,
+}
+
+/// The form and the hex digits of `recorded`, if it is a fingerprint tyr can compare.
+fn parse(recorded: &str) -> Option<(Form, &str)> {
+    let (form, rest) = match recorded.strip_prefix(VERSION) {
+        Some(rest) => (Form::Current, rest),
+        None => (Form::Old, recorded),
+    };
+    let hex = rest.strip_prefix(PREFIX)?;
+    ((SHORTEST..=64).contains(&hex.len())
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then_some((form, hex))
+}
+
+/// The full SHA-256 (hex) of what a reviewer saw of `it`: its item type (in the current
+/// form), its cleaned text, then each field in name order (`name=value` as JSON), except
+/// those its type marks `suspect: false`. `model` is the model of `it`'s own project.
+fn digest(model: &Model, it: &Item, form: Form) -> String {
     let ty = model.item_type(&it.item_type);
     let mut h = Sha256::new();
+    if form == Form::Current {
+        h.update(b"type=");
+        h.update(it.item_type.as_bytes());
+        h.update(b"\0");
+    }
     h.update(crate::refs::without_contents(&it.data).as_bytes());
     for t in &it.ref_targets {
         h.update(b"\0ref=");
@@ -39,9 +74,13 @@ fn digest(model: &Model, it: &Item) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The fingerprint a link to `it` records when it is reviewed: `sha256:` and 16 hex digits.
+/// The fingerprint a link to `it` records when it is reviewed: `v2:sha256:` and 16 hex
+/// digits.
 pub fn fingerprint(model: &Model, it: &Item) -> String {
-    format!("{PREFIX}{}", &digest(model, it)[..WRITTEN])
+    format!(
+        "{VERSION}{PREFIX}{}",
+        &digest(model, it, Form::Current)[..WRITTEN]
+    )
 }
 
 /// The fingerprint of item `r` of the world, by its own project's model.
@@ -112,23 +151,22 @@ pub fn edge_word(
     .word()
 }
 
-/// Whether `value` is a fingerprint tyr can compare: `sha256:` and 8 to 64 lower-case hex
-/// digits (a longer one, written by another tool, is compared by its first digits).
+/// Whether `value` is a fingerprint tyr can compare: `v2:` (or nothing, in the older form),
+/// `sha256:` and 8 to 64 lower-case hex digits (a longer one, written by another tool, is
+/// compared by its first digits).
 pub fn is_fingerprint(value: &str) -> bool {
-    value.strip_prefix(PREFIX).is_some_and(|h| {
-        (SHORTEST..=64).contains(&h.len())
-            && h.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
+    parse(value).is_some()
+}
+
+/// Whether `value` is a fingerprint of the older form, without a version.
+pub fn is_old_form(value: &str) -> bool {
+    parse(value).is_some_and(|(form, _)| form == Form::Old)
 }
 
 /// Whether `recorded`, a fingerprint a link records, is that of `it` (by its project's
-/// `model`), compared as [`link_review`] compares them.
+/// `model`), by the calculation of its form, as [`link_review`] compares them.
 pub fn matches(model: &Model, recorded: &str, it: &Item) -> bool {
-    recorded
-        .strip_prefix(PREFIX)
-        .filter(|_| is_fingerprint(recorded))
-        .is_some_and(|hex| digest(model, it).starts_with(hex))
+    parse(recorded).is_some_and(|(form, hex)| digest(model, it, form).starts_with(hex))
 }
 
 /// Where a reviewed link stands.
@@ -168,14 +206,49 @@ pub fn link_review(
     let Some(recorded) = &link.reviewed else {
         return Some(LinkReview::Unreviewed);
     };
-    let hex = recorded
-        .strip_prefix(PREFIX)
-        .filter(|_| is_fingerprint(recorded))?;
-    Some(if digest(target_model, target).starts_with(hex) {
+    parse(recorded)?;
+    Some(if matches(target_model, recorded, target) {
         LinkReview::Current
     } else {
         LinkReview::Suspect
     })
+}
+
+/// The links of the opened project's items that `keep` accepts whose fingerprint is of the
+/// older form and still matches its target: what `tyr check --fix` writes in the current
+/// form, the review unchanged. Each as (item index, link index, the current fingerprint),
+/// in item order. Links `check` leaves alone (from an obsolete item, not reviewable) are
+/// left out.
+pub fn upgrades(
+    w: &crate::graph::World,
+    keep: &dyn Fn(&Item) -> bool,
+) -> Vec<(usize, usize, String)> {
+    let own = w.own().project;
+    let mut out = Vec::new();
+    for (i, it) in own.items.iter().enumerate() {
+        if it.obsolete || !keep(it) {
+            continue;
+        }
+        let from = crate::graph::ItemRef::local(i);
+        for e in w.edges(from).iter().filter(|e| e.outgoing) {
+            let l = w.link(e);
+            if !l.reviewed.as_deref().is_some_and(is_old_form)
+                || !own.model.reviewed_type(&l.link_type)
+            {
+                continue;
+            }
+            let (target, Some(dm)) = (w.item(e.other), w.member(e.other.project)) else {
+                continue;
+            };
+            if not_reviewable(own, it, l, target).is_some() {
+                continue;
+            }
+            if link_review(&own.model, l, target, &dm.project.model) == Some(LinkReview::Current) {
+                out.push((i, e.link, fingerprint_in(w, e.other)));
+            }
+        }
+    }
+    out
 }
 
 /// `line` without its `reviewed="…"` attributes: what an item's line is apart from the
@@ -228,7 +301,7 @@ mod tests {
     fn fingerprints() {
         let base = print(&[("a.md", &item("The brake shall act.", " asil=\"D\""))]);
         assert!(
-            is_fingerprint(&base) && base.len() == PREFIX.len() + 16,
+            is_fingerprint(&base) && base.len() == VERSION.len() + PREFIX.len() + 16,
             "{base}"
         );
         let src = "fn f() {}\n\n    // <tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"R-1\" asil=\"D\">\n    //   The brake shall act.\n    // </tyr-item>\n";
@@ -265,7 +338,10 @@ mod tests {
     fn link_states() {
         let (_d, p) = project(&[("a.md", &item("The brake shall act.", ""))]);
         let target = &p.items[0];
-        let full = format!("{PREFIX}{}", digest(&p.model, target));
+        let full = format!(
+            "{VERSION}{PREFIX}{}",
+            digest(&p.model, target, Form::Current)
+        );
         let link = |ty: &str, reviewed: Option<&str>| Link {
             link_type: ty.into(),
             target: target.id.clone(),
@@ -312,9 +388,9 @@ mod tests {
         /// as it is now, to paste here once the change is meant (and the examples' links are
         /// reviewed again).
         const PINNED: &[(&str, &str)] = &[
-            ("base", "sha256:c35b2e7c739c049d"),
-            ("base in a C++ comment", "sha256:c35b2e7c739c049d"),
-            ("several values", "sha256:758cf787503e389e"),
+            ("base", "v2:sha256:360a97782fb0039d"),
+            ("base in a C++ comment", "v2:sha256:360a97782fb0039d"),
+            ("several values", "v2:sha256:12ad0f1ce1acb9fb"),
         ];
 
         const MODEL: &str = "items:
@@ -404,8 +480,8 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         /// references' targets change it; trailing spaces, blank lines, indentation, CRLF, a
         /// byte-order mark, the tag style, comment markers, another file, attribute order or
         /// form, the order of several values, fields marked `suspect: false`, derived
-        /// fields, a reference's text, its own links, obsolete and (today) the item's type
-        /// do not. Three fingerprints are pinned by value.
+        /// fields, a reference's text, its own links and obsolete do not; the item's type
+        /// does (the current form, `v2:`). Three fingerprints are pinned by value.
         /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
         /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
         /// </tyr-item>
@@ -592,8 +668,8 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     Same,
                     vec![("a.md", base_with(" obsolete=\"true\"", TEXT))],
                 ),
-                // Not part of the fingerprint today.
-                ("the type", Same, vec![("a.md", info.into_bytes())]),
+                // The item type counts (the current form, `v2:`).
+                ("the type", Differs, vec![("a.md", info.into_bytes())]),
             ];
             let mut wrong = Vec::new();
             for (name, want, files) in &rows {
@@ -658,6 +734,71 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                 now, pinned,
                 "the fingerprints changed; if that is meant, pin them:\n{table}"
             );
+        }
+
+        /// <tyr-item id="105d4d9a-9967-4a2b-8792-f05d3e7d4007" type="unittest">
+        /// A fingerprint of the older form (`sha256:…`, no version) is compared by the
+        /// older calculation, pinned by value: the base item's still matches and keeps its
+        /// link current, though it is told apart as old; a changed word makes the link
+        /// suspect; a changed type does not (the older form never counted it). Fingerprints
+        /// written now carry `v2:`, and one of the current form with an unknown version or
+        /// none of the digits is no fingerprint.
+        /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
+        /// </tyr-item>
+        #[test]
+        fn older_fingerprints() {
+            const OLD: &str = "sha256:c35b2e7c739c049d";
+            let item = |text: &str, ty: &str| {
+                let d = tempfile::tempdir().unwrap();
+                std::fs::write(d.path().join("tyr-model.yaml"), MODEL).unwrap();
+                let file = md("", text).replace(
+                    "type=\"req\" key=\"R-1\"",
+                    &format!("type=\"{ty}\" key=\"R-1\" asil=\"B\""),
+                );
+                std::fs::write(d.path().join("a.md"), file).unwrap();
+                std::fs::write(
+                    d.path().join("b.md"),
+                    format!("<tyr-item id=\"{R2}\" type=\"req\" key=\"R-2\">\nTwo.\n</tyr-item>\n"),
+                )
+                .unwrap();
+                let p = Project::load(d.path()).unwrap();
+                let i = p.items.iter().position(|i| i.id == ID).unwrap();
+                (p, i)
+            };
+            let (p, i) = item(TEXT, "req");
+            let it = &p.items[i];
+            assert!(is_old_form(OLD) && is_fingerprint(OLD));
+            assert!(matches(&p.model, OLD, it), "the older calculation changed");
+            let link = Link {
+                link_type: "refines".into(),
+                target: ID.into(),
+                project: None,
+                reviewed: Some(OLD.into()),
+                text: None,
+                nth: 0,
+                line: 1,
+                col: 1,
+            };
+            let state = |p: &Project, i: usize| link_review(&p.model, &link, &p.items[i], &p.model);
+            assert_eq!(state(&p, i), Some(LinkReview::Current));
+            let now = fingerprint(&p.model, it);
+            assert!(now.starts_with("v2:sha256:") && !is_old_form(&now), "{now}");
+            let (p, i) = item(&TEXT.replacen("2 s", "3 s", 1), "req");
+            assert_eq!(state(&p, i), Some(LinkReview::Suspect));
+            let (p, i) = item(TEXT, "info");
+            assert_eq!(
+                state(&p, i),
+                Some(LinkReview::Current),
+                "the type did not count"
+            );
+            assert_ne!(fingerprint(&p.model, &p.items[i]), now, "it counts now");
+            for bad in [
+                "v3:sha256:c35b2e7c739c049d",
+                "v2:c35b2e7c739c049d",
+                "v2:sha256:",
+            ] {
+                assert!(!is_fingerprint(bad), "{bad}");
+            }
         }
 
         /// <tyr-item id="89860430-c96b-4605-b4f4-a3af64f2e861" type="unittest">

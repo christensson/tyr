@@ -25,7 +25,7 @@ pub struct Link {
     /// The id of the project the target is in (`project="…"`); `None` for this project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-    /// The fingerprint of the target as last reviewed (`reviewed="sha256:…"`), for links
+    /// The fingerprint of the target as last reviewed (`reviewed="v2:sha256:…"`), for links
     /// of a reviewed type (see [`crate::review`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<String>,

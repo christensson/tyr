@@ -4,7 +4,9 @@ Status: accepted (2026-12), built: the model settings, the fingerprint, the chec
 `tyr review` with the reviewed version, the marks and the review action in `show`, `trace`
 and the TUI, and the TUI's Review perspective. The brake example uses them; tyr's own
 requirements do not (yet). Amended 2026-12: the version reviewed is found from the
-commit that wrote the fingerprint; the UIs look up one link's.
+commit that wrote the fingerprint; the UIs look up one link's. Amended 2026-12 again: the
+fingerprint counts the item type and carries the version of its calculation (`v2:`);
+`check --fix` writes an older one that still matches in the current form.
 
 ## Context
 
@@ -19,21 +21,38 @@ links as *suspect* until someone confirms them.
   Without it nothing is checked, shown or written, and a `reviewed` attribute in a file is
   kept and ignored.
 - A link records what its author reviewed: a fingerprint of the target,
-  `<tyr-link type="refines" target="…" reviewed="sha256:…"/>`: the first 16 hex digits of
-  a SHA-256 over the target's cleaned text (`formats::clean_block` output, which ignores
-  comment markers, indentation and line endings) and its field values in name order, so
-  that reformatting does not make links suspect. A field marked `suspect: false` in the
-  target's own model (such as a status) is left out. A longer fingerprint written by
-  another tool is compared by its first digits.
+  `<tyr-link type="refines" target="…" reviewed="v2:sha256:…"/>`: the first 16 hex digits
+  of a SHA-256 over the target's item type, its cleaned text (`formats::clean_block`
+  output, which ignores comment markers, indentation and line endings) and its field
+  values in name order, so that reformatting does not make links suspect. A field marked
+  `suspect: false` in the target's own model (such as a status) is left out. A longer
+  fingerprint written by another tool is compared by its first digits. The item's own
+  links, its place (file, line) and whether it is obsolete are not part of it.
+- **The fingerprint carries the version of its calculation** (`v2:` before `sha256:`), so
+  that a change of what it counts never turns every reviewed link suspect at once. The
+  first form, written without a version (`sha256:…`), did not count the item type: a
+  type changed with no word or counted field changed went unnoticed where the rules allow
+  the new type. A link holding a fingerprint of an older form is compared by that form's
+  calculation: one that no longer matches is `suspect-link`; one that still matches
+  stays reviewed and is an `old-fingerprint` warning, and `tyr check --fix` writes it in
+  the current form. That records the same review, not a new one: the target is what the
+  reviewer saw by everything the old fingerprint counted. A changed target stays suspect
+  and asks for `tyr review`, which writes the current form. Rejected: a blanket `tyr
+  review` after the upgrade (it would confirm the links that were really suspect), and a
+  separate `tyr review --migrate` (a second command for what `--fix` does for text tyr
+  owns).
 - `tyr check` reports a link of a reviewed type whose target's fingerprint differs as
   `suspect-link`, and one without a fingerprint as `unreviewed-link` (both warnings;
-  `--strict` makes CI fail on them). `check --fix` never writes a fingerprint: one asserts
-  that someone looked.
+  `--strict` makes CI fail on them). `check --fix` writes no fingerprint of its own: one
+  asserts that someone looked. It only records again what was reviewed, where its own
+  fix changed the target's text but not what it says (a plain key made a reference, ADR
+  0018), or writes a fingerprint of an older form that still matches in the current form
+  (above).
 - `tyr review ITEM|PATH… [--link TYPE] [--to ITEM]` (and a TUI action) writes the
   current fingerprint after a review; `tyr review --list` lists what needs review. `tyr
   create` and `tyr link` write a fingerprint for a reviewed type. (Chosen over `tyr link
   --review`, which has no bulk form for adopting the feature.)
-- The fingerprint holds no version, but with version control the version a link was
+- The fingerprint names no version of the target, but with version control the version a link was
   reviewed against is found from it (`api::history::reviewed_version`): the newest
   commit that changed the target at or before the newest commit that wrote the link's
   fingerprint into its file, when the target has that fingerprint there. Failing that

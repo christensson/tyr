@@ -152,6 +152,7 @@ const FIXED: &[Code] = &[
     Code::LinkByKey,
     Code::PlainKey,
     Code::WrittenDerivedField,
+    Code::OldFingerprint,
 ];
 
 /// Codes only a case built at run time gives (a file the scan cannot read): see

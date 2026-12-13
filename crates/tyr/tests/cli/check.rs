@@ -728,10 +728,10 @@ fn misspelt_attributes() {
     assert_eq!(tyr(p, &args).code, 0);
     let file = p.join("tests.md");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains(" reviewed=\"sha256:"), "{text}");
+    assert!(text.contains(" reviewed=\"v2:sha256:"), "{text}");
     std::fs::write(
         &file,
-        text.replace(" reviewed=\"sha256:", " reviewd=\"sha256:"),
+        text.replace(" reviewed=\"v2:sha256:", " reviewd=\"v2:sha256:"),
     )
     .unwrap();
     let r = tyr(p, &["check"]);

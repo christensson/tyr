@@ -61,7 +61,7 @@ fn create_link_unlink_round_trip() {
     let release = read(p, "tests/test_release.py");
     assert!(
         release.contains(&format!(
-            "# <tyr-link type=\"verifies\" target=\"{id}\" reviewed=\"sha256:"
+            "# <tyr-link type=\"verifies\" target=\"{id}\" reviewed=\"v2:sha256:"
         )),
         "{release}"
     );
@@ -269,7 +269,7 @@ fn link_text() {
     );
     let cpp = read(p, "tests/test_latency.cpp");
     assert!(
-        cpp.contains("reviewed=\"sha256:0db8d3d350108b8d\">SW-BRK-1</tyr-link>"),
+        cpp.contains("reviewed=\"v2:sha256:90dfb4dbfa5e8ad1\">SW-BRK-1</tyr-link>"),
         "{cpp}"
     );
     assert!(
