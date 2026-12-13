@@ -45,6 +45,14 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   (`percent` absent at `total: 0`), and its last line counts such rules apart (`no items
   yet`) instead of calling them met; its exit status stays 0. A PATH that does not exist
   stays an error; a glob matching nothing is the `no-items` case.
+- **Symbolic links and nested projects stay unread, but `--unscanned` searches behind
+  them.** Following links stays off: a write through a link would replace it with a file
+  (`write_atomic` renames), a target outside the root has no project-relative path, and
+  one inside is read at its own path. A nested project stays its own project. On request,
+  `--unscanned` searches a link to a file outside the root (any extension) and walks a
+  link to a directory outside the root as the scan walks; and it enters a directory
+  skipped as a nested project whose model does not load (a valid one is checked by its
+  own `tyr check`). Hits are `unscanned-tag` errors saying why the file was skipped.
 - **The long-running walk reports what the one-shot scan reports.** The disk state
   (`disk::DiskState`) keeps what its walk could not read, by project; a rescan adds it as
   the scan does, and a change in it (a directory turned unreadable, or readable again) is
@@ -59,6 +67,7 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
 - **A blank value as missing only for `required` fields.** Rejected: an empty key would
   still name items and collide as a unique value; and a blank value as
   `invalid-field-value` would fail a field left empty on purpose.
+- **Following symbolic links.** Rejected for the reasons above.
 - **`not-utf8` always an error.** Rejected: legacy sources in Latin-1 without a tag would
   fail every check for files with nothing to read.
 

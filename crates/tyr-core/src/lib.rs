@@ -242,7 +242,12 @@ mod tests {
     const NOT_PATHS: &[(&str, &str, &str)] = &[
         (
             "scan/unscanned.rs",
-            "if !entry.file_type().is_some_and(|t| t.is_file())",
+            "} else if kind.is_file() && path != model.model_path {",
+            "a walk entry's file type",
+        ),
+        (
+            "scan/unscanned.rs",
+            "if e.file_type().is_some_and(|t| t.is_file()) {",
             "a walk entry's file type",
         ),
         (

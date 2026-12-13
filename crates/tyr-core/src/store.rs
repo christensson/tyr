@@ -214,6 +214,15 @@ thread_local! {
 /// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and
 /// `.tyrignore`d paths and nested projects (a directory with its own model) left out.
 pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
+    walker_entering(model, |_| false)
+}
+
+/// [`walker`], entering the nested projects `enter` says yes to (`--unscanned` searches
+/// those whose model does not load: ADR 0038).
+pub(crate) fn walker_entering(
+    model: &Model,
+    enter: impl Fn(&Path) -> bool + Send + Sync + 'static,
+) -> ignore::WalkBuilder {
     let root = model.root.clone();
     let mut builder = ignore::WalkBuilder::new(&root);
     builder
@@ -231,7 +240,7 @@ pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
     builder.filter_entry(move |e| {
         // Do not descend into a nested project with its own model.
         if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root {
-            return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file());
+            return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file()) || enter(e.path());
         }
         true
     });

@@ -39,7 +39,9 @@ the scan 21 ms). Searching hidden and ignored paths too would walk 132,000 files
   It walks and reads on every call, not kept in the snapshot's check, so that the scan
   without the flag stays as it is; the TUI keeps the result until `r`, since neither its
   looks nor its walk (ADR 0030) see the skipped files.
-- **Hidden and ignored paths are never searched**: they are left out on purpose.
+- **Hidden and ignored paths are never searched**: they are left out on purpose. Symbolic
+  links to a target outside the root and directories skipped as nested projects whose
+  model does not load are searched too (ADR 0038); a walk error is the scan's to report.
 
 ## Alternatives
 

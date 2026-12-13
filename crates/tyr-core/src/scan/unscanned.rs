@@ -5,55 +5,100 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use super::{is_scanned, scanned_extensions, walker};
+use super::{is_scanned, scanned_extensions};
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::model::Model;
 
 /// How much of each file is searched.
 const MAX: usize = 1 << 20;
 
+/// Why a file the scan does not read was searched: its type, a symbolic link on the way
+/// to it (the link's path), or a nested project whose model does not load (its directory
+/// and why).
+enum Skipped {
+    Type,
+    Link(std::path::PathBuf),
+    Nested(std::path::PathBuf, String),
+}
+
 /// One `unscanned-tag` error per file the scan skips that holds `<tyr-item` in its first
-/// MiB, at the first one, in file order. Binary files (a NUL byte in the first 8 KiB) are
-/// left out after reading only those.
+/// MiB, at the first one, in file order: a file whose extension no scanned file type has,
+/// one behind a symbolic link to a target outside the root (a file, or a directory walked
+/// as the scan walks), and one in a directory skipped as a nested project whose model does
+/// not load. Binary files (a NUL byte in the first 8 KiB) are left out after reading only
+/// those.
 pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
     let exts = scanned_extensions(model);
     let finder = memchr::memmem::Finder::new(b"<tyr-item");
     let found = Mutex::new(Vec::new());
-    let (exts, finder, found_ref) = (&exts, &finder, &found);
-    walker(model).build_parallel().run(|| {
+    // The nested projects entered, with why their model does not load.
+    let broken: std::sync::Arc<Mutex<Vec<(std::path::PathBuf, String)>>> = Default::default();
+    let noted = broken.clone();
+    let walk = crate::store::walker_entering(model, move |dir| match nested_model_error(dir) {
+        Some(why) => {
+            noted.lock().unwrap().push((dir.to_path_buf(), why));
+            true
+        }
+        None => false,
+    });
+    let root = crate::store::canonical(&model.root).unwrap_or_else(|_| model.root.clone());
+    let (exts, finder, found_ref, broken, root) = (&exts, &finder, &found, &broken, &root);
+    walk.build_parallel().run(|| {
         // One buffer per walk thread, reused for every file it reads.
         let mut buf = Vec::new();
         Box::new(move |entry| {
             let Ok(entry) = entry else {
+                // The scan reports what the walk cannot read (one diagnostic per cause).
                 return ignore::WalkState::Continue;
             };
             let path = entry.path();
-            // The model's own file is read as the model.
-            if !entry.file_type().is_some_and(|t| t.is_file())
-                || is_scanned(exts, path)
-                || path == model.model_path
-            {
+            let Some(kind) = entry.file_type() else {
                 return ignore::WalkState::Continue;
-            }
-            let d = match crate::store::read_head(path, MAX, &mut buf) {
-                Ok(true) => finder
-                    .find(&buf)
-                    .map(|at| diagnostic(model, path, &buf, at)),
-                Ok(false) => None,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                // Not searched: said, so that a gate in CI does not pass for it.
-                Err(e) => Some(Diagnostic {
-                    file: model.rel_path(path),
-                    line: 1,
-                    col: 1,
-                    severity: Severity::Error,
-                    code: Code::Unreadable,
-                    message: format!("cannot read file to search it for `<tyr-item`: {e}"),
-                    item: None,
-                }),
             };
-            if let Some(d) = d {
-                found_ref.lock().unwrap().push(d);
+            let within = |p: &Path| {
+                (broken.lock().unwrap().iter())
+                    .find(|(d, _)| p.starts_with(d))
+                    .map(|(d, why)| Skipped::Nested(d.clone(), why.clone()))
+            };
+            let mut found = Vec::new();
+            if kind.is_symlink() {
+                // A target inside the root is read at its own path.
+                let outside = crate::store::canonical(path).is_ok_and(|t| !t.starts_with(root));
+                if outside && crate::store::is_file(path) {
+                    search(
+                        model,
+                        path,
+                        path,
+                        Skipped::Link(path.to_path_buf()),
+                        finder,
+                        &mut buf,
+                        &mut found,
+                    );
+                } else if outside && crate::store::is_dir(path) {
+                    behind_link(model, path, finder, &mut buf, &mut found);
+                }
+            } else if kind.is_file() && path != model.model_path {
+                match within(path) {
+                    // A nested project's own model is read as a model.
+                    Some(_)
+                        if crate::model::MODEL_NAMES
+                            .iter()
+                            .any(|n| path.file_name() == Some(n.as_ref())) => {}
+                    Some(why) => search(model, path, path, why, finder, &mut buf, &mut found),
+                    None if !is_scanned(exts, path) => search(
+                        model,
+                        path,
+                        path,
+                        Skipped::Type,
+                        finder,
+                        &mut buf,
+                        &mut found,
+                    ),
+                    None => {}
+                }
+            }
+            if !found.is_empty() {
+                found_ref.lock().unwrap().extend(found);
             }
             ignore::WalkState::Continue
         })
@@ -69,7 +114,7 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
 pub fn markdown_files(model: &Model) -> Vec<String> {
     let exts = scanned_extensions(model);
     let mut out = Vec::new();
-    for entry in walker(model).build().flatten() {
+    for entry in crate::store::walker(model).build().flatten() {
         let path = entry.path();
         let file = entry.file_type().is_some_and(|t| t.is_file());
         if !file || !is_scanned(&exts, path) {
@@ -87,13 +132,95 @@ pub fn markdown_files(model: &Model) -> Vec<String> {
     out
 }
 
+/// Why the model of the nested project at `dir` does not load; `None` when it loads.
+fn nested_model_error(dir: &Path) -> Option<String> {
+    let file = (crate::model::MODEL_NAMES.iter())
+        .map(|n| dir.join(n))
+        .find(|f| crate::store::is_file(f))?;
+    Model::load(&file).err().map(|e| e.to_string())
+}
+
+/// Search the files below the directory `link` points to (outside the root), walked as
+/// the scan walks, named by their path through the link.
+fn behind_link(
+    model: &Model,
+    link: &Path,
+    finder: &memchr::memmem::Finder,
+    buf: &mut Vec<u8>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let Ok(target) = crate::store::canonical(link) else {
+        return;
+    };
+    for e in crate::store::walk_down(&target, usize::MAX)
+        .build()
+        .flatten()
+    {
+        if e.file_type().is_some_and(|t| t.is_file()) {
+            let Ok(rest) = e.path().strip_prefix(&target) else {
+                continue;
+            };
+            let shown = link.join(rest);
+            search(
+                model,
+                e.path(),
+                &shown,
+                Skipped::Link(link.to_path_buf()),
+                finder,
+                buf,
+                found,
+            );
+        }
+    }
+}
+
+/// Search the head of `path` (named `shown` in the project) for `<tyr-item`, and add the
+/// error for a hit; an unreadable file is an error too, so that a gate does not pass for it.
+fn search(
+    model: &Model,
+    path: &Path,
+    shown: &Path,
+    why: Skipped,
+    finder: &memchr::memmem::Finder,
+    buf: &mut Vec<u8>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let d = match crate::store::read_head(path, MAX, buf) {
+        Ok(true) => finder
+            .find(buf)
+            .map(|at| diagnostic(model, shown, buf, at, &why)),
+        Ok(false) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // Not searched: said, so that a gate in CI does not pass for it.
+        Err(e) => Some(Diagnostic {
+            file: model.rel_path(shown),
+            line: 1,
+            col: 1,
+            severity: Severity::Error,
+            code: Code::Unreadable,
+            message: format!("cannot read file to search it for `<tyr-item`: {e}"),
+            item: None,
+        }),
+    };
+    found.extend(d);
+}
+
 /// The error for the tag at byte `at` of `text`, the head of `path`.
-fn diagnostic(model: &Model, path: &Path, text: &[u8], at: usize) -> Diagnostic {
+fn diagnostic(model: &Model, path: &Path, text: &[u8], at: usize, why: &Skipped) -> Diagnostic {
     let start = memchr::memrchr(b'\n', &text[..at]).map_or(0, |i| i + 1);
     let line = memchr::memchr_iter(b'\n', &text[..start]).count() + 1;
     let col = String::from_utf8_lossy(&text[start..at]).chars().count() + 1;
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-    let message = match (model.file_type_for(path), ext) {
+    let message = match (why, model.file_type_for(path), ext) {
+        (Skipped::Link(link), _, _) => format!(
+            "holds `<tyr-item` behind the symbolic link {}, which the scan does not follow: put the file itself in the project, or add the link to .tyrignore",
+            model.rel_path(link)
+        ),
+        (Skipped::Nested(dir, err), _, _) => format!(
+            "holds `<tyr-item` in {}, skipped as a nested project, but its model does not load ({err}): fix that model, or remove it to make the directory part of this project",
+            model.rel_path(dir)
+        ),
+        (Skipped::Type, ft, ext) => match (ft, ext) {
         (Some(ft), _) => format!(
             "holds `<tyr-item` but no item type lists file type '{}' in its files: add it to an item type's files in the model, or the file to .tyrignore",
             ft.name
@@ -102,6 +229,7 @@ fn diagnostic(model: &Model, path: &Path, text: &[u8], at: usize) -> Diagnostic 
             "holds `<tyr-item` but no file type reads .{ext} files: add .{ext} to a file type's extensions in the model, or the file to .tyrignore"
         ),
         (None, None) => "holds `<tyr-item` but no file type reads files without an extension: add the file to .tyrignore, or give it an extension a file type reads".to_string(),
+        },
     };
     Diagnostic {
         file: model.rel_path(path),
@@ -198,6 +326,70 @@ mod tests {
             found[0].message.contains("without an extension"),
             "{}",
             found[0].message
+        );
+    }
+
+    /// <tyr-item id="d814b168-aa0f-4979-a22e-04103f1be960" type="unittest">
+    /// `check --unscanned` also searches behind symbolic links, which the scan does not
+    /// follow: a link to a file of any type outside the root, and the files of a directory
+    /// outside the root it links to (not a target inside, read at its own path); and the files of a directory
+    /// skipped as a nested project whose model does not load, but not of a valid nested
+    /// project, each named with why it was skipped.
+    /// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
+    /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn searches_behind_links_and_broken_nested_models() {
+        let d = tempfile::tempdir().unwrap();
+        let (root, outside) = (d.path().join("p"), d.path().join("outside"));
+        write(&root, "tyr-model.yaml", MODEL.as_bytes());
+        write(&root, "a.md", ITEM.as_bytes());
+        write(&outside, "o.md", ITEM.as_bytes());
+        write(&outside, "deep/o.txt", format!("x\n{ITEM}").as_bytes());
+        write(&outside, "plain.md", b"# No tag\n");
+        let link = |to: &Path, at: &str| std::os::unix::fs::symlink(to, root.join(at)).unwrap();
+        link(&outside.join("o.md"), "file-link.md");
+        link(&outside, "dir-link");
+        link(&root.join("a.md"), "inside-link.md");
+        link(&root.join("sub"), "inside-dir");
+        write(&root, "sub/b.md", ITEM.as_bytes());
+        write(&root, "broken/tyr-model.yaml", b"items: [");
+        write(&root, "broken/c.md", ITEM.as_bytes());
+        write(&root, "valid/tyr-model.yaml", MODEL.as_bytes());
+        write(&root, "valid/d.md", ITEM.as_bytes());
+        let model = Model::load(&root.join("tyr-model.yaml")).unwrap();
+        let found = unscanned_tags(&model);
+        let got: Vec<(&str, usize)> = (found.iter()).map(|d| (d.file.as_str(), d.line)).collect();
+        assert_eq!(
+            got,
+            [
+                ("broken/c.md", 1),
+                ("dir-link/deep/o.txt", 2),
+                ("dir-link/o.md", 1),
+                ("file-link.md", 1),
+            ]
+        );
+        assert!(
+            found[0]
+                .message
+                .contains("in broken, skipped as a nested project, but its model does not load"),
+            "{}",
+            found[0].message
+        );
+        assert!(
+            found[1]
+                .message
+                .contains("behind the symbolic link dir-link, which the scan does not follow"),
+            "{}",
+            found[1].message
+        );
+        assert!(
+            found[3]
+                .message
+                .contains("behind the symbolic link file-link.md"),
+            "{}",
+            found[3].message
         );
     }
 }
