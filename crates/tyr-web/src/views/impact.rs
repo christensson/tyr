@@ -186,6 +186,7 @@ pub(super) fn impact() -> AnyView {
                                         view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); }>
                                             {item_chip(name_of(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
+                                            {super::diff::prose_words(&c, false).map(|p| view! { <span class="muted">{p}</span> })}
                                         </li> }
                                     }).collect_view()}</ul>
                                 })

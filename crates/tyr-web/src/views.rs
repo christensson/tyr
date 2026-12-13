@@ -1785,4 +1785,33 @@ mod tests {
             "@media (max-width: 759.98px) { .check-view .diag.reviews .where { grid-column: 2 / -1; max-width: none; } }"
         ));
     }
+
+    /// <tyr-item id="689ec64a-60ab-4b58-83aa-a672e62cba04" type="unittest">
+    /// An item made from a document's text, or turned back into it, says so in the core's
+    /// words: under the item in a diff (Diff, Log) all of it, in Impact's row what
+    /// happened; an item without `prose` says nothing.
+    /// <tyr-link type="verifies" target="fa2845dc-4d95-4833-9a3e-eb3bdd3709ed"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn made_from_the_text_in_words() {
+        use super::diff::prose_words;
+        let made = json!({"change": "added", "prose": {"removed": 1, "added": 2, "title": "## T"}});
+        assert_eq!(
+            prose_words(&made, true).as_deref(),
+            Some("made from the text, 2 words changed, title added")
+        );
+        assert_eq!(
+            prose_words(&made, false).as_deref(),
+            Some("made from the text")
+        );
+        let back = json!({"change": "removed", "prose": {"removed": 0, "added": 0}});
+        assert_eq!(
+            prose_words(&back, true).as_deref(),
+            Some("turned back into text, wording unchanged")
+        );
+        assert_eq!(prose_words(&json!({"change": "added"}), true), None);
+        let views = crate::views::SOURCE;
+        assert!(views.contains("{prose_words(&d, true).map("));
+        assert!(views.contains("{super::diff::prose_words(&c, false).map("));
+    }
 }

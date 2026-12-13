@@ -209,6 +209,19 @@ fn rich_text(d: &Value, side: bool) -> AnyView {
         .into_any()
 }
 
+/// What a changed item (`diff`'s or `impact`'s, `d`) says of the text it was made from or
+/// turned back into, in the core's words: all of it (`full`, as under a diff's item) or
+/// only what happened (a row).
+pub(super) fn prose_words(d: &Value, full: bool) -> Option<String> {
+    let p: tyr_core::api::from_text::Prose =
+        serde_json::from_value(d.get("prose")?.clone()).ok()?;
+    let added = d["change"] == "added";
+    Some(match full {
+        true => p.describe(added),
+        false => tyr_core::api::from_text::Prose::what(added).to_string(),
+    })
+}
+
 /// A diff as `tyr diff` gives it: per item the change, fields, links and the text by
 /// words, inline or side by side, as rich text or as Markdown.
 pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
@@ -232,6 +245,7 @@ pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
                         <span class="ltitle">{d["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                         {moved.map(|m| view! { <span class="muted">{m}</span> })}
                         {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
+                        {prose_words(&d, true).map(|p| view! { <span class="muted">{p}</span> })}
                     </div>
                     {(!fields.is_empty()).then(|| view! {
                         <table class="diff-fields">{fields.into_iter().map(|f| {
