@@ -516,6 +516,9 @@ impl Env {
                 self.web_cargo(&args)
             }
         };
+        // With `xtask web`'s flags, which then finds the build done.
+        let mut build = build;
+        build.env("CARGO_ENCODED_RUSTFLAGS", crate::wasm_rustflags(&self.root));
         let mut steps = vec![
             Env::step(
                 "web: fmt",

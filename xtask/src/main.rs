@@ -149,6 +149,41 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
+/// The rustc flags of the app's wasm build: the paths of the sources a panic message
+/// names cut down to the crate's own (`tachys-0.2.19/src/…`, `crates/tyr-core/src/…`).
+/// Whole, they are long and the machine's own (the cargo home, the checkout): kilobytes
+/// of the wasm, and a different size on CI than here. As `CARGO_ENCODED_RUSTFLAGS`.
+pub(crate) fn wasm_rustflags(root: &Path) -> String {
+    let home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| Path::new(&h).join(".cargo"))
+        });
+    // Each registry's sources, then the checkouts of git dependencies, then the repository.
+    let mut from: Vec<PathBuf> = home
+        .iter()
+        .flat_map(|h| {
+            std::fs::read_dir(h.join("registry/src"))
+                .into_iter()
+                .flatten()
+        })
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    from.sort();
+    from.extend(home.iter().map(|h| h.join("git/checkouts")));
+    from.push(root.to_path_buf());
+    from.iter()
+        .map(|f| {
+            let sep = std::path::MAIN_SEPARATOR;
+            format!("--remap-path-prefix={}{sep}=", f.display())
+        })
+        .collect::<Vec<_>>()
+        .join("\x1f")
+}
+
 fn run(cmd: &mut Command) -> Result<(), String> {
     let status = cmd
         .status()
@@ -200,7 +235,8 @@ fn web(profile: WebProfile) -> Result<(), String> {
     build
         .current_dir(&web)
         .args(["build", "--locked", "--target", "wasm32-unknown-unknown"])
-        .args(profile.cargo_args());
+        .args(profile.cargo_args())
+        .env("CARGO_ENCODED_RUSTFLAGS", wasm_rustflags(&root));
     run(&mut build)?;
 
     // Where cargo built it: `CARGO_TARGET_DIR` (relative to the app, where cargo ran)
