@@ -34,12 +34,15 @@ impl Choice {
     }
 }
 
-/// Items just made: Turn back offers them until the next choice.
-#[derive(Clone, PartialEq)]
+/// Items just made: Turn back offers them until the next choice, while the document drawn
+/// still has them.
+#[derive(Clone, PartialEq, Debug)]
 pub struct Made {
     pub file: String,
     pub ids: Vec<String>,
     pub names: Vec<String>,
+    /// A drawing since the make showed one of them.
+    pub seen: bool,
 }
 
 /// A prose part as Document drew it last.
@@ -133,7 +136,32 @@ pub fn drawing(file: &str, parts: &[Value]) {
     if other {
         let_go();
     }
+    let made = st().made;
+    let ids: Vec<String> = d.items.iter().map(|(i, _, _)| i.clone()).collect();
+    let now = made.with_untracked(|m| m.clone().and_then(|m| still_made(m, file, &ids)));
+    if made.with_untracked(|m| *m != now) {
+        made.set(now);
+    }
     DRAWN.with(|x| *x.borrow_mut() = d);
+}
+
+/// The items just made, as a drawing of `file` with the items `drawn` leaves them: none
+/// in another document; once a drawing has shown one of them, those no longer drawn go
+/// (turned back, deleted, the file changed on disk), and with the last one all. A
+/// document read before the make and drawn after it takes nothing away.
+fn still_made(mut m: Made, file: &str, drawn: &[String]) -> Option<Made> {
+    if m.file != file {
+        return None;
+    }
+    let has: Vec<bool> = m.ids.iter().map(|i| drawn.contains(i)).collect();
+    m.seen |= has.contains(&true);
+    if m.seen {
+        let mut k = has.iter();
+        m.ids.retain(|_| *k.next().unwrap_or(&false));
+        let mut k = has.iter();
+        m.names.retain(|_| *k.next().unwrap_or(&false));
+    }
+    (!m.ids.is_empty()).then_some(m)
 }
 
 /// A prose part's HTML, one string per choosable block (`k`): each block's first element
@@ -1019,7 +1047,12 @@ fn form_body() -> AnyView {
             if let Some(first) = names.first() {
                 store().focus(first);
             }
-            st().made.try_set(Some(Made { file, ids, names }));
+            st().made.try_set(Some(Made {
+                file,
+                ids,
+                names,
+                seen: false,
+            }));
         });
     };
     let close = move || st().form.set(false);
@@ -1326,6 +1359,31 @@ mod tests {
         );
         assert!(f[0].find("title") < f[0].find("Text."));
         assert_eq!(prose_blocks(1, "---\ntitle: x\n---\n", &read).len(), 1);
+    }
+
+    /// <tyr-item id="1643b0f8-721d-4e2d-9237-0239e88cf09f" type="unittest">
+    /// Turn back offers the items made while the document drawn has them: kept until a
+    /// drawing has shown them (a read from before the make), then each one no longer drawn
+    /// goes, with the last all; another document drops them.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn made_items_follow_the_document() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let m = Made {
+            file: "a.md".into(),
+            ids: s(&["i1", "i2"]),
+            names: s(&["R-1", "R-2"]),
+            seen: false,
+        };
+        // Drawn before the make: nothing shown yet, nothing taken away.
+        assert_eq!(still_made(m.clone(), "a.md", &s(&["x"])), Some(m.clone()));
+        let seen = still_made(m.clone(), "a.md", &s(&["x", "i1", "i2"])).unwrap();
+        assert!(seen.seen && seen.ids == m.ids);
+        let one = still_made(seen.clone(), "a.md", &s(&["i2"])).unwrap();
+        assert_eq!((one.ids, one.names), (s(&["i2"]), s(&["R-2"])));
+        assert_eq!(still_made(seen.clone(), "a.md", &[]), None);
+        assert_eq!(still_made(m.clone(), "b.md", &s(&["i1", "i2"])), None);
     }
 
     /// <tyr-item id="ceac7045-af18-440b-bf3b-bdd3604e4662" type="unittest">

@@ -544,7 +544,9 @@ shows its error and a link to the Source.
   left, set on the drawn elements, not by redrawing. The bar under the document bar
   (`.choose-bar`, sticky, `--accent-soft`) says what is chosen ("2 paragraphs, 1 heading
   chosen") with **Make items…** (primary), **Let go** and the keys; after a make it names
-  the items and offers **Turn them back into text**. The form (`.make-items`) stands right after the last
+  the items and offers **Turn them back into text** while the document drawn still has
+  them (an item removed in any way goes from the bar once a drawing no longer shows it;
+  another document drops them all). The form (`.make-items`) stands right after the last
   chosen block, the part drawn as two `.md[data-part]` around it while it is open; it is
   rows of label | control: the split as a segmented control with counts (`.seg`), the
   type, a title for one item without a heading, the key once, each required choice as a

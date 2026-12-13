@@ -1800,7 +1800,8 @@ the type, the key once (`REG-#` counts up), each required choice with nothing ch
 (**Make** waits until every one is), the required links with the nearest item's target
 first, and a preview with a row per item, its title and the values it needs; **Make** runs
 one `tyr create`, the command shown, and selects the first item made. **Turn back into
-text** (on the bar after making, or in the item pane) takes an item's tags off again with
+text** (on the bar after making, while the document still has the items, or in the item
+pane) takes an item's tags off again with
 `tyr delete --keep-text`, the text left byte for byte. Go to (`Ctrl+K`) also finds every
 other Markdown file of the project. In a document's text, a relative link to another
 Markdown file of the project opens it in Document at the heading its `#anchor` names (the
