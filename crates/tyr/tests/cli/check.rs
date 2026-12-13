@@ -1247,3 +1247,53 @@ fn validation_cases_through_the_binary() {
         assert_eq!(coverage.code, 0, "{name}");
     }
 }
+
+/// <tyr-item id="0715c0e1-d100-4f48-ade5-257318d4cf86" type="integrationtest">
+/// A check over no items warns `no-items`, which `--strict` fails on; coverage counts a
+/// rule over no items apart from those met, and says there is nothing to cover when no
+/// rule has an item.
+/// <tyr-link type="verifies" target="28009434-ea4b-4c9c-891f-dc8ee79e9fb0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_check_over_nothing_does_not_pass() {
+    let t = tempfile::tempdir().unwrap();
+    let root = real_path(t.path());
+    std::fs::write(
+        root.join("tyr-model.yaml"),
+        concat!(
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n  - name: test\n",
+            "links:\n  - {name: refines, from: req, to: req, require_outgoing: true}\n",
+            "  - {name: verifies, from: test, to: req, require_outgoing: true}\n"
+        ),
+    )
+    .unwrap();
+    let last = |r: &Run| r.stdout.lines().last().unwrap_or("").to_string();
+    let r = tyr(&root, &["check", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("warning[no-items]"), "{}", r.stdout);
+    assert_eq!(tyr(&root, &["check"]).code, 0);
+    let r = tyr(&root, &["coverage"]);
+    assert_eq!(
+        last(&r),
+        "no items yet: 2 rules, nothing to cover",
+        "{}",
+        r.stdout
+    );
+    std::fs::write(
+        root.join("r.md"),
+        concat!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\">\nA.\n",
+            "<tyr-link type=\"refines\" target=\"aaaaaaaa-0000-4000-8000-000000000001\"/>\n",
+            "</tyr-item>\n"
+        ),
+    )
+    .unwrap();
+    let r = tyr(&root, &["coverage"]);
+    assert!(r.stdout.contains("none written yet"), "{}", r.stdout);
+    assert_eq!(
+        last(&r),
+        "covered: 1 rule, every item has its links; no items yet: 1 rule",
+        "{}",
+        r.stdout
+    );
+}

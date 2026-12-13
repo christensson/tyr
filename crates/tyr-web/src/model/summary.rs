@@ -282,7 +282,7 @@ fn rules(list: Vec<Value>) -> AnyView {
             {list.into_iter().map(|row| {
                 let o = rows::obligation(&row);
                 let (covered, total) = (row["covered"].as_u64().unwrap_or(0), row["total"].as_u64().unwrap_or(0));
-                // No percent: nothing of the rule could be checked.
+                // No percent: no items, or nothing of the rule could be checked.
                 let pct = row["percent"].as_f64();
                 let missing = total - covered.min(total);
                 let to = o.uncovered_query().map(|q| {
@@ -306,9 +306,9 @@ fn rules(list: Vec<Value>) -> AnyView {
                             <span class=if required { "mt-pill req" } else { "mt-pill warn" }
                                 title=if required { "tyr check reports a missing link as an error" } else { "tyr check warns about a missing link" }>{o.severity_word()}</span>
                             {match pct {
-                                // Nothing checked: said once, with why when it is known.
-                                None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_else(|| "not checked".into())}</span> }.into_any(),
-                                Some(_) if total == 0 => view! { <span class="muted">"none written yet"</span> }.into_any(),
+                                None if unchecked.is_none() => view! { <span class="muted">"none written yet"</span> }.into_any(),
+                                // Nothing checked: said once, with why.
+                                None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_default()}</span> }.into_any(),
                                 Some(pct) => view! {
                                     <span class="mt-num">{format!("{covered}/{total}")}</span>
                                     <div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div>

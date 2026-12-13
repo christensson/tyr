@@ -1,13 +1,22 @@
 {
   "args": [],
   "check": {
-    "diagnostics": [],
+    "diagnostics": [
+      {
+        "code": "no-items",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "no item to check in this project (2 files of a scanned type read): see `tyr info`",
+        "severity": "warning"
+      }
+    ],
     "errors": 0,
     "files_scanned": 2,
     "items": 0,
     "links": 0,
     "ok": true,
-    "warnings": 0
+    "warnings": 1
   },
   "coverage": {
     "rules": [
@@ -21,7 +30,6 @@
         "other_types": [
           "test"
         ],
-        "percent": 100.0,
         "rule": "req ← verifies from test",
         "sentence": "Every req needs a verifies link from test",
         "total": 0

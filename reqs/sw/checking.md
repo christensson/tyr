@@ -356,3 +356,18 @@ The check of one state of the project's files shall be computed once and shared 
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="28009434-ea4b-4c9c-891f-dc8ee79e9fb0" type="sw-req" status="implemented">
+```
+
+### No pass over nothing
+
+`tyr check` shall warn `no-items` when the project, or the paths given, hold no item, so that `--strict` fails; `tyr coverage` shall give a rule over no items no share (`percent` absent, `none written yet`), and its last line shall count such rules apart (`no items yet`) and never call them met.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-26</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

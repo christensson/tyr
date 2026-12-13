@@ -581,7 +581,7 @@ As a requirements engineer or reviewer, I need to pin the items and documents I 
 
 ### Reports I can rely on
 
-As a safety engineer who qualifies the tool for a safety standard (ISO 26262-8 clause 11), I need every check to read every item the project's files hold or tell me which files and directories it could not read, and to give the same report for the same files on every run and system, so that its reports can stand as evidence without a second tool.
+As a safety engineer who qualifies the tool for a safety standard (ISO 26262-8 clause 11), I need every check to read every item the project's files hold or tell me which files and directories it could not read, and to give the same report for the same files on every run and system, and never to pass a gate having checked nothing, so that its reports can stand as evidence without a second tool.
 
 ```xml tyr
 <tyr-field name="key">STK-45</tyr-field>

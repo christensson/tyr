@@ -358,7 +358,41 @@ pub fn diagnostics(
             }
         }
     }
+    if let Some(d) = no_items(&snap.project, scope) {
+        diagnostics.push(d);
+        crate::diagnostic::sort_diagnostics(&mut diagnostics);
+    }
     diagnostics
+}
+
+/// `no-items`: a warning at the model file when `scope` holds no item, so that a check
+/// over nothing does not pass a `--strict` gate (ADR 0038).
+fn no_items(project: &crate::scan::Project, scope: &Scope) -> Option<Diagnostic> {
+    if project.items.iter().any(|it| scope.contains(&it.file)) {
+        return None;
+    }
+    let model = &project.model;
+    let message = if scope.is_all() {
+        let n = project.files_scanned;
+        format!(
+            "no item to check in this project ({n} file{} of a scanned type read): see `tyr info`",
+            if n == 1 { "" } else { "s" }
+        )
+    } else {
+        format!(
+            "no item to check in {}: no file there holds one; see `tyr info`",
+            scope.labels().join(", ")
+        )
+    };
+    Some(Diagnostic {
+        item: None,
+        file: model.rel_path(&model.model_path),
+        line: 1,
+        col: 1,
+        severity: Severity::Warning,
+        code: crate::diagnostic::Code::NoItems,
+        message,
+    })
 }
 
 /// What `--unscanned` finds in the whole project: an `unscanned-tag` error for each file
@@ -1034,6 +1068,8 @@ pub(crate) mod tests {
         let model_file = model.rel_path(&model.model_path);
         diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
         name_items_quadratic(ws, &mut diagnostics);
+        diagnostics.extend(no_items(ws.project(), scope));
+        crate::diagnostic::sort_diagnostics(&mut diagnostics);
         diagnostics
     }
 

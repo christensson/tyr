@@ -1,0 +1,62 @@
+{
+  "args": [
+    "--strict",
+    "notes"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "no-items",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "no item to check in notes/: no file there holds one; see `tyr info`",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 3,
+    "items": 0,
+    "links": 0,
+    "ok": false,
+    "scope": [
+      "notes/"
+    ],
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": [],
+    "scope": {
+      "items": 0,
+      "items_total": 1,
+      "paths": [
+        "notes/"
+      ]
+    }
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {},
+      "total": 0,
+      "with_items": 0,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 0,
+    "items_by_type": {},
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "scope": {
+      "items": 0,
+      "items_total": 1,
+      "paths": [
+        "notes/"
+      ]
+    }
+  }
+}

@@ -354,6 +354,7 @@ mod tests {
     /// and every diagnostic code has a case named after it, or listed in its `codes`,
     /// whose report gives it. CI runs it on Linux, macOS and Windows: one report per case.
     /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
+    /// <tyr-link type="verifies" target="28009434-ea4b-4c9c-891f-dc8ee79e9fb0"></tyr-link>
     /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
     /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
     /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"></tyr-link>

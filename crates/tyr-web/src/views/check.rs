@@ -135,7 +135,7 @@ fn coverage_view(v: Value) -> AnyView {
         <table class="coverage">
             <thead><tr><th>"Rule"</th><th>"Covered"</th><th></th><th>"Not covered"</th></tr></thead>
             <tbody>{rules.into_iter().map(|r| {
-                // No percent: nothing of the rule could be checked.
+                // No percent: no items, or nothing of the rule could be checked.
                 let pct = r["percent"].as_f64();
                 let missing = r["uncovered"].as_array().cloned().unwrap_or_default();
                 let unchecked = crate::model::not_checked(&r);
@@ -147,6 +147,7 @@ fn coverage_view(v: Value) -> AnyView {
                                 <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
                                 <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
                             }.into_any(),
+                            None if unchecked.is_none() => view! { <td class="num muted">"none written yet"</td><td></td> }.into_any(),
                             None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),
                         }}
                         <td>

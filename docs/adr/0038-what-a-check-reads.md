@@ -8,7 +8,8 @@ Status: accepted (2026-12). Amends ADR 0036 (files the scan does not read); keep
 A check that is to stand as evidence (STK-45) must not pass over items it never read. Fault
 seeding found ways it did: a directory the walk could not enter was passed over without a
 word (the walk's error was dropped in the scan, in `--unscanned` and in the long-running
-walk alike), a required field written empty passed as given, a code fence or string literal never closed hid the items after it, and a
+walk alike), a check over no items passed even `--strict` and coverage gave such a rule
+100 %, a required field written empty passed as given, a code fence or string literal never closed hid the items after it, and a
 file that could not be read, or was not UTF-8 though it held tags, was
 only a warning at its first line, which `tyr check` without `--strict` passes.
 
@@ -38,6 +39,12 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   blank unique value is not compared; a blank key does not name the item; queries see the
   field absent; and a blank counted field no longer counts in a review fingerprint, so a
   link to a target with one turns suspect once.
+- **A check over nothing does not pass a gate.** `check` whose project or paths hold no
+  item warns `no-items` once, at the model file: `tyr check` after `tyr init` passes,
+  `tyr check --strict` (the CI gate) fails. Coverage gives a rule over no items no share
+  (`percent` absent at `total: 0`), and its last line counts such rules apart (`no items
+  yet`) instead of calling them met; its exit status stays 0. A PATH that does not exist
+  stays an error; a glob matching nothing is the `no-items` case.
 - **The long-running walk reports what the one-shot scan reports.** The disk state
   (`disk::DiskState`) keeps what its walk could not read, by project; a rescan adds it as
   the scan does, and a change in it (a directory turned unreadable, or readable again) is

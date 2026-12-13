@@ -4,7 +4,9 @@ use super::*;
 /// check's, how many rules, and how many required links are missing (an item missing two
 /// rules' links counts twice), red when a failing rule is an error. `narrowed`: --rule or
 /// --type was given. A rule nothing of which could be checked (an external project not
-/// available) is not counted as met: the line ends with what was not checked.
+/// available) is not counted as met: the line ends with what was not checked. Nor is a rule
+/// over no items: they are counted apart (`no items yet`), and when every rule has none
+/// the line says there is nothing to cover.
 pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> String {
     if rules.is_empty() {
         return if narrowed {
@@ -25,15 +27,21 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
             format!("{}: {what}", s.warn("not checked"))
         }
     };
-    let checked: Vec<&RuleCoverage> = rules.iter().filter(|r| !r.not_checked()).collect();
+    // Rules over no items are neither met nor failed: counted apart.
+    let empty = rules.iter().filter(|r| r.no_items()).count();
+    let empty =
+        (empty > 0).then(|| format!("{}: {}", s.warn("no items yet"), count_of(empty, "rule")));
+    let checked: Vec<&RuleCoverage> = rules.iter().filter(|r| r.total > 0).collect();
     if checked.is_empty() {
-        return format!("{tail}\n");
+        return match (empty, tail.is_empty()) {
+            (Some(e), true) => format!("{e}, nothing to cover\n"),
+            (Some(e), false) => format!("{e}, nothing to cover; {tail}\n"),
+            (None, _) => format!("{tail}\n"),
+        };
     }
-    let tail = if tail.is_empty() {
-        tail
-    } else {
-        format!("; {tail}")
-    };
+    let tail: String = (empty.into_iter().chain((!tail.is_empty()).then_some(tail)))
+        .map(|t| format!("; {t}"))
+        .collect();
     let missing: usize = checked.iter().map(|r| r.total - r.covered).sum();
     let met = checked.iter().filter(|r| r.covered == r.total).count();
     let n = count_of(checked.len(), "rule");
@@ -76,8 +84,8 @@ pub(super) fn coverage_lines(
     for c in rules {
         let warn = c.severity == Severity::Warning;
         let count = match c.percent {
-            None => s.warn("not checked"),
-            Some(_) if c.total == 0 => s.dim(if scoped {
+            None if c.not_checked() => s.warn("not checked"),
+            None => s.dim(if scoped {
                 "none in scope"
             } else {
                 "none written yet"

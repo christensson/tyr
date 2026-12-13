@@ -41,7 +41,8 @@ pub struct RuleCoverage {
     pub other_types: Vec<String>,
     pub covered: usize,
     pub total: usize,
-    /// Left out when nothing could be checked (see `unavailable`).
+    /// Left out when the rule has no items (`total` 0): none written yet, or nothing could
+    /// be checked (see `unavailable`). No share of nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<f64>,
     /// The items without the link; left out with `summary`, and when there are none.
@@ -59,7 +60,13 @@ impl RuleCoverage {
     /// Nothing of the rule could be checked: every item it would count is in, or links
     /// into, a project that is not available.
     pub fn not_checked(&self) -> bool {
-        self.percent.is_none()
+        self.total == 0 && !self.unavailable.is_empty()
+    }
+
+    /// The rule has no items, and nothing was left unchecked: none written yet (or none
+    /// in the paths asked for). Not met, nor failed.
+    pub fn no_items(&self) -> bool {
+        self.total == 0 && self.unavailable.is_empty()
     }
 
     /// The rule as an obligation: its sentence in pieces, its query for the items without
@@ -191,11 +198,8 @@ pub(crate) fn rules(
                 other_types: c.other_types.clone(),
                 covered,
                 total: c.total,
-                percent: if c.total == 0 {
-                    c.unavailable.is_empty().then_some(100.0)
-                } else {
-                    Some((covered as f64 * 1000.0 / c.total as f64).round() / 10.0)
-                },
+                percent: (c.total > 0)
+                    .then(|| (covered as f64 * 1000.0 / c.total as f64).round() / 10.0),
                 uncovered: if !uncovered {
                     Vec::new()
                 } else {
