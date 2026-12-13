@@ -189,7 +189,7 @@ A document shall be able to carry one self-closing `<tyr-doc tyr-layout="…"/>`
 
 ### Fingerprint of a reviewed link
 
-A `<tyr-link>` shall accept the attribute `reviewed="sha256:…"`: the fingerprint of its target when it was last reviewed. The fingerprint shall be the first 16 hex digits of a SHA-256 over the target's cleaned text and its field values in name order, except fields marked `suspect: false` in the target's own model, so that reformatting the target (comment markers, indentation, line endings, fenced or plain tags) does not change it. A fingerprint written by another tool with 8 to 64 hex digits shall be compared by its first digits.
+A `<tyr-link>` shall accept the attribute `reviewed="sha256:…"`: the fingerprint of its target when it was last reviewed. The fingerprint shall be the first 16 hex digits of a SHA-256 over the target's cleaned text and its field values in name order, except fields marked `suspect: false` in the target's own model or derived. It shall change with a word, the title, letter case, a list, a heading level, the wrapping of a paragraph, the spaces inside a line, an HTML comment, the key, a counted field or one of its values, and the target of a reference; it shall not change with trailing spaces, blank lines, indentation, line endings, a byte-order mark, fenced or plain tags, comment markers, the file the target is in, the order of attributes, a field written as an attribute or as a tag of its own, the order of a multiple field's values, a field marked `suspect: false` or derived, the target's own links, or its being made obsolete. A fingerprint written by another tool with 8 to 64 hex digits shall be compared by its first digits.
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-8</tyr-field>

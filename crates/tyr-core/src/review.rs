@@ -301,4 +301,407 @@ mod tests {
         assert_eq!(LinkReview::Current.word(), None);
         assert_eq!(p.model.reviewed_types(), ["refines"]);
     }
+
+    /// What changes a fingerprint and what does not, as a table, with literal values.
+    mod table {
+        use super::super::*;
+        use crate::scan::Project;
+
+        /// Fingerprints pinned by value: a change of the algorithm fails here first, by name,
+        /// rather than through every example's reviewed links. The failure prints the table
+        /// as it is now, to paste here once the change is meant (and the examples' links are
+        /// reviewed again).
+        const PINNED: &[(&str, &str)] = &[
+            ("base", "sha256:c35b2e7c739c049d"),
+            ("base in a C++ comment", "sha256:c35b2e7c739c049d"),
+            ("several values", "sha256:758cf787503e389e"),
+        ];
+
+        const MODEL: &str = "items:
+  - name: req
+    fields: &fields
+      - {name: key, type: string, unique: true}
+      - {name: asil, type: string}
+      - {name: status, type: string, suspect: false}
+      - {name: market, type: {type: enum, values: [eu, uk, us]}, multiple: true}
+      - {name: code, derive: 'C-{status}'}
+  - name: info
+    fields: *fields
+links:
+  - {name: refines, from: [req, info], to: [req, info], review: true}
+";
+        const ID: &str = "11111111-1111-4111-8111-111111111111";
+        const R2: &str = "22222222-2222-4222-8222-222222222222";
+        const R3: &str = "33333333-3333-4333-8333-333333333333";
+
+        /// The text of the base item: a title, a paragraph with a reference, a list.
+        const TEXT: &str = "### Pump stop
+
+The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222222222222\">[R-2](b.md)</tyr-ref> asks.
+
+- at a leak
+- at a fault";
+
+        /// The item in a Markdown file, its tags fenced.
+        fn md(attrs: &str, text: &str) -> String {
+            format!(
+                "# Doc\n\n```xml tyr\n<tyr-item id=\"{ID}\" type=\"req\" key=\"R-1\"{attrs}>\n```\n\n{text}\n\n```xml tyr\n</tyr-item>\n```\n"
+            )
+        }
+
+        /// The item in source comments: `open` before the first line, `mark` before each.
+        fn comment(open: &str, mark: &str, close: &str, attrs: &str) -> String {
+            let mut s =
+                format!("int x;\n{open}<tyr-item id=\"{ID}\" type=\"req\" key=\"R-1\"{attrs}>\n");
+            for l in TEXT.replace("[R-2](b.md)", "R-2").lines() {
+                s += &format!("{}{l}\n", if l.is_empty() { mark.trim_end() } else { mark });
+            }
+            s + &format!("{mark}</tyr-item>{close}\n")
+        }
+
+        /// The fingerprint of item R-1 among `files`, with the items R-2 and R-3 beside it.
+        fn print_with(model: &str, files: &[(&str, &[u8])]) -> String {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+            let others = format!(
+                "<tyr-item id=\"{R2}\" type=\"req\" key=\"R-2\">\nTwo.\n</tyr-item>\n\n<tyr-item id=\"{R3}\" type=\"req\" key=\"R-3\">\nThree.\n</tyr-item>\n"
+            );
+            std::fs::write(d.path().join("b.md"), others).unwrap();
+            for (f, t) in files {
+                let p = d.path().join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, t).unwrap();
+            }
+            let p = Project::load(d.path()).unwrap();
+            let it = (p.items.iter().find(|i| i.id == ID))
+                .unwrap_or_else(|| panic!("R-1 not read: {:?}", p.diagnostics));
+            fingerprint(&p.model, it)
+        }
+
+        fn print(files: &[(&str, &[u8])]) -> String {
+            print_with(MODEL, files)
+        }
+
+        fn base_with(attrs: &str, text: &str) -> Vec<u8> {
+            md(&format!(" asil=\"B\"{attrs}"), text).into_bytes()
+        }
+
+        /// Files by name, with their bytes.
+        type Files<'a> = Vec<(&'a str, Vec<u8>)>;
+
+        #[derive(Debug, Clone, Copy, PartialEq)]
+        enum Print {
+            Same,
+            Differs,
+        }
+        use Print::*;
+
+        /// <tyr-item id="3dbd8794-9caa-4400-b720-ec305b357d47" type="unittest">
+        /// A table of changes to a link's target, each marked as changing its fingerprint
+        /// (the link turns suspect) or not: its words, title, letter case, list, heading
+        /// level, wrapping, spaces inside a line, HTML comments, key, counted fields and their
+        /// values, and its references' targets change it; trailing spaces, blank lines,
+        /// indentation, CRLF, a byte-order mark, the tag style, comment markers, another file,
+        /// attribute order or form, the order of several values, fields marked
+        /// `suspect: false`, derived fields, the item's type, its own links and obsolete do
+        /// not. Three fingerprints are pinned by value.
+        /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
+        /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
+        /// </tyr-item>
+        #[test]
+        fn fingerprint_table() {
+            let base = print(&[("a.md", &base_with("", TEXT))]);
+            let text = |from: &str, to: &str| {
+                assert!(TEXT.contains(from), "{from}");
+                base_with("", &TEXT.replacen(from, to, 1))
+            };
+            let crlf = String::from_utf8(base_with("", TEXT))
+                .unwrap()
+                .replace('\n', "\r\n");
+            let bom = [b"\xef\xbb\xbf".as_slice(), &base_with("", TEXT)].concat();
+            let plain = format!(
+                "<tyr-item id=\"{ID}\" type=\"req\" key=\"R-1\" asil=\"B\">\n\n{TEXT}\n\n</tyr-item>\n"
+            );
+            let attrs_then_fields = md(
+                " asil=\"B\"",
+                &format!("<tyr-field name=\"status\">x</tyr-field>\n{TEXT}"),
+            );
+            let as_field = md(
+                "",
+                &format!("<tyr-field name=\"asil\">B</tyr-field>\n{TEXT}"),
+            );
+            let reordered = format!(
+                "# Doc\n\n```xml tyr\n<tyr-item asil=\"B\" key=\"R-1\" type=\"req\" id=\"{ID}\">\n```\n\n{TEXT}\n\n```xml tyr\n</tyr-item>\n```\n"
+            );
+            let cpp = comment("// ", "// ", "", " asil=\"B\"");
+            let block = comment("/* ", " * ", " */", " asil=\"B\"");
+            let indented = comment("    // ", "    //   ", "", " asil=\"B\"");
+            let python = comment("# ", "# ", "", " asil=\"B\"").replace("int x;", "x = 1");
+            let linked = text(
+                "- at a leak",
+                &format!("<tyr-link type=\"refines\" target=\"{R2}\"/>\n- at a leak"),
+            );
+            let info = String::from_utf8(base_with("", TEXT))
+                .unwrap()
+                .replace("type=\"req\"", "type=\"info\"");
+            let rows: Vec<(&str, Print, Files)> = vec![
+                // The text as a reader sees it, and the fields that count.
+                ("a word", Differs, vec![("a.md", text("2 s", "3 s"))]),
+                (
+                    "the title",
+                    Differs,
+                    vec![("a.md", text("Pump stop", "Pump halt"))],
+                ),
+                (
+                    "letter case",
+                    Differs,
+                    vec![("a.md", text("The pump", "The Pump"))],
+                ),
+                (
+                    "a list item removed",
+                    Differs,
+                    vec![("a.md", text("\n- at a fault", ""))],
+                ),
+                (
+                    "- made *",
+                    Differs,
+                    vec![("a.md", text("- at a leak", "* at a leak"))],
+                ),
+                (
+                    "the heading level",
+                    Differs,
+                    vec![("a.md", text("### Pump", "## Pump"))],
+                ),
+                (
+                    "a paragraph wrapped again",
+                    Differs,
+                    vec![("a.md", text("stop within", "stop\nwithin"))],
+                ),
+                (
+                    "two spaces inside a line",
+                    Differs,
+                    vec![("a.md", text("shall stop", "shall  stop"))],
+                ),
+                (
+                    "an HTML comment added",
+                    Differs,
+                    vec![(
+                        "a.md",
+                        text("- at a fault", "- at a fault\n\n<!-- checked -->"),
+                    )],
+                ),
+                (
+                    "a no-break space",
+                    Differs,
+                    vec![("a.md", text("2 s", "2\u{a0}s"))],
+                ),
+                (
+                    "the key renamed",
+                    Differs,
+                    vec![(
+                        "a.md",
+                        md(" asil=\"B\"", TEXT).replace("R-1", "R-9").into_bytes(),
+                    )],
+                ),
+                (
+                    "a counted field changed",
+                    Differs,
+                    vec![("a.md", md(" asil=\"C\"", TEXT).into_bytes())],
+                ),
+                (
+                    "a counted field added",
+                    Differs,
+                    vec![("a.md", base_with(" market=\"eu\"", TEXT))],
+                ),
+                (
+                    "a counted field removed",
+                    Differs,
+                    vec![("a.md", md("", TEXT).into_bytes())],
+                ),
+                (
+                    "a counted field blank (today: counted, F2)",
+                    Differs,
+                    vec![("a.md", md(" asil=\"\"", TEXT).into_bytes())],
+                ),
+                (
+                    "a reference retargeted",
+                    Differs,
+                    vec![("a.md", text(R2, R3))],
+                ),
+                // Layout and where it is written.
+                (
+                    "trailing spaces",
+                    Same,
+                    vec![("a.md", text("Pump stop", "Pump stop  "))],
+                ),
+                (
+                    "more blank lines",
+                    Same,
+                    vec![("a.md", text("\n\n- at", "\n\n\n\n- at"))],
+                ),
+                (
+                    "blank lines at the ends",
+                    Same,
+                    vec![("a.md", base_with("", &format!("\n\n{TEXT}\n\n")))],
+                ),
+                (
+                    "indented, in a comment",
+                    Same,
+                    vec![("a.c", indented.clone().into_bytes())],
+                ),
+                ("CRLF", Same, vec![("a.md", crlf.into_bytes())]),
+                ("a byte-order mark", Same, vec![("a.md", bom)]),
+                ("plain tags", Same, vec![("a.md", plain.into_bytes())]),
+                (
+                    "in // comments",
+                    Same,
+                    vec![("a.cpp", cpp.clone().into_bytes())],
+                ),
+                (
+                    "in a /* */ comment",
+                    Same,
+                    vec![("a.cpp", block.into_bytes())],
+                ),
+                ("in # comments", Same, vec![("a.py", python.into_bytes())]),
+                (
+                    "in another file",
+                    Same,
+                    vec![("sub/c.md", base_with("", TEXT))],
+                ),
+                (
+                    "attributes in another order",
+                    Same,
+                    vec![("a.md", reordered.into_bytes())],
+                ),
+                (
+                    "a field as <tyr-field>",
+                    Same,
+                    vec![("a.md", as_field.into_bytes())],
+                ),
+                // What a reviewer does not review.
+                (
+                    "a suspect: false field added",
+                    Same,
+                    vec![("a.md", attrs_then_fields.into_bytes())],
+                ),
+                (
+                    "a suspect: false field changed, its derived field too",
+                    Same,
+                    vec![("a.md", base_with(" status=\"done\"", TEXT))],
+                ),
+                ("the item's own links", Same, vec![("a.md", linked)]),
+                (
+                    "obsolete",
+                    Same,
+                    vec![("a.md", base_with(" obsolete=\"true\"", TEXT))],
+                ),
+                // F3: branch check/scan-completeness adds the type: this row turns Differs.
+                ("the type", Same, vec![("a.md", info.into_bytes())]),
+            ];
+            let mut wrong = Vec::new();
+            for (name, want, files) in &rows {
+                let files: Vec<(&str, &[u8])> =
+                    files.iter().map(|(f, t)| (*f, t.as_slice())).collect();
+                let have = if print(&files) == base { Same } else { Differs };
+                if have != *want {
+                    wrong.push(format!("{name}: {have:?}, the table says {want:?}"));
+                }
+            }
+            // Pairs other than the base.
+            let pairs = [
+                (
+                    "several values reordered",
+                    Same,
+                    base_with(" market=\"eu, uk\"", TEXT),
+                    base_with(" market=\"uk, eu\"", TEXT),
+                ),
+                // F2: branch check/scan-completeness makes a blank value no value: Same.
+                (
+                    "a blank counted field against none",
+                    Differs,
+                    md(" asil=\"\"", TEXT).into_bytes(),
+                    md("", TEXT).into_bytes(),
+                ),
+            ];
+            for (name, want, a, b) in &pairs {
+                let have = if print(&[("a.md", a)]) == print(&[("a.md", b)]) {
+                    Same
+                } else {
+                    Differs
+                };
+                if have != *want {
+                    wrong.push(format!("{name}: {have:?}, the table says {want:?}"));
+                }
+            }
+            assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+            // The examples' fingerprints rest on these values.
+            let several = print(&[("a.md", &base_with(" market=\"eu, uk\"", TEXT))]);
+            let now = [
+                ("base", base.clone()),
+                ("base in a C++ comment", print(&[("a.cpp", cpp.as_bytes())])),
+                ("several values", several),
+            ];
+            let table: String = (now.iter())
+                .map(|(n, p)| format!("        (\"{n}\", \"{p}\"),\n"))
+                .collect();
+            let pinned: Vec<(String, String)> = (PINNED.iter())
+                .map(|(n, p)| (n.to_string(), p.to_string()))
+                .collect();
+            let now: Vec<(String, String)> =
+                now.into_iter().map(|(n, p)| (n.to_string(), p)).collect();
+            assert_eq!(
+                now, pinned,
+                "the fingerprints changed; if that is meant, pin them:\n{table}"
+            );
+        }
+
+        /// <tyr-item id="89860430-c96b-4605-b4f4-a3af64f2e861" type="unittest">
+        /// Across projects, the target's own model decides which of its fields count: a field
+        /// it marks `suspect: false`, which the linking project's model does not know, changes
+        /// nothing; a word of the text makes the link suspect.
+        /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
+        /// </tyr-item>
+        #[test]
+        fn fingerprint_across_projects_by_the_targets_model() {
+            let t = tempfile::tempdir().unwrap();
+            let (up, down) = (t.path().join("up"), t.path().join("down"));
+            std::fs::create_dir_all(&up).unwrap();
+            std::fs::create_dir_all(&down).unwrap();
+            std::fs::write(
+            up.join("tyr-model.yaml"),
+            "id: up\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: need\n    fields:\n      - {name: status, type: string, suspect: false}\n",
+        )
+        .unwrap();
+            let need = |status: &str, text: &str| {
+                let it = format!(
+                    "<tyr-item id=\"{R2}\" type=\"need\" status=\"{status}\">\n{text}\n</tyr-item>\n"
+                );
+                std::fs::write(up.join("u.md"), it).unwrap();
+            };
+            need("draft", "Need.");
+            let p = Project::load(&up).unwrap();
+            let print = fingerprint(&p.model, &p.items[0]);
+            std::fs::write(
+            down.join("tyr-model.yaml"),
+            "id: down\nexternals:\n  - {id: up, path: ../up}\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\nlinks:\n  - {name: satisfies, from: req, to: 'up:need', review: true}\n",
+        )
+        .unwrap();
+            std::fs::write(
+            down.join("r.md"),
+            format!("<tyr-item id=\"{ID}\" type=\"req\">\n<tyr-link type=\"satisfies\" target=\"{R2}\" project=\"up\" reviewed=\"{print}\"/>\nText.\n</tyr-item>\n"),
+        )
+        .unwrap();
+            let codes = || {
+                let ws = crate::api::Workspace::open(&down, crate::api::Access::ReadOnly).unwrap();
+                let found = crate::check::check(&ws.snapshot().world());
+                found.into_iter().map(|d| d.code).collect::<Vec<_>>()
+            };
+            assert_eq!(codes(), []);
+            need("done", "Need.");
+            assert_eq!(codes(), [], "a field the target's model does not count");
+            need("done", "Needs.");
+            assert_eq!(codes(), [crate::diagnostic::Code::SuspectLink]);
+        }
+    }
 }
