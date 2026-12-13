@@ -89,6 +89,7 @@ pub fn place_route(
         file: None,
         q: None,
         view: None,
+        sort: None,
     };
     let name = |i: &str| index.find(i).map_or_else(|| i.to_string(), Row::name);
     let in_doc = |r: &mut Route, item: &str| {
@@ -196,7 +197,8 @@ pub fn place_route(
 
 /// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
 /// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
-/// adds what was searched, `&q=…`; Model its Source, `?view=source`.
+/// adds what was searched, `&q=…`, and the sort, `&sort=-status`; Model its Source,
+/// `?view=source`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Route {
     pub project: String,
@@ -207,6 +209,8 @@ pub struct Route {
     pub q: Option<String>,
     /// Model's view other than the Summary: `source` (only in Model).
     pub view: Option<String>,
+    /// What Search's matches are sorted by, `-NAME` descending (only in Search).
+    pub sort: Option<String>,
 }
 
 impl Route {
@@ -228,6 +232,13 @@ impl Route {
             u.push(sep);
             u.push_str("q=");
             u.push_str(&encode(q));
+            sep = '&';
+        }
+        if let Some(o) = self.sort.as_ref().filter(|_| self.persp == Persp::Search) {
+            u.push(sep);
+            u.push_str("sort=");
+            u.push_str(&encode(o));
+            sep = '&';
         }
         if let Some(v) = self.view.as_ref().filter(|_| self.persp == Persp::Model) {
             u.push(sep);
@@ -246,6 +257,7 @@ impl Route {
             file: None,
             q: None,
             view: None,
+            sort: None,
         };
         let param = |name: &str| {
             search
@@ -257,6 +269,7 @@ impl Route {
         };
         r.item = param("item=");
         r.q = param("q=");
+        r.sort = param("sort=");
         let Some(rest) = path.strip_prefix("/p/") else {
             return r;
         };
@@ -278,6 +291,7 @@ impl Route {
             r.persp = p;
             if p != Persp::Search {
                 r.q = None;
+                r.sort = None;
             }
             if p == Persp::Model {
                 r.view = param("view=");
@@ -332,6 +346,40 @@ mod tests {
     /// same; the Summary's address has no view, and another perspective drops it.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
     /// </tyr-item>
+    /// <tyr-item id="2b7f4d90-6e15-4c3a-8d2f-91a0e5c7b346" type="unittest">
+    /// Search's sort has its place in the address (`sort=-status`) beside the query and
+    /// reads back the same; another perspective drops it.
+    /// <tyr-link type="verifies" target="031db0d1-3758-488a-8f72-c084b1ab4078"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn sort_in_the_address() {
+        let ids = ["tyr/brake".to_string()];
+        let search = Route {
+            project: "tyr/brake".into(),
+            persp: Persp::Search,
+            item: Some("SW-1".into()),
+            q: Some("asil == \"D\"".into()),
+            sort: Some("-status".into()),
+            ..Route::default()
+        };
+        let url = search.url();
+        assert_eq!(
+            url,
+            "/p/tyr/brake/search?item=SW-1&q=asil%20%3D%3D%20%22D%22&sort=-status"
+        );
+        let (path, query) = url.split_at(url.find('?').unwrap());
+        assert_eq!(Route::parse(path, query, &ids, "x"), search);
+        let browse = Route {
+            persp: Persp::Browse,
+            ..search.clone()
+        };
+        assert_eq!(browse.url(), "/p/tyr/brake/browse?item=SW-1");
+        assert_eq!(
+            Route::parse("/p/tyr/brake/browse", "?sort=key", &ids, "x").sort,
+            None
+        );
+    }
+
     #[test]
     fn model_view_in_the_address() {
         let ids = ["tyr/brake".to_string()];

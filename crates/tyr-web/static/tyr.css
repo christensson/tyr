@@ -1228,6 +1228,10 @@ main.main:focus { outline: none; }
 .sgrid-check input { margin: 0; accent-color: var(--accent); }
 .sgrid-col { display: inline-flex; gap: 2px; align-items: center; }
 .sgrid-col-name { overflow: hidden; text-overflow: ellipsis; }
+.sgrid-sort { display: inline-flex; align-items: center; gap: 2px; min-width: 0; padding: 0 2px; margin: 0 -2px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.sgrid-sort:hover, .sgrid-sort.sorted { color: var(--text); }
+.sgrid-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sgrid-sort .i { width: 12px; height: 12px; flex: none; }
 button.xs { height: 20px; width: 20px; padding: 0; }
 button.xs svg.i { width: 13px; height: 13px; }
 .sgrid-menu { position: fixed; z-index: 30; display: grid; align-content: start; gap: 2px; padding: var(--s2); max-height: 320px; overflow: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); min-width: 180px; }

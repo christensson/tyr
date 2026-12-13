@@ -18,6 +18,8 @@ use wasm_bindgen::JsCast;
 
 use crate::api;
 use crate::icons::{Icon, icon};
+
+mod columns;
 use crate::shell::{empty_state, follow_refs, marks, selecting};
 use crate::state::{Persp, Row, save, saved, store};
 use crate::views::{Laid, laid_body, laid_line};
@@ -99,6 +101,9 @@ pub struct SearchState {
     pub anchor: RwSignal<Option<usize>>,
     /// The columns added after Key and Title.
     pub columns: RwSignal<Vec<String>>,
+    /// What the matches are sorted by (`list`'s `sort`) and whether descending; kept in
+    /// the address.
+    pub sort: RwSignal<Option<(String, bool)>>,
     /// The added columns' values, by id, at the item's hash.
     pub values: RwSignal<HashMap<String, Values>>,
     /// The items read: the values their layouts place and their text, by id, at the
@@ -142,6 +147,7 @@ impl SearchState {
             cursor: RwSignal::new(None),
             anchor: RwSignal::new(None),
             columns: RwSignal::new(Vec::new()),
+            sort: RwSignal::new(None),
             values: RwSignal::new(HashMap::new()),
             laid: RwSignal::new(HashMap::new()),
             pruning: StoredValue::new(0),
@@ -358,6 +364,33 @@ pub fn current_query() -> Option<String> {
     (!t.trim().is_empty()).then_some(t)
 }
 
+/// The sort now, for the address (`-NAME` descending).
+pub fn current_sort() -> Option<String> {
+    state()
+        .sort
+        .with_untracked(|o| o.as_ref().map(columns::sort_arg))
+}
+
+/// The `sort` argument of `list` for the sort now.
+fn sort_json() -> Value {
+    json!(current_sort().into_iter().collect::<Vec<_>>())
+}
+
+/// Sort the matches by heading `name` as a click does ([`columns::next_sort`]), and
+/// search again.
+fn sort_by(name: &str) {
+    let st = state();
+    st.sort
+        .update(|o| *o = columns::next_sort(o.as_ref(), name));
+    run();
+}
+
+/// The matches in the list's order again.
+fn unsort() {
+    state().sort.set(None);
+    run();
+}
+
 const RECENT_KEY: &str = "tyr-search-recent";
 const COLUMNS_KEY: &str = "tyr-search-cols";
 
@@ -398,6 +431,7 @@ pub fn run() {
     if s.route.with_untracked(|r| r.persp == Persp::Search) {
         let mut r = s.route.get_untracked();
         r.q = (!text.trim().is_empty()).then(|| text.clone());
+        r.sort = current_sort();
         s.go_replace(r);
     }
     match mode {
@@ -411,7 +445,17 @@ pub fn run() {
         }
         QueryMode::Text => {
             let t0 = api::perf::now();
-            let ids = s.index.with_untracked(|i| word_matches(&i.rows, &text));
+            let mut ids = s.index.with_untracked(|i| word_matches(&i.rows, &text));
+            // In the sort's order at once when the index holds its values.
+            if let Some(by) = st.sort.get_untracked() {
+                let statuses = s
+                    .model
+                    .with_untracked(|m| columns::enum_values(m, "status"));
+                s.index.with_untracked(|i| {
+                    let row = |id: &str| i.by_id.get(id).map(|&k| i.rows[k].clone());
+                    columns::presort(&mut ids, row, &by, &statuses)
+                });
+            }
             api::perf::since("search words matched", t0);
             let set: HashSet<String> = ids.iter().cloned().collect();
             restore(&set, false);
@@ -430,10 +474,11 @@ pub fn run() {
             // are let go only after its answer, by all the words find; not when the
             // request fails or the box has changed meanwhile.
             let project = s.project();
+            let sort = sort_json();
             later(TEXT_MS, st.texting, move || {
                 spawn_local(async move {
                     let st = state();
-                    let a = json!({"search": text, "select": ["id"]});
+                    let a = json!({"search": text, "select": ["id"], "sort": sort});
                     let answer = api::read(&project, "list", a).await;
                     // Not for another search, nor another project.
                     if st.seq.get_value() != seq {
@@ -504,8 +549,9 @@ pub fn run() {
             let t0 = api::perf::now();
             // The same query again (after a change): as many rows as were read.
             let limit = loaded.unwrap_or(0).max(PAGE);
+            let sort = sort_json();
             spawn_local(async move {
-                let a = json!({"query": text, "select": ["id"], "limit": limit});
+                let a = json!({"query": text, "select": ["id"], "limit": limit, "sort": sort});
                 let answer = api::read(&project, "list", a).await;
                 if st.seq.get_value() != seq {
                     return;
@@ -643,8 +689,9 @@ fn more() {
     st.results.update(|r| r.loading = true);
     let seq = st.seq.get_value();
     let project = s.project();
+    let sort = sort_json();
     spawn_local(async move {
-        let a = json!({"query": query, "select": ["id"], "offset": offset, "limit": PAGE});
+        let a = json!({"query": query, "select": ["id"], "offset": offset, "limit": PAGE, "sort": sort});
         let answer = api::read(&project, "list", a).await;
         if st.seq.get_value() != seq {
             return;
@@ -871,13 +918,20 @@ pub fn search() -> AnyView {
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default(),
     );
-    // What the address searches for, when it differs (a reload, going back).
+    // What the address searches for and sorts by, when it differs (a reload, going back).
     let from_address = s.route.with_untracked(|r| r.q.clone()).unwrap_or_default();
+    let sort_address = s
+        .route
+        .with_untracked(|r| r.sort.as_deref().and_then(columns::parse_sort));
+    let sort_differs = sort_address != st.sort.get_untracked();
+    if sort_differs {
+        st.sort.set(sort_address);
+    }
     if from_address != st.text.get_untracked() {
         st.text.set(from_address);
         st.forced.set(None);
         run();
-    } else if st.ran_at.get_value() != s.index.with_untracked(|i| i.revision)
+    } else if (sort_differs || st.ran_at.get_value() != s.index.with_untracked(|i| i.revision))
         && st.results.with_untracked(|r| r.mode.is_some())
     {
         run();
@@ -896,19 +950,23 @@ pub fn search() -> AnyView {
     // The address searching for something else (back and forward).
     // Only a change of the address's query counts: choosing a row rewrites the address
     // with the query last run, which must not undo what is being typed.
-    let address_q = crate::effects::memo(move || s.route.with(|r| r.q.clone()));
-    Effect::new(move |prev: Option<Option<String>>| {
-        let q = address_q.get();
+    let address_q = crate::effects::memo(move || s.route.with(|r| (r.q.clone(), r.sort.clone())));
+    Effect::new(move |prev: Option<(Option<String>, Option<String>)>| {
+        let (q, sort) = address_q.get();
         let wanted = q.clone().unwrap_or_default();
-        if prev.is_some_and(|p| p != q)
-            && s.route.with_untracked(|r| r.persp == Persp::Search)
-            && wanted != st.text.get_untracked()
-        {
-            st.text.set(wanted);
-            st.forced.set(None);
+        let sort_wanted = sort.as_deref().and_then(columns::parse_sort);
+        let here = s.route.with_untracked(|r| r.persp == Persp::Search);
+        let new_text = wanted != st.text.get_untracked();
+        let new_sort = sort_wanted != st.sort.get_untracked();
+        if prev.is_some_and(|p| p != (q.clone(), sort.clone())) && here && (new_text || new_sort) {
+            if new_text {
+                st.text.set(wanted);
+                st.forced.set(None);
+            }
+            st.sort.set(sort_wanted);
             run();
         }
-        q
+        (q, sort)
     });
     // The reading view follows the focused item.
     let focused = crate::effects::memo(move || s.route.with(|r| r.item.clone()));
@@ -1093,7 +1151,25 @@ fn search_bar() -> AnyView {
                                     title="Pin the chosen items, in the order of the matches">{icon(Icon::Pin)}"Pin chosen"</button>
                             });
                             let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
-                            view! { <span class="muted">{what}{chosen}{r.loading.then(|| view! { <span class="loading">"\u{a0}·"{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()
+                            // The sort, also of a column not shown, with the way back.
+                            let sorted = st.sort.get().map(|(n, d)| {
+                                let arrow = if d { "↓" } else { "↑" };
+                                let how = if d { "descending" } else { "ascending" };
+                                let name = match n.as_str() {
+                                    "key" => "Key".to_string(),
+                                    "title" => "Title".to_string(),
+                                    n => crate::words::column_text(n),
+                                };
+                                view! {
+                                    <span class="sorted-by" title=format!("Sorted by {name}, {how}")>
+                                        " · sorted by "{name.clone()}" "<span aria-hidden="true">{arrow}</span>
+                                        <span class="vh">{how}</span>
+                                    </span>
+                                    <button class="icon xs ghost" aria-label="Back to the list's order"
+                                        title="Back to the list's order" on:click=|_| unsort()>{icon(Icon::X)}</button>
+                                }
+                            });
+                            view! { <span class="muted">{what}{chosen}{sorted}{r.loading.then(|| view! { <span class="loading">"\u{a0}·"{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()
                         }
                     }
                 }}
@@ -1218,13 +1294,13 @@ fn grid() -> AnyView {
                             if all_state().0 { clear_choice() } else { select_all() }
                         }/>
                 </span>
-                <span>"Key"</span>
-                <span>"Title"</span>
+                <span class="sgrid-col">{sort_heading("key".into(), "Key".into(), None)}</span>
+                <span class="sgrid-col">{sort_heading("title".into(), "Title".into(), None)}</span>
                 {move || st.columns.get().into_iter().map(|c| {
                     let c2 = c.clone();
                     view! {
                         <span class="sgrid-col">
-                            <span class="sgrid-col-name" title=c.clone()>{crate::words::column_text(&c)}</span>
+                            {sort_heading(c.clone(), crate::words::column_text(&c), Some(c.clone()))}
                             <button class="icon xs ghost" aria-label=format!("Remove the column {c}") title=format!("Remove the column {c}")
                                 on:click=move |_| {
                                     st.columns.update(|cs| cs.retain(|x| *x != c2));
@@ -1266,6 +1342,43 @@ fn grid() -> AnyView {
         </div>
         // After the matches, not in them: next after its button for Tab, cut by no pane.
         {move || st.columns_menu.get().then(|| columns_menu(menu, menu_at))}
+    }
+    .into_any()
+}
+
+/// A heading of the matches, a button sorting them by `name` ([`sort_by`]): `shown`,
+/// the written name as its tooltip, and the direction it sorts in; its label says what a
+/// click does.
+fn sort_heading(name: String, shown: String, written: Option<String>) -> AnyView {
+    let st = state();
+    let n = name.clone();
+    let dir = Memo::new(move |_| {
+        st.sort
+            .with(|o| o.as_ref().filter(|(x, _)| *x == n).map(|(_, d)| *d))
+    });
+    let label = {
+        let shown = shown.clone();
+        move || match dir.get() {
+            None => format!("Sort by {shown}"),
+            Some(false) => format!("{shown}, sorted ascending: sort descending"),
+            Some(true) => format!("{shown}, sorted descending: back to the list's order"),
+        }
+    };
+    // The written name first where it reads apart (ADR 0037).
+    let written = written.filter(|w| tyr_core::display::reads_apart(w, &shown));
+    let tip = {
+        let label = label.clone();
+        move || match &written {
+            Some(w) => format!("{w}. {}", label()),
+            None => label(),
+        }
+    };
+    view! {
+        <button class="sgrid-sort" class:sorted=move || dir.get().is_some()
+            aria-label=label title=tip on:click=move |_| sort_by(&name)>
+            <span class="sgrid-col-name">{shown}</span>
+            {move || dir.get().map(|d| icon(if d { Icon::ArrowDown } else { Icon::ArrowUp }))}
+        </button>
     }
     .into_any()
 }

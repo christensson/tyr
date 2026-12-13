@@ -471,6 +471,21 @@ The web UI shall have a Search perspective, third after Browse and Document (key
 ```
 
 ```xml tyr
+<tyr-item id="031db0d1-3758-488a-8f72-c084b1ab4078" type="sw-req" status="implemented">
+```
+
+### Search's columns sorted
+
+In Search's matches, a click on a heading (Key, Title or an added column) shall sort the matches by it through `list`'s `sort`, again descending, a third time back to the list's order, the heading marked with the direction and the count line naming the sort with a way back; the address shall keep it (`sort=`), and the chosen items shall be read in the sorted order. Words matched in the index shall be put in that order at once when the index holds the column's values, else when the server answers.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-47</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="4c7b272e-8e63-428a-b8c7-128e7b2c13c8" type="sw-req" status="implemented">
 ```
 

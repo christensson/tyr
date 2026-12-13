@@ -97,6 +97,7 @@ pub(crate) fn review_at(project: &str, item: String) -> crate::state::Route {
         file: None,
         q: None,
         view: None,
+        sort: None,
     }
 }
 

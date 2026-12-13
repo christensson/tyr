@@ -349,7 +349,14 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   scrolls and would cut it), under the button with their right edges lined up (above
   when less than 200 px is left below and more above), placed each frame while open,
   within the grid's view; a press outside, Esc (focus back on the button), the palette,
-  the help or the feed opening, or the grid scrolled sideways closes it. Rows are 30 px and only those in view
+  the help or the feed opening, or the grid scrolled sideways closes it. A heading's name
+  (Key, Title, an added column) is a button (`.sgrid-sort`) sorting the matches by it on
+  the server (`list`'s `sort`; ascending, descending, the list's order), a 12 px Lucide
+  `arrow-up` or `arrow-down` after the sorted one's name, its label saying what the next
+  click does; the count line adds "· sorted by Status ↓" and an × back to the list's
+  order, also for a column not shown (`&sort=` in the address). Words the index matched
+  are put in that order at once for a column it holds (`search::columns::presort`, the
+  core's comparator), else when the server answers. Rows are 30 px and only those in view
   (and 20 beyond) are drawn; a chosen row has the accent's soft background, the focused
   item a 3 px accent edge, the keyboard's row a dashed outline. Rows a narrower search
   let go are remembered with it and chosen again when the box returns to it (the same

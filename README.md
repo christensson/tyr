@@ -1736,7 +1736,10 @@ it otherwise. The matches are listed with
 the columns you add; choose several (a click one alone, Ctrl or Space adds, Shift a range,
 Ctrl+A all) and read them below as their documents show them. A click on one shows it in
 the item pane, and the other perspectives open on it. A new search keeps chosen the items
-it still finds. The address keeps the search, so it can be bookmarked or shared.
+it still finds. A click on a heading (Key, Title or an added column) sorts the matches by
+it, as `tyr list --sort` does, again the other way, a third time back to the list's order;
+the chosen items are then read in that order. The address keeps the search and its sort,
+so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**, at the top right of the item

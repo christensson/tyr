@@ -332,6 +332,7 @@ pub fn other_route(project: &str, name: &str) -> crate::state::Route {
         file: None,
         q: None,
         view: None,
+        sort: None,
     }
 }
 

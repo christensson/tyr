@@ -276,6 +276,7 @@ impl Store {
                 file: None,
                 q: None,
                 view: None,
+                sort: None,
             }),
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
@@ -556,10 +557,13 @@ impl Store {
         if p != Persp::Document {
             r.file = None;
         }
-        r.q = if p == Persp::Search {
-            crate::search::current_query()
+        (r.q, r.sort) = if p == Persp::Search {
+            (
+                crate::search::current_query(),
+                crate::search::current_sort(),
+            )
         } else {
-            None
+            (None, None)
         };
         self.go(r);
     }

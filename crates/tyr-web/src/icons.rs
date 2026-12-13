@@ -88,6 +88,8 @@ pub enum Icon {
     Crosshair,
     LocateFixed,
     SquarePlus,
+    ArrowUp,
+    ArrowDown,
 }
 
 impl Icon {
@@ -171,6 +173,8 @@ impl Icon {
         Icon::Crosshair,
         Icon::LocateFixed,
         Icon::SquarePlus,
+        Icon::ArrowUp,
+        Icon::ArrowDown,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -232,6 +236,10 @@ impl Icon {
                 r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/> <path d="M12 9v4"/> <path d="M12 17h.01"/>"#
             }
             // arrow-up-left
+            // arrow-up
+            Icon::ArrowUp => r#"<path d="m5 12 7-7 7 7"/> <path d="M12 19V5"/>"#,
+            // arrow-down
+            Icon::ArrowDown => r#"<path d="M12 5v14"/> <path d="m19 12-7 7-7-7"/>"#,
             Icon::Up => r#"<path d="M7 17V7h10"/> <path d="M17 17 7 7"/>"#,
             // arrow-down-right
             Icon::Down => r#"<path d="m7 7 10 10"/> <path d="M17 7v10H7"/>"#,
