@@ -22,11 +22,13 @@ fn main() {
         walk(&validation, &validation.join(part), &mut files);
     }
     files.sort();
-    if files.is_empty() {
-        panic!(
-            "no validation cases in {}: tyr is built from its repository",
-            validation.display()
-        );
+    for part in ["cases/", "control/"] {
+        if !files.iter().any(|(rel, _)| rel.starts_with(part)) {
+            panic!(
+                "no validation {part} in {}: tyr is built from its repository",
+                validation.display()
+            );
+        }
     }
     let mut out = String::from("/// The files of the cases, by their path below `validation/`.\n");
     out += "pub(crate) static FILES: &[(&str, &[u8])] = &[\n";
@@ -59,6 +61,11 @@ fn walk(root: &Path, dir: &Path, files: &mut Vec<(String, PathBuf)>) {
         if path.is_dir() {
             walk(root, &path, files);
         } else {
+            // Left by an interrupted bless, or by a file manager: not part of a case.
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".new") || name == ".DS_Store" {
+                continue;
+            }
             let rel = path.strip_prefix(root).unwrap();
             let rel: Vec<String> = rel
                 .components()

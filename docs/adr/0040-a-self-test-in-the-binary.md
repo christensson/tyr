@@ -32,8 +32,8 @@ give the same reports twice; a few seconds on threads. The case files are about 
   case holds one, `review --list`, with `--format json`: argument parsing, JSON rendering
   and exit status are part of what is validated. tyr's and git's environment variables are
   cleared, and the configuration, runtime and state directories are the run's own, so a
-  team's settings cannot change a report. A work directory inside a git work tree or below
-  a `tyr-projects.yml` is refused.
+  team's settings cannot change a report. A work directory inside a git work tree, a project
+  or below a `tyr-projects.yml` is refused.
 - **Compared whole, twice, after a control.** Each report and exit status is compared with
   `expected.json` after the harness's normalisation (the directory as `<case>`, `/`,
   `info`'s timing, root and coverage left out); every case runs twice, and the two runs
@@ -64,4 +64,5 @@ give the same reports twice; a few seconds on threads. The case files are about 
   (`validation_cases_through_the_binary`), and a digest a team compares with tyr's.
 - The binary grows by the cases' size (about 1 %); every change to a case is built in.
 - A crate published on its own would lack `validation/`: `build.rs` fails without cases.
+- A run that blesses a team's case does not pass: the case is checked by the next run.
 - Changing a case's expected report changes the digest: a changed decision is visible.

@@ -271,8 +271,18 @@ impl Case {
     }
 }
 
-/// The commands a case runs, with the arguments of its `args` each takes.
-fn commands(args: &[String], review: bool) -> Vec<(&'static str, Vec<String>)> {
+/// Whether a case runs `review --list`: as its `expected.json` says, or, for a team's new
+/// case, when its model reviews a link type (else the command refuses).
+#[derive(Clone, Copy, PartialEq)]
+enum Review {
+    No,
+    Yes,
+    IfReviewed,
+}
+
+/// The commands a case runs, with the arguments of its `args` each takes; a flag no
+/// command of a case takes is refused, as the cases' harness refuses it.
+fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<String>)>> {
     let mut check = vec!["check".to_string()];
     let mut coverage = vec!["coverage".to_string()];
     let mut info = vec!["info".to_string()];
@@ -281,9 +291,15 @@ fn commands(args: &[String], review: bool) -> Vec<(&'static str, Vec<String>)> {
         match a.as_str() {
             "--strict" | "--unscanned" | "--require-externals" => check.push(a.clone()),
             "--type" | "--rule" => {
-                coverage.push(a.clone());
-                coverage.extend(it.next().cloned());
+                let value = it
+                    .next()
+                    .with_context(|| format!("args: {a} needs a value"))?;
+                coverage.extend([a.clone(), value.clone()]);
             }
+            flag if flag.starts_with('-') => bail!(
+                "args: a case's args do not take {flag} (only --strict, --unscanned, \
+                 --require-externals, --type T, --rule R and paths)"
+            ),
             path => {
                 for c in [&mut check, &mut coverage, &mut info] {
                     c.push(path.to_string());
@@ -295,7 +311,7 @@ fn commands(args: &[String], review: bool) -> Vec<(&'static str, Vec<String>)> {
     if review {
         all.push(("review", vec!["review".into(), "--list".into()]));
     }
-    all
+    Ok(all)
 }
 
 /// The settings of the run that every child process gets.
@@ -387,11 +403,11 @@ fn normalised(v: &mut Value, roots: &[String]) {
 
 /// The reports a case's commands gave in `dir`, normalised and shaped as `expected.json`
 /// holds them, with each command's exit status.
-fn reports(env: &Env, dir: &Path, args: &[String], review: bool) -> Result<(Value, Vec<i32>)> {
+fn reports(env: &Env, dir: &Path, args: &[String], review: Review) -> Result<(Value, Vec<i32>)> {
     let roots = roots(dir);
     let mut got = serde_json::Map::new();
     let mut codes = Vec::new();
-    for (name, args) in commands(args, review) {
+    for (name, args) in commands(args, review != Review::No)? {
         let mut out = env.run(dir, &args)?;
         if name == "info"
             && let Some(o) = out.value.as_object_mut()
@@ -405,13 +421,22 @@ fn reports(env: &Env, dir: &Path, args: &[String], review: bool) -> Result<(Valu
         got.insert(name.to_string(), out.value);
         codes.push(out.code);
     }
-    // A project that does not open: each command gives the same error.
+    if review == Review::IfReviewed && codes.get(3) == Some(&2) {
+        got.remove("review");
+        codes.truncate(3);
+    }
+    // A project that does not open: each command gives the same error, and so does `info`
+    // without the case's arguments (an error of a path given is not one of opening).
     let errors: Vec<Value> = (got.values())
         .filter(|v| v.as_object().is_some_and(|o| o.len() == 1))
         .filter_map(|v| v.get("error").cloned())
         .collect();
     if errors.len() == codes.len() && errors.windows(2).all(|w| w[0] == w[1]) {
-        return Ok((json!({"open": {"error": errors[0]}}), codes));
+        let mut bare = env.run(dir, &["info".to_string()])?.value;
+        normalised(&mut bare, &roots);
+        if bare.get("error") == Some(&errors[0]) {
+            return Ok((json!({"open": {"error": errors[0]}}), codes));
+        }
     }
     Ok((Value::Object(got), codes))
 }
@@ -510,20 +535,15 @@ fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> 
     if !case.has_report() {
         // A team's new case: its reports as given, for `--bless`, with the links to review
         // where its model reviews a link type (else `review --list` refuses).
-        let (mut got, mut codes) = reports(env, dir, &case.args(), true)?;
-        if got.get("open").is_none() && codes.get(3) == Some(&2) {
-            if let Some(o) = got.as_object_mut() {
-                o.remove("review");
-            }
-            codes.truncate(3);
-        }
+        let (got, codes) = reports(env, dir, &case.args(), Review::IfReviewed)?;
         return Ok((Vec::new(), json!({"reports": got, "codes": codes})));
     }
     let review = want.get("review").is_some();
-    let (got, codes) = reports(env, dir, &case.args(), review)?;
+    let asked = if review { Review::Yes } else { Review::No };
+    let (got, codes) = reports(env, dir, &case.args(), asked)?;
     let mut wrong = differences(&want, &got);
     let wanted = wanted_codes(&want, review);
-    for (((name, _), have), want) in (commands(&case.args(), review).iter())
+    for (((name, _), have), want) in (commands(&case.args(), review)?.iter())
         .zip(&codes)
         .zip(&wanted)
     {
@@ -557,7 +577,7 @@ fn fixed_by_check(code: &str) -> bool {
 fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     case.lay_out(dir)?;
-    let check = &commands(&case.args(), false)[0].1;
+    let check = &commands(&case.args(), false)?[0].1;
     let fix: Vec<String> = check.iter().cloned().chain(["--fix".into()]).collect();
     // Code and message, without the place: a fix that rewrites a tag moves lines.
     let others = |v: &Value| {
@@ -568,9 +588,15 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
         list.sort();
         list
     };
-    let before = env.run(dir, check)?.value;
-    env.run(dir, &fix)?;
-    let after = env.run(dir, check)?.value;
+    let roots = roots(dir);
+    let run = |args: &[String]| -> Result<Value> {
+        let mut v = env.run(dir, args)?.value;
+        normalised(&mut v, &roots);
+        Ok(v)
+    };
+    let before = run(check)?;
+    run(&fix)?;
+    let after = run(check)?;
     let mut wrong = Vec::new();
     for d in (after["diagnostics"].as_array().into_iter().flatten())
         .filter(|d| d["code"].as_str().is_some_and(fixed_by_check))
@@ -587,7 +613,7 @@ fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
             others(&after)
         ));
     }
-    let again = env.run(dir, &fix)?.value;
+    let again = run(&fix)?;
     let more = again["fixed"].as_array().map_or(0, Vec::len);
     if more > 0 {
         wrong.push(format!(
@@ -649,6 +675,12 @@ fn run_jobs(env: &Env, work: &Path, jobs: &[Job], threads: usize) -> Vec<Found> 
                             b.run(env, &dir.join("case")),
                         ),
                     };
+                    // Errors name the case's directory, which differs between runs.
+                    let r = r.map_err(|e| {
+                        let case = dir.join("case").display().to_string();
+                        e.replace(&case, "<case>")
+                            .replace(&work.display().to_string(), "<work>")
+                    });
                     // A case's files are gone once it has run; a directory left made
                     // unreadable by a built case is made readable first.
                     built::restore(&dir);
@@ -676,10 +708,22 @@ fn work_dir(asked: Option<&Path>) -> Result<PathBuf> {
     };
     std::fs::create_dir_all(&parent)
         .with_context(|| format!("cannot create {}", parent.display()))?;
+    // Its real path, with Windows' long names (a temporary directory may be given in
+    // short ones) but without `\\?\` before a drive, which not every program takes as a
+    // current directory.
     let parent = tyr_core::store::canonical(&parent)
         .with_context(|| format!("cannot read {}", parent.display()))?;
+    let parent = match parent.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(p) if !p.starts_with("UNC") => PathBuf::from(p),
+        _ => parent,
+    };
     for dir in parent.ancestors() {
-        for name in [".git", "tyr-projects.yml"] {
+        for name in [
+            ".git",
+            "tyr-projects.yml",
+            "tyr-model.yaml",
+            "tyr-index.yaml",
+        ] {
             if dir.join(name).exists() {
                 bail!(
                     "{} is below {}, which would change what the cases report: \
@@ -693,7 +737,12 @@ fn work_dir(asked: Option<&Path>) -> Result<PathBuf> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let work = parent.join(format!("tyr-self-test-{}-{stamp}", std::process::id()));
+    // Short: the scale case's tree is deep, and Windows' paths are limited.
+    let work = parent.join(format!(
+        "tyr-st-{}-{}",
+        std::process::id(),
+        stamp % 1_000_000
+    ));
     std::fs::create_dir(&work).with_context(|| format!("cannot create {}", work.display()))?;
     Ok(work)
 }
@@ -774,9 +823,22 @@ pub(crate) fn self_test(options: &Options) -> Result<(Report, bool)> {
 
 /// SHA-256 of the results as compact JSON, keys sorted.
 fn digest(results: &Results) -> String {
-    // serde_json's map keeps its keys sorted.
-    let v = serde_json::to_value(results).unwrap_or_default();
+    let v = sorted(serde_json::to_value(results).unwrap_or_default());
     tyr_core::model::sha256_hex(v.to_string().as_bytes())
+}
+
+/// `v` with the keys of every object in sorted order, whatever order serde_json's map
+/// keeps (with its `preserve_order` feature, the order of insertion).
+fn sorted(v: Value) -> Value {
+    match v {
+        Value::Object(o) => {
+            let mut entries: Vec<(String, Value)> = o.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(sorted).collect()),
+        v => v,
+    }
 }
 
 /// The verdict of each case from its two runs, and of each requirement and use.
@@ -877,7 +939,8 @@ fn results(
     let count = |v: &str| counted().filter(|c| c.verdict == v).count();
     let (passed, failed, not_run) = (count("pass"), count("fail"), count("not run"));
     let every_requirement = (requirements.values()).all(|r| r.verdict == "pass");
-    let team_failed = team_cases.iter().any(|c| c.verdict == "fail");
+    // A case blessed was compared with nothing: the run that checks it comes after.
+    let team_failed = (team_cases.iter()).any(|c| c.verdict == "fail" || c.verdict == "blessed");
     let verdict = if control.noticed && failed == 0 && !team_failed && every_requirement {
         "pass"
     } else {
@@ -968,7 +1031,8 @@ fn team_results(cases: &[Case], found: Vec<Found>, options: &Options) -> Result<
                         .with_context(|| format!("cannot write {}", path.display()))?;
                     verdict = "blessed";
                     differences.push(
-                        "expected.json written from this run: read it before committing it"
+                        "expected.json written from this run: read it, then run `tyr self-test --cases DIR` \
+                         without --bless to check against it"
                             .to_string(),
                     );
                 }
@@ -1212,7 +1276,7 @@ mod tests {
         let args: Vec<String> = ["--strict", "--type", "req", "a.md", "--rule", "verifies"]
             .map(String::from)
             .to_vec();
-        let split: Vec<(&str, Vec<String>)> = commands(&args, true);
+        let split: Vec<(&str, Vec<String>)> = commands(&args, true).unwrap();
         let as_str = |v: &Vec<String>| v.join(" ");
         assert_eq!(as_str(&split[0].1), "check --strict a.md");
         assert_eq!(
@@ -1221,6 +1285,8 @@ mod tests {
         );
         assert_eq!(as_str(&split[2].1), "info a.md");
         assert_eq!(as_str(&split[3].1), "review --list");
+        let typo = commands(&["--stric".to_string()], false).unwrap_err();
+        assert!(typo.to_string().contains("do not take --stric"), "{typo}");
     }
 
     /// <tyr-item id="88af0dd8-49f5-4a9f-a1c1-12a2f9711f38" type="unittest">

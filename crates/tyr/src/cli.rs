@@ -1419,7 +1419,7 @@ pub struct SelfTestCli {
     #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub out: Option<PathBuf>,
     /// Lay the cases out under DIR instead of the system's temporary directory (not
-    /// inside a git work tree).
+    /// inside a git work tree or a project).
     #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub work: Option<PathBuf>,
     /// Also run your own cases: each directory in DIR a project with its expected.json,
@@ -1427,7 +1427,8 @@ pub struct SelfTestCli {
     #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub cases: Option<PathBuf>,
     /// Write the expected.json of each of your cases that has no report yet, from this
-    /// run (read it before committing it); one that has a report is never changed.
+    /// run (read it before committing it); one that has a report is never changed. A run
+    /// that wrote one does not pass: run again without --bless to check against it.
     #[arg(long, requires = "cases")]
     pub bless: bool,
 }

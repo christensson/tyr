@@ -49,7 +49,8 @@ impl Built {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let root = (self.build)(dir)?;
-        let (got, codes) = super::reports(env, &root, &[], false).map_err(|e| format!("{e:#}"))?;
+        let (got, codes) =
+            super::reports(env, &root, &[], super::Review::No).map_err(|e| format!("{e:#}"))?;
         let wrong = (self.check)(&got, &codes);
         Ok((wrong, json!({"reports": got, "codes": codes})))
     }
@@ -118,10 +119,11 @@ fn wanted(
 /// with its extension in upper case (`.MD`).
 fn scale(dir: &Path) -> Result<PathBuf, String> {
     write(&dir.join("tyr-model.yaml"), MODEL)?;
+    // Each level `d`: forty of them stay well within Windows' 260 characters.
     let mut path = dir.to_path_buf();
     for n in 0..1000 {
-        if n % 25 == 0 && n > 0 {
-            path.push(format!("d{}", n / 25));
+        if n % 25 == 0 {
+            path.push("d");
         }
         let ext = if n % 100 == 50 { "MD" } else { "md" };
         write(&path.join(format!("f{n}.{ext}")), &item(n))?;

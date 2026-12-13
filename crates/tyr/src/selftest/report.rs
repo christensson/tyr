@@ -73,7 +73,7 @@ fn verdict(r: &Report) -> String {
         }
         if count("blessed") > 0 {
             team += &format!(
-                ", {} got their expected report written (blessed)",
+                ", {} got their expected report written (blessed: run again without --bless to check them)",
                 count("blessed")
             );
         }

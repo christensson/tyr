@@ -1045,8 +1045,9 @@ run. `expected.json` holds `args`, written by hand (`--strict`, `--unscanned` an
 `--require-externals` for `check`, `--type T` and `--rule R` for `coverage`, and paths),
 optionally `codes` (diagnostic codes its check must give), and the reports. Write a new
 case's project and, if it needs them, `{"args": [...]}`; `--bless` then writes its
-reports from the run. Read them before committing: they are what the case will hold tyr
-to. A case that already holds reports is never changed.
+reports from the run, and the run does not pass: read them before committing (they are
+what the case will hold tyr to), then run without `--bless`. A case that already holds
+reports is never changed; an `args` entry no command of a case takes fails the case.
 
 ```sh
 tyr self-test --out reports     # reports/tyr-self-test-0.2.0-x86_64-unknown-linux-musl.md, .json
