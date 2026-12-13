@@ -40,7 +40,7 @@ pub struct ListArgs {
     /// Include obsolete items.
     #[serde(default)]
     pub obsolete: bool,
-    /// List this external project's items instead (read-only; its types and fields).
+    /// An external project's items instead (read-only).
     #[serde(default)]
     pub project: Option<String>,
     /// Only these properties, as `rows`: `key`, `type`, `title`, `file`, `text`, `links`,
@@ -59,10 +59,10 @@ pub struct ListArgs {
     /// Skip this many first (a page, with `limit`).
     #[serde(default)]
     pub offset: Option<usize>,
-    /// Only items whose title, key or text holds every one of these words; title and key first.
+    /// Only items whose title, key or text holds every one of these words.
     #[serde(default)]
     pub search: Option<String>,
-    /// Order by these properties or fields, `-NAME` descending; ties keep the list's order.
+    /// Order by these properties or fields (`-NAME`: descending), ties as listed.
     #[serde(default)]
     pub sort: Vec<String>,
 }

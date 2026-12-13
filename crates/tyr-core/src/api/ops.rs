@@ -537,7 +537,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "info",
             title: "Project information",
-            description: "The project at a glance, in numbers: check result, documents, items and links per type, suspect links, references, external projects, coverage per rule, load time.",
+            description: "The project in numbers: check result, documents, items and links per type, suspect links, references, external projects, coverage per rule, load time.",
             kind: Kind::Read,
             args_schema: schema::<InfoArgs>,
             result_schema: schema::<InfoResult>,
@@ -564,7 +564,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "list",
             title: "List items",
-            description: "List items by a CEL `query`, type, field, link or words; obsolete ones only with `obsolete`. Query variables: id, type, key, title, text, file, obsolete, fields, links, doc and each field; functions reaches, reached_by, related, links_to, linked_from (the guide has examples).",
+            description: "List items by a CEL `query`, type, field, link or words; obsolete ones only with `obsolete`. Query variables: id, type, key, title, text, file, obsolete, fields, links, doc and each field; functions reaches, reached_by, related, links_to, linked_from (see the guide).",
             kind: Kind::Read,
             args_schema: schema::<ListArgs>,
             result_schema: schema::<ListResult>,
@@ -573,7 +573,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "show",
             title: "Show item",
-            description: "One item in full: fields, text, links both ways (broken ones too), references it writes and that name it, queries that list it, its document's fields, and its `hash`.",
+            description: "One item in full: fields, text, links both ways (broken too), references it writes and that name it, queries that list it, its document's fields, and its `hash`.",
             kind: Kind::Read,
             args_schema: schema::<ShowArgs>,
             result_schema: schema::<ShowResult>,
@@ -632,7 +632,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's); without, every changed item. Needs `vcs: git`.",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links and text, changed words marked. With `item` that item (also another project's); without, every changed item. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -641,7 +641,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template (or of a document's text: `prose`) in `file` (above the code at its `line` in a source file) or `after`/`before` an item; `items` makes several in one call. Returns each new id and key, `code_below` (source files) and `findings`.",
+            description: "Create items from their type's template (or of a document's text: `prose`) in `file` (above the code at its `line` in a source file) or `after`/`before` an item; `items` makes several in one call. Returns the new ids and keys, `code_below` (source files), `findings`.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -694,7 +694,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item, or a document's prose): a mention of its key becomes the reference, or with `list`/`table` the items join a list or table, with `query` kept up to date. `remove` takes references, lists or tables out. Not a link: it counts for no coverage.",
+            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item or a document's prose): a mention of its key becomes the reference, or with `list`/`table` the items join a list or table, with `query` kept up to date. `remove` takes references, lists or tables out. Not a link: it counts for no coverage.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,
@@ -730,7 +730,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) and `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all); without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) and `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,
@@ -739,7 +739,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "pins",
             title: "Pinned items",
-            description: "The user's pinned items and documents, here and in external projects, in order: one list, kept outside the project. `gone`: no longer there; `unavailable`: its project is not available. Pins are the user's: to suggest items, use `point`.",
+            description: "The user's pinned items and documents, here and in externals, in order, kept outside the project. `gone`: no longer there; `unavailable`: its project is not available. Pins are the user's: to suggest items, use `point`.",
             kind: Kind::Read,
             args_schema: schema::<pins::PinsArgs>,
             result_schema: schema::<pins::PinsResult>,
