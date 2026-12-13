@@ -52,7 +52,9 @@ had been removed gave back the original items exactly, and a diff of only added 
   the Markdown files the scan reads where an item may be (a type's paths allow them) that
   hold no items yet; both UIs' Go to list the same. `doc FILE` and `--tui` open any
   Markdown file of the project, the command that makes an item of its text named only
-  where a type may be; a file whose path leaves the project stays refused. ADR 0024's
+  where a type may be; a file whose path leaves the project stays refused. Reads by name
+  resolve links: a file whose real path leaves the project is refused too, in every
+  front end (the web API and MCP over HTTP read by name for another machine). ADR 0024's
   "a document is a file with items, references, lists or a `<tyr-doc>`" stays for what
   documents count.
 

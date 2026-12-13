@@ -270,11 +270,24 @@ pub fn listed_layout(model: &Model, list: Option<&str>, doc: &LayoutChoice) -> L
         .map_or_else(|| doc.clone(), |n| LayoutChoice::Tag(n.to_string()))
 }
 
-/// The text of `file`, a file of a type the model reads.
+/// The text of `file`, a file of a type the model reads whose real path (links resolved)
+/// lies inside the project (ADR 0039).
 fn read(project: &Project, file: &str) -> Result<String> {
-    let path = project.model.root.join(file);
-    if project.model.file_type_for(&path).is_none() {
+    let model = &project.model;
+    let path = model.root.join(file);
+    if model.file_type_for(&path).is_none() {
         bail!(NotFound, "'{file}' is not a file type the model reads");
+    }
+    if let (Ok(real), Ok(root)) = (
+        crate::store::canonical(&path),
+        crate::store::canonical(&model.root),
+    ) && !real.starts_with(&root)
+    {
+        bail!(
+            NotAllowed,
+            "'{file}' is a link to a file outside the project at {}",
+            model.root.display()
+        );
     }
     match crate::scan::read_text(&path) {
         Ok(Some(t)) => Ok(t),
@@ -718,6 +731,38 @@ mod tests {
         assert_eq!(documents(&p, &a), [row("specs/a.md", 2, 0)]);
         assert_eq!(document_of(&p, "specs/b.md"), Some(row("specs/b.md", 2, 1)));
         assert_eq!(document_of(&p, "c.md"), None);
+    }
+
+    /// <tyr-item id="0b6f1d52-7a43-4c8e-9e1f-5d2a8c3b7e91" type="unittest">
+    /// A document is read by name only when its real path lies inside the project: a link
+    /// to a file outside is refused as not allowed, one to a file inside is read.
+    /// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn document_refuses_a_link_out_of_the_project() {
+        let (d, p) = project(&[("notes.md", "Inside.\n")], MODEL);
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.md"), "Secret.\n").unwrap();
+        let root = d.path();
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), root.join("out.md")).unwrap();
+        std::os::unix::fs::symlink(root.join("notes.md"), root.join("in.md")).unwrap();
+        let g = Arc::new(Graph::new(&p));
+        let w = World::single(&p, &g);
+        let e = document(&w, 0, "out.md").unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::NotAllowed, "{e}");
+        assert!(
+            e.to_string()
+                .contains("'out.md' is a link to a file outside the project"),
+            "{e}"
+        );
+        assert!(!e.to_string().contains("Secret"), "{e}");
+        let inside = document(&w, 0, "in.md").unwrap();
+        assert!(
+            matches!(&inside.parts[..], [Part::Text { text, .. }] if text == "Inside."),
+            "{:?}",
+            inside.parts
+        );
     }
 }
 
