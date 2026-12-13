@@ -9,7 +9,28 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The repository-relative paths of the Markdown files under `dir`, sorted.
+/// The repository-relative paths of the files git tracks, or `None` where git cannot say
+/// (no git, a copy without its history).
+fn tracked() -> Option<std::collections::HashSet<String>> {
+    let out = tyr_core::vcs::command_outside_repository("git")
+        .args(["ls-files", "-z"])
+        .current_dir(repo())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let files = String::from_utf8(out.stdout).ok()?;
+    Some(
+        files
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(String::from)
+            .collect(),
+    )
+}
+
+/// The repository-relative paths of the Markdown files under `dir`, sorted: those git
+/// tracks, so that a file of notes not added (such as an agent trial's findings) is no
+/// document of the repository; every one where git cannot say.
 fn markdown_under(dir: &str) -> Vec<String> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).unwrap() {
@@ -22,26 +43,26 @@ fn markdown_under(dir: &str) -> Vec<String> {
             }
         }
     }
+    static TRACKED: std::sync::LazyLock<Option<std::collections::HashSet<String>>> =
+        std::sync::LazyLock::new(tracked);
     let root = repo();
     let mut out = Vec::new();
     walk(&root, &root.join(dir), &mut out);
+    if let Some(tracked) = TRACKED.as_ref() {
+        out.retain(|f| tracked.contains(f));
+    }
     out.sort();
     out
 }
 
 /// The documents whose links are checked: README, the changelog, AGENTS.md, the shipped
-/// skills and `docs/` (of the agent trials only their README: their findings are notes
-/// kept outside the repository).
+/// skills and `docs/`.
 fn documents() -> Vec<String> {
     let mut out: Vec<String> = ["README.md", "CHANGELOG.md", "AGENTS.md"]
         .map(String::from)
         .into();
     out.extend(markdown_under("skills"));
-    out.extend(
-        markdown_under("docs")
-            .into_iter()
-            .filter(|f| !f.starts_with("docs/agent-trials/") || f.ends_with("/README.md")),
-    );
+    out.extend(markdown_under("docs"));
     out
 }
 
@@ -135,6 +156,13 @@ fn documentation_links_resolve() {
         let text = std::fs::read_to_string(root.join(&doc)).unwrap();
         for (line, url) in links(&text) {
             let Some((file, anchor)) = link_target(&doc, &url) else {
+                // A web address, another scheme or an absolute path is not checked; a
+                // relative path that leaves the repository leads nowhere.
+                let path = url.split(['#', '?']).next().unwrap_or_default();
+                let scheme = path.find(':').is_some_and(|c| !path[..c].contains('/'));
+                if !scheme && !path.starts_with(['/', '\\']) {
+                    broken.push(format!("{doc}:{line}: {url}: leaves the repository"));
+                }
                 continue;
             };
             count += 1;

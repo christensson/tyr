@@ -136,8 +136,9 @@ jobs:
             *) cp "target/$TARGETS/release/tyr" "dist/$dir/" ;;
           esac
           cp LICENSE README.md CHANGELOG.md "dist/$dir/"
-          # The documents README links, so that its links work in the unpacked archive
-          # (not docs/plans and docs/agent-trials, records of the repository's work).
+          # The user guide, the decisions and the documents for teams that README links, so
+          # that those links work in the unpacked archive; links to the repository's own
+          # development files (AGENTS.md, reqs/, docs/plans, docs/agent-trials) do not.
           mkdir -p "dist/$dir/docs" "dist/$dir/skills"
           cp -r docs/guide docs/adr docs/*.md docs/*.svg "dist/$dir/docs/"
           cp -r skills/tyr-requirements "dist/$dir/skills/"

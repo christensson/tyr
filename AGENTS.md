@@ -128,7 +128,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 - `docs/guide/`: the user guide, a chapter per README section of old (`commands.md`,
   `terminal-ui.md`, `web-ui.md` checked against the help); `docs/adr/README.md` the ADR
   index (generated, `TYR_BLESS=1`); README's Documentation links every document in
-  `docs/`, and `crates/tyr/tests/cli/docs.rs` checks all three and every relative link.
+  `docs/`, `docs/guide/` and `docs/plans/` and the ADR and agent-trials indexes, and
+  `crates/tyr/tests/cli/docs.rs` checks all three and every relative link.
 - For teams that qualify tyr: `docs/validation.md` (uses, package, self-test),
   `docs/development-process.md` (the process, with what it lacks), `docs/known-issues.md`,
   `CHANGELOG.md` (`[Unreleased]` first; each section starts with "Classified uses").

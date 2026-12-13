@@ -117,7 +117,7 @@ image, your workstation. It works in a directory of its own, outside any project
 
 ```sh
 tyr self-test --out reports
-# reports/tyr-self-test-0.2.0-x86_64-unknown-linux-musl.md and .json;
+# reports/tyr-self-test-VERSION-TARGET.md and .json;
 # exit status 0 when it passed, 1 when it did not
 ```
 
@@ -213,8 +213,9 @@ To check a download: `sha256sum -c SHA256SUMS --ignore-missing`; `gh attestation
 `git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag vX.Y.Z` for the
 tag. Then run `tyr self-test` and compare its
 `results_sha256` with the target's line in `RESULTS`. The binaries are not code-signed
-(no Apple notarization, no Windows Authenticode): see [Releases](../README.md#releases) in
-README for opening them on macOS and Windows.
+(no Apple notarization, no Windows Authenticode): see
+[Development builds](../README.md#development-builds) in README for opening them on macOS
+and Windows.
 
 ### What a version promises
 

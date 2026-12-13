@@ -49,12 +49,12 @@ applies several such replacements, a JSON list of `{"replace": …, "with": …}
 ```yaml
 name: Brake controller
 version: 1
-# Also optional: `id` and `externals` (see Several projects below), `description`, `author`.
+# Also optional: `id` and `externals` (see the chapter Several projects), `description`, `author`.
 vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
 write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true)
 line_width: 100       # optional: the default line_width of every file type that sets none
 link_text: true       # optional: each link carries its target's key between its tags (default false)
-plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text)
+plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text, in Items)
 autolinks:            # optional: mentions of other tools' items shown as links (see Autolinks)
   - name: tracker
     match: 'BUG-(\d+)'
@@ -65,14 +65,14 @@ display:              # optional: how views show field names and enum and bool v
   words: [ASIL, EU]   # spelled so wherever they appear (ID and URL are built in)
 
 # File types. Every built-in format has a built-in file type of the same name (see the
-# table above). List one here only to change a built-in one (same name; unlisted keys are
+# formats table in Items). List one here only to change a built-in one (same name; unlisted keys are
 # inherited) or to add a new one (new name) with a built-in `syntax` or declared `comments`.
 # An extension listed here is taken from a built-in file type not listed here.
 files:
   - name: cpp
     syntax: cpp
     extensions: [.cpp, .cc, .h, .cu]
-    comment: "///"        # comment style of new items (optional; see above)
+    comment: "///"        # comment style of new items (optional; see Items)
   - name: vhdl            # a language tyr does not know: declare its comments
     extensions: [.vhd]
     comments:
@@ -132,7 +132,7 @@ items:
       - name: notes
         type: string                      # string, int, float, bool or url need no definition
       - name: standard
-        type: url                         # a link: title <https://…> (see "Links" below)
+        type: url                         # a link: title <https://…> (see "Web addresses" below)
       - name: market
         type: {type: enum, values: [eu, uk, us]}
         multiple: true                    # several values: market="eu, uk" (see below)
@@ -259,7 +259,7 @@ warns about it (`heading-in-field`): use bold text instead. `tyr show` prints th
 a block under its name, as the Document perspective does under the item's text when a
 layout places it `before` or `after`; a table cell holds its first 80 characters.
 
-## Links
+## Web addresses
 
 A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address

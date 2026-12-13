@@ -25,8 +25,8 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   [`impact`, `log -p` and `diff`](docs/guide/review-and-history.md#version-control), by
   field, link and word; [reviewed links](docs/guide/review-and-history.md#reviewed-links)
   that turn suspect when what they point to changes.
-- **A terminal UI and a web UI:** [Browse, Document, Search, Check, Review, Impact and
-  Log](docs/guide/terminal-ui.md) perspectives in the terminal, the same
+- **A terminal UI and a web UI:** Browse, Document, Search, Check, Review, Impact, Log and
+  Model perspectives [in the terminal](docs/guide/terminal-ui.md) and the same
   [in your browser](docs/guide/web-ui.md), with mouse and keyboard.
 - **Several projects:** [link into another tyr project](docs/guide/several-projects.md),
   in the same repository or another one, with git worktrees and several agents at once.
@@ -44,10 +44,10 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
 
 ```console
 $ tyr check
-ok: 8 items, 10 links in 6 files; 0 errors, 0 warnings
+ok: 8 items, 10 links, 8 references in 7 files; 0 errors, 0 warnings
 
 $ tyr trace SYS-BRK-1 --down
-SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  requirements/system/brake.md:7
+SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  requirements/system/brake.md:11
 Downstream
 ├─ refines ← SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency
 │  └─ verifies ← 1cb97a70 test  Measures the time from a simulated pedal press …
@@ -271,7 +271,11 @@ The workspace has three crates: `crates/tyr-core`, the library with all of tyr's
 its API; `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends; and
 `crates/tyr-server`, the web UI's server, also serving MCP over HTTP. The browser app
 `crates/tyr-web` and the build tasks `xtask` are workspaces of their own. The binary's
-default cargo features are `tui`, `mcp`, `mcp-http` (`tyr mcp --port`) and `webui`.
+default cargo features are `tui`, `mcp`, `mcp-http` (`tyr mcp --port`) and `webui`. See
+[docs/architecture.md](docs/architecture.md) for the design and how to add an operation, a
+frontend or a file format. Notes for coding agents are in [AGENTS.md](AGENTS.md), with
+skills in `.claude/skills/`; `skills/tyr-requirements` is the skill shipped to users (also
+`tyr guide`).
 
 ```sh
 cargo xtask verify                          # fmt, clippy, test, check --strict, coverage
@@ -283,15 +287,16 @@ cargo build -p tyr --no-default-features   # CLI only
 `cargo xtask verify` runs clippy and the tests with and without default features in
 parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` (or
 `TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores, while
-each lane's tests run on 8 threads, or its jobs if more (`TYR_TEST_THREADS` to change
-it). `--web` adds the browser app's checks and quick build; `--full` adds CI's feature
-matrix, tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust.
-What CI runs is in [How tyr is developed](docs/development-process.md#verification). A
-signed tag `vX.Y.Z` makes a release (`.github/workflows/release.yml`; `cargo xtask
-release-check vX.Y.Z` first). tyr's own requirements are tyr items under `reqs/`, and
-every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at
-100 % coverage. A change to a classified use goes into the `[Unreleased]` section of
-[CHANGELOG.md](CHANGELOG.md) under "Classified uses", naming every case whose
+each lane's tests run on 8 threads, or its jobs if more (`TYR_TEST_THREADS` to change it).
+`--web` adds the browser app's checks and quick build; `--full` adds CI's feature matrix,
+tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for
+Windows and macOS when those targets are installed. What CI runs is in
+[How tyr is developed](docs/development-process.md#verification). A signed tag `vX.Y.Z`
+makes a release (`.github/workflows/release.yml`; `cargo xtask release-check vX.Y.Z` first, or
+`--dry-run` for the version not tagged yet). tyr's own requirements are tyr items under
+`reqs/`, and every test is an item that verifies one: `tyr check` and `tyr coverage` must
+stay at 100 % coverage. A change to a classified use goes into the `[Unreleased]` section
+of [CHANGELOG.md](CHANGELOG.md) under "Classified uses", naming every case whose
 `expected.json` it changes.
 
 ## License

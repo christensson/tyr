@@ -44,7 +44,7 @@ within 10 ms.
   another project.
 - The item's **text** is everything else inside it. Its **title** is its first Markdown
   heading (`### …`, or a line underlined with `===`/`---`), else its first line; this holds
-  in source comments too. A model can take titles from elsewhere with `title:` (below).
+  in source comments too. A model can take titles from elsewhere with `title:` ([Titles](model.md#titles)).
 - In Markdown, tags are written in **tag blocks**: fenced code blocks whose info string is
   `xml tyr`. GitLab, GitHub and other renderers show them as highlighted XML, with all of an
   item's fields and links together in one block; a plain tag would be dropped as unknown
@@ -127,7 +127,7 @@ Built-in formats (the `syntax` of a file type, and the name of its built-in file
 
 String literals are skipped (including raw, template and triple-quoted strings), so a
 comment marker inside a string does not start a comment. Any other comment-based language
-is declared in the model with `comments:` (see below).
+is declared in the model with `comments:` (see [the model](model.md)).
 Files of other extensions are not read: add an extension to a file type in the model
 (`files:`, see [the model](model.md)).
 
