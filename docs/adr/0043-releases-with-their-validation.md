@@ -1,4 +1,4 @@
-# ADR 0042: Releases with their validation
+# ADR 0043: Releases with their validation
 
 Status: accepted (2026-12). Builds on ADR 0040 (the self-test, the known issues) and ADR
 0038 (the cases); keeps ADR 0007 (the build commit comes from the workflow, not from git at
