@@ -988,22 +988,31 @@ fn lay(words: &[String], breaks: &[bool], w: Option<usize>, first: &str, rest: &
 }
 
 /// The blocks read back from the editor, with the gap each was read with (`None` for a
-/// block the editor made) and its source when it had one, written as the text: a block
-/// that reads as its source did is written as its source.
+/// block the editor made), its place among the text's blocks (`at`) and its source when
+/// it had one, written as the text: a block that reads as its source did is written as
+/// its source.
 pub struct ReadBack {
     pub gap: Option<String>,
+    pub at: Option<usize>,
     pub src: Option<String>,
     pub edited: Edited,
 }
 
 pub fn assemble(read: &[ReadBack], tail: &str) -> String {
     let mut out = String::new();
+    let mut before: Option<usize> = None;
     for (k, r) in read.iter().enumerate() {
+        // A block's gap holds when the block before it is still the one it followed in
+        // the text. After another (a block typed above it, one between taken out), a gap
+        // without a blank line would join the two: a heading typed above the first
+        // paragraph would take the paragraph into its line.
+        let follows = matches!((before, r.at), (Some(b), Some(a)) if b + 1 == a);
         let gap = match &r.gap {
-            Some(g) => g.clone(),
+            Some(g) if k == 0 || follows || g.matches('\n').count() >= 2 => g.clone(),
             None if k == 0 => String::new(),
-            None => "\n\n".to_string(),
+            _ => "\n\n".to_string(),
         };
+        before = r.at;
         out.push_str(&gap);
         let same = r.src.as_deref().is_some_and(|src| same_as(src, &r.edited));
         match (&r.src, same) {
@@ -1202,6 +1211,7 @@ mod tests {
         let (bs, tail) = blocks("* one\n* two\n\nkept  as   written\n");
         let read = |e: Edited, k: usize| ReadBack {
             gap: Some(bs[k].gap.clone()),
+            at: Some(k),
             src: Some(bs[k].src.clone()),
             edited: e,
         };
@@ -1217,6 +1227,7 @@ mod tests {
                 read(Edited::Paragraph(vec![t("kept as written")]), 1),
                 ReadBack {
                     gap: None,
+                    at: None,
                     src: None,
                     edited: Edited::Heading(2, vec![t("New")]),
                 },
@@ -1584,6 +1595,7 @@ mod tests {
             .enumerate()
             .map(|(k, b)| ReadBack {
                 gap: Some(b.gap.clone()),
+                at: Some(k),
                 src: Some(b.src.clone()),
                 edited: match &edit {
                     Some((at, e)) if *at == k => e.clone(),
@@ -1725,5 +1737,90 @@ mod tests {
         // The paragraph with a reference, read back unchanged: its spaces and reference
         // as written.
         assert_eq!(read_with(text, None), text);
+    }
+
+    /// `text`'s blocks as the editor reads them back, unchanged, with `new` (a block the
+    /// editor made) at place `k`, and block `gone` taken out.
+    fn with_new(text: &str, k: usize, new: Option<Edited>, gone: Option<usize>) -> String {
+        let (bs, tail) = blocks(text);
+        let mut read: Vec<ReadBack> = bs
+            .iter()
+            .enumerate()
+            .filter(|(a, _)| Some(*a) != gone)
+            .map(|(a, b)| ReadBack {
+                gap: Some(b.gap.clone()),
+                at: Some(a),
+                src: Some(b.src.clone()),
+                edited: as_read(b),
+            })
+            .collect();
+        if let Some(new) = new {
+            read.insert(
+                k,
+                ReadBack {
+                    gap: None,
+                    at: None,
+                    src: None,
+                    edited: new,
+                },
+            );
+        }
+        assemble(&read, &tail)
+    }
+
+    /// <tyr-item id="81065465-7771-4873-bb78-27e1a1022ec6" type="unittest">
+    /// A heading typed on a new line above an item's first paragraph (Enter at its start,
+    /// the line above made a heading, which the browser makes without the paragraph's
+    /// attributes) is written as a block of its own, a blank line before the paragraph,
+    /// in an item's text and in prose between items; a block typed between a heading and
+    /// the paragraph right under it, or a block taken out from between two, leaves a
+    /// blank line too, and blocks that still follow theirs keep their gap.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_block_typed_above_another_stays_apart() {
+        let para = "The controller holds the car still on a slope once it has stopped, until the driver\npresses the accelerator.";
+        let h = || Some(Edited::Heading(2, vec![text_run("Hold on a slope")]));
+        // An item made of one paragraph, without a title.
+        assert_eq!(
+            with_new(para, 0, h(), None),
+            format!("## Hold on a slope\n\n{para}")
+        );
+        assert_eq!(
+            with_new(&format!("{para}\n"), 0, h(), None),
+            format!("## Hold on a slope\n\n{para}\n")
+        );
+        // Prose between items: its part starts after a blank line.
+        let prose = format!("\n{para}\n\nA second paragraph.\n");
+        assert_eq!(
+            with_new(&prose, 0, h(), None),
+            format!("## Hold on a slope\n\n{para}\n\nA second paragraph.\n")
+        );
+        assert_eq!(
+            with_new(&prose, 1, h(), None),
+            format!("\n{para}\n\n## Hold on a slope\n\nA second paragraph.\n")
+        );
+        // An item with a title right above its text.
+        let titled = "### Hold\nThe car stays still.\n";
+        assert_eq!(
+            with_new(
+                titled,
+                1,
+                Some(Edited::Paragraph(vec![text_run("New.")])),
+                None
+            ),
+            "### Hold\n\nNew.\n\nThe car stays still.\n"
+        );
+        assert_eq!(
+            with_new(
+                "Before.\n\n### Hold\nThe car stays still.\n",
+                0,
+                None,
+                Some(1)
+            ),
+            "Before.\n\nThe car stays still.\n"
+        );
+        // Left alone, the gaps stay byte for byte.
+        assert_eq!(read_with(titled, None), titled);
     }
 }

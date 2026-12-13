@@ -406,6 +406,7 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
             if !t.trim().is_empty() {
                 out.push(ReadBack {
                     gap: None,
+                    at: None,
                     src: None,
                     edited: Edited::Paragraph(vec![rich::text(t.trim())]),
                 });
@@ -415,11 +416,16 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
         let Some(e) = el(&c) else { continue };
         // A block the browser split keeps the attributes of the one it came from: only
         // the first counts as that block.
-        let first = e.get_attribute("data-b").is_some_and(|b| seen.insert(b));
-        let (gap, src) = if first {
-            (e.get_attribute("data-gap"), e.get_attribute("data-src"))
+        let b = e.get_attribute("data-b");
+        let first = b.clone().is_some_and(|b| seen.insert(b));
+        let (gap, at, src) = if first {
+            (
+                e.get_attribute("data-gap"),
+                b.and_then(|b| b.parse().ok()),
+                e.get_attribute("data-src"),
+            )
         } else {
-            (None, None)
+            (None, None, None)
         };
         let tag = e.tag_name();
         let edited = if e
@@ -471,7 +477,12 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
             // An emptied paragraph: gone.
             continue;
         }
-        out.push(ReadBack { gap, src, edited });
+        out.push(ReadBack {
+            gap,
+            at,
+            src,
+            edited,
+        });
     }
     out
 }
