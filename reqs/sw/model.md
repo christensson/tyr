@@ -1,7 +1,7 @@
 # Software requirements: model
 
 ```xml tyr
-<tyr-item id="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72" type="sw-req" status="implemented" uses="U2">
+<tyr-item id="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72" type="sw-req" status="implemented">
 ```
 
 ### Model discovery

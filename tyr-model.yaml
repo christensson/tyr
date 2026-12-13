@@ -23,7 +23,7 @@ field_types:
   - name: status
     type: enum
     values: [draft, approved, implemented]
-  # The uses of tyr a team may classify when it qualifies the tool (STK-46, SW-VAL-1):
+  # The uses of tyr a team may classify when it qualifies the tool (STK-47, SW-VAL-1):
   # U2 structure and fields, U3 coverage, U4 suspect links, U5 reports. U1 (writes)
   # and U6 (reading, the UIs, MCP) are not marked: a reviewed diff or nothing depends on them.
   - name: tool_use

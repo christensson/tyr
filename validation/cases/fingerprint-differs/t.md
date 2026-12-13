@@ -1,6 +1,6 @@
 <tyr-item id="aaaaaaaa-0000-4000-8000-000000000100" type="test">
 The pump tests. Each target changed after the review:
-R-1: a word.
+R-1: a number in the text.
 R-2: the title.
 R-3: letter case.
 R-4: a list item removed.

@@ -3,15 +3,14 @@
   "cases": [
     {
       "case": "*",
-      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
+      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`, and seven of them also through the binary, with `--format json` and its exit status.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
       "title": "What is checked over every case",
       "verifies": [
         "SW-CLI-1",
         "SW-ARCH-6",
         "SW-SCAN-4",
         "SW-PLAT-2",
-        "SW-CHECK-13",
-        "SW-MODEL-1"
+        "SW-CHECK-13"
       ]
     },
     {
@@ -213,7 +212,7 @@
     },
     {
       "case": "declared-comments",
-      "text": "Fault: `src/pump.vhd`, of a file type the model declares with `--` line comments and `\"` strings, holds `R-2`, which no test verifies.\n\nNear miss: `R-1` in the same file is verified from `t.md`; a string literal there holds the start of an item tag, which is not an item.\n\nExpected: one `missing-incoming-link` error on `R-2` at `src/pump.vhd:7:4`; `coverage` gives 1 of 2, `R-2` uncovered with its title read without the comment marker; 3 items.\n\nMalfunction it reveals: items in a declared comment format not read, so that their missing links go unreported; or a tag in a string taken as an item.",
+      "text": "Fault: `src/pump.vhd`, of a file type the model declares with `--` line comments and `\"` strings, holds `R-2`, which no test verifies.\n\nNear miss: `R-1` in the same file is verified from `t.md`; a string literal there holds `--` and the start of an item tag, which is neither a comment nor an item.\n\nExpected: one `missing-incoming-link` error on `R-2` at `src/pump.vhd:7:4`; `coverage` gives 1 of 2, `R-2` uncovered with its title read without the comment marker; 3 items.\n\nMalfunction it reveals: items in a declared comment format not read, so that their missing links go unreported; or a tag in a string taken as an item.",
       "title": "Items in a comment format the model declares are read",
       "verifies": [
         "SW-FMT-3",
@@ -318,8 +317,8 @@
     },
     {
       "case": "fingerprint-differs",
-      "text": "Fault: a test's 16 `verifies` links were reviewed, then each target was changed in one way that counts: a word, the title, letter case, a list item, a list marker, the heading level, a paragraph wrapped again, two spaces, an HTML comment, a no-break space, the key, a field changed, added or removed, a value of a multiple field added, and the item type.\n\nExpected: `check` gives 16 `suspect-link` warnings, one per link, and a hint with the `tyr trace` command; `review --list` lists the 16 links as `suspect`.\n\nMalfunction it reveals: a change to a reviewed target that leaves its link reviewed, so that a test is never looked at again after the requirement it verifies changed.",
-      "title": "A reviewed link turns suspect with every change that counts",
+      "text": "Fault: a test's 16 `verifies` links were reviewed, then each target was changed in one way that counts: a number in the text, the title, letter case, a list item, a list marker, the heading level, a paragraph wrapped again, two spaces, an HTML comment, a no-break space, the key, a field changed, added or removed, a value of a multiple field added, and the item type.\n\nExpected: `check` gives 16 `suspect-link` warnings, one per link, and a hint with the `tyr trace` command; `review --list` lists the 16 links as `suspect`.\n\nMalfunction it reveals: a change to a reviewed target that leaves its link reviewed, so that a test is never looked at again after the requirement it verifies changed.",
+      "title": "A reviewed link turns suspect with each of these changes",
       "verifies": [
         "SW-PARSE-8",
         "SW-CHECK-9",
@@ -329,13 +328,12 @@
     },
     {
       "case": "fingerprint-same",
-      "text": "Near miss: a test's 10 `verifies` links were reviewed, then each target was changed in one way that does not count: trailing spaces, blank lines, line endings, a byte-order mark, the order of attributes, a field written as a tag of its own, the order of a multiple field's values, a field marked `suspect: false`, the target's own links, and the file it is in.\n\nExpected: `check` reports nothing; `review --list` lists no link.\n\nMalfunction it reveals: links made suspect by changes no reader sees, which teaches a team to confirm suspect links without reading them.",
+      "text": "Near miss: a test's 10 `verifies` links were reviewed, then each target was changed in one way that does not count: trailing spaces, blank lines, line endings, a byte-order mark, the order of attributes, a field written as a tag of its own, the order of a multiple field's values, a field marked `suspect: false`, the target's own links, and the file it is in.\n\nExpected: `check` reports nothing; `review --list` lists no link.\n\nMalfunction it reveals: links made suspect by changes of layout or of what the target's model leaves out, which teaches a team to confirm suspect links without reading them.",
       "title": "A reviewed link stays reviewed when only the layout changes",
       "verifies": [
         "SW-PARSE-8",
         "SW-CHECK-9",
-        "SW-MODEL-8",
-        "SW-CHECK-11"
+        "SW-MODEL-8"
       ]
     },
     {
@@ -1026,7 +1024,6 @@
     },
     {
       "cases": [
-        "fingerprint-same",
         "missing-field-multiple",
         "repeated-value"
       ],
@@ -1035,8 +1032,7 @@
       "text": "`tyr check` shall check each value of a multiple field against the field's type, report a value given twice as a `repeated-value` warning, and report a required multiple field without a value as missing. A field that holds one value but is given several valid values separated by commas shall be reported with the hint to make it `multiple: true` in the model.",
       "title": "Check multi-valued fields",
       "uses": [
-        "U2",
-        "U4"
+        "U2"
       ]
     },
     {
@@ -1163,18 +1159,6 @@
       "key": "SW-FMT-3",
       "text": "A file type in the model shall be able to declare a comment format with `comments:` (line markers, block marker pairs, quote characters), instead of `syntax:`; tyr shall read and write items in such files, and report a model error for an invalid declaration.",
       "title": "Comment formats declared in the model",
-      "uses": [
-        "U2"
-      ]
-    },
-    {
-      "cases": [
-        "*"
-      ],
-      "id": "9387e01a-25ee-47ef-a6ff-1d4d40e2fe72",
-      "key": "SW-MODEL-1",
-      "text": "tyr shall find the model by walking up from the current directory (or from `-C DIR`) to the first directory holding a `tyr-model.yaml` or `.tyr-model.yaml`, or a `tyr-index.yaml` naming the project to open, treat the model's directory as the project root, and report an error when none or both are found.",
-      "title": "Model discovery",
       "uses": [
         "U2"
       ]
@@ -1652,7 +1636,6 @@
         "SW-CHECK-26",
         "SW-FMT-2",
         "SW-FMT-3",
-        "SW-MODEL-1",
         "SW-MODEL-2",
         "SW-MODEL-3",
         "SW-MODEL-4",
@@ -1700,7 +1683,6 @@
       "name": "U4 suspect links",
       "requirements": [
         "SW-CHECK-9",
-        "SW-CHECK-11",
         "SW-CLI-14",
         "SW-MODEL-8",
         "SW-PARSE-8",

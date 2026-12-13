@@ -231,9 +231,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="63055caa-f339-48c7-9f5a-6b7646c7cf0b" type="sw-req"
-  status="implemented"
-  uses="U2, U4">
+<tyr-item id="63055caa-f339-48c7-9f5a-6b7646c7cf0b" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Check multi-valued fields

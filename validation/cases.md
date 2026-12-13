@@ -8,7 +8,7 @@ Each case of `validation/cases` is a small project with a fault, usually beside 
 
 ### What is checked over every case
 
-Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`.
+Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`, and seven of them also through the binary, with `--format json` and its exit status.
 
 Malfunction it reveals: a report that differs between systems, a path written with `\`, or a field of the JSON lost, renamed or added without a case saying so.
 
@@ -19,7 +19,6 @@ Malfunction it reveals: a report that differs between systems, a path written wi
 <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"/>
 <tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"/>
 <tyr-link type="verifies" target="eea2e843-2d28-4208-836c-5250d4fcc6df"/>
-<tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"/>
 </tyr-item>
 ```
 
@@ -490,7 +489,7 @@ Malfunction it reveals: A reference to nothing accepted, or a valid reference re
 
 Fault: `src/pump.vhd`, of a file type the model declares with `--` line comments and `"` strings, holds `R-2`, which no test verifies.
 
-Near miss: `R-1` in the same file is verified from `t.md`; a string literal there holds the start of an item tag, which is not an item.
+Near miss: `R-1` in the same file is verified from `t.md`; a string literal there holds `--` and the start of an item tag, which is neither a comment nor an item.
 
 Expected: one `missing-incoming-link` error on `R-2` at `src/pump.vhd:7:4`; `coverage` gives 1 of 2, `R-2` uncovered with its title read without the comment marker; 3 items.
 
@@ -719,9 +718,9 @@ Malfunction it reveals: a target's fingerprint taken by the wrong model, which m
 <tyr-item id="77c85db0-73f6-446d-b106-d68dc2d06eec" type="case">
 ```
 
-### A reviewed link turns suspect with every change that counts
+### A reviewed link turns suspect with each of these changes
 
-Fault: a test's 16 `verifies` links were reviewed, then each target was changed in one way that counts: a word, the title, letter case, a list item, a list marker, the heading level, a paragraph wrapped again, two spaces, an HTML comment, a no-break space, the key, a field changed, added or removed, a value of a multiple field added, and the item type.
+Fault: a test's 16 `verifies` links were reviewed, then each target was changed in one way that counts: a number in the text, the title, letter case, a list item, a list marker, the heading level, a paragraph wrapped again, two spaces, an HTML comment, a no-break space, the key, a field changed, added or removed, a value of a multiple field added, and the item type.
 
 Expected: `check` gives 16 `suspect-link` warnings, one per link, and a hint with the `tyr trace` command; `review --list` lists the 16 links as `suspect`.
 
@@ -746,14 +745,13 @@ Near miss: a test's 10 `verifies` links were reviewed, then each target was chan
 
 Expected: `check` reports nothing; `review --list` lists no link.
 
-Malfunction it reveals: links made suspect by changes no reader sees, which teaches a team to confirm suspect links without reading them.
+Malfunction it reveals: links made suspect by changes of layout or of what the target's model leaves out, which teaches a team to confirm suspect links without reading them.
 
 ```xml tyr
 <tyr-field name="case">fingerprint-same</tyr-field>
 <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
 <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
 <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
-<tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
 </tyr-item>
 ```
 

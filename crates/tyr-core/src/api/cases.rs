@@ -370,8 +370,11 @@ mod tests {
     /// The case items of tyr's own requirements, by the case they describe.
     fn case_items(ws: &Workspace) -> std::collections::BTreeMap<String, &crate::scan::Item> {
         let mut items = std::collections::BTreeMap::new();
-        for item in (ws.project().items.iter()).filter(|i| i.item_type == "case") {
-            let name = item.fields["case"].as_str().unwrap().to_string();
+        // An obsolete case item describes no case.
+        for item in (ws.project().items.iter()).filter(|i| i.item_type == "case" && !i.obsolete) {
+            let name = (item.fields.get("case").and_then(Value::as_str))
+                .unwrap_or_else(|| panic!("case item {} has no case", item.id))
+                .to_string();
             assert!(
                 items.insert(name.clone(), item).is_none(),
                 "two case items describe {name}"
@@ -402,7 +405,7 @@ mod tests {
         let extra: Vec<&String> = items.iter().filter(|i| !dirs.contains(i)).collect();
         assert!(
             missing.is_empty() && extra.is_empty(),
-            "cases without an item in validation/cases.md: {missing:?}; \
+            "cases without a case item (validation/*.md): {missing:?}; \
              items without a case directory: {extra:?}"
         );
     }
@@ -423,7 +426,11 @@ mod tests {
         let dirs = case_names();
         let by_id: std::collections::HashMap<&str, &crate::scan::Item> =
             (project.items.iter()).map(|i| (i.id.as_str(), i)).collect();
-        let key = |i: &crate::scan::Item| i.fields["key"].as_str().unwrap().to_string();
+        let key = |i: &crate::scan::Item| {
+            (i.fields.get("key").and_then(Value::as_str))
+                .unwrap_or_else(|| panic!("{} {} has no key", i.item_type, i.id))
+                .to_string()
+        };
         // What each case verifies, by the requirement's id.
         let mut verified_by = std::collections::BTreeMap::<&str, Vec<&str>>::new();
         for (name, item) in &cases {
@@ -467,7 +474,7 @@ mod tests {
         }
         assert!(
             without.is_empty(),
-            "classified requirements that no case in validation/cases.md verifies: {without:?}"
+            "classified requirements that no case item (validation/*.md) verifies: {without:?}"
         );
         let uses: Vec<Value> = (uses.iter())
             .map(|u| {
