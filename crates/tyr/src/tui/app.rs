@@ -2653,14 +2653,22 @@ impl App {
             .collect();
         files.sort_unstable();
         files.dedup();
-        // The Markdown files without items yet, as the web UI's Go to lists them (`doc`
-        // with `all`): opened, their text makes items (ADR 0039). Walked on each `/`.
+        // Every other Markdown file, as the web UI's Go to lists them (`doc` with `all`):
+        // opened, it is read, and where an item may be its text makes items (ADR 0039).
+        // Walked on each `/`.
         let project = self.ws.project();
-        let fresh: Vec<String> = tyr_core::scan::markdown_files(&project.model)
+        let fresh: Vec<(String, Vec<String>)> = tyr_core::scan::markdown_files(&project.model)
             .into_iter()
-            .filter(|f| project.doc(f).is_none() && files.binary_search(&f.as_str()).is_err())
+            .filter(|(f, _)| project.doc(f).is_none() && files.binary_search(&f.as_str()).is_err())
             .collect();
-        let fresh = fresh.iter().map(|f| (f.as_str(), "no items yet"));
+        let fresh = fresh.iter().map(|(f, types)| {
+            let aside = if types.is_empty() {
+                "no items"
+            } else {
+                "no items yet"
+            };
+            (f.as_str(), aside)
+        });
         files
             .into_iter()
             .map(|f| (f, ""))

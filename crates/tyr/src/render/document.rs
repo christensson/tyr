@@ -364,9 +364,14 @@ pub struct DocList {
 /// `3 items`, `1 item (1 obsolete)`, `0 items, 2 references, 1 list`,
 /// `2 items  in project ID`.
 fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
-    // A Markdown file listed with `--all`.
-    if d.items == 0 && d.refs + d.lists + d.tables == 0 && d.id.is_none() && d.fields.is_empty() {
-        return "no items yet".to_string();
+    // A Markdown file listed with `--all`: "no items" where no item type may be.
+    if let Some(types) = &d.item_types {
+        return if types.is_empty() {
+            "no items"
+        } else {
+            "no items yet"
+        }
+        .to_string();
     }
     let mut t = count_of(d.items, "item");
     if d.obsolete > 0 {
@@ -393,14 +398,12 @@ fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
 impl DocList {
     /// The line after the documents, or what says there are none.
     fn summary(&self, s: &Styles) -> String {
-        // Files without items yet (`--all`) are not documents yet: counted apart.
+        // Files without items (`--all`) are not documents: counted apart.
         let fresh = (self.documents.iter())
-            .filter(|d| {
-                d.items == 0 && d.refs == 0 && d.lists == 0 && d.tables == 0 && d.id.is_none()
-            })
+            .filter(|d| d.item_types.is_some())
             .count();
         let more = if fresh > 0 {
-            format!(", {} without items yet", count_of(fresh, "file"))
+            format!(", {} without items", count_of(fresh, "Markdown file"))
         } else {
             String::new()
         };

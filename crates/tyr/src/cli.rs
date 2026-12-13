@@ -779,8 +779,9 @@ pub struct DocCli {
     /// Show the documents as a tree of their directories.
     #[arg(long, conflicts_with_all = ["plain", "rendered"])]
     pub tree: bool,
-    /// List the Markdown files without items too ("no items yet"): a converted
-    /// specification, whose text `tyr create TYPE FILE --prose TEXT` makes items of.
+    /// List every other Markdown file of the project too: "no items yet" where an item
+    /// type may be (a converted specification, whose text `tyr create TYPE FILE --prose
+    /// TEXT` makes items of), "no items" where none may (a README).
     #[arg(long, conflicts_with_all = ["containing", "outline", "item_text", "tui"])]
     pub all: bool,
     /// Open the terminal UI in its Document perspective: at ITEM's document with ITEM

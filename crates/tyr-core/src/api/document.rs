@@ -74,6 +74,10 @@ pub struct DocCount {
     /// Its fields, as its `<tyr-doc>` gives them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, serde_json::Value>,
+    /// For a Markdown file without items (`all`): the item types that may be in it, empty
+    /// where none may (a README outside every type's paths). Absent for a document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_types: Option<Vec<String>>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -89,10 +93,10 @@ pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<Doc
         .collect()
 }
 
-/// `docs` (documents of `project`) with the Markdown files that hold no items yet, each
-/// with `items: 0`, in path order.
+/// `docs` (documents of `project`) with every other Markdown file of the walk, each with
+/// `items: 0` and the item types that may be in it, in path order.
 pub fn with_unitemized(project: &Project, mut docs: Vec<DocCount>) -> Vec<DocCount> {
-    for file in crate::scan::markdown_files(&project.model) {
+    for (file, types) in crate::scan::markdown_files(&project.model) {
         if !docs.iter().any(|d| d.file == file) {
             docs.push(DocCount {
                 file,
@@ -104,6 +108,7 @@ pub fn with_unitemized(project: &Project, mut docs: Vec<DocCount>) -> Vec<DocCou
                 project: None,
                 id: None,
                 fields: BTreeMap::new(),
+                item_types: Some(types),
             });
         }
     }
@@ -132,6 +137,7 @@ pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
         project: None,
         id: doc.raw_id.as_ref().map(|_| doc.id.clone()),
         fields: doc.fields.clone(),
+        item_types: None,
     };
     for it in &project.items[doc.items.clone()] {
         d.items += 1;
@@ -720,6 +726,7 @@ mod tests {
             project: None,
             id: None,
             fields: BTreeMap::new(),
+            item_types: None,
         };
         assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
         let a = crate::api::scope::Scope::resolve_in(
@@ -777,7 +784,7 @@ pub struct DocArgs {
     /// With `file`: each item's id, text and placed values too, in order with the prose.
     #[serde(default)]
     pub item_text: bool,
-    /// Without `file`: also the Markdown files without items yet (`items: 0`).
+    /// Without `file`: also every other Markdown file (`items: 0`, `item_types`).
     #[serde(default)]
     pub all: bool,
 }

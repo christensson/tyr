@@ -114,7 +114,7 @@ fn unitemized(ws: &Workspace, p: &str) -> bool {
 /// Whether an item may be made of the text of `p`: an item type allows its path.
 fn makeable(ws: &Workspace, p: &str) -> bool {
     tyr_core::api::document::rel_file(ws, p)
-        .is_ok_and(|(_, rel)| tyr_core::scan::markdown_files(&ws.project().model).contains(&rel))
+        .is_ok_and(|(_, rel)| !tyr_core::scan::item_types_for(&ws.project().model, &rel).is_empty())
 }
 
 /// A text argument as given, or read from standard input when it is `-`.

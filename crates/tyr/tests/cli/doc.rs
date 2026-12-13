@@ -929,8 +929,9 @@ fn documents_with_fields() {
 }
 
 /// <tyr-item id="49e61140-692a-4a0b-ba0b-c5911d608984" type="integrationtest">
-/// `doc --all` lists the Markdown files without items yet with the documents, as "no
-/// items yet" and in JSON with `items: 0`; `--outline` reads such a file's prose with its
+/// `doc --all` lists every other Markdown file with the documents, as "no items yet"
+/// where an item type may be and "no items" where none may, in JSON with `items: 0` and
+/// the item types that may be in it (none for a README outside every type's paths); `--outline` reads such a file's prose with its
 /// line and hash; any Markdown file of the project opens, the hint to make items only
 /// where a type may be.
 /// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>
@@ -949,7 +950,7 @@ fn doc_lists_files_without_items() {
         .unwrap_or_default();
     assert!(row.ends_with("no items yet"), "{}", r.stdout);
     // Counted apart from the documents.
-    assert!(r.stdout.contains("without items yet\n"), "{}", r.stdout);
+    assert!(r.stdout.contains("without items\n"), "{}", r.stdout);
     assert!(
         r.stdout.lines().any(|l| l.starts_with("README.md")),
         "{}",
@@ -962,8 +963,14 @@ fn doc_lists_files_without_items() {
         .find(|d| d["file"] == "specs/legacy.md")
         .cloned();
     assert_eq!(
-        legacy,
-        Some(serde_json::json!({"file": "specs/legacy.md", "items": 0, "obsolete": 0}))
+        legacy.as_ref().map(|l| &l["items"]),
+        Some(&serde_json::json!(0))
+    );
+    assert!(
+        legacy
+            .as_ref()
+            .is_some_and(|l| l["item_types"].as_array().is_some_and(|t| !t.is_empty())),
+        "{legacy:?}"
     );
     let j = tyr(
         p,
@@ -983,6 +990,23 @@ fn doc_lists_files_without_items() {
         r.stdout
     );
     assert!(!r.stdout.contains("--prose"), "{}", r.stdout);
+    // Listed too, as a file no item may be in.
+    let r = tyr(&md, &["doc", "--all"]);
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l.starts_with("README.md") && l.ends_with("no items")),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(&md, &["doc", "--all", "--format", "json"]).json();
+    assert_eq!(j["documents"][0]["file"], "README.md", "{j}");
+    assert_eq!(
+        j["documents"][0]["item_types"],
+        serde_json::json!([]),
+        "{j}"
+    );
+    assert!(j["documents"][1].get("item_types").is_none(), "{j}");
     assert!(
         tyr(p, &["doc", "specs/legacy.md"])
             .stdout

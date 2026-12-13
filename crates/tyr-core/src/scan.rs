@@ -14,8 +14,8 @@ use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
 mod unscanned;
-pub use unscanned::markdown_files;
 pub(crate) use unscanned::unscanned_tags;
+pub use unscanned::{item_types_for, markdown_files};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Link {

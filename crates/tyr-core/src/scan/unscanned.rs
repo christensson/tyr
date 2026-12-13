@@ -110,24 +110,20 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
     found
 }
 
-/// The Markdown files the scan reads where an item may be (some item type allows their
-/// file type and path), project-relative, in path order: with the documents, the files a
-/// front end may open to make items of their text (ADR 0039). Walked on every call.
-pub fn markdown_files(model: &Model) -> Vec<String> {
-    let exts = scanned_extensions(model);
+/// Every Markdown file the walk finds (hidden and ignored paths left out, as the scan
+/// leaves them out), project-relative, in path order, each with the item types that may be
+/// in it ([`item_types_for`]): with the documents, the files a front end lists to read or
+/// to make items of their text (ADR 0039). Walked on every call, by the extensions of the
+/// model's Markdown file types, whether an item type reads Markdown or not.
+pub fn markdown_files(model: &Model) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
     for entry in crate::store::walker(model).build().flatten() {
         let path = entry.path();
         let file = entry.file_type().is_some_and(|t| t.is_file());
-        if !file || !is_scanned(&exts, path) {
-            continue;
-        }
-        let Some(ft) = model.file_type_for(path).filter(|ft| ft.is_markdown()) else {
-            continue;
-        };
-        let rel = model.rel_path(path);
-        if (model.items.iter()).any(|d| d.allows_file_type(&ft.name) && d.allows_path(&rel)) {
-            out.push(rel);
+        if file && model.file_type_for(path).is_some_and(|ft| ft.is_markdown()) {
+            let rel = model.rel_path(path);
+            let types = item_types_for(model, &rel);
+            out.push((rel, types));
         }
     }
     out.sort();
@@ -205,6 +201,18 @@ fn search(
         }),
     };
     found.extend(d);
+}
+
+/// The item types that may be in the file `rel` (project-relative): those that allow its
+/// file type and path, in the model's order.
+pub fn item_types_for(model: &Model, rel: &str) -> Vec<String> {
+    let Some(ft) = model.file_type_for(&model.root.join(rel)) else {
+        return Vec::new();
+    };
+    (model.items.iter())
+        .filter(|d| d.allows_file_type(&ft.name) && d.allows_path(rel))
+        .map(|d| d.name.clone())
+        .collect()
 }
 
 /// The error for the tag at byte `at` of `text`, the head of `path`.
@@ -396,5 +404,42 @@ mod tests {
             "{}",
             found[3].message
         );
+    }
+
+    /// <tyr-item id="5c1e7a90-3d2b-4f68-8a47-9b0e6d1f2c38" type="unittest">
+    /// Every Markdown file the walk finds is listed with the item types that may be in it,
+    /// none for a file outside every type's paths, even when no item type reads Markdown;
+    /// hidden and ignored files are left out, and other extensions.
+    /// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn all_lists_every_markdown_file() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let model = "items:\n  - name: req\n    files: [markdown]\n    paths: [specs/**]\n  - name: note\n    files: [markdown]\n    paths: [specs/notes/**]\n";
+        write(root, "tyr-model.yaml", model.as_bytes());
+        write(root, "README.md", b"# Read me\n");
+        write(root, "specs/a.md", b"# A\n");
+        write(root, "specs/notes/b.md", b"# B\n");
+        write(root, "notes.txt", b"text\n");
+        write(root, "page.markdown", b"# Not ours\n");
+        write(root, ".github/README.md", b"# Hidden\n");
+        write(root, ".gitignore", b"build/\n");
+        write(root, "build/out.md", b"# Built\n");
+        let m = Model::from_str(model, root, &root.join("tyr-model.yaml")).expect("valid model");
+        let s = |v: &[&str]| v.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            markdown_files(&m),
+            [
+                ("README.md".to_string(), s(&[])),
+                ("specs/a.md".to_string(), s(&["req"])),
+                ("specs/notes/b.md".to_string(), s(&["req", "note"])),
+            ]
+        );
+        // No item type reads Markdown: the files are still listed, with no type.
+        let rust = "items:\n  - name: req\n    files: [rust]\n";
+        let m = Model::from_str(rust, root, &root.join("tyr-model.yaml")).expect("valid model");
+        assert_eq!(markdown_files(&m).len(), 3);
+        assert!(markdown_files(&m).iter().all(|(_, t)| t.is_empty()));
     }
 }

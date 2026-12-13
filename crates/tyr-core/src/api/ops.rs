@@ -580,7 +580,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order (`item_text`: the items' text too). Without `file`: the documents and counts (`all`: also files without items).",
+            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order (`item_text`: their text too). Without `file`: the documents and counts (`all`: every Markdown file).",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
