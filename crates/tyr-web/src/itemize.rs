@@ -813,7 +813,7 @@ fn form_body() -> AnyView {
         })
     };
     let model2 = s.model;
-    let fields = Memo::new(move |_| model2.with(|m| needs(m, &ty.get())));
+    let fields = crate::effects::memo(move || model2.with(|m| needs(m, &ty.get())));
     // A type taken (the first, or chosen): its key suggested, its choices unchosen, its
     // links' first target.
     let take = move |t: String| {

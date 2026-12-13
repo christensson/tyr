@@ -355,8 +355,8 @@ pub(super) fn diff_panel_with(
 ) -> AnyView {
     let s = store();
     // The project, not the whole address: choosing a row also moves the focus.
-    let project = Memo::new(move |_| s.route.with(|r| r.project.clone()));
-    let d = LocalResource::new(move || {
+    let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
+    let d = crate::effects::resource(move || {
         let p = project.get();
         let a = args.get();
         // What it shows changed; a commit changes what "uncommitted" or HEAD shows.
@@ -389,14 +389,14 @@ pub(super) fn diff_panel_with(
     };
     let h = window_event_listener(leptos::ev::resize, move |_| measure());
     on_cleanup(move || h.remove());
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if panel.get().is_some() {
             measure();
         }
     });
     top_on_another_row(args, panel);
     // And again, once drawn, as a list's share or a pane beside the perspective moves it.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let _ = (
             crate::panes::layout(),
             s.panes.log_share.get(),
@@ -408,12 +408,14 @@ pub(super) fn diff_panel_with(
             let _ = w.request_animation_frame(wasm_bindgen::JsCast::unchecked_ref(&cb));
         }
     });
-    let side = Memo::new(move |_| !narrow.get() && s.diff_side.get().unwrap_or(s.diff_wide.get()));
+    let side = crate::effects::memo(move || {
+        !narrow.get() && s.diff_side.get().unwrap_or(s.diff_wide.get())
+    });
     let rich = s.diff_rich;
     // A memo: the diff is drawn again only when what is shown changes, not with every
     // change to the address or the items that `args` and `waiting` follow (it would lose
     // the pane's scroll and what is unfolded).
-    let shown = Memo::new(move |_| {
+    let shown = crate::effects::memo(move || {
         let w = args.get();
         d.with(|r| {
             let at = r.as_ref().map(|r| r.as_ref().map(|(a, _)| a));

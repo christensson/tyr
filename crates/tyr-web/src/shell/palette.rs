@@ -157,7 +157,7 @@ pub(super) fn Palette() -> impl IntoView {
     let q = RwSignal::new(String::new());
     let sel = RwSignal::new(0usize);
     let input = NodeRef::<leptos::html::Input>::new();
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if s.palette.get() {
             q.set(String::new());
             sel.set(0);
@@ -215,16 +215,16 @@ pub(super) fn Palette() -> impl IntoView {
         ("help", "Keys and help (?)"),
     ];
     // Back to every choice once closed: `'` opens it on the pins alone.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if !s.palette.get() {
             s.palette_pins.set(false);
         }
     });
-    let pins = Memo::new(move |_| crate::pins::current());
+    let pins = crate::effects::memo(crate::pins::current);
     // The Markdown files without items yet, read when the palette opens: found by path,
     // they open in Document to make items of their text (ADR 0039).
     let unitemized: RwSignal<Vec<String>> = RwSignal::new(Vec::new());
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if !s.palette.get() {
             return;
         }
@@ -239,7 +239,7 @@ pub(super) fn Palette() -> impl IntoView {
             }
         });
     });
-    let results = Memo::new(move |_| {
+    let results = crate::effects::memo(move || {
         let needle = q.get();
         let only = s.palette_pins.get();
         let extra = unitemized.get();

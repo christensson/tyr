@@ -304,10 +304,11 @@ fn refer_form_built(
     });
     let pick = RwSignal::new(String::new());
     let from_c = from.clone();
-    let args =
-        Memo::new(move |_| spec.with(|sp| ref_args(kind.get(), &from_c, expected.as_deref(), sp)));
+    let args = crate::effects::memo(move || {
+        spec.with(|sp| ref_args(kind.get(), &from_c, expected.as_deref(), sp))
+    });
     // In insert mode: the tags it inserts, or what is wrong.
-    let source = Memo::new(move |_| {
+    let source = crate::effects::memo(move || {
         if !inserting {
             return Err(String::new());
         }
@@ -318,12 +319,12 @@ fn refer_form_built(
     // the late answers dropped. The builder may be gone by then.
     let preview = RwSignal::new(None::<Result<Vec<String>, String>>);
     let seq = StoredValue::new(0u64);
-    let query = Memo::new(move |_| {
+    let query = crate::effects::memo(move || {
         (kind.get() != Kind::Reference)
             .then(|| spec.with(|sp| sp.query.trim().to_string()))
             .filter(|q| !q.is_empty())
     });
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let q = query.get();
         seq.update_value(|n| *n += 1);
         let me = seq.get_value();
@@ -584,7 +585,7 @@ pub fn prose_editor(
     };
     let wrap = NodeRef::<leptos::html::Div>::new();
     // The editor shown takes the keys: at first, and after a switch.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let _ = rich.get();
         if wrap.get().is_some() {
             set_timeout(

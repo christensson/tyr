@@ -521,7 +521,7 @@ fn focus_row(reference: String) {
 /// drawer, where the pins are.
 pub fn rail_count() -> impl IntoView {
     let s = store();
-    let n = Memo::new(move |_| shown().len());
+    let n = crate::effects::memo(move || shown().len());
     move || {
         let n = n.get();
         (n > 0).then(|| {
@@ -585,8 +585,8 @@ const OPEN_KEY: &str = "tyr-open-pins";
 #[component]
 pub fn PinnedSection() -> impl IntoView {
     let s = store();
-    let rows = Memo::new(move |_| shown());
-    let any = Memo::new(move |_| rows.with(|r| !r.is_empty()));
+    let rows = crate::effects::memo(shown);
+    let any = crate::effects::memo(move || rows.with(|r| !r.is_empty()));
     let open = RwSignal::new(saved(OPEN_KEY).as_deref() != Some("0"));
     let menu = RwSignal::new(false);
     let asking = RwSignal::new(false);
@@ -594,7 +594,7 @@ pub fn PinnedSection() -> impl IntoView {
     let cursor = RwSignal::new(None::<String>);
     let drag = StoredValue::new(None::<usize>);
     let drop = RwSignal::new(None::<(usize, bool)>);
-    let focus_id = Memo::new(move |_| {
+    let focus_id = crate::effects::memo(move || {
         s.route
             .with(|r| r.item.clone())
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))

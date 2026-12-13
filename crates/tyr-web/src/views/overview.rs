@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn overview() -> AnyView {
     let s = store();
-    let info = LocalResource::new(move || {
+    let info = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = s.rev.get();
         async move { api::read(&p, "info", json!({})).await }

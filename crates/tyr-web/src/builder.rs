@@ -236,9 +236,10 @@ pub fn panel(
         focus: StoredValue::new(None),
     };
     let b = ctx.b;
-    let cel = Memo::new(move |_| catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
-    let words = Memo::new(move |_| catalog.with_value(|c| b.with(|b| qb::describe(c, b))));
-    let shape = Memo::new(move |_| b.with(skeleton));
+    let cel = crate::effects::memo(move || catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
+    let words =
+        crate::effects::memo(move || catalog.with_value(|c| b.with(|b| qb::describe(c, b))));
+    let shape = crate::effects::memo(move || b.with(skeleton));
     let keys: Vec<String> = s.index.with_untracked(|i| {
         i.rows
             .iter()

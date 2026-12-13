@@ -87,16 +87,17 @@ fn checked(r: &Result<Value, api::ApiError>) -> (String, bool) {
 pub fn model() -> AnyView {
     let s = store();
     // Not the route: switching the view reads nothing again.
-    let project = Memo::new(move |_| s.route.with(|r| r.project.clone()));
-    let source = Memo::new(move |_| s.route.with(|r| r.view.as_deref() == Some("source")));
-    let structured = LocalResource::new(move || {
+    let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
+    let source =
+        crate::effects::memo(move || s.route.with(|r| r.view.as_deref() == Some("source")));
+    let structured = crate::effects::resource(move || {
         let p = project.get();
         let _ = s.rev.get();
         async move { api::read(&p, "model", json!({})).await }
     });
     // The coverage counts the Summary shows beside each rule.
     // Read while the Summary is shown, not for the Source.
-    let info = LocalResource::new(move || {
+    let info = crate::effects::resource(move || {
         let p = project.get();
         let _ = s.rev.get();
         let shown = !source.get();
@@ -111,14 +112,14 @@ pub fn model() -> AnyView {
     // `again` reads the file again on demand: a model left broken on disk publishes no
     // change of the project.
     let again = RwSignal::new(0u32);
-    let raw = LocalResource::new(move || {
+    let raw = crate::effects::resource(move || {
         let p = project.get();
         let _ = (s.rev.get(), again.get());
         async move { api::read(&p, "model", json!({"raw": true})).await }
     });
     // The text being edited, the hash of the file it started from, and the last check.
     let draft = RwSignal::new(None::<(String, String)>);
-    let editing = Memo::new(move |_| draft.with(Option::is_some));
+    let editing = crate::effects::memo(move || draft.with(Option::is_some));
     let verdict = RwSignal::new(None::<(String, bool)>);
     // The file changed since the draft started: its text and hash, for Keep mine / Use theirs.
     let theirs = RwSignal::new(None::<(String, String)>);

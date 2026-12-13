@@ -93,7 +93,8 @@ pub fn choice_box(
     let pos = RwSignal::new(String::new());
     let needle = RwSignal::new(String::new());
     let active = RwSignal::new(0usize);
-    let shown = Memo::new(move |_| needle.with(|t| choices.with_value(|c| filtered(t, c))));
+    let shown =
+        crate::effects::memo(move || needle.with(|t| choices.with_value(|c| filtered(t, c))));
     let button = NodeRef::<leptos::html::Button>::new();
     let input = NodeRef::<leptos::html::Input>::new();
     let wrap = NodeRef::<leptos::html::Span>::new();

@@ -10,10 +10,10 @@ pub(super) fn document() -> AnyView {
     };
     // The document shown: another item focused in it reads nothing again and keeps an
     // editor open.
-    let place = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.file.clone())));
+    let place = crate::effects::memo(move || s.route.with(|r| (r.project.clone(), r.file.clone())));
     // Raised when a change concerns the document (its file, or items it lists): read
     // again then, not on every change of the project.
-    let version = Memo::new(move |_| {
+    let version = crate::effects::memo(move || {
         let (p, f) = place.get();
         let key = crate::state::doc_key(&p, f.as_deref().unwrap_or(""));
         s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0))
@@ -26,7 +26,7 @@ pub(super) fn document() -> AnyView {
         _ => version.get(),
     });
     // Another document, or another project: nothing stays open.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         place.track();
         // Leaving for another perspective (an editor opened in Browse) closes nothing.
         if store().route.with_untracked(|r| r.persp != Persp::Document) {
@@ -41,13 +41,13 @@ pub(super) fn document() -> AnyView {
     // documents: known once the server's hello and the model have come, which may be after
     // the document. Read below, so that the body is built again then; Memos, so that only
     // a change of them does that, not every revision.
-    let can_write = Memo::new(move |_| crate::edit::writable());
-    let doc_declared = Memo::new(move |_| {
+    let can_write = crate::effects::memo(crate::edit::writable);
+    let doc_declared = crate::effects::memo(move || {
         s.model
             .with(|m| !crate::edit::type_fields_in(m, crate::edit::DOC_TYPE).is_empty())
     });
     // A document shown before and not changed since is not read again.
-    let doc = LocalResource::new(move || {
+    let doc = crate::effects::resource(move || {
         let (p, file) = place.get();
         let asked = shown_rev.get();
         async move {
@@ -76,7 +76,7 @@ pub(super) fn document() -> AnyView {
     // agent): the view stays where the reader is. The first document shown after the
     // page opened at a line (`#l12`) goes to that line instead.
     let scrolled: StoredValue<Option<DocPlace>> = StoredValue::new(None);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let shown = doc.get();
         // By its id, as the document marks it focused: known once the items are read, and
         // nothing is scrolled to before.
@@ -861,7 +861,7 @@ fn doc_body(
     let written = written_by_line(&parts);
     // Its prose, block by block, for choosing text to make items of (ADR 0039).
     crate::itemize::drawing(&file, &parts);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let _ = crate::itemize::choice();
         request_animation_frame(crate::itemize::show_chosen);
     });
@@ -875,7 +875,7 @@ fn doc_body(
             spot.try_set(now);
         }
     };
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let _ = focus();
         let _ = items_only.get();
         request_animation_frame(measure);

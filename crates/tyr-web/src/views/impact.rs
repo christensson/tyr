@@ -60,7 +60,7 @@ pub(super) fn impact() -> AnyView {
     let s = store();
     let base = RwSignal::new(String::new());
     let typed = RwSignal::new(String::new());
-    let res = LocalResource::new(move || {
+    let res = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let b = base.get();
         let _ = (s.rev.get(), s.vcs_rev.get());
@@ -76,7 +76,7 @@ pub(super) fn impact() -> AnyView {
         }
     });
     // The answer for the project shown.
-    let shown = Memo::new(move |_| s.route.with(|r| r.project.clone()));
+    let shown = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
     let here = move || {
         (res.get())
             .filter(|(p, _)| shown.with(|s| s == p))
@@ -84,7 +84,7 @@ pub(super) fn impact() -> AnyView {
     };
     let chosen = RwSignal::new(None::<String>);
     // An item's changes an agent pointed at: that item, since that base.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(Pick::Change { item, base: b }) = s.pick.get() {
             s.pick.set(None);
             let b = b.unwrap_or_default();
@@ -96,7 +96,7 @@ pub(super) fn impact() -> AnyView {
         }
     });
     // The changed item focused, else the first, chosen (`row_for`).
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(Ok(v)) = here() else { return };
         let changed = v["changed"].as_array().cloned().unwrap_or_default();
         let ids: Vec<String> = changed

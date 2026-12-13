@@ -489,14 +489,14 @@ pub fn is_drawer(p: Pane) -> bool {
 pub fn close_stale_drawer() {
     let s = store();
     // Only the perspective: going to another item keeps the drawer.
-    let persp = Memo::new(move |_| s.route.with(|r| r.persp));
-    Effect::new(move |_| {
+    let persp = crate::effects::memo(move || s.route.with(|r| r.persp));
+    crate::effects::effect(move || {
         let _ = persp.get();
         if s.panes.drawer.with_untracked(Option::is_some) {
             s.panes.drawer.set(None);
         }
     });
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(p) = s.panes.drawer.get()
             && is_open(p)
         {
@@ -688,7 +688,7 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
     let label = format!("Resize the {}", pane.name().0);
     let title = format!("{label} (drag, or ← →; double-click resets)");
     // Only an open pane has an edge; rebuilt when it opens or closes, not while dragging.
-    let open = Memo::new(move |_| is_open(pane));
+    let open = crate::effects::memo(move || is_open(pane));
     move || {
         open.get().then(|| { let (label, title) = (label.clone(), title.clone()); view! {
         <div class=class role="separator" aria-orientation="vertical" tabindex="0"

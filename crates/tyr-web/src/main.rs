@@ -8,6 +8,7 @@ mod builder;
 mod choice;
 mod current;
 mod edit;
+mod effects;
 mod find;
 mod icons;
 mod itemize;

@@ -60,7 +60,7 @@ fn brand_turning() -> RwSignal<bool> {
     let turning = RwSignal::new(false);
     let since = StoredValue::new(0.0);
     let stop = StoredValue::new(None::<TimeoutHandle>);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let reading = api::in_flight() > 0;
         if let Some(h) = stop.get_value() {
             h.clear();
@@ -107,7 +107,7 @@ fn stop_at_rest(
 pub(super) fn TopBar() -> impl IntoView {
     let s = store();
     // Not the route: focusing an item does not draw the chip again.
-    let wait = Memo::new(move |_| s.check_wait());
+    let wait = crate::effects::memo(move || s.check_wait());
     let top: NodeRef<leptos::html::Header> = NodeRef::new();
     crate::topbar::watched(top);
     let turning = brand_turning();

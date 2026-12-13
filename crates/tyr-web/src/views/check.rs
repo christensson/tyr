@@ -3,18 +3,18 @@ use super::*;
 pub(super) fn check() -> AnyView {
     let s = store();
     // Not the route: a row chosen does not draw the list again.
-    let wait = Memo::new(move |_| s.check_wait());
+    let wait = crate::effects::memo(move || s.check_wait());
     let tab = RwSignal::new(false);
     // Only the problems in an item (by id) or a file, as an agent pointed at them.
     let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(Pick::Problems { item, file, label }) = s.pick.get() {
             s.pick.set(None);
             tab.set(false);
             only.set(Some((item, file, label)));
         }
     });
-    let coverage = LocalResource::new(move || {
+    let coverage = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = s.rev.get();
         let on = tab.get();

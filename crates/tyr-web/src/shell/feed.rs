@@ -5,12 +5,12 @@ pub(super) fn Feed() -> impl IntoView {
     let s = store();
     // The feed takes the focus when it opens, so that Esc and screen readers are in it.
     let feed_box: NodeRef<leptos::html::Div> = NodeRef::new();
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(d) = feed_box.get() {
             let _ = d.focus();
         }
     });
-    let new = Memo::new(move |_| {
+    let new = crate::effects::memo(move || {
         let p = s.route.with(|r| r.project.clone());
         s.activity.with(|f| f.new_count(&p))
     });
@@ -27,7 +27,7 @@ pub(super) fn Feed() -> impl IntoView {
         on_cleanup(move || h.clear());
     }
     let nothing_to_mark =
-        Memo::new(move |_| new.get() == 0 && s.activity.with(|f| f.fresh.is_empty()));
+        crate::effects::memo(move || new.get() == 0 && s.activity.with(|f| f.fresh.is_empty()));
     // Cleared by the user, rather than empty since the page opened.
     let cleared = RwSignal::new(false);
     let close: NodeRef<leptos::html::Button> = NodeRef::new();
@@ -91,7 +91,7 @@ fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> impl IntoView
         tick.track();
         crate::state::ago(at, (js_sys::Date::now() / 1000.0) as u64)
     };
-    let is_new = Memo::new(move |_| {
+    let is_new = crate::effects::memo(move || {
         let p = s.route.with(|r| r.project.clone());
         s.activity.with(|f| {
             (f.rows.iter())

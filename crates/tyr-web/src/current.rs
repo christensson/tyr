@@ -152,13 +152,13 @@ pub fn CurrentSection() -> impl IntoView {
     let cursor = RwSignal::new(None::<String>);
     let list: NodeRef<leptos::html::Div> = NodeRef::new();
     let scroll = RwSignal::new((0usize, 0usize));
-    let visible = Memo::new(move |_| {
+    let visible = crate::effects::memo(move || {
         open.get() && (crate::panes::is_open(Pane::Nav) || crate::panes::is_drawer(Pane::Nav))
     });
     // The focus, as the address names it.
-    let focus = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.item.clone())));
+    let focus = crate::effects::memo(move || s.route.with(|r| (r.project.clone(), r.item.clone())));
     // Follow the focus when it moves from elsewhere.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let (project, item) = focus.get();
         if inside.with_value(|i| i.as_ref() == Some(&(project.clone(), item.clone()))) {
             inside.set_value(None);
@@ -256,12 +256,12 @@ pub fn CurrentSection() -> impl IntoView {
             pump(root, shown, cache, busy, visible);
         });
     }
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let _ = (root.track(), s.rev.track(), visible.get());
         pump(root, shown, cache, busy, visible);
     });
     // The rows, of the trace shown (another root's for 200 ms after a move).
-    let built: Memo<Built> = Memo::new(move |_| {
+    let built: Memo<Built> = crate::effects::memo(move || {
         let project = s.route.with(|r| r.project.clone());
         shown.with(|x| {
             let Some(Shown { read: Ok(read), .. }) = x else {
@@ -303,7 +303,7 @@ pub fn CurrentSection() -> impl IntoView {
         })
     });
     // Groups unfolded below what was read: read them, a revision's each once.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let wanted = built.with(|b| b.wanted.clone());
         let rev = s.rev.get();
         // The project the trace was read in: the items wanted are named as it names them.
@@ -352,7 +352,7 @@ pub fn CurrentSection() -> impl IntoView {
         }
     });
     // The focused item, by project and id: its rows are marked.
-    let focused = Memo::new(move |_| {
+    let focused = crate::effects::memo(move || {
         let (project, item) = focus.get();
         let id = item.and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())));
         id.map(|id| (project, id))
@@ -381,7 +381,7 @@ pub fn CurrentSection() -> impl IntoView {
         }
         measure();
     };
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(t) = list.get() else { return };
         measure();
         if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(resized)
@@ -413,7 +413,7 @@ pub fn CurrentSection() -> impl IntoView {
         now
     });
     // The cursor's row now, and putting it on row `at`.
-    let cur_at = Memo::new(move |_| {
+    let cur_at = crate::effects::memo(move || {
         cursor.with(|c| {
             (c.as_ref()).and_then(|p| built.with(|b| b.rows.iter().position(|r| &r.place == p)))
         })

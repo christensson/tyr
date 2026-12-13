@@ -80,14 +80,14 @@ impl LogPages {
 pub(super) fn log() -> AnyView {
     let s = store();
     // The uncommitted changes, read again as files change (depth 0: no commit read).
-    let wt = LocalResource::new(move || {
+    let wt = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = (s.rev.get(), s.vcs_rev.get());
         async move { api::read(&p, "log", json!({"depth": 0})).await }
     });
     // The history's first page, read again only as the history changes (a commit, a
     // checkout); the pages read stay while it starts with the same commit.
-    let res = LocalResource::new(move || {
+    let res = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = s.vcs_rev.get();
         async move { api::read(&p, "log", json!({"limit": LOG_PAGE, "depth": LOG_DEPTH})).await }
@@ -95,7 +95,7 @@ pub(super) fn log() -> AnyView {
     let pages = RwSignal::new(LogPages::default());
     let reading = RwSignal::new(false);
     let failed = RwSignal::new(None::<String>);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(Ok(v)) = res.get() {
             pages.update(|p| *p = p.first(&v));
         }
@@ -136,7 +136,7 @@ pub(super) fn log() -> AnyView {
     // None: nothing chosen; Some(None): uncommitted changes; Some(Some(id)): a commit.
     let chosen = RwSignal::new(None::<Option<String>>);
     // The uncommitted changes chosen, then committed: nothing chosen.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(Ok(v)) = wt.get()
             && v["working_tree"].as_array().is_none_or(Vec::is_empty)
             && chosen.get_untracked() == Some(None)
@@ -146,7 +146,7 @@ pub(super) fn log() -> AnyView {
     });
     // Nothing chosen: the first row is, as in the TUI (the uncommitted changes when there
     // are any, else the last commit), once both reads are in.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(Ok(w)) = wt.get() else { return };
         let first = pages.with(|p| {
             p.commits

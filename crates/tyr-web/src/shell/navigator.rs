@@ -99,7 +99,7 @@ pub(super) fn Navigator() -> impl IntoView {
     let query_error: RwSignal<Option<String>> = RwSignal::new(None);
     // A filter that looks like CEL is run as `tyr list --query`; other text matches keys
     // and titles.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let f = s.filter.get();
         let _ = s.rev.get();
         if !is_query(&f) {
@@ -133,7 +133,7 @@ pub(super) fn Navigator() -> impl IntoView {
     });
     // Text typed in the filter box replaces a ready-made filter (also a type's tile in
     // Browse, which writes a query there); another project starts without one.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if !s.filter.with(|f| f.trim().is_empty()) {
             s.tree_set.set(None);
         }
@@ -180,7 +180,7 @@ pub(super) fn Navigator() -> impl IntoView {
         other_rows,
     );
     // Shared, not copied: tens of thousands of rows by trace.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let order = rows.get();
         views::ORDER.with(|o| *o.borrow_mut() = order);
     });
@@ -199,10 +199,10 @@ pub(super) fn Navigator() -> impl IntoView {
             }
         }
     };
-    let problems = Memo::new(move |_| s.problems.with(HashMap::len));
+    let problems = crate::effects::memo(move || s.problems.with(HashMap::len));
     // Problems follows the check, as the TUI's quick filter does at each rescan; Changed
     // keeps the items it had when chosen, or looking at one would take it out of the tree.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         s.problems.track();
         if s.tree_set
             .with_untracked(|t| t.as_ref().is_some_and(|(w, _)| *w == Quick::Problems))
@@ -215,11 +215,11 @@ pub(super) fn Navigator() -> impl IntoView {
             });
         }
     });
-    let changed = Memo::new(move |_| quick_ids(Quick::Changed).len());
+    let changed = crate::effects::memo(move || quick_ids(Quick::Changed).len());
     // The chip's width, for the text typed after it.
     let chip: NodeRef<leptos::html::Span> = NodeRef::new();
     let chip_w = RwSignal::new(None::<i32>);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let on = s.tree_set.with(Option::is_some);
         let w = chip.get().filter(|_| on).map(|c| c.offset_width());
         chip_w.set(w);
@@ -229,7 +229,7 @@ pub(super) fn Navigator() -> impl IntoView {
     let quick_w = RwSignal::new(0i32);
     // Measured whenever its size changes (a count, the navigator opened: closed, it is not
     // laid out).
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(q) = quick_box.get() else { return };
         let q2 = q.clone();
         let m = move || {
@@ -285,7 +285,7 @@ pub(super) fn Navigator() -> impl IntoView {
     let h = window_event_listener(leptos::ev::resize, move |_| measure());
     std::mem::forget(h);
     // The tree's height: measured when it is built and whenever it changes size.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(t) = tree.get() else { return };
         measure();
         if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(measure)
@@ -301,19 +301,19 @@ pub(super) fn Navigator() -> impl IntoView {
     // laid out anew (by trace or files, a filter started or cleared, obsolete items); not
     // again when the project changes around it, nor when the user scrolls away or folds
     // its group. Another project starts folded.
-    let focus_id = Memo::new(move |_| focused());
-    let loaded = Memo::new(move |_| s.index.with(|i| !i.rows.is_empty()));
-    let doc_file = Memo::new(move |_| {
+    let focus_id = crate::effects::memo(focused);
+    let loaded = crate::effects::memo(move || s.index.with(|i| !i.rows.is_empty()));
+    let doc_file = crate::effects::memo(move || {
         s.route.with(|r| {
             (r.persp == Persp::Document)
                 .then(|| r.file.clone())
                 .flatten()
         })
     });
-    let filtering = Memo::new(move |_| {
+    let filtering = crate::effects::memo(move || {
         s.filter.with(|f| !f.trim().is_empty()) || s.tree_set.with(Option::is_some)
     });
-    let project = Memo::new(move |_| s.project());
+    let project = crate::effects::memo(move || s.project());
     Effect::new(move |was: Option<bool>| {
         let now = filtering.get();
         if now && was == Some(false) {
@@ -403,7 +403,7 @@ pub(super) fn Navigator() -> impl IntoView {
     // The row the keyboard is on: a file or "N more" row by its place (`cursor`), else the
     // focused item's row kept; one tab stop for the whole tree, as Current.
     let cursor: RwSignal<Option<String>> = RwSignal::new(None);
-    let active = Memo::new(move |_| {
+    let active = crate::effects::memo(move || {
         let focus = focus_id.get();
         let c = cursor.get();
         rows.with(|r| {
@@ -415,7 +415,7 @@ pub(super) fn Navigator() -> impl IntoView {
         })
     });
     // A focus moved (from the keys too, which keep the item's row): the cursor follows it.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         focus_id.track();
         cursor.set(None);
     });

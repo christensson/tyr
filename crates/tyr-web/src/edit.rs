@@ -484,14 +484,14 @@ impl InPlace {
         let (a, b, c) = (id.to_string(), id.to_string(), id.to_string());
         InPlace {
             id: StoredValue::new(id.to_string()),
-            text: Memo::new(move |_| {
+            text: crate::effects::memo(move || {
                 text_here && s.text_edit.with(|e| e.as_deref() == Some(a.as_str()))
             }),
-            field: Memo::new(move |_| {
+            field: crate::effects::memo(move || {
                 s.field_edit
                     .with(|e| e.as_ref().filter(|(i, _)| *i == b).map(|(_, f)| f.clone()))
             }),
-            indexed: Memo::new(move |_| s.index.with(|i| i.find(&c).is_some())),
+            indexed: crate::effects::memo(move || s.index.with(|i| i.find(&c).is_some())),
         }
     }
 
@@ -1478,7 +1478,7 @@ pub fn text_editor_read(
             _ => s.detail(&id),
         },
     );
-    let ready = Memo::new(move |_| start.with(Option::is_some));
+    let ready = crate::effects::memo(move || start.with(Option::is_some));
     // One editor for every caller: a closure type of its own would copy it. Run with
     // `try_run`: a save's answer may come after the editor is gone.
     let close = Callback::new(move |()| close());
@@ -1587,19 +1587,19 @@ pub fn text_editor(
     let saved_err = RwSignal::new(None::<String>);
     let (i0, i1) = (item_id.clone(), item_id.clone());
     // Whether the item is still there, by its hash in the index.
-    let now = Memo::new(move |_| {
+    let now = crate::effects::memo(move || {
         let i = i0.clone();
         s.index.with(|x| x.find(&i).map(|r| r.hash.clone()))
     });
     // Theirs: the item's text as it is now, once read.
-    let theirs = Memo::new(move |_| {
+    let theirs = crate::effects::memo(move || {
         now.get()?;
         s.detail(&i1)
     });
     // Their change taken into the typed text: how many of their lines.
     let merged = RwSignal::new(None::<usize>);
     // The item changed: followed, taken in or merged when nothing needs choosing.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(r) = theirs.get()
             && r.hash != base.get_untracked()
         {
@@ -1632,7 +1632,7 @@ pub fn text_editor(
     });
     // A draft follows its base (Keep mine, Use theirs), so a reload offers the same choice.
     let (p4, i4) = (project.clone(), id.clone());
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let b = base.get();
         if text.get_untracked() != orig.get_untracked() {
             store_draft(&p4, &i4, &b, &text.get_untracked());

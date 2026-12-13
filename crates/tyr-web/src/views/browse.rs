@@ -48,11 +48,11 @@ pub(super) fn browse() -> AnyView {
     let s = store();
     // An editor on another item than the focused one closes (its draft is kept): it does
     // not open again on its own when that item is focused again. Not while leaving Browse.
-    let focused = Memo::new(move |_| {
+    let focused = crate::effects::memo(move || {
         let item = s.route.with(|r| r.item.clone());
         item.and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())))
     });
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let f = focused.get();
         if s.route.with_untracked(|r| r.persp != Persp::Browse) {
             return;
@@ -124,7 +124,7 @@ pub(super) fn browse() -> AnyView {
             // own closures: the answer redraws the lanes' cards, not the item.
             let id = row.id.clone();
             // None: waiting; Some(None): the item pane could not read it.
-            let others = Memo::new(move |_| {
+            let others = crate::effects::memo(move || {
                 let served = s.hello.with(|h| h.as_ref().map(|h| h.projects.iter().map(|p| p.id.clone()).collect::<Vec<_>>()).unwrap_or_default());
                 let home = s.project();
                 s.shown.with(|v| {

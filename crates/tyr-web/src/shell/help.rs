@@ -131,7 +131,7 @@ pub(super) fn Help() -> impl IntoView {
     let s = store();
     // The dialog takes the focus, so that the keys and screen readers are in it.
     let help_box: NodeRef<leptos::html::Div> = NodeRef::new();
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if let Some(d) = help_box.get() {
             let _ = d.focus();
         }

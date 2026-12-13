@@ -260,9 +260,10 @@ impl Store {
         let theme = saved("tyr-theme").unwrap_or_else(|| "auto".into());
         let index = RwSignal::new(Index::default());
         let diags = RwSignal::new(Vec::new());
-        let problems = Memo::new(move |_| index.with(|i| diags.with(|d| problem_map(i, d))));
+        let problems =
+            crate::effects::memo(move || index.with(|i| diags.with(|d| problem_map(i, d))));
         let model = RwSignal::new(Value::Null);
-        let display = Memo::new(move |_| {
+        let display = crate::effects::memo(move || {
             std::sync::Arc::new(model.with(tyr_core::display::ModelDisplay::from_model_json))
         });
         Store {

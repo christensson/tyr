@@ -1005,7 +1005,7 @@ pub fn rich_editor(
         }
     };
     // Show the text; again when it changes from outside (Use theirs, the item followed).
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let t = text.get();
         if root.get().is_some() && t != shown.get_value() {
             render(&t);
@@ -1075,11 +1075,11 @@ pub fn rich_editor(
             emit();
         }
     };
-    let matches = Memo::new(move |_| {
+    let matches = crate::effects::memo(move || {
         let q = query.get();
         s.index.with(|i| picked(&i.rows, &q))
     });
-    let menu = Memo::new(move |_| {
+    let menu = crate::effects::memo(move || {
         let q = query.get().to_lowercase();
         BLOCK_MENU
             .iter()

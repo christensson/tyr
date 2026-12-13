@@ -896,7 +896,7 @@ pub fn search() -> AnyView {
     // The address searching for something else (back and forward).
     // Only a change of the address's query counts: choosing a row rewrites the address
     // with the query last run, which must not undo what is being typed.
-    let address_q = Memo::new(move |_| s.route.with(|r| r.q.clone()));
+    let address_q = crate::effects::memo(move || s.route.with(|r| r.q.clone()));
     Effect::new(move |prev: Option<Option<String>>| {
         let q = address_q.get();
         let wanted = q.clone().unwrap_or_default();
@@ -911,8 +911,8 @@ pub fn search() -> AnyView {
         q
     });
     // The reading view follows the focused item.
-    let focused = Memo::new(move |_| s.route.with(|r| r.item.clone()));
-    Effect::new(move |_| {
+    let focused = crate::effects::memo(move || s.route.with(|r| r.item.clone()));
+    crate::effects::effect(move || {
         let Some(item) = focused.get() else {
             return;
         };
@@ -960,10 +960,10 @@ pub fn search() -> AnyView {
 fn search_bar() -> AnyView {
     let st = state();
     let typed = StoredValue::new(0u64);
-    let mode = Memo::new(move |_| st.text.with(|t| mode_of(t, st.forced.get())));
+    let mode = crate::effects::memo(move || st.text.with(|t| mode_of(t, st.forced.get())));
     // A query that does not parse, said while typing (by the parser alone: the
     // interpreter stays out of the app).
-    let syntax = Memo::new(move |_| {
+    let syntax = crate::effects::memo(move || {
         if mode.get() != QueryMode::Cel {
             return None;
         }
@@ -974,7 +974,7 @@ fn search_bar() -> AnyView {
         })
     });
     // The query typed is not the one shown.
-    let pending = Memo::new(move |_| {
+    let pending = crate::effects::memo(move || {
         mode.get() == QueryMode::Cel
             && st
                 .results
@@ -1117,7 +1117,7 @@ fn grid() -> AnyView {
         }
     };
     // Measured again when the window, the share or the matches change.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let _ = (
             s.panes.win.get(),
             s.panes.search_share.get(),
@@ -1142,7 +1142,7 @@ fn grid() -> AnyView {
         at: menu_at,
         turn: StoredValue::new(0),
     };
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if st.columns_menu.get() {
             menu_at.set("visibility: hidden".into());
             place.turn.update_value(|t| *t += 1);
@@ -1152,7 +1152,7 @@ fn grid() -> AnyView {
         }
     });
     // The palette, the help or the feed opening over the view closes it.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if s.palette.get() || s.help.get() || s.feed.get() {
             st.columns_menu.set(false);
         }
@@ -1172,11 +1172,11 @@ fn grid() -> AnyView {
         h.remove();
         st.columns_menu.try_set(false);
     });
-    let range = Memo::new(move |_| {
+    let range = crate::effects::memo(move || {
         let n = st.results.with(|r| r.ids.len());
         visible(top.get(), height.get() - ROW_H, n)
     });
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let (a, b) = range.get();
         st.view.set((a, b));
         let n = st.results.with_untracked(|r| r.ids.len());
@@ -1198,7 +1198,7 @@ fn grid() -> AnyView {
         (chosen > 0 && chosen >= total, chosen > 0 && chosen < total)
     };
     // Redrawn only when the rows' shape changes, not each time a page arrives.
-    let shape = Memo::new(move |_| {
+    let shape = crate::effects::memo(move || {
         st.results
             .with(|r| (r.mode.is_none(), r.ids.is_empty(), r.loading))
     });
@@ -1374,7 +1374,7 @@ fn grid_row(i: usize, id: String) -> AnyView {
         return view! { <div class="sgrid-row" style=format!("top: {}px", i as f64 * ROW_H)><span></span><span class="muted">"…"</span></div> }.into_any();
     };
     let (id2, id3, id4) = (id.clone(), id.clone(), id.clone());
-    let chosen = Memo::new(move |_| st.selected.with(|sel| sel.contains(&id2)));
+    let chosen = crate::effects::memo(move || st.selected.with(|sel| sel.contains(&id2)));
     let focused = move || {
         s.route
             .with(|r| r.item.clone())
@@ -1498,7 +1498,7 @@ fn fill_values() {
     let s = store();
     let st = state();
     let token = StoredValue::new(0u64);
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let (a, b) = st.view.get();
         let cols: Vec<String> = st
             .columns
@@ -1574,7 +1574,7 @@ fn fill_values() {
 /// The chosen items to read, in the order of the matches.
 fn to_read() -> Memo<Vec<String>> {
     let st = state();
-    Memo::new(move |_| {
+    crate::effects::memo(move || {
         let sel = st.selected.get();
         store()
             .index
@@ -1587,7 +1587,7 @@ fn fill_laid() {
     let s = store();
     let st = state();
     let read = to_read();
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         st.read_again.track();
         let all = st.show_all.get();
         let ids: Vec<String> = read
@@ -1675,15 +1675,15 @@ fn reading() -> AnyView {
     let s = store();
     let st = state();
     let read = to_read();
-    let focus = Memo::new(move |_| {
+    let focus = crate::effects::memo(move || {
         s.route
             .with(|r| r.item.clone())
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     });
-    let shown = Memo::new(move |_| read.with(|r| shown_ids(r, st.show_all.get())));
+    let shown = crate::effects::memo(move || read.with(|r| shown_ids(r, st.show_all.get())));
     // An editor on an item no longer read here closes (its draft is kept): it does not
     // open again on its own when the item is chosen again. Not while leaving Search.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let ids = shown.get();
         if s.route.with_untracked(|r| r.persp != Persp::Search) {
             return;
@@ -1728,7 +1728,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     };
     let (id3, id4) = (id.clone(), id.clone());
     // Read with the others (`fill_laid`), not one `show` each.
-    let read = Memo::new(move |_| {
+    let read = crate::effects::memo(move || {
         let hash = s.index.with(|i| i.find(&id3).map(|r| r.hash.clone()));
         st.laid.with(|l| {
             l.get(&id3)
@@ -1736,7 +1736,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                 .cloned()
         })
     });
-    let laid = Memo::new(move |_| read.with(|r| r.as_ref().map(|r| r.laid.clone())));
+    let laid = crate::effects::memo(move || read.with(|r| r.as_ref().map(|r| r.laid.clone())));
     let name = row.name();
     let tip = format!("{name} · {} · {}:{}", row.ty, row.file, row.line);
     let (ty, ty2, ty3) = (row.ty.clone(), row.ty.clone(), row.ty.clone());
@@ -1745,7 +1745,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let (id5, id6, id7) = (id.clone(), id.clone(), id.clone());
     let ed = crate::edit::InPlace::new(&id, true);
     // Known once the server's hello has come, which may be after the item is drawn.
-    let can_write = Memo::new(move |_| crate::edit::writable());
+    let can_write = crate::effects::memo(crate::edit::writable);
     let n3 = name.clone();
     let edit_button = move || {
         can_write.get().then(|| {

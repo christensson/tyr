@@ -356,7 +356,7 @@ pub fn FindBar() -> impl IntoView {
     let s = store();
     let f = s.find;
     // Leaving Browse and Document closes it.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let p = s.route.with(|r| r.persp);
         if !available(p) && f.open.get_untracked() {
             close();

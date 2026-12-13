@@ -6,7 +6,7 @@ pub(super) fn Inspector() -> impl IntoView {
     let s = store();
     // Fetched again when the item or an item linking to it changed, not on every change
     // of the project: an open form keeps what the user typed.
-    let signature = Memo::new(move |_| {
+    let signature = crate::effects::memo(move || {
         let item = s.route.with(|r| r.item.clone())?;
         s.index.with(|i| {
             let row = i.find(&item)?;
@@ -19,7 +19,7 @@ pub(super) fn Inspector() -> impl IntoView {
             Some(sig)
         })
     });
-    let shown = LocalResource::new(move || {
+    let shown = crate::effects::resource(move || {
         let item = s.route.with(|r| r.item.clone());
         let p = s.route.with(|r| r.project.clone());
         let _ = signature.get();
@@ -32,7 +32,7 @@ pub(super) fn Inspector() -> impl IntoView {
     });
     // Shared with Browse (its links to other projects); an answer that failed is kept as
     // such, so that Browse stops waiting for it.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let v = match shown.get() {
             Some(Some(Ok(v))) => {
                 s.remember(&v);
@@ -262,7 +262,7 @@ fn inspector_body(v: Value) -> AnyView {
                         // Pin or unpin it (p): a document by its path.
                         let doc = (ty_pin == tyr_core::model::DOC_TYPE).then(|| file.clone());
                         let (id_p, doc_p) = (id.clone(), doc.clone());
-                        let pinned = Memo::new(move |_| crate::pins::is_pinned(&id_p, doc_p.as_deref()));
+                        let pinned = crate::effects::memo(move || crate::pins::is_pinned(&id_p, doc_p.as_deref()));
                         let id_t = id.clone();
                         view! {
                             <button class="icon sm ghost pin-toggle" class:active=move || pinned.get()
@@ -299,7 +299,7 @@ fn inspector_body(v: Value) -> AnyView {
                     // Its text, where the item is shown, else in Browse: an item of this
                     // project, not a document.
                     let id_e = id.clone();
-                    let ours = Memo::new(move |_| s.index.with(|i| i.find(&id_e).is_some()));
+                    let ours = crate::effects::memo(move || s.index.with(|i| i.find(&id_e).is_some()));
                     let id_e = id.clone();
                     (crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
                         <Show when=move || ours.get()>

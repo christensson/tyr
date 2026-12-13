@@ -171,7 +171,7 @@ pub(super) fn review() -> AnyView {
     let list = s.review;
     let chosen = RwSignal::new(None::<Value>);
     // A link an agent pointed at: chosen once the list is read.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(Pick::Link {
             item,
             link_type,
@@ -230,7 +230,7 @@ pub(super) fn review() -> AnyView {
     let waiting = Signal::derive(move || {
         chosen.with(Option::is_none) && matches!(focus(), Focus::Pending(_))
     });
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let Some(Ok(v)) = list.get() else { return };
         let focus = focus();
         if !s.index_here() {
@@ -281,7 +281,7 @@ pub(super) fn review() -> AnyView {
     // The diff is read again when the target changed (its hash, or its file), not for
     // every change to the project, such as the write marking a link. A target the
     // project's items do not hold follows every change.
-    let keyed = Memo::new(move |_| {
+    let keyed = crate::effects::memo(move || {
         let Some(t) = chosen.with(|c| {
             c.as_ref()
                 .and_then(|l| l["target"]["id"].as_str().map(str::to_string))
@@ -292,9 +292,9 @@ pub(super) fn review() -> AnyView {
     });
     // The list is read without the reviewed versions: the chosen link's is looked up
     // alone, when it is chosen, and again when its target changed or a commit was made.
-    let project = Memo::new(move |_| s.route.with(|r| r.project.clone()));
-    let read = Memo::new(move |_| chosen.with(|c| c.as_ref().and_then(version_read)));
-    let looked = LocalResource::new(move || {
+    let project = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
+    let read = crate::effects::memo(move || chosen.with(|c| c.as_ref().and_then(version_read)));
+    let looked = crate::effects::resource(move || {
         let (p, read) = (project.get(), read.get());
         let _ = (keyed.get(), s.vcs_rev.get());
         async move {
@@ -305,7 +305,7 @@ pub(super) fn review() -> AnyView {
     });
     // The chosen link with its version once looked up: `None` while it is looked for.
     // A lookup that failed leaves it without one.
-    let shown = Memo::new(move |_| {
+    let shown = crate::effects::memo(move || {
         let l = chosen.get()?;
         let Some(r) = read.get() else {
             return Some(l);
@@ -322,10 +322,10 @@ pub(super) fn review() -> AnyView {
             _ => None,
         })
     });
-    let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
-    let finding = Memo::new(move |_| has_chosen.get() && shown.with(Option::is_none));
+    let has_chosen = crate::effects::memo(move || chosen.with(Option::is_some));
+    let finding = crate::effects::memo(move || has_chosen.get() && shown.with(Option::is_none));
     // Why the version could not be looked up, said in place of a reason.
-    let failed = Memo::new(move |_| {
+    let failed = crate::effects::memo(move || {
         shown.with(|v| (v.as_ref()).and_then(|v| v["lookup_error"].as_str().map(str::to_string)))
     });
     // The target as it is now: in place of a diff with no change, else folded under it.
@@ -340,7 +340,7 @@ pub(super) fn review() -> AnyView {
     };
     // Why no change can be shown, with the target then shown as it is now: the TUI's words
     // (`no_diff_reason`), not a diff's error. The same reason for another target shows it.
-    let why = Memo::new(move |_| {
+    let why = crate::effects::memo(move || {
         shown.with(|c| {
             let l = c.as_ref()?;
             let t = l["target"]["id"].as_str().unwrap_or("").to_string();
@@ -348,7 +348,7 @@ pub(super) fn review() -> AnyView {
         })
     });
     // A memo: the same link read again from the list is not compared again.
-    let args = Memo::new(move |_| {
+    let args = crate::effects::memo(move || {
         shown.get().map(|l| {
             let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
             if let Some(c) = l["reviewed_version"]["id"].as_str() {
@@ -534,9 +534,9 @@ fn target_now(id: String) -> AnyView {
     let s = store();
     let row = {
         let id = id.clone();
-        Memo::new(move |_| s.index.with(|x| x.find(&id).cloned()))
+        crate::effects::memo(move || s.index.with(|x| x.find(&id).cloned()))
     };
-    let held = Memo::new(move |_| row.with(Option::is_some));
+    let held = crate::effects::memo(move || row.with(Option::is_some));
     view! {
         {move || if held.get() {
             view! { {move || row.get().map(|r| item_body(&r, None))} }.into_any()
@@ -550,7 +550,7 @@ fn target_now(id: String) -> AnyView {
 /// Item `id` as `show` gives it now: an item the project's items do not hold.
 fn shown_now(id: String) -> AnyView {
     let s = store();
-    let shown = LocalResource::new(move || {
+    let shown = crate::effects::resource(move || {
         let (p, id) = (s.project(), id.clone());
         let _ = s.rev.get();
         async move { api::read(&p, "show", json!({"item": id})).await }

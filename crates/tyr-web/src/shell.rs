@@ -212,7 +212,7 @@ pub fn marks(id: &str) -> AnyView {
     let id = id.to_string();
     let id2 = id.clone();
     // Its own mark only: a change to the feed redraws no other row's.
-    let fresh = Memo::new(move |_| s.activity.with(|f| f.is_fresh(&id2)));
+    let fresh = crate::effects::memo(move || s.activity.with(|f| f.is_fresh(&id2)));
     view! {
         {move || {
             // By id, resolved once per check (`check` names items by key).
@@ -348,7 +348,7 @@ pub fn route_chip(name: String, title: String, to: crate::state::Route) -> AnyVi
 #[component]
 pub fn App() -> impl IntoView {
     let s = store();
-    Effect::new(move |_| s.apply_theme());
+    crate::effects::effect(move || s.apply_theme());
     // Load when the server has said hello, and again when the project changes; once
     // when both come together at start.
     Effect::new(move |prev: Option<(String, bool)>| {
@@ -364,7 +364,7 @@ pub fn App() -> impl IntoView {
     keys();
     crate::panes::close_stale_drawer();
     // The window's title names the view, for the tab, the history and screen readers.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         let (persp, item, file) = s.route.with(|r| (r.persp, r.item.clone(), r.file.clone()));
         let project = s.served().map(|p| p.name).unwrap_or_default();
         let what = item.or(file.filter(|_| persp == Persp::Document));
@@ -401,10 +401,10 @@ pub fn App() -> impl IntoView {
         open
     });
     // Only whether the app can start, not every change of hello (revisions), rebuilds it.
-    let state = Memo::new(move |_| (s.fatal.get(), s.hello.with(Option::is_some)));
+    let state = crate::effects::memo(move || (s.fatal.get(), s.hello.with(Option::is_some)));
     // Until the server answers, the page's own loader (`#boot` in index.html) stays: one
     // node from the first paint on, so nothing flickers. Then it goes.
-    Effect::new(move |_| {
+    crate::effects::effect(move || {
         if state.with(|s| *s != (None, false))
             && let Some(b) = web_sys::window()
                 .and_then(|w| w.document())

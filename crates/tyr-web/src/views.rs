@@ -139,7 +139,7 @@ pub fn perspective() -> AnyView {
     let s = store();
     // Built again only when the perspective changes, not on every change of the project:
     // an open editor keeps its state.
-    let which = Memo::new(move |_| {
+    let which = crate::effects::memo(move || {
         let p = s.route.with(|r| r.persp);
         (p, available(p, s.served().as_ref()))
     });
@@ -222,7 +222,7 @@ fn item_body(row: &Row, action: Option<AnyView>) -> AnyView {
     let s = store();
     let id = row.id.clone();
     let (id2, id3) = (row.id.clone(), row.id.clone());
-    let detail = Memo::new(move |_| s.detail(&id));
+    let detail = crate::effects::memo(move || s.detail(&id));
     let specs = crate::edit::type_fields(&row.ty);
     let long: Vec<(String, String)> = (specs.iter())
         .filter(|f| f.long())
