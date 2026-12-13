@@ -67,8 +67,8 @@ fn without_code_spans(line: &str) -> String {
 }
 
 /// The addresses of the links and images of a Markdown text outside code, with their
-/// 1-based lines: `[text](address)`, `![alt](address)`, `[label]: address` and
-/// `src="address"`.
+/// 1-based lines: `[text](address)`, `![alt](address)`, `[label]: address`,
+/// `src="address"` and `srcset="address"` (one address).
 fn links(text: &str) -> Vec<(usize, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
@@ -101,8 +101,15 @@ fn links(text: &str) -> Vec<(usize, String)> {
                 out.push((k + 1, def.split_whitespace().next().unwrap_or("").into()));
             }
             let mut rest = line.as_str();
-            while let Some(at) = rest.find("src=\"") {
-                let after = &rest[at + 5..];
+            let attribute = |r: &str| {
+                [r.find("src=\""), r.find("srcset=\"")]
+                    .into_iter()
+                    .flatten()
+                    .min()
+            };
+            while let Some(at) = attribute(rest) {
+                let after = &rest[at..];
+                let after = &after[after.find('"').unwrap() + 1..];
                 let end = after.find('"').unwrap_or(after.len());
                 out.push((k + 1, after[..end].to_string()));
                 rest = &after[end..];
@@ -113,10 +120,10 @@ fn links(text: &str) -> Vec<(usize, String)> {
 }
 
 /// <tyr-item id="2e641160-225a-4ebc-99db-a729d9d8f34d" type="integrationtest">
-/// Every relative link and image in README, the changelog, AGENTS.md, `skills/` and
-/// `docs/` leads to a file of the repository, and a link with an anchor to a Markdown
-/// file to one of that file's headings, by the core's own link resolution and anchors (a
-/// line anchor `#L12` taken as it is). Web addresses are not fetched.
+/// Every relative link and image (`src`, `srcset`) in README, the changelog, AGENTS.md,
+/// `skills/` and `docs/` leads to a file of the repository, and a link with an anchor to a
+/// Markdown file to one of that file's headings, by the core's own link resolution and
+/// anchors (a line anchor `#L12` taken as it is). Web addresses are not fetched.
 /// <tyr-link type="verifies" target="faed23c0-f1d3-4930-a789-edc328865630"></tyr-link>
 /// </tyr-item>
 #[test]

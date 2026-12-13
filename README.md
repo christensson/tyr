@@ -1,10 +1,9 @@
 # tyr: Type Your Requirements
 
-```
-    ╱│╲
-   ╱ │ ╲    tyr
-     │      Type Your Requirements
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/tyr-logo-dark.svg">
+  <img src="docs/tyr-logo.svg" alt="tyr: Type Your Requirements" height="48">
+</picture>
 
 `tyr` manages requirements as plain text. Requirements, tests and other items are
 `<tyr-item>` nodes in Markdown files and in source-code comments, next to the code

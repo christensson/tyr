@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 48" width="140" height="48" role="img" aria-labelledby="t">
+  <title id="t">tyr: Type Your Requirements</title>
+  <g transform="scale(1.5)" fill="none" stroke="#e6e8eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7.23 14.77L16 6L24.77 14.77M16 6V26.5"/>
+    <circle cx="7.23" cy="14.77" r="3" fill="#e6e8eb" stroke="none"/>
+    <circle cx="24.77" cy="14.77" r="3" fill="#e6e8eb" stroke="none"/>
+    <circle cx="16" cy="27" r="3" fill="#e6e8eb" stroke="none"/>
+    <circle cx="16" cy="6" r="3.8" fill="#7cacf8" stroke="none"/>
+  </g>
+  <text x="56" y="36" fill="#e6e8eb" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="38" font-weight="700" letter-spacing="-1.1">tyr</text>
+</svg>
