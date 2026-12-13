@@ -186,7 +186,11 @@ fn unreadable(dir: &Path) -> Result<PathBuf, String> {
         mode("src", 0o000)?;
         if std::fs::read(dir.join("b.md")).is_ok() {
             return Err(format!(
-                "{NOT_RUN}permissions deny nothing to this user (root?): run the self-test as an ordinary user, as the release's results were made"
+                concat!(
+                    "{}permissions deny nothing to this user (root?): run the self-test ",
+                    "as an ordinary user, as the release's results were made"
+                ),
+                NOT_RUN
             ));
         }
         Ok(dir.to_path_buf())

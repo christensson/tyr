@@ -621,18 +621,19 @@ pub enum Command {
     ///
     /// Not your project (that is `tyr check`): this binary, as installed, for a team that
     /// validates tyr in its own environment. It runs itself as separate processes on
-    /// every case of tyr's validation cases it carries (`check`, `coverage`, `info`, the
-    /// baseline `report` and `review --list`, as JSON, tyr's environment variables
-    /// cleared; the change cases of U5 reports also `report --base` and `--since` on a
-    /// git history it builds), each twice, compares the whole reports and exit statuses
-    /// with the expected ones, and reports each classified use with its requirements,
-    /// their cases and a verdict, and a digest of the results that two runs of one binary
-    /// share. A control case whose expected report is wrong on purpose must be found to
-    /// differ, or the run fails. Cases a system cannot build are listed as not run, with
-    /// the reason, and the digest then differs from the release's: as root, paths cannot
-    /// be made unreadable, so run it as an ordinary user. With --cases, your own cases run
-    /// beside tyr's, the same way. Exits 1 unless it passed. Works anywhere: it needs no
-    /// project.
+    /// every case of tyr's validation cases it carries (`check`, `coverage`, `info`, and
+    /// the baseline `report` and `review --list` where the case expects them, as JSON,
+    /// tyr's environment variables cleared; the change cases, `report-change-*`, instead
+    /// `report --base` and `--since` on a git history it builds), each twice, compares
+    /// the whole reports and exit statuses with the expected ones, and reports each
+    /// classified use (U2–U5, U5 the reports) with its requirements, their cases and a
+    /// verdict, and a digest of the results (`results_sha256`) that two runs of one
+    /// binary share. A control case whose expected report is wrong on purpose must be
+    /// found to differ, or the run fails. Cases a system cannot build are listed as not
+    /// run, with the reason, and the digest then differs from the release's: run it as an
+    /// ordinary user, as the release's results were made (as root, the case of paths it
+    /// cannot read is not run). With --cases, your own cases run beside tyr's, the same
+    /// way. Exits 1 unless it passed. Works anywhere: it needs no project.
     #[command(after_help = SELF_TEST_HELP)]
     SelfTest(SelfTestCli),
 
