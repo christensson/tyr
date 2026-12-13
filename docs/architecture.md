@@ -251,7 +251,10 @@ Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
 | `Io` | `io` | Reading or writing a file failed | exit 2 | tool error with kind | 500 |
 | `Internal` | `internal` | A bug in tyr | exit 2 | tool error with kind | 500 |
 
-`tyr check` exits with 1 when the project has errors; that is a result, not an `Error`.
+`tyr check` exits with 1 when the project has errors (with `--strict`, warnings too), and
+`tyr coverage --strict` and `tyr review --list --strict` when a rule is not met in full or
+a link waits for review; that is a result, not an `Error`, and exists on the command line
+only: an MCP tool answers with the result, which holds the same numbers.
 The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnostics.md).
 
 ## Platform rules

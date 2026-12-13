@@ -423,6 +423,50 @@ Malfunction it reveals: A `warn` rule reported as an error, or not reported at a
 ```
 
 ```xml tyr
+<tyr-item id="e0796a49-fe17-4567-8b5b-6a04d0d85753" type="case">
+```
+
+### With --strict, coverage and the list of links to review are gates
+
+Fault: Requirement `R-2` has no `verifies` link under `require_incoming: warn`, and the link to `R-1` was never reviewed; the case runs with `--strict`.
+
+Near miss: `R-1` counts as covered though its link waits for review; the case `coverage-strict-met` gives each gate a project that meets it.
+
+Expected: `check` fails on the `missing-incoming-link` warning on `R-2` and the `unreviewed-link` warning, `coverage` counts 1 of 2 and exits 1, `review --list` lists the link and exits 1, `info` and `report` exit 0.
+
+Malfunction it reveals: A gate that passes with a `warn` rule's gap or a link to review, so CI accepts an incomplete baseline.
+
+```xml tyr
+<tyr-field name="case">coverage-strict</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+<tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="24ba390e-bc67-49bd-a9de-e57a58a0ea1c" type="case">
+```
+
+### With --strict, a project that meets every gate passes
+
+Fault: None: `R-1` is verified by a link reviewed against it as it is, and the case runs with `--strict`.
+
+Near miss: The case `coverage-strict`, the same model with a gap and a link to review.
+
+Expected: No diagnostic; `coverage` counts 1 of 1, `review --list` lists nothing, and every command exits 0.
+
+Malfunction it reveals: A gate that fails a complete project, so that CI is made to ignore it.
+
+```xml tyr
+<tyr-field name="case">coverage-strict-met</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+<tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="4be6f291-f3c7-4ddb-91f6-42ba97a58a36" type="case">
 ```
 

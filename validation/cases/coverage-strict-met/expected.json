@@ -1,0 +1,168 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 100.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "severity": "warning",
+        "total": 1
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 0,
+      "unreviewed": 0
+    }
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "3f3cc0f40608a006",
+          "id": "dddddddd-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified, by a link reviewed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "e68127f3a37fa82e",
+          "id": "dddddddd-0000-4000-8000-00000000000a",
+          "line": 5,
+          "title": "Checks R-1.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8206e83fba8654dec0b9d578950bb4c38eadb05645d77185abd86cadfcc0a0de"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 0
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "dddddddd-0000-4000-8000-00000000000a",
+                "name": "dddddddd-0000-4000-8000-00000000000a",
+                "title": "Checks R-1."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "severity": "warning",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "dddddddd-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified, by a link reviewed."
+              },
+              "linked": [
+                "dddddddd-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 1,
+        "ok": true,
+        "rules": 1
+      },
+      "suspect": 0,
+      "unreviewed": 0
+    }
+  },
+  "review": {
+    "links": [],
+    "reviewed": false
+  }
+}

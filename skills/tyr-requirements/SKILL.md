@@ -35,7 +35,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
 4. `tyr_check` (with `strict` for wording rules; it then fails on warnings too) once at the
    end, and fix what it reports. A project with no item yet gets a `no-items` warning (so
    `strict` fails); `unreadable` and `unclosed-code` errors name files whose items were
-   not read.
+   not read. For CI, on the command line, `tyr coverage --strict` and
+   `tyr review --list --strict` are gates too: they exit 1 unless every rule is met in
+   full and no link waits for review (the tools give the same numbers, not an exit status).
 
 ## The model
 

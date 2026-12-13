@@ -20,12 +20,18 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-8, of which KI-8 is fixed in this version.
+  KI-1 to KI-8, of which KI-4 and KI-8 are fixed in this version.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
   count it (KI-8, found and fixed in 0.2.0). Case `duplicate-id` changed accordingly, with
   a near miss added: an item with an id of its own and no link is still reported.
+- U3, U4: `tyr coverage --strict` and `tyr review --list --strict` are gates: exit status
+  1 unless every rule shown is met in full (no rule, a rule with no items, an item without
+  its link, of a `warn` rule too, or a rule not checked fail it) and no link waits for
+  review (KI-4, a limit until now, found and fixed in 0.2.0). The self-test gives a
+  case's `--strict` to them too and compares their exit status; new cases
+  `coverage-strict` and `coverage-strict-met` pin both ways.
 
 ### Added
 
@@ -36,6 +42,8 @@ pre-release and builds from source.
 - `tyr report`: the evidence of a baseline (`--since`) or of a change (`--base`) in one
   report, Markdown or JSON.
 - Known issues as items (`docs/known-issues.md`), listed by the self-test for its version.
+- `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
+  incomplete or links wait for review, for CI (KI-4).
 
 ### Fixed
 

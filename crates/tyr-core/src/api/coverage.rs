@@ -107,6 +107,17 @@ pub struct CoverageResult {
     pub stamp: Option<super::stamp::Stamp>,
 }
 
+impl CoverageResult {
+    /// Whether every rule shown is met in full, as `tyr coverage --strict` judges: at least
+    /// one rule, each with items, every item covered (of `warn` rules too) and nothing left
+    /// unchecked in a project that is not available.
+    pub fn complete(&self) -> bool {
+        !self.rules.is_empty()
+            && (self.rules.iter())
+                .all(|r| r.total > 0 && r.covered == r.total && r.unavailable.is_empty())
+    }
+}
+
 pub fn run(ws: &Workspace, args: &CoverageArgs) -> Result<CoverageResult> {
     let p = ws.project();
     let model = &p.model;

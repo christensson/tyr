@@ -1765,6 +1765,9 @@ fn run_project(
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
+            if a.strict && !r.complete() {
+                return Ok(ExitCode::from(1));
+            }
         }
         Command::Report(a) => {
             query_hint(ws, &a.paths)?;
@@ -2052,6 +2055,7 @@ fn run_project(
             list,
             no_reviewed_version,
             stamp,
+            strict,
             ..
         }) => {
             for t in &targets {
@@ -2066,6 +2070,13 @@ fn run_project(
                 return Err(tyr_core::err!(
                     InvalidInput,
                     "--no-reviewed-version leaves the versions out of a list: add --list"
+                )
+                .into());
+            }
+            if strict && !targets.is_empty() && !list {
+                return Err(tyr_core::err!(
+                    InvalidInput,
+                    "--strict judges a list of the links to review, not a review: add --list"
                 )
                 .into());
             }
@@ -2101,6 +2112,9 @@ fn run_project(
             }
             if bare && f == Format::Text && !r.links.is_empty() {
                 eprintln!("hint: give ITEM|PATH to mark these reviewed (`tyr review .` for all)");
+            }
+            if strict && !r.none_waiting() {
+                return Ok(ExitCode::from(1));
             }
         }
         Command::Impact(ImpactCli {

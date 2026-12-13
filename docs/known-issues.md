@@ -1,6 +1,6 @@
 # Known issues
 
-The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog.
+The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog.
 
 ```xml tyr
 <tyr-item id="48965f9a-5a26-4967-a3b2-9bdfe43fe49c" type="known-issue"
@@ -59,7 +59,8 @@ Files under hidden paths (a name starting with `.`) and paths ignored by `.gitig
 <tyr-item id="633cde8d-cd77-46df-a241-8f44cfac408b" type="known-issue"
   found_in="0.2.0"
   kind="limit"
-  uses="U3, U4">
+  uses="U3, U4"
+  fixed_in="0.2.0">
 ```
 
 ### `tyr coverage` and `tyr review --list` exit 0 whatever they find

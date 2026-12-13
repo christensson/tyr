@@ -296,10 +296,17 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     let mut check = vec!["check".to_string()];
     let mut coverage = vec!["coverage".to_string()];
     let mut info = vec!["info".to_string()];
+    let mut review_list = vec!["review".to_string(), "--list".to_string()];
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--strict" | "--unscanned" | "--require-externals" => check.push(a.clone()),
+            // The gates: `check`, and `coverage` and `review --list` by their exit status.
+            "--strict" => {
+                for c in [&mut check, &mut coverage, &mut review_list] {
+                    c.push(a.clone());
+                }
+            }
+            "--unscanned" | "--require-externals" => check.push(a.clone()),
             "--type" | "--rule" => {
                 let value = it
                     .next()
@@ -319,7 +326,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     }
     let mut all = vec![("check", check), ("coverage", coverage), ("info", info)];
     if review {
-        all.push(("review", vec!["review".into(), "--list".into()]));
+        all.push(("review", review_list));
     }
     Ok(all)
 }
@@ -490,8 +497,26 @@ fn reports(
 }
 
 /// The exit status each command must give for the reports `want`: 2 for an error, 1 for
-/// a check that fails, else 0.
-fn wanted_codes(want: &Value, review: bool) -> Vec<i32> {
+/// a check that fails and, with `strict`, for a coverage with a rule not met in full (or
+/// none) and a list of links to review that is not empty, else 0. Read from the JSON, apart
+/// from the code that decides it in tyr.
+fn wanted_codes(want: &Value, review: bool, strict: bool) -> Vec<i32> {
+    let incomplete = |v: &Value| match v["rules"].as_array() {
+        Some(rules) => {
+            rules.is_empty()
+                || rules.iter().any(|r| {
+                    r["total"].as_u64().unwrap_or(0) == 0
+                        || r["covered"] != r["total"]
+                        || r["unavailable"].as_array().is_some_and(|u| !u.is_empty())
+                })
+        }
+        None => true,
+    };
+    let waiting = |v: &Value| {
+        ["links", "skipped"]
+            .iter()
+            .any(|k| v[k].as_array().is_some_and(|l| !l.is_empty()))
+    };
     let mut names = vec!["check", "coverage", "info"];
     if review {
         names.push("review");
@@ -504,7 +529,10 @@ fn wanted_codes(want: &Value, review: bool) -> Vec<i32> {
             let v = want.get("open").unwrap_or(&want[n]);
             if v.get("error").is_some() {
                 2
-            } else if *n == "check" && v["ok"] == json!(false) {
+            } else if *n == "check" && v["ok"] == json!(false)
+                || strict && *n == "coverage" && incomplete(v)
+                || strict && *n == "review" && waiting(v)
+            {
                 1
             } else {
                 0
@@ -597,7 +625,7 @@ fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> 
     let asked = if review { Review::Yes } else { Review::No };
     let (got, codes) = reports(env, dir, &case.args(), asked, report)?;
     let mut wrong = differences(&want, &got);
-    let wanted = wanted_codes(&want, review);
+    let wanted = wanted_codes(&want, review, case.args().iter().any(|a| a == "--strict"));
     let mut names: Vec<&str> = (commands(&case.args(), review)?.iter())
         .map(|c| c.0)
         .collect();
@@ -1268,7 +1296,9 @@ mod tests {
     /// agree; a report with one line changed differs in that report only, its lines shown
     /// as expected (`-`) and given (`+`); the control counts as noticed only when its one
     /// wrong line is all that differs; and the exit status wanted is 2 for a project that
-    /// does not open, 1 for a failed check, else 0.
+    /// does not open, 1 for a failed check and, with `--strict`, for a coverage with a rule
+    /// not met in full, with no items or not checked, or none, and for links to review,
+    /// else 0.
     /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1302,9 +1332,25 @@ mod tests {
         assert!(!noticed(&[
             "check:\n- \"line\": 11,\n+ \"line\": 9,\n".to_string()
         ]));
-        assert_eq!(wanted_codes(&want, false), [1, 0, 0]);
+        assert_eq!(wanted_codes(&want, false, false), [1, 0, 0]);
         let open = json!({"open": {"error": "invalid model"}});
-        assert_eq!(wanted_codes(&open, true), [2, 2, 2, 2]);
+        assert_eq!(wanted_codes(&open, true, true), [2, 2, 2, 2]);
+        // With --strict, coverage and the list of links to review are gates too.
+        let rule = |covered: u64, total: u64| json!({"covered": covered, "total": total});
+        let gates = |rules: Value, links: Value| {
+            let v = json!({"check": {"ok": true}, "coverage": {"rules": rules},
+                "info": {}, "review": {"links": links}});
+            (wanted_codes(&v, true, false), wanted_codes(&v, true, true))
+        };
+        let met = json!([rule(2, 2)]);
+        assert_eq!(gates(met.clone(), json!([])), (vec![0; 4], vec![0; 4]));
+        assert_eq!(gates(json!([rule(1, 2)]), json!([])).1, [0, 1, 0, 0]);
+        assert_eq!(gates(json!([rule(0, 0)]), json!([])).1, [0, 1, 0, 0]);
+        assert_eq!(gates(json!([]), json!([])).1, [0, 1, 0, 0]);
+        let mut unavailable = rule(2, 2);
+        unavailable["unavailable"] = json!(["up"]);
+        assert_eq!(gates(json!([unavailable]), json!([])).1, [0, 1, 0, 0]);
+        assert_eq!(gates(met, json!([{"state": "suspect"}])).1, [0, 0, 0, 1]);
     }
 
     /// <tyr-item id="2b2c4f04-5052-4b5f-b24a-b603fc3364fa" type="unittest">
@@ -1312,7 +1358,8 @@ mod tests {
     /// every case directory and every case built at run time (`run-time/NAME`) has its
     /// item in `validation/index.json`, and every case of the index but `*` is a directory
     /// carried or a case built; the control is carried apart; a case's `args` split
-    /// between the commands that take them, as the cases' harness splits them.
+    /// between the commands that take them, as the cases' harness splits them, `--strict`
+    /// given to `coverage` and `review --list` too.
     /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1342,10 +1389,10 @@ mod tests {
         assert_eq!(as_str(&split[0].1), "check --strict a.md");
         assert_eq!(
             as_str(&split[1].1),
-            "coverage --type req a.md --rule verifies"
+            "coverage --strict --type req a.md --rule verifies"
         );
         assert_eq!(as_str(&split[2].1), "info a.md");
-        assert_eq!(as_str(&split[3].1), "review --list");
+        assert_eq!(as_str(&split[3].1), "review --list --strict");
         let typo = commands(&["--stric".to_string()], false).unwrap_err();
         assert!(typo.to_string().contains("do not take --stric"), "{typo}");
     }

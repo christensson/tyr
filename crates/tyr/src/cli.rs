@@ -755,6 +755,11 @@ pub struct CoverageCli {
     /// Each rule's numbers, without the uncovered items.
     #[arg(long)]
     pub summary: bool,
+    /// Exit with status 1 unless every rule shown is met, the report printed all the same:
+    /// a gate for CI. No rule, a rule with no items, an item without its link (of a `warn`
+    /// rule too) and links into a project not available fail it.
+    #[arg(long, conflicts_with = "tui")]
+    pub strict: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
     /// file read and, with version control, the commit and whether the files differ
     /// from it (a last line `stamp: …`, `stamp` in JSON).
@@ -1225,6 +1230,10 @@ pub struct ReviewCli {
     /// When listing: name the list's source, as `tyr check --stamp` does.
     #[arg(long, conflicts_with = "tui")]
     pub stamp: bool,
+    /// When listing: exit with status 1 when any link is listed, to review or not
+    /// reviewed, the list printed all the same: a gate for CI.
+    #[arg(long, conflicts_with = "tui")]
+    pub strict: bool,
     /// Open the terminal UI in its Review perspective: the links to review, of the paths
     /// given with --list, or of the item given with --list focused (not with --link or
     /// --to; R there marks a link reviewed).

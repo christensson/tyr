@@ -174,6 +174,15 @@ pub struct ReviewElsewhere {
     pub links: Vec<ReviewLink>,
 }
 
+impl ReviewResult {
+    /// For a list, as `tyr review --list --strict` judges: no link of this project is
+    /// suspect or unreviewed, neither one to review nor one under `skipped`. Links other
+    /// projects write (`elsewhere`) are reviewed there and do not count.
+    pub fn none_waiting(&self) -> bool {
+        self.links.is_empty() && self.skipped.is_empty()
+    }
+}
+
 impl ReviewElsewhere {
     /// What waits there, in the words every front end uses ([`waiting`]).
     pub fn waiting(&self, name: &str) -> String {

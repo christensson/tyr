@@ -1,0 +1,272 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "warning"
+      },
+      {
+        "code": "unreviewed-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "cccccccc-0000-4000-8000-00000000000a",
+        "line": 10,
+        "message": "'verifies' link to R-1 has not been reviewed (`tyr review cccccccc-0000-4000-8000-00000000000a`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 1,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 2
+  },
+  "codes": [
+    "missing-incoming-link",
+    "unreviewed-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "severity": "warning",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "cccccccc-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "cccccccc-0000-4000-8000-000000000002",
+            "title": "Wanted to be verified, and not.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 2,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 0,
+      "unreviewed": 1
+    }
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "3655a756fa5bdae3",
+          "id": "cccccccc-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified, by a link not reviewed yet.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "fe9fec27404fc2fb",
+          "id": "cccccccc-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Wanted to be verified, and not.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "2634cc76848ccefd",
+          "id": "cccccccc-0000-4000-8000-00000000000a",
+          "line": 9,
+          "title": "Checks R-1.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8206e83fba8654dec0b9d578950bb4c38eadb05645d77185abd86cadfcc0a0de"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "warning"
+          },
+          {
+            "code": "unreviewed-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "cccccccc-0000-4000-8000-00000000000a",
+            "line": 10,
+            "message": "'verifies' link to R-1 has not been reviewed (`tyr review cccccccc-0000-4000-8000-00000000000a`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "cccccccc-0000-4000-8000-00000000000a",
+            "reason": "never reviewed",
+            "state": "unreviewed",
+            "target": "R-1",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "cccccccc-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Wanted to be verified, and not."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "cccccccc-0000-4000-8000-00000000000a",
+                "name": "cccccccc-0000-4000-8000-00000000000a",
+                "title": "Checks R-1."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "severity": "warning",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "cccccccc-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified, by a link not reviewed yet."
+              },
+              "linked": [
+                "cccccccc-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": false,
+        "strict": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      },
+      "suspect": 0,
+      "unreviewed": 1
+    }
+  },
+  "review": {
+    "links": [
+      {
+        "history": false,
+        "item": {
+          "end_line": 12,
+          "file": "r.md",
+          "id": "cccccccc-0000-4000-8000-00000000000a",
+          "line": 9,
+          "short_id": "cccccccc-0000-4000-8000-00000000000a",
+          "title": "Checks R-1.",
+          "type": "test"
+        },
+        "state": "unreviewed",
+        "target": {
+          "end_line": 3,
+          "file": "r.md",
+          "id": "cccccccc-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "cccccccc-0000-4000-8000-000000000001",
+          "title": "Verified, by a link not reviewed yet.",
+          "type": "req"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}

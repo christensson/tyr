@@ -163,6 +163,26 @@
       ]
     },
     {
+      "case": "coverage-strict",
+      "text": "Fault: Requirement `R-2` has no `verifies` link under `require_incoming: warn`, and the link to `R-1` was never reviewed; the case runs with `--strict`.\n\nNear miss: `R-1` counts as covered though its link waits for review; the case `coverage-strict-met` gives each gate a project that meets it.\n\nExpected: `check` fails on the `missing-incoming-link` warning on `R-2` and the `unreviewed-link` warning, `coverage` counts 1 of 2 and exits 1, `review --list` lists the link and exits 1, `info` and `report` exit 0.\n\nMalfunction it reveals: A gate that passes with a `warn` rule's gap or a link to review, so CI accepts an incomplete baseline.",
+      "title": "With --strict, coverage and the list of links to review are gates",
+      "verifies": [
+        "SW-CHECK-3",
+        "SW-CLI-14",
+        "SW-VAL-2"
+      ]
+    },
+    {
+      "case": "coverage-strict-met",
+      "text": "Fault: None: `R-1` is verified by a link reviewed against it as it is, and the case runs with `--strict`.\n\nNear miss: The case `coverage-strict`, the same model with a gap and a link to review.\n\nExpected: No diagnostic; `coverage` counts 1 of 1, `review --list` lists nothing, and every command exits 0.\n\nMalfunction it reveals: A gate that fails a complete project, so that CI is made to ignore it.",
+      "title": "With --strict, a project that meets every gate passes",
+      "verifies": [
+        "SW-CHECK-3",
+        "SW-CLI-14",
+        "SW-VAL-2"
+      ]
+    },
+    {
       "case": "coverage-two-rules-one-name",
       "text": "Fault: Two link rules are named `verifies` (from `test` and from `review`), only the first required; `R-2` has neither.\n\nNear miss: `R-1` is verified only by a review, under the rule that is not required: still covered.\n\nExpected: One `missing-incoming-link` error on `R-2`, naming `test or review`; `coverage` counts 2 of 3.\n\nMalfunction it reveals: A link counted only under the rule it matches, so `R-1` is reported missing.",
       "title": "A link counts under any rule of the same name",
@@ -940,6 +960,7 @@
         "SW-CHECK-3",
         "SW-CLI-14"
       ],
+      "fixed_in": "0.2.0",
       "found_in": "0.2.0",
       "id": "633cde8d-cd77-46df-a241-8f44cfac408b",
       "key": "KI-4",
@@ -1088,6 +1109,8 @@
         "coverage-outgoing",
         "coverage-path-scope",
         "coverage-several-types",
+        "coverage-strict",
+        "coverage-strict-met",
         "coverage-two-rules-one-name",
         "coverage-type",
         "declared-comments",
@@ -1098,7 +1121,7 @@
       ],
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
-      "text": "`tyr coverage` (alias `tyr cov`, MCP `coverage`) shall report, for every required-link rule, how many of its items satisfy it out of how many, as a share, and then the items that do not, ending with a line that says how many rules there are and how many items lack their link. `--summary` shall leave the items out; `--rule LINKTYPE` (repeatable) shall keep the rules of those link names and those whose `any_of` lists one, refusing a name the model does not define; `--type` shall keep the items of those types and the rules they are subject to; PATHs the items in those files. Its exit status shall be 0 whatever the coverage, `tyr check` being the gate. An item shall be counted for a rule when it is of one of the rule's subject types (any type when it names none), not obsolete, not the later of two items with one id (reported as `duplicate-id`; links to the id reach the first) and within the paths and types asked for; it shall be covered when it has a link of the rule's name or of one in its `any_of` with an item that is not obsolete, between types some rule of that name allows. An external item shall be counted for a `require_incoming` rule naming its type and be covered by a link from this project; an item whose only counted link goes into a project not available is `not checked`, neither covered nor counted. The items listed, and those `tyr check` reports as missing their link, shall be exactly those counted and not covered.",
+      "text": "`tyr coverage` (alias `tyr cov`, MCP `coverage`) shall report, for every required-link rule, how many of its items satisfy it out of how many, as a share, and then the items that do not, ending with a line that says how many rules there are and how many items lack their link. `--summary` shall leave the items out; `--rule LINKTYPE` (repeatable) shall keep the rules of those link names and those whose `any_of` lists one, refusing a name the model does not define; `--type` shall keep the items of those types and the rules they are subject to; PATHs the items in those files. Its exit status shall be 0 whatever the coverage; with `--strict` (on the command line only) it shall be 1 unless every rule shown is met in full: no rule, a rule with no items, an item without its link (of a `warn` rule too) and a rule with links into, or items of, a project not available each fail it, the report printed all the same. An item shall be counted for a rule when it is of one of the rule's subject types (any type when it names none), not obsolete, not the later of two items with one id (reported as `duplicate-id`; links to the id reach the first) and within the paths and types asked for; it shall be covered when it has a link of the rule's name or of one in its `any_of` with an item that is not obsolete, between types some rule of that name allows. An external item shall be counted for a `require_incoming` rule naming its type and be covered by a link from this project; an item whose only counted link goes into a project not available is `not checked`, neither covered nor counted. The items listed, and those `tyr check` reports as missing their link, shall be exactly those counted and not covered.",
       "title": "Coverage",
       "uses": [
         "U3"
@@ -1319,12 +1342,14 @@
     },
     {
       "cases": [
+        "coverage-strict",
+        "coverage-strict-met",
         "fingerprint-across-projects",
         "fingerprint-differs"
       ],
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
-      "text": "`tyr review ITEM|PATH…` shall mark the links of reviewed types (`review: true`) written in the items named, or in the items of the files and directories given, as reviewed by writing their targets' current fingerprints, and print one line per link it changed (`reviewed: …`) or `nothing to review`. When the links of an item cannot be marked after those of another item were, or the files written cannot be read after, every file written shall be put back as it was, byte for byte, and the error say that nothing was changed. `--link TYPE` and `--to ITEM` shall narrow the links; a `--link` type that is not reviewed shall be an error naming the reviewed types. `--list` shall list the suspect and unreviewed links (without arguments, of the whole project) and change nothing, and `tyr review` without arguments shall do the same and add a hint that ITEM|PATH marks them reviewed; so shall the `review` operation without `items` (MCP `tyr_review {}`). With version control, a listed suspect link shall name the commit of the version its target was reviewed against (`reviewed against COMMIT`), found as SW-VCS-14 says, and the listing shall add, once for each target and version, a hint with the `tyr diff TARGET --base COMMIT` that shows what changed since; when the version is not in the history (reviewed before it was committed), for a target in another project and without version control, there shall be neither. `--no-reviewed-version` (`reviewed_version: false`) shall list the links without those versions and hints, reading no history (`history` is still given); `tyr review --list ITEM --to TARGET --link TYPE` then gives one link's. A link that would need review but whose target is obsolete, or that the model does not allow, shall be left unchanged and listed under `not reviewed:` after the links to review, with the reason and the `tyr unlink ITEM TYPE TARGET` command, and counted in the last line (`; N not reviewed`) (`skipped` in JSON, with `reason`), also with `--list`; `show`, `trace` and the TUI shall not mark it `(suspect)` or `(unreviewed)`. In a model without a reviewed link type, the command shall refuse and say how to turn review on. An item of an external project, and a read-only workspace, shall be refused. With `--format json` it shall give the links reviewed, or listed, with their item, type, target, project and state: for a listed link `suspect` or `unreviewed`, for a link marked `reviewed` with the state it had before as `was`, for a listed suspect link that commit as `reviewed_version`, and for a listed link `history`: whether its target's history can be read (its project has version control, or is in the repository of this project's), false for a target of another project that sets no `vcs:` and is in no such repository. The MCP server shall offer the operation only in read-write mode. `tyr show` and `tyr trace` shall mark such a link `(suspect)` in the warning colour or `(unreviewed)` dimmed after the linked item, and give its state as `review` in JSON.",
+      "text": "`tyr review ITEM|PATH…` shall mark the links of reviewed types (`review: true`) written in the items named, or in the items of the files and directories given, as reviewed by writing their targets' current fingerprints, and print one line per link it changed (`reviewed: …`) or `nothing to review`. When the links of an item cannot be marked after those of another item were, or the files written cannot be read after, every file written shall be put back as it was, byte for byte, and the error say that nothing was changed. `--link TYPE` and `--to ITEM` shall narrow the links; a `--link` type that is not reviewed shall be an error naming the reviewed types. `--list` shall list the suspect and unreviewed links (without arguments, of the whole project) and change nothing (with `--strict`, on the command line only, exiting with status 1 when any link is listed, to review or under `not reviewed:`, the links other projects write to items here not counted; refused without `--list` when ITEM|PATH is given), and `tyr review` without arguments shall do the same and add a hint that ITEM|PATH marks them reviewed; so shall the `review` operation without `items` (MCP `tyr_review {}`). With version control, a listed suspect link shall name the commit of the version its target was reviewed against (`reviewed against COMMIT`), found as SW-VCS-14 says, and the listing shall add, once for each target and version, a hint with the `tyr diff TARGET --base COMMIT` that shows what changed since; when the version is not in the history (reviewed before it was committed), for a target in another project and without version control, there shall be neither. `--no-reviewed-version` (`reviewed_version: false`) shall list the links without those versions and hints, reading no history (`history` is still given); `tyr review --list ITEM --to TARGET --link TYPE` then gives one link's. A link that would need review but whose target is obsolete, or that the model does not allow, shall be left unchanged and listed under `not reviewed:` after the links to review, with the reason and the `tyr unlink ITEM TYPE TARGET` command, and counted in the last line (`; N not reviewed`) (`skipped` in JSON, with `reason`), also with `--list`; `show`, `trace` and the TUI shall not mark it `(suspect)` or `(unreviewed)`. In a model without a reviewed link type, the command shall refuse and say how to turn review on. An item of an external project, and a read-only workspace, shall be refused. With `--format json` it shall give the links reviewed, or listed, with their item, type, target, project and state: for a listed link `suspect` or `unreviewed`, for a link marked `reviewed` with the state it had before as `was`, for a listed suspect link that commit as `reviewed_version`, and for a listed link `history`: whether its target's history can be read (its project has version control, or is in the repository of this project's), false for a target of another project that sets no `vcs:` and is in no such repository. The MCP server shall offer the operation only in read-write mode. `tyr show` and `tyr trace` shall mark such a link `(suspect)` in the warning colour or `(unreviewed)` dimmed after the linked item, and give its state as `review` in JSON.",
       "title": "Review links",
       "uses": [
         "U4"

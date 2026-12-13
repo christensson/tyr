@@ -46,6 +46,50 @@ fn suspect_link_into_another_project() {
     assert!(r.stdout.contains("0 errors, 0 warnings"), "{}", r.stdout);
 }
 
+/// <tyr-item id="2a96f76f-4172-40da-9b81-825ca896f443" type="integrationtest">
+/// `review --list --strict` is a gate: it exits 0 when no link waits for review and 1,
+/// the list printed all the same, when one does, also without `--list`; while marking
+/// links reviewed (ITEM without `--list`) `--strict` is refused and nothing is written.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_list_strict_is_a_gate() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["review", "--list", "--strict"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str()),
+        (0, "nothing to review\n"),
+        "{}",
+        r.stderr
+    );
+
+    let file = d.top().join("brake-customer-reqs/requirements/customer.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        text.replace("no later than 150 ms", "no later than 120 ms"),
+    )
+    .unwrap();
+    let r = tyr(p, &["review", "--list", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("1 link to review (1 suspect)"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["review", "--strict", "--format", "json"]);
+    assert_eq!(j.code, 1);
+    assert_eq!(j.json()["links"][0]["state"], "suspect");
+
+    let r = tyr(p, &["review", "SYS-BRK-1", "--strict"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("add --list"), "{}", r.stderr);
+    assert_eq!(tyr(p, &["review", "--list", "--strict"]).code, 1);
+    tyr(p, &["review", "SYS-BRK-1"]);
+    assert_eq!(tyr(p, &["review", "--list", "--strict"]).code, 0);
+}
+
 /// <tyr-item id="e64c66a1-6660-4e39-b264-c8d330de32fb" type="integrationtest">
 /// A link the model does not allow, or one to an obsolete item, is not to be reviewed:
 /// `check` reports it without asking for a review, `review` leaves it unchanged and lists

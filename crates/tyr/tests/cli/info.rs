@@ -5,7 +5,8 @@ use super::*;
 /// the project, gives the check's result, documents per file type, items, links, review
 /// counts, external projects with the links and references into them, and coverage in
 /// numbers; `coverage` (and `cov`) lists the rules, narrowed by `--rule` and `--type`,
-/// refuses an unknown link name or type, and succeeds whatever the coverage.
+/// refuses an unknown link name or type, and without `--strict` succeeds whatever the
+/// coverage.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
 /// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
 /// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"></tyr-link>
@@ -134,6 +135,85 @@ fn check_info_and_coverage_on_example() {
         "{}",
         r.stdout
     );
+}
+
+/// <tyr-item id="8402c357-dd8f-4544-822b-e59f548fa6cf" type="integrationtest">
+/// `coverage --strict` is a gate: it exits 0 when every rule shown is met, and 1, the
+/// report printed in full, when an item misses its link (of a `warn` rule too), a rule
+/// has no items in the paths given, no rule applies or a rule's project is not
+/// available; it cannot be given with `--tui`.
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_strict_is_a_gate() {
+    let d = example();
+    let p = d.path();
+    let strict = |args: &[&str]| {
+        let mut a = vec!["coverage", "--strict"];
+        a.extend(args);
+        tyr(p, &a)
+    };
+    let r = strict(&[]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .ends_with("covered: 3 rules, every item has its links\n")
+    );
+
+    // A rule with no items in the paths given; no rule at all.
+    let r = strict(&["requirements/software"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains(": none in scope\n"), "{}", r.stdout);
+    assert_eq!(
+        strict(&["--rule", "refines", "requirements/software"]).code,
+        0
+    );
+    let r = strict(&["-t", "note"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str()),
+        (
+            1,
+            "No coverage rule of those link names or item types applies.\n"
+        )
+    );
+
+    // An item without its link: the report in full all the same; without --strict, 0.
+    tyr(p, &["unlink", "SW-BRK-1", "refines", "SYS-BRK-1"]);
+    let r = strict(&[]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("    missing: SW-BRK-1 "), "{}", r.stdout);
+    assert!(r.stdout.ends_with("gaps: 3 rules, 2 met; 1 missing link\n"));
+    assert_eq!(tyr(p, &["coverage"]).code, 0);
+    assert_eq!(strict(&["--rule", "verifies"]).code, 0);
+    tyr(p, &["link", "SW-BRK-1", "refines", "SYS-BRK-1"]);
+    assert_eq!(strict(&[]).code, 0);
+
+    // A `warn` rule's gap fails it too.
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    let warn = m.replace(
+        "  - name: relates\n    direction: down\n",
+        "  - name: relates\n    direction: down\n    require_outgoing: warn\n",
+    );
+    assert_ne!(warn, m);
+    std::fs::write(&model, warn).unwrap();
+    let r = strict(&["--rule", "relates"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains(" (wanted)\n"), "{}", r.stdout);
+    std::fs::write(&model, &m).unwrap();
+
+    // A rule over a project not available.
+    let customer = d.top().join("brake-customer-reqs");
+    let away = d.top().join("away");
+    std::fs::rename(&customer, &away).unwrap();
+    let r = strict(&["--rule", "satisfies"]);
+    std::fs::rename(&away, &customer).unwrap();
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("not checked"), "{}", r.stdout);
+
+    let r = strict(&["--tui"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("cannot be used with"), "{}", r.stderr);
 }
 
 /// <tyr-item id="b075260a-883a-4f0d-9ff9-00ba7b6c058f" type="integrationtest">
