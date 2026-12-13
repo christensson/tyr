@@ -223,7 +223,7 @@ pub fn part(line: u64, text: &str) -> AnyView {
 fn marked(html: &str, line: u64, k: usize) -> String {
     let handle = format!(
         "<button type=\"button\" class=\"blk-h\" data-b=\"{k}\" data-part=\"{line}\" tabindex=\"-1\" title=\"Choose this text to make an item of it (V)\" aria-label=\"Choose this text to make an item of it\"><svg class=\"i\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">{}</svg></button>",
-        Icon::SquarePlus.body()
+        Icon::ChooseText.body()
     );
     let Some(end) = html.find('>') else {
         return format!("{handle}{html}");
@@ -1421,5 +1421,65 @@ mod tests {
         assert_eq!(n[2].values, ["true", "false"]);
         assert!(!n[3].unique && n[3].values.is_empty());
         assert!(needs(&m, "other").is_empty());
+    }
+
+    /// <tyr-item id="b7297dc5-f1c4-403b-a3a9-214481afd881" type="unittest">
+    /// The handle beside a block (Lucide square-dashed-text, "choose this text") stands
+    /// left of a chosen block's bar with room between them, its focus ring too, and
+    /// inside the document: the document's left padding and column gap hold it when no
+    /// item gives the margin a width, and one column its own gutter.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_handle_keeps_off_the_chosen_bar() {
+        assert!(marked("<p>Hi</p>", 1, 0).contains(Icon::ChooseText.body()));
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            let at = css
+                .find(&format!("{sel} {{"))
+                .unwrap_or_else(|| panic!("{sel}"));
+            let r = &css[at..];
+            r[..r.find('}').unwrap()].to_string()
+        };
+        // The number before `px` after `prop: `, as written in the rule.
+        let px = |rule: &str, prop: &str| -> i32 {
+            let v = &rule[rule
+                .find(&format!("{prop}: "))
+                .unwrap_or_else(|| panic!("{prop}: {rule}"))
+                + prop.len()
+                + 2..];
+            v[..v.find("px").unwrap()].parse().unwrap()
+        };
+        let h = rule("\n.blk-h");
+        let (left, width) = (px(&h, "left"), px(&h, "width"));
+        assert_eq!(left, px(&rule(".md[data-part] > .blk-h"), "left"));
+        // The bar: the second shadow's offset (`-9px 0 0 var(--accent)`), 3 px wide.
+        let chosen = rule(".md[data-part] > .chosen");
+        let bar: i32 = chosen[chosen.rfind(", -").unwrap() + 2..]
+            .split("px")
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            chosen.contains(&format!("{bar}px 0 0 var(--accent)")),
+            "{chosen}"
+        );
+        let ring = px(&rule(".blk-h:focus-visible"), "outline-offset") + 2;
+        assert!(
+            left + width + ring <= bar - 1,
+            "{left} {width} {ring} {bar}"
+        );
+        // Room for it: the document's padding (16 px wide, 8 px in one column) and gap;
+        // one column's gutter.
+        let doc = rule("\n.doc");
+        assert!(
+            doc.contains("64px var(--s4);") && doc.contains("column-gap: var(--s4)"),
+            "{doc}"
+        );
+        assert!(16 + 16 >= -left);
+        let gutter = px(&rule("{ .md[data-part]"), "padding-left");
+        assert!(rule("  .doc").contains("padding-left: var(--s2)"));
+        assert!(8 + gutter >= -left, "{gutter}");
     }
 }

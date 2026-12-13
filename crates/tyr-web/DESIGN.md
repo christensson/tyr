@@ -542,8 +542,12 @@ shows its error and a link to the Source.
 
 - **Making items of text** (`itemize.rs`, ADR 0039): Document draws an editable part's
   prose block by block (`prose_blocks`, `part`), each block's first element `data-b` and a
-  handle before it (`.blk-h`, Lucide square-plus, 16 px, `--muted`, in the margin 24 px
-  left of the text; shown on hover, focus and while chosen, always under `hover: none`).
+  handle before it (`.blk-h`, Lucide square-dashed-text, "choose this text": the click
+  chooses, it makes nothing yet, unlike an editor's `+` that inserts a block; 16 px,
+  `--muted`, in the margin 32 px left of the text, so that it and its focus ring stay
+  clear of the chosen blocks' bar, the document's left padding (16 px; 8 px and a 24 px
+  gutter in one column) leaving room for it; shown on hover, focus and while chosen,
+  always under `hover: none`).
   Chosen blocks (`.chosen`) are tinted `--accent-soft` with a 3 px `--accent` bar on the
   left, set on the drawn elements, not by redrawing. The bar under the document bar
   (`.choose-bar`, sticky, `--accent-soft`) says what is chosen ("2 paragraphs, 1 heading

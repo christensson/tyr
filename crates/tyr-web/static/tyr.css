@@ -588,7 +588,7 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 /* The heading scrolled to last; one Items only hides with nothing shown after it. */
 .outline a[aria-current] { color: var(--text); background: var(--hover); }
 .outline a.dim { opacity: .5; }
-.doc { padding: var(--s2) 32px 64px var(--s2); max-width: 1040px; display: grid; grid-template-columns: fit-content(min(240px, 30%)) minmax(0, 1fr); column-gap: var(--s4); align-content: start; }
+.doc { padding: var(--s2) 32px 64px var(--s4); max-width: 1040px; display: grid; grid-template-columns: fit-content(min(240px, 30%)) minmax(0, 1fr); column-gap: var(--s4); align-content: start; }
 .doc .md { font: 16px/1.6 var(--serif); }
 /* The margin column is as wide as the document's widest left value, the key by default (at most 240px
    or 30% of the document),
@@ -916,7 +916,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .current:has(.row ~ .row) { min-height: 80px; }
   .nav.closed:not(.drawer) > .rail-pins { flex-direction: row; top: 0; bottom: 0; left: auto; right: var(--s3); }
   .review-cards { gap: var(--s3); }
-  .doc { grid-template-columns: minmax(0, 1fr); }
+  .doc { grid-template-columns: minmax(0, 1fr); padding-left: var(--s2); }
   .prose, .doc-item, .doc-table { grid-column: 1; }
   .doc-item { grid-template-columns: minmax(0, 1fr); }
   .margin { flex-direction: row; justify-content: flex-start; }
@@ -979,14 +979,17 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .prose.editable:hover .edit-prose, .prose.editable .edit-prose:focus-visible { opacity: 1; }
 .prose-edit textarea { width: 100%; font: 13px/1.55 var(--mono); padding: var(--s2) 10px; resize: vertical; }
 @media (hover: none) { .prose.editable .edit-prose, .margin .edit-item { opacity: 1; } }
-/* Text chosen to make items of (ADR 0039): a handle beside each block, in the margin. */
+/* Text chosen to make items of (ADR 0039): a handle beside each block, in the margin, its
+   right edge (and focus ring) clear of the chosen block's bar (-9px to -6px); the document's
+   left padding and column gap leave room for it when no item gives the margin a width. */
 .md[data-part] { position: relative; }
 .md[data-part] > [data-b] { position: relative; }
-.blk-h { position: absolute; left: -24px; top: 0; width: 20px; height: 20px; padding: 0; display: inline-grid; place-items: center; border: 0; background: none; color: var(--muted); opacity: 0; cursor: pointer; }
+.blk-h { position: absolute; left: -32px; top: 0; width: 20px; height: 20px; padding: 0; display: inline-grid; place-items: center; border: 0; background: none; color: var(--muted); opacity: 0; cursor: pointer; }
 .blk-h svg { width: 16px; height: 16px; }
 .md[data-part] > :hover > .blk-h, .md[data-part] > .blk-h:hover, .blk-h:focus-visible, .chosen > .blk-h { opacity: 1; }
 .blk-h:hover { color: var(--accent); }
-.md[data-part] > .blk-h { position: relative; left: -24px; display: block; height: 0; overflow: visible; opacity: 0; }
+.blk-h:focus-visible { outline-offset: -1px; }
+.md[data-part] > .blk-h { position: relative; left: -32px; display: block; height: 0; overflow: visible; opacity: 0; }
 .md[data-part] > .chosen { background: var(--accent-soft); box-shadow: -6px 0 0 var(--accent-soft), -9px 0 0 var(--accent); }
 @media (hover: none) { .blk-h { opacity: .6; } }
 /* No margin beside the text in one column: the handles get a gutter of their own. */

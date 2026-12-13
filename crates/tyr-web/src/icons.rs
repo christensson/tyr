@@ -88,6 +88,7 @@ pub enum Icon {
     Crosshair,
     LocateFixed,
     SquarePlus,
+    ChooseText,
     ArrowUp,
     ArrowDown,
 }
@@ -173,6 +174,7 @@ impl Icon {
         Icon::Crosshair,
         Icon::LocateFixed,
         Icon::SquarePlus,
+        Icon::ChooseText,
         Icon::ArrowUp,
         Icon::ArrowDown,
     ];
@@ -365,6 +367,10 @@ impl Icon {
             // square-plus
             Icon::SquarePlus => {
                 r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 12h8"/> <path d="M12 8v8"/>"#
+            }
+            // square-dashed-text: choose a block of text (Document, to make items of it)
+            Icon::ChooseText => {
+                r#"<path d="M14 21h1"/> <path d="M14 3h1"/> <path d="M19 3a2 2 0 0 1 2 2"/> <path d="M21 14v1"/> <path d="M21 19a2 2 0 0 1-2 2"/> <path d="M21 9v1"/> <path d="M3 14v1"/> <path d="M3 9v1"/> <path d="M5 21a2 2 0 0 1-2-2"/> <path d="M5 3a2 2 0 0 0-2 2"/> <path d="M7 12h10"/> <path d="M7 16h6"/> <path d="M7 8h8"/> <path d="M9 21h1"/> <path d="M9 3h1"/>"#
             }
             Icon::LocateFixed => {
                 r#"<line x1="2" x2="5" y1="12" y2="12"/> <line x1="19" x2="22" y1="12" y2="12"/> <line x1="12" x2="12" y1="2" y2="5"/> <line x1="12" x2="12" y1="19" y2="22"/> <circle cx="12" cy="12" r="7"/> <circle cx="12" cy="12" r="3"/>"#
