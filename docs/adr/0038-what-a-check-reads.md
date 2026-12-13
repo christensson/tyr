@@ -37,8 +37,9 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   hash see the bytes) and skipped by the field checks. A required field so written is
   `missing-field` ("is empty"); a blank int, enum or url is no longer an invalid value; a
   blank unique value is not compared; a blank key does not name the item; queries see the
-  field absent; and a blank counted field no longer counts in a review fingerprint, so a
-  link to a target with one turns suspect once.
+  field absent; and a blank counted field no longer counts in a review fingerprint (the
+  current form, ADR 0006; an older-form fingerprint is still compared with its blanks, so
+  no link turns suspect for it).
 - **A check over nothing does not pass a gate.** `check` whose project or paths hold no
   item warns `no-items` once, at the model file: `tyr check` after `tyr init` passes,
   `tyr check --strict` (the CI gate) fails. Coverage gives a rule over no items no share
@@ -50,7 +51,8 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   (`write_atomic` renames), a target outside the root has no project-relative path, and
   one inside is read at its own path. A nested project stays its own project. On request,
   `--unscanned` searches a link to a file outside the root (any extension) and walks a
-  link to a directory outside the root as the scan walks; and it enters a directory
+  link to a directory outside the root as the scan walks (not one holding the root: that
+  would search the project again); and it enters a directory
   skipped as a nested project whose model does not load (a valid one is checked by its
   own `tyr check`). Hits are `unscanned-tag` errors saying why the file was skipped.
 - **The long-running walk reports what the one-shot scan reports.** The disk state

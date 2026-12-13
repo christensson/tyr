@@ -32,7 +32,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
    or table names; remove those with `tyr_ref {remove}` first (`force` deletes anyway and
    leaves them dangling).
 4. `tyr_check` (with `strict` for wording rules; it then fails on warnings too) once at the
-   end, and fix what it reports.
+   end, and fix what it reports. A project with no item yet gets a `no-items` warning (so
+   `strict` fails); `unreadable` and `unclosed-code` errors name files whose items were
+   not read.
 
 ## The model
 

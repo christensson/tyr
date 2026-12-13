@@ -63,6 +63,10 @@ pub enum StringRule {
     Rust,
     /// C++11 raw strings: `R"delim(…)delim"`.
     CppRaw,
+    /// A shell here-document: `<<WORD`, `<<-WORD`, `<<'WORD'` or `<<"WORD"`, its body the
+    /// lines after it up to one holding `WORD` alone (tabs before it with `<<-`). Without
+    /// that line it is taken for no here-document (`<<` in arithmetic, say).
+    Heredoc,
 }
 
 impl StringRule {
@@ -77,6 +81,7 @@ impl StringRule {
             StringRule::Rust => b"\"'rbc",
             // `u8`, `u`, `U`, `L` or none, then `R`.
             StringRule::CppRaw => b"uULR",
+            StringRule::Heredoc => b"<",
         }
     }
 }
@@ -337,7 +342,11 @@ pub fn builtin_specs() -> Vec<CommentSpec> {
             extensions: exts(&[".sh", ".bash"]),
             line: vec![hash(true)],
             block: vec![],
-            strings: vec![q(b'\'', false, true), q(b'"', true, true)],
+            strings: vec![
+                StringRule::Heredoc,
+                q(b'\'', false, true),
+                q(b'"', true, true),
+            ],
         },
         CommentSpec {
             name: "yaml".into(),
@@ -524,7 +533,54 @@ pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<(usize, bo
         StringRule::Python => py_string(b, i),
         StringRule::Rust => rust_string(b, i),
         StringRule::CppRaw => cpp_raw_string(b, i),
+        StringRule::Heredoc => heredoc(b, i),
     }
+}
+
+/// Skip a shell here-document starting at `<<` (see [`StringRule::Heredoc`]): the index
+/// after its closing line. The rest of the line it starts on goes with it. A here-string
+/// (`<<<`) is passed over whole.
+fn heredoc(b: &[u8], i: usize) -> Option<(usize, bool)> {
+    if !b[i..].starts_with(b"<<") {
+        return None;
+    }
+    if b.get(i + 2) == Some(&b'<') {
+        return Some((i + 3, true));
+    }
+    let mut k = i + 2;
+    let tabs = b.get(k) == Some(&b'-');
+    k += usize::from(tabs);
+    while b.get(k).is_some_and(|&c| c == b' ' || c == b'\t') {
+        k += 1;
+    }
+    let quote = b.get(k).copied().filter(|&c| c == b'\'' || c == b'"');
+    k += usize::from(quote.is_some());
+    let start = k;
+    while b
+        .get(k)
+        .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_')
+    {
+        k += 1;
+    }
+    let word = &b[start..k];
+    if word.is_empty() || word[0].is_ascii_digit() || quote.is_some_and(|q| b.get(k) != Some(&q)) {
+        return None;
+    }
+    let mut line = memchr_nl(b, k) + 1;
+    while line < b.len() {
+        let end = memchr_nl(b, line);
+        let mut text = &b[line..end];
+        if tabs {
+            while let [b'\t', rest @ ..] = text {
+                text = rest;
+            }
+        }
+        if text.strip_suffix(b"\r").unwrap_or(text) == word {
+            return Some((end, true));
+        }
+        line = end + 1;
+    }
+    None
 }
 
 /// Skip a quoted literal starting after the opening quote; returns the index after the
@@ -742,8 +798,8 @@ mod tests {
     /// <tyr-item id="a9cd5a51-258a-439e-a153-fcfa63242038" type="unittest">
     /// A string literal of several lines never closed (a triple-quoted Python string, a
     /// JavaScript template, a Rust string or raw string, a C++ raw string) is found where
-    /// it opens; one closed on the last byte of the text, or a single-line literal ending
-    /// with its line, is not.
+    /// it opens; one closed on the last byte of the text, a single-line literal ending
+    /// with its line, or a quote in a shell here-document, is not.
     /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -763,6 +819,11 @@ mod tests {
             ("cpp", "auto s = R\"x(open)\"\n", Some(9)),
             ("cpp", "auto s = R\"x(a)x\"", None),
             ("cpp", "auto s = \"line\n", None),
+            // A shell here-document is no literal of its quotes, whatever its form.
+            ("shell", "cat <<EOF\nit's\nEOF\n# <x>\n", None),
+            ("shell", "cat <<-'EOF' # c\n\tit's\n\tEOF\n", None),
+            ("shell", "x=$((1<<2)); y='open\n", Some(15)),
+            ("shell", "cat <<<'a'\n", None),
         ] {
             assert_eq!(
                 at(format, text),

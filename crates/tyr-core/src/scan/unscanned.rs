@@ -62,8 +62,10 @@ pub(crate) fn unscanned_tags(model: &Model) -> Vec<Diagnostic> {
             };
             let mut found = Vec::new();
             if kind.is_symlink() {
-                // A target inside the root is read at its own path.
-                let outside = crate::store::canonical(path).is_ok_and(|t| !t.starts_with(root));
+                // A target inside the root is read at its own path; one holding the root
+                // (a link to a parent) would search the project again and all around it.
+                let outside = crate::store::canonical(path)
+                    .is_ok_and(|t| !t.starts_with(root) && !root.starts_with(&t));
                 if outside && crate::store::is_file(path) {
                     search(
                         model,
@@ -334,7 +336,8 @@ mod tests {
     /// follow: a link to a file of any type outside the root, and the files of a directory
     /// outside the root it links to (not a target inside, read at its own path); and the files of a directory
     /// skipped as a nested project whose model does not load, but not of a valid nested
-    /// project, each named with why it was skipped.
+    /// project, each named with why it was skipped; a link to a directory holding the
+    /// project is not followed.
     /// <tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"></tyr-link>
     /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
     /// </tyr-item>
@@ -353,6 +356,8 @@ mod tests {
         link(&outside, "dir-link");
         link(&root.join("a.md"), "inside-link.md");
         link(&root.join("sub"), "inside-dir");
+        // A link to a parent: searching it would search the project again.
+        link(d.path(), "up");
         write(&root, "sub/b.md", ITEM.as_bytes());
         write(&root, "broken/tyr-model.yaml", b"items: [");
         write(&root, "broken/c.md", ITEM.as_bytes());

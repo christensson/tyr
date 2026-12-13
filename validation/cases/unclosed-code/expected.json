@@ -20,9 +20,9 @@
       }
     ],
     "errors": 2,
-    "files_scanned": 4,
-    "items": 2,
-    "links": 1,
+    "files_scanned": 5,
+    "items": 3,
+    "links": 2,
     "ok": false,
     "warnings": 0
   },
@@ -37,21 +37,22 @@
     "documents": {
       "by_file_type": {
         "markdown": 1,
-        "py": 1
+        "py": 1,
+        "shell": 1
       },
-      "total": 2,
-      "with_items": 2,
+      "total": 3,
+      "with_items": 3,
       "without_items": 0
     },
-    "files_scanned": 4,
-    "items": 2,
+    "files_scanned": 5,
+    "items": 3,
     "items_by_type": {
       "req": 1,
-      "test": 1
+      "test": 2
     },
-    "links": 1,
+    "links": 2,
     "links_by_type": {
-      "verifies": 1
+      "verifies": 2
     },
     "obsolete": 0
   }

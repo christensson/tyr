@@ -934,7 +934,10 @@ fn one_diagnostic_per_cause() {
     let p = d.path();
     let sw = p.join("requirements/software/brake-sw.md");
     let text = std::fs::read_to_string(&sw).unwrap();
-    let close = concat!("reviewed=\"v2:sha256:ddcaac33df16733a\"/>\n", "</tyr-item>\n");
+    let close = concat!(
+        "reviewed=\"v2:sha256:ddcaac33df16733a\"/>\n",
+        "</tyr-item>\n"
+    );
     assert!(text.contains(close));
     std::fs::write(
         &sw,

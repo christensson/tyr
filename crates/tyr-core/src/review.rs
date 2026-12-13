@@ -60,7 +60,28 @@ fn digest(model: &Model, it: &Item, form: Form) -> String {
         h.update(b"\0ref=");
         h.update(t.as_bytes());
     }
-    for (name, value) in &it.fields {
+    // The older form was made when a blank value still counted as a value: put the
+    // blanks the scan now leaves out back, as they were read then (the first value of a
+    // name, typed when it parses, else a string).
+    let mut older;
+    let fields = match form {
+        Form::Current => &it.fields,
+        Form::Old => {
+            older = it.fields.clone();
+            let mut seen = std::collections::HashSet::new();
+            for f in &it.raw_fields {
+                if seen.insert(f.name.as_str()) && f.value.trim().is_empty() {
+                    let v = ty
+                        .and_then(|d| d.field(&f.name))
+                        .and_then(|d| d.parse(&f.value).ok())
+                        .unwrap_or_else(|| serde_json::Value::String(f.value.clone()));
+                    older.insert(f.name.clone(), v);
+                }
+            }
+            &older
+        }
+    };
+    for (name, value) in fields {
         let counted = ty
             .and_then(|t| t.field(name))
             .is_none_or(|f| f.suspect && f.derive.is_none());
@@ -740,7 +761,8 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         /// A fingerprint of the older form (`sha256:…`, no version) is compared by the
         /// older calculation, pinned by value: the base item's still matches and keeps its
         /// link current, though it is told apart as old; a changed word makes the link
-        /// suspect; a changed type does not (the older form never counted it). Fingerprints
+        /// suspect; a changed type does not (the older form never counted it), and a blank
+        /// value still counts there as it did. Fingerprints
         /// written now carry `v2:`, and one of the current form with an unknown version or
         /// none of the digits is no fingerprint.
         /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
@@ -792,6 +814,11 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                 "the type did not count"
             );
             assert_ne!(fingerprint(&p.model, &p.items[i]), now, "it counts now");
+            // A blank value counted when the older form was made: it still does there, and
+            // is no value in the current form.
+            let (p, i) = item(TEXT, "req\" note=\" ");
+            assert_eq!(fingerprint(&p.model, &p.items[i]), now);
+            assert_eq!(state(&p, i), Some(LinkReview::Suspect), "the blank counted");
             for bad in [
                 "v3:sha256:c35b2e7c739c049d",
                 "v2:c35b2e7c739c049d",

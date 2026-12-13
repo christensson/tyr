@@ -4,6 +4,6 @@ items:
   - name: req
     files: [markdown]
   - name: test
-    files: [py]
+    files: [py, shell]
 links:
   - {name: verifies, from: test, to: req}
