@@ -86,7 +86,10 @@ For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then se
 git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` and
 `TYR_STATE_DIR` set to scratch directories) and open the one-time address it prints, in a
 headless Chrome driven over CDP or the Chrome extension; after a restart, open its new address (the old cookie
-is gone). Try the flows end to end (create, link, delete, review), not only the view. Check the change at 1440, 1150, 900 and 700 px: no
+is gone). Stop the server by the PID `ss -ltnp` names, not `$!` of `cd … && tyr … &` (a
+subshell): a second `tyr webui` on a project still served says "already serving" and
+exits, and the old assets stay served (compare the served `tyr-web_bg.wasm` with
+`crates/tyr-server/assets/`). Try the flows end to end (create, link, delete, review), not only the view. Check the change at 1440, 1150, 900 and 700 px: no
 label clipped (`scrollWidth` > `clientWidth`), panes open, closed and as drawers, a
 reload keeps what is saved; take screenshots and look at them.
 

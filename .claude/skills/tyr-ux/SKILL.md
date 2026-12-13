@@ -141,7 +141,10 @@ TUI shows, with the same words, rows and keys where a browser allows:
   item pane and the Document outline (`t` as in the TUI). Every key is in the help
   (`shell/help.rs` `KEYS`), the README's web keys table (a test checks) and the palette where it is a command. No AltGr
   characters and none of Ctrl+L/T/W/N/R (a test checks).
-- **A feature comes to both UIs.** Find (Ctrl+F) works the same in each: in Browse and
+- **A feature comes to both UIs.** Any Markdown file of the project reads in Document in
+  each, and a relative link of its prose to another opens that one at its anchor (TUI:
+  `u`'s "In the text" or a click, Esc back; web: the link, Back), never as a file the
+  server serves. Find (Ctrl+F) works the same in each: in Browse and
   Document, on what the view shows as shown, never on what it hides, "k of n", Enter /
   Shift+Enter (TUI also ↓ ↑), Esc closes. Review has the same layout in each: the list,
   and beside it the item over the changed target's diff. Activity (`A`) keeps one `Feed`

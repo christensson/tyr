@@ -47,7 +47,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   names its holder; runtime and state dirs; `TYR_LOCK_TRACE`; ADR 0022), `pins.rs` and
   `api/pins.rs` (the user's pins, one list for a project and its externals; ADR 0032),
   `store.rs` (project file I/O: reads, writes, looks, walks; ADR 0035),
-  `markdown.rs` (the Markdown rules the core shares), `scan.rs` `parse.rs` (files → items;
+  `markdown.rs` (the Markdown rules the core shares: blocks, headings, front matter, a
+  link's file and anchor between documents), `scan.rs` `parse.rs` (files → items;
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030), `alloc_count.rs` (tests count a scan's allocations), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;
@@ -177,6 +178,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `Doc::save` pairs the ones an edit wrote and keeps the user's bytes; a writer that skips
   `Doc::save` must call `paired_in_doc_comments`. A read-back counting diagnostics leaves
   out `self-closing-tag`. A table there gets a `text` fence (`RefList::fenced`).
+- `doc FILE` reads any Markdown file of the project, not only documents (ADR 0039), and
+  refuses a file whose real path leaves the project (a link): a read by name goes
+  through `api::document::document`, never `root.join(file)` and a read of its own.
 - Documents (`Project::docs`) are not in `project.items`: an operation that offers them
   (list `tyr-doc`, `set PATH`, `show`'s `doc`) does so on purpose. Names starting with
   `tyr-` are tyr's own (types, link types, fields, `<tyr-doc>` attributes).
