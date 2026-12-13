@@ -1110,6 +1110,21 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     ))
 }
 
+/// The byte of the `)` closing a link's address in `s` (what follows its `(`), counting
+/// balanced parentheses in it (`x_(1).png`).
+fn address_end(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (k, c) in s.bytes().enumerate() {
+        match c {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(k),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// An image `![alt](url)` as a chip naming it, never an `<img>`: nothing of the project is
 /// served, and a remote image is not loaded on reading (ADR 0020); a web address opens in
 /// a new tab.
@@ -1119,7 +1134,7 @@ fn image(s: &str) -> Option<(String, usize)> {
     if alt.contains(['[', ']']) {
         return None;
     }
-    let end = close + 2 + s[close + 2..].find(')')?;
+    let end = close + 2 + address_end(&s[close + 2..])?;
     let url = s[close + 2..end].split_whitespace().next().unwrap_or("");
     let label = match alt.trim() {
         "" => "image".to_string(),
@@ -1331,7 +1346,7 @@ mod tests {
     #[test]
     fn images_named_front_matter_as_written() {
         let html = render(
-            "See ![a \"plan\"](img/plan.png) and ![](https://x.org/a.png).",
+            "See ![a \"plan\"](img/plan.png) and ![](https://x.org/a.png), ![p](x_(1).png).",
             &(),
             false,
         );
@@ -1347,6 +1362,10 @@ mod tests {
             "{html}"
         );
         assert!(html.contains(">image</a>"), "{html}");
+        assert!(
+            html.contains("<span class=\"img\" title=\"x_(1).png\">image: p</span>."),
+            "{html}"
+        );
         assert!(!html.contains('!'), "{html}");
         let (front, rest) = front_matter("---\ntitle: <X>\n---\n\n# Notes\n").unwrap();
         assert_eq!(

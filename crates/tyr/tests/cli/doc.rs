@@ -1032,15 +1032,21 @@ fn doc_renders_a_markdown_file_without_items() {
     let text = "# Notes\n\nThe brake: SW-BRK-1.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
     write_file(p, "notes.md", text);
     let r = tyr(p, &["doc", "notes.md", "--rendered"]);
-    assert_eq!(r.code, 0, "{}", r.stderr);
-    assert!(r.stdout.starts_with("notes.md\n\nNotes\n"), "{}", r.stdout);
-    assert!(
-        !r.stdout.contains('#') && !r.stdout.contains("|---"),
-        "{}",
-        r.stdout
-    );
-    assert!(r.stdout.contains("1 │ 2"), "{}", r.stdout);
-    assert!(r.stdout.contains("SW-BRK-1"), "{}", r.stdout);
+    // Rendering is the terminal UI's: a build without it refuses.
+    let renders = cfg!(feature = "tui");
+    if !renders {
+        assert!(r.stderr.contains("without the terminal UI"), "{}", r.stderr);
+    } else {
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(r.stdout.starts_with("notes.md\n\nNotes\n"), "{}", r.stdout);
+        assert!(
+            !r.stdout.contains('#') && !r.stdout.contains("|---"),
+            "{}",
+            r.stdout
+        );
+        assert!(r.stdout.contains("1 │ 2"), "{}", r.stdout);
+        assert!(r.stdout.contains("SW-BRK-1"), "{}", r.stdout);
+    }
     let plain = tyr(p, &["doc", "notes.md", "--plain"]);
     // As written (the hint to make items of it may follow).
     assert!(
@@ -1058,11 +1064,20 @@ fn doc_renders_a_markdown_file_without_items() {
     );
     let r = tyr(p, &["doc", "front.md", "--rendered"]);
     assert!(
-        r.stdout
-            .starts_with("front.md\n\n---\ntitle: Plan\n---\n\nPlan\n\n[image: the plan]\n"),
+        !renders
+            || r.stdout
+                .starts_with("front.md\n\n---\ntitle: Plan\n---\n\nPlan\n\n[image: the plan]\n"),
         "{}",
         r.stdout
     );
+    // In an item type's paths: made of; hidden there, never (no scan would find it).
+    write_file(p, "requirements/system/draft.md", "# Draft\n");
+    let r = tyr(p, &["doc", "requirements/system/draft.md"]);
+    assert!(r.stdout.contains("no items yet: make one"), "{}", r.stdout);
+    write_file(p, "requirements/system/.draft.md", "# Draft\n");
+    let r = tyr(p, &["doc", "requirements/system/.draft.md"]);
+    assert!(r.code == 0 && r.stdout.starts_with("requirements/system/.draft.md\n"));
+    assert!(!r.stdout.contains("make one"), "{}", r.stdout);
 
     write_file(p, "notes.txt", "Text.\n");
     let r = tyr(p, &["doc", "notes.txt"]);

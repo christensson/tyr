@@ -132,10 +132,13 @@ fn no_items(ws: &Workspace, p: &str) -> String {
     m
 }
 
-/// Whether an item may be made of the text of `p`: an item type allows its path.
+/// Whether an item may be made of the text of `p`: an item type allows its path and the
+/// scan reads it (not hidden or ignored, where a made item would never be found).
 fn makeable(ws: &Workspace, p: &str) -> bool {
-    tyr_core::api::document::rel_file(ws, p)
-        .is_ok_and(|(_, rel)| !tyr_core::scan::item_types_for(&ws.project().model, &rel).is_empty())
+    tyr_core::api::document::rel_file(ws, p).is_ok_and(|(_, rel)| {
+        (tyr_core::scan::markdown_files(&ws.project().model).into_iter())
+            .any(|(f, types)| f == rel && !types.is_empty())
+    })
 }
 
 /// A text argument as given, or read from standard input when it is `-`.

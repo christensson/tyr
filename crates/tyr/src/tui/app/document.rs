@@ -209,9 +209,15 @@ impl App {
                 }
                 seen.push(url.clone());
                 let value = super::document::link_value(&self.ws, d.project, &d.doc.file, &url);
-                let mut o = Opt::new(format!("{}  {url}", label.trim()), value);
+                let row = format!("{}  {url}", label.trim()).trim_end().to_string();
+                let mut o = Opt::new(row, value);
                 if let Some(why) = o.value.strip_prefix("tyr-none:") {
-                    o.aside = why.to_string();
+                    // The address is in the row already.
+                    o.aside = why
+                        .strip_prefix(url.as_str())
+                        .unwrap_or(why)
+                        .trim()
+                        .to_string();
                 }
                 out.push(o);
             }

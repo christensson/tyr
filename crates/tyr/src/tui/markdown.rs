@@ -990,6 +990,21 @@ fn bare_url(text: &str) -> Option<usize> {
     (end > prefix.len()).then_some(end)
 }
 
+/// The byte of the `)` closing a link's address in `s` (what follows its `(`), counting
+/// balanced parentheses in it (`x_(1).png`).
+fn address_end(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (k, c) in s.bytes().enumerate() {
+        match c {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(k),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// A link `[label](url)` starting at `start` (the `[`): (label, url, index after it).
 fn link(text: &str, start: usize) -> Option<(String, String, usize)> {
     let b = text.as_bytes();
@@ -1012,7 +1027,7 @@ fn link(text: &str, start: usize) -> Option<(String, String, usize)> {
     if b.get(close + 1) != Some(&b'(') {
         return None;
     }
-    let end = close + 2 + text[close + 2..].find(')')?;
+    let end = close + 2 + address_end(&text[close + 2..])?;
     let url = text[close + 2..end]
         .split_whitespace()
         .next()

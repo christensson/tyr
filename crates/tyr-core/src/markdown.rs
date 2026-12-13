@@ -285,16 +285,30 @@ fn table_delimiter(line: &str) -> bool {
 }
 
 /// The lines of the YAML front matter `text` starts with: `---` on the first line, closed
-/// by `---` or `...` (both counted); 0 when there is none. Every front end shows it apart,
-/// as written, never as a rule and a heading.
+/// by `---` or `...` (both counted), every line between YAML-like (`key:`, `- `, indented,
+/// a `#` comment or blank: a rule opening the text is not taken for it); 0 when there is
+/// none. Every front end shows it apart, as written, never as a rule and a heading.
 pub fn front_matter_lines(text: &str) -> usize {
     let mut lines = text.lines();
     if lines.next().is_none_or(|l| l.trim_end() != "---") {
         return 0;
     }
-    lines
-        .position(|l| matches!(l.trim_end(), "---" | "..."))
-        .map_or(0, |end| end + 2)
+    let yaml = |l: &str| {
+        let key = l.split_once(':').is_some_and(|(k, rest)| {
+            !k.is_empty()
+                && !k.contains(char::is_whitespace)
+                && (rest.is_empty() || rest.starts_with(' '))
+        });
+        l.trim().is_empty() || l.starts_with([' ', '\t', '#']) || l.starts_with("- ") || key
+    };
+    for (k, l) in lines.enumerate() {
+        match l.trim_end() {
+            "---" | "..." => return k + 2,
+            _ if yaml(l) => {}
+            _ => return 0,
+        }
+    }
+    0
 }
 
 /// The top-level blocks of Markdown `text`, in order: paragraphs, headings (ATX, and setext
@@ -503,7 +517,8 @@ pub fn link_target<'a>(from: &str, url: &'a str) -> Option<(String, Option<&'a s
     if scheme || path.starts_with(['/', '\\']) {
         return None;
     }
-    let path = percent_decoded(path);
+    // A backslash separates as a slash does (`..\\out.md` written on Windows).
+    let path = percent_decoded(path).replace('\\', "/");
     let mut parts: Vec<&str> = from.split('/').collect();
     parts.pop();
     for seg in path.split('/') {
@@ -543,8 +558,8 @@ fn percent_decoded(s: &str) -> String {
 }
 
 /// The 0-based line of the heading of `text` whose anchor is `anchor`, as code hosts make
-/// anchors ([`crate::refs::slug`], in either style: runs of `-` count as one; a repeated
-/// heading's number left out, so the first such heading).
+/// anchors ([`crate::refs::heading_anchors`]; case ignored, and runs of `-` count as one,
+/// as the other anchor style makes them).
 pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
     let squash = |s: &str| {
         let mut out = String::with_capacity(s.len());
@@ -556,17 +571,9 @@ pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
         out
     };
     let anchor = squash(&percent_decoded(anchor).to_lowercase());
-    let base = match anchor.rsplit_once('-') {
-        Some((b, n)) if !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => {
-            Some(b.to_string())
-        }
-        _ => None,
-    };
-    let slugs: Vec<(usize, String)> = (headings(text).into_iter())
-        .map(|(k, _, h)| (k, squash(&crate::refs::slug(&h, Default::default()))))
-        .collect();
-    let find = |a: &str| slugs.iter().find(|(_, s)| s == a).map(|(k, _)| *k);
-    find(&anchor).or_else(|| base.as_deref().and_then(find))
+    (crate::refs::heading_anchors(text, Default::default()).into_iter())
+        .find(|(_, a)| squash(a) == anchor)
+        .map(|(line, _)| line)
 }
 
 #[cfg(test)]
@@ -611,7 +618,8 @@ mod tests {
         }
         let text = "# Read me\n\n## Set up: **fast**\n\nx\n\n## Set up: fast\n";
         assert_eq!(heading_for_anchor(text, "set-up-fast"), Some(2));
-        assert_eq!(heading_for_anchor(text, "set-up-fast-1"), Some(2));
+        assert_eq!(heading_for_anchor(text, "set-up-fast-1"), Some(6));
+        assert_eq!(heading_for_anchor("# A &amp; `B`\n", "a--b"), Some(0));
         assert_eq!(heading_for_anchor(text, "Read-Me"), Some(0));
         assert_eq!(heading_for_anchor(text, "nowhere"), None);
     }
@@ -690,7 +698,11 @@ mod tests {
         // Front matter holds none.
         let got = headings("---\ntitle: Notes\n---\n\n# Notes\n");
         assert_eq!(got, [(4, 1, "Notes".to_string())]);
+        // A rule opening the text, another later: not front matter.
+        let got = headings("---\n\n# Intro\n\nText.\n\n---\n");
+        assert_eq!(got, [(2, 1, "Intro".to_string())]);
     }
+
     /// <tyr-item id="5a0d8f53-3c1e-4f0b-9a57-61d2b7c90e14" type="unittest">
     /// The top-level blocks of Markdown text are its paragraphs, headings (ATX and setext),
     /// lists (tight, loose, with fences inside), tables, code (fenced with blank lines,

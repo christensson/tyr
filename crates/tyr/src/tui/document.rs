@@ -54,7 +54,7 @@ pub fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)
 
 /// What following a link written in the prose of `from` (project-relative, of project
 /// `project`) does, as an address [`crate::tui::app::App::follow`] takes: a web address
-/// (http, https, mailto) as it is, a Markdown file of the project as `tyr-doc:PATH#ANCHOR`,
+/// (http, https, mailto) as it is, a Markdown file of the project as `tyr-doc:ANCHOR#PATH`,
 /// a reference's `tyr:` as it is; anything else `tyr-none:WHY`.
 pub fn link_value(ws: &Workspace, project: usize, from: &str, url: &str) -> String {
     let url = url.trim();
@@ -66,7 +66,17 @@ pub fn link_value(ws: &Workspace, project: usize, from: &str, url: &str) -> Stri
         return url.to_string();
     }
     let Some((path, anchor)) = tyr_core::markdown::link_target(from, url) else {
-        return format!("tyr-none:{url} leads out of the project");
+        let address = url.split(['#', '?']).next().unwrap_or_default();
+        let scheme = address
+            .find(':')
+            .is_some_and(|c| !address[..c].contains('/'));
+        return match () {
+            _ if address.is_empty() => "tyr-none:the link has no address".to_string(),
+            _ if scheme => format!(
+                "tyr-none:{url} is not a web address or a file: tyr opens http, https and mailto"
+            ),
+            _ => format!("tyr-none:{url} leads out of the project"),
+        };
     };
     let snap = ws.snapshot();
     let w = snap.world();
@@ -87,10 +97,8 @@ pub fn link_value(ws: &Workspace, project: usize, from: &str, url: &str) -> Stri
     {
         return format!("tyr-none:{path} is not a Markdown file: tyr opens only those");
     }
-    match anchor {
-        Some(a) => format!("tyr-doc:{path}#{a}"),
-        None => format!("tyr-doc:{path}"),
-    }
+    // The anchor first: a slug holds no `#`, a file name may.
+    format!("tyr-doc:{}#{path}", anchor.unwrap_or_default())
 }
 
 /// A row of the outline.

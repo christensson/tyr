@@ -100,8 +100,15 @@ pub(super) fn document() -> AnyView {
         if !should_scroll(scrolled.get_value().as_ref(), &now) {
             return;
         }
+        let file = now.file.clone();
         scrolled.set_value(Some(now));
-        if let Some(a) = ANCHOR.with(|x| x.take()) {
+        // Taken only once its own file is drawn, not the one shown while it loads.
+        let anchor = ANCHOR.with(|x| {
+            let mut x = x.borrow_mut();
+            let mine = x.as_ref().is_some_and(|(f, _)| *f == file);
+            if mine { x.take().map(|(_, a)| a) } else { None }
+        });
+        if let Some(a) = anchor {
             after_draw(move || scroll_to_anchor(&a));
             return;
         }
@@ -227,8 +234,10 @@ impl Laid {
 }
 
 thread_local! {
-    /// The heading a followed link names, scrolled to once its document is drawn.
-    static ANCHOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// The file a followed link opens and the heading it names, scrolled to once that
+    /// file is drawn.
+    static ANCHOR: std::cell::RefCell<Option<(String, String)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Follow a link of the prose to `file` of this project, at the heading `anchor` names
@@ -239,7 +248,8 @@ pub fn follow_doc_link(file: String, anchor: String) {
         scroll_to_anchor(&anchor);
         return;
     }
-    ANCHOR.with(|x| *x.borrow_mut() = Some(anchor).filter(|a| !a.is_empty()));
+    let to = Some((file.clone(), anchor)).filter(|(_, a)| !a.is_empty());
+    ANCHOR.with(|x| *x.borrow_mut() = to);
     s.open_file(file);
 }
 
@@ -258,21 +268,23 @@ fn scroll_to_anchor(anchor: &str) {
     let hs = (web_sys::window().and_then(|w| w.document()))
         .and_then(|d| d.query_selector_all(".doc .md-h").ok());
     let Some(hs) = hs else { return };
-    for k in 0..hs.length() {
-        use wasm_bindgen::JsCast;
-        let Some(h) = hs
-            .item(k)
-            .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
-        else {
-            continue;
-        };
-        let text = format!("# {}", h.text_content().unwrap_or_default());
-        if tyr_core::markdown::heading_for_anchor(&text, anchor).is_some() {
-            let o = web_sys::ScrollIntoViewOptions::new();
-            o.set_block(web_sys::ScrollLogicalPosition::Start);
-            h.scroll_into_view_with_scroll_into_view_options(&o);
-            return;
-        }
+    use wasm_bindgen::JsCast;
+    let hs: Vec<web_sys::Element> = (0..hs.length())
+        .filter_map(|k| hs.item(k)?.dyn_into::<web_sys::Element>().ok())
+        .collect();
+    // The headings in order as one text, so that a repeated one is numbered as in the file.
+    let text: String = (hs.iter())
+        .map(|h| {
+            format!(
+                "# {}\n",
+                h.text_content().unwrap_or_default().replace('\n', " ")
+            )
+        })
+        .collect();
+    if let Some(h) = tyr_core::markdown::heading_for_anchor(&text, anchor).and_then(|k| hs.get(k)) {
+        let o = web_sys::ScrollIntoViewOptions::new();
+        o.set_block(web_sys::ScrollLogicalPosition::Start);
+        h.scroll_into_view_with_scroll_into_view_options(&o);
     }
 }
 

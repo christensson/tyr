@@ -284,10 +284,10 @@ fn read(project: &Project, file: &str) -> Result<String> {
     if model.file_type_for(&path).is_none() {
         bail!(NotFound, "'{file}' is not a file type the model reads");
     }
-    if let (Ok(real), Ok(root)) = (
-        crate::store::canonical(&path),
-        crate::store::canonical(&model.root),
-    ) && !real.starts_with(&root)
+    // A file that resolves is read only when the root resolves too and holds it; a file
+    // that does not resolve is left to the read below (not found).
+    if let Ok(real) = crate::store::canonical(&path)
+        && !crate::store::canonical(&model.root).is_ok_and(|root| real.starts_with(root))
     {
         bail!(
             NotAllowed,

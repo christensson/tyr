@@ -1208,11 +1208,14 @@ impl App {
         self.watch_history();
         let rows = self.check.rows();
         self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);
+        // A document that cannot be read again stays as it was shown, and the rescan says
+        // why rather than that it rescanned.
+        let mut said = said;
         if let Some(d) = &mut self.doc
             && let Err(e) = d.reopen(&self.ws)
         {
-            self.doc = None;
-            self.status = format!("{e:#}");
+            d.stamp.1 = super::document::file_stamp(&d.stamp.0);
+            said = Some(format!("{e:#}"));
         }
         match keep.and_then(|id| self.by_id(&id)) {
             Some(r) => self.set_focus_ref(r, false),
@@ -2342,10 +2345,9 @@ impl App {
             return Action::None;
         }
         if let Some(to) = url.strip_prefix("tyr-doc:") {
-            let (file, anchor) = match to.split_once('#') {
-                Some((f, a)) => (f.to_string(), Some(a.to_string())),
-                None => (to.to_string(), None),
-            };
+            let (anchor, file) = to.split_once('#').unwrap_or(("", to));
+            let (file, anchor) = (file.to_string(), Some(anchor.to_string()));
+            let anchor = anchor.filter(|a| !a.is_empty());
             self.follow_doc_link(&file, anchor.as_deref());
             return Action::None;
         }
@@ -2509,7 +2511,14 @@ impl App {
             .chain(refs)
             .map(|(label, value)| Opt::new(label, value))
             .collect();
-        // In Document, then the links written in the document's prose.
+        // In Document, the focused item's only when the open document holds it (not in a
+        // file without items); then the links written in the document's prose.
+        if self.perspective == Perspective::Document
+            && self.doc.is_some()
+            && !self.focus.is_some_and(|f| self.doc_stops().contains(&f))
+        {
+            options.clear();
+        }
         let of_item = options.len();
         options.extend(self.text_links());
         match options.as_slice() {

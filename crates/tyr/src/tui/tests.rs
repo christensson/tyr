@@ -8867,8 +8867,8 @@ fn items_of_a_documents_text() {
 }
 
 /// <tyr-item id="6b9d3e21-4f7a-4c85-a2e6-0d8f1c5b9a74" type="unittest">
-/// In Document, `u` lists the links of the prose under "In the text", one leaving the
-/// project dimmed with why; following a relative link to another Markdown file opens it
+/// In Document, `u` lists the links of the prose under "In the text" (the focused item's
+/// only when the document holds it), one leading nowhere dimmed with why; following a relative link to another Markdown file opens it
 /// at the heading its anchor names, and Esc goes back to the document left; a click on
 /// such a link follows it too; a change to the open file, which no walk watches, shows
 /// within a look.
@@ -8883,7 +8883,7 @@ fn links_between_documents() {
     std::fs::create_dir_all(d.path().join(".notes")).unwrap();
     std::fs::write(
         d.path().join(notes),
-        "# Notes\n\nRead [the other page](other.md#second-part), [out](../../out.md) and [the web](https://example.com/x).\n",
+        "# Notes\n\nRead [the other page](other.md#second-part), [out](../../out.md) and [the web](https://example.com/x).\n\nAlso [none]() and [files](ftp://x.org/f).\n",
     )
     .unwrap();
     let mut other = String::from("# Other\n\n");
@@ -8916,21 +8916,33 @@ fn links_between_documents() {
         [
             (
                 "the other page  other.md#second-part",
-                "tyr-doc:.notes/other.md#second-part",
+                "tyr-doc:second-part#.notes/other.md",
                 ""
             ),
             (
                 "out  ../../out.md",
                 "tyr-none:../../out.md leads out of the project",
-                "../../out.md leads out of the project"
+                "leads out of the project"
             ),
             (
                 "the web  https://example.com/x",
                 "https://example.com/x",
                 ""
             ),
+            (
+                "none",
+                "tyr-none:the link has no address",
+                "the link has no address"
+            ),
+            (
+                "files  ftp://x.org/f",
+                "tyr-none:ftp://x.org/f is not a web address or a file: tyr opens http, https and mailto",
+                "is not a web address or a file: tyr opens http, https and mailto"
+            ),
         ]
     );
+    // The focused item is in another file: not offered here.
+    assert_eq!(at, 0, "{:?}", p.headers);
     // Chosen: the other file, at its second part.
     for c in "other page".chars() {
         app.handle_key(key(KeyCode::Char(c)));
