@@ -60,6 +60,10 @@ procedure describes what a change must contain and how it is checked, whoever wr
   core's dependency rule and the repository's own requirements. A job builds the web app,
   checks its lints and its size budget; a non-blocking job runs clippy and the tests on the
   latest stable Rust, to warn early.
+- **Dependencies audited:** `cargo deny` in CI (`deny.toml`) checks the licences, sources
+  and bans of every dependency of tyr and of the browser app it embeds, and reports known
+  vulnerabilities and yanked versions (without blocking: a new advisory appears without a
+  change to tyr).
 - **Before every merge:** `cargo xtask verify` (`xtask/src/verify.rs`) runs the same checks
   locally in one command, and with `--full` also clippy on the pinned Rust for Windows and
   macOS.

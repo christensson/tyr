@@ -47,6 +47,10 @@ jobs:
             target/debug/tyr coverage
             exit 1
           fi
+      # The build tasks' own tests: `cargo xtask release-check` (SW-VAL-5) among them.
+      - name: xtask's tests
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --manifest-path xtask/Cargo.toml --locked
       - name: Build without optional frontends
         if: matrix.os != 'ubuntu-latest'
         run: cargo build -p tyr --no-default-features --locked
@@ -129,6 +133,28 @@ jobs:
         run: cargo test --manifest-path crates/tyr-web/Cargo.toml --locked
       - name: tyr with the app built in
         run: TYR_REQUIRE_WEB=1 cargo build -p tyr --locked
+
+  # Known vulnerabilities and yanked versions (advisories: reported, not blocking, since a
+  # new advisory appears without a change here), and the licences and sources of every
+  # dependency, of tyr's workspace and of the browser app it embeds (deny.toml).
+  deny:
+    name: dependencies (cargo deny ${{ matrix.checks }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, bans licenses sources]
+    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check ${{ matrix.checks }}
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        if: ${{ !cancelled() }}
+        with:
+          manifest-path: crates/tyr-web/Cargo.toml
+          command: check ${{ matrix.checks }}
 
   canary:
     name: canary (latest stable, non-blocking)

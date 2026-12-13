@@ -1,0 +1,8 @@
+# The SSH keys whose signatures on a release tag vX.Y.Z release.yml accepts, one per line
+# in git's allowed-signers format (`man ssh-keygen`, "ALLOWED SIGNERS"):
+#
+#   EMAIL namespaces="git" ssh-ed25519 AAAA…
+#
+# The release workflow reads this file from main, never from the tag it checks. It names
+# no key yet: add the maintainer's public key before the first release (a tag made with
+# `git tag -s vX.Y.Z`, `gpg.format=ssh`); until then a release is refused.

@@ -1,0 +1,37 @@
+# `cargo deny check` (CI's "dependencies" job): known vulnerabilities and yanked versions,
+# the licences tyr may ship, and where crates come from. The browser app
+# (crates/tyr-web, a workspace of its own) is checked with this file too: the binary
+# embeds it.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+# Permissive licences compatible with tyr's MIT licence.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+# One list for both workspaces: a licence only the other one uses is not a finding.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# A path dependency between tyr's own crates (the browser app on tyr-core) has no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -65,7 +65,7 @@ items:
       - {name: uses, type: tool_use, multiple: true}
   - name: unittest
     files: [rust]
-    paths: [crates/*/src/**]
+    paths: [crates/*/src/**, xtask/src/**]
   - name: integrationtest
     files: [rust]
     paths: [crates/*/tests/**]

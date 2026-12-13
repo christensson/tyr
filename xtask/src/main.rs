@@ -3,6 +3,9 @@
 //! `cargo xtask verify [--web] [--full] [--jobs N]` runs the checks of every change in one command
 //! (see `verify.rs`).
 //!
+//! `cargo xtask release-check vX.Y.Z | --dry-run` says whether a version may be released
+//! (see `release.rs`).
+//!
 //! `cargo xtask bench locks` runs writers of several front ends at once against a generated
 //! project and reports their latencies and the lock's waits and holds (see `bench.rs`).
 //!
@@ -23,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod bench;
+mod release;
 mod verify;
 
 const USAGE: &str = "usage:
@@ -43,6 +47,10 @@ fn main() -> ExitCode {
             Some(opts) => bench::run(root(), opts),
             None => Err(usage()),
         },
+        Some("release-check") => match release::options(&args[1..]) {
+            Some(opts) => release::run(&root(), opts),
+            None => Err(usage()),
+        },
         Some("verify") => match verify_options(&args[1..]) {
             Some(opts) => verify::verify(root(), opts),
             None => Err(usage()),
@@ -59,7 +67,12 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> String {
-    format!("{USAGE}  {}  {}", verify::usage(), bench::usage())
+    format!(
+        "{USAGE}  {}  {}  {}",
+        verify::usage(),
+        bench::usage(),
+        release::usage()
+    )
 }
 
 fn verify_options(args: &[String]) -> Option<verify::Options> {

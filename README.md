@@ -2178,7 +2178,10 @@ frontends, with `--locked`, on Linux, macOS and Windows on Rust 1.93.1, and on L
 fmt, `tyr check --strict` and `tyr coverage` on the repository, the tests without
 frontends, the feature matrix, tyr-core for wasm32 and its dependency rule; a job checks
 the web app's fmt and clippy, builds it with `wasm-opt` and checks its size budgets, and a
-non-blocking job runs clippy and the tests on the latest stable Rust. tyr's own
+non-blocking job runs clippy and the tests on the latest stable Rust; `cargo deny`
+checks the dependencies' licences, sources and advisories (`deny.toml`). A signed tag
+`vX.Y.Z` makes a release (`.github/workflows/release.yml`; `cargo xtask release-check
+vX.Y.Z` first, or `--dry-run` for the version not tagged yet). tyr's own
 requirements are tyr items under `reqs/`, and every test is an item that verifies one:
 `tyr check` and `tyr coverage` must stay at 100 % coverage. A change to a classified use goes
 into the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md) under "Classified uses",

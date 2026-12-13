@@ -86,7 +86,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
-  cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`).
+  cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
+  `release-check` (`release.rs`; its tests are items, run by CI and `verify`).
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
   `cli.rs` `main.rs` (clap), `selftest.rs` (`tyr self-test`: the cases, which
   `build.rs` embeds, run through this binary; `selftest/built.rs` the cases built at run
@@ -128,9 +129,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `docs/development-process.md` (the process, with what it lacks), `docs/known-issues.md`,
   `CHANGELOG.md` (`[Unreleased]` first; each section starts with "Classified uses").
 - `.github/workflows/`: `ci.yml` (on Linux also most of what `xtask verify --web --full`
-  runs, `tyr check --strict` and coverage included); `dev-release.yml` builds the binaries
-  after CI passes on main (or by hand) and replaces the `dev` pre-release (README
-  "Development builds").
+  runs, `tyr check --strict` and coverage included; `cargo deny` with `deny.toml`);
+  `build.yml` builds the four targets' archives from one commit for `dev-release.yml`
+  (after CI passes on main, or by hand; replaces the `dev` pre-release, README
+  "Development builds") and `release.yml` (a signed tag `vX.Y.Z`: release-check, build,
+  `tyr self-test` per target, publish; by hand a dry run; ADR 0042). Never tag or
+  publish without the user.
 
 ## Every change (the `tyr-change` skill has the details)
 - One change per session (`tyr-change` §0): the next change starts after `/clear` or

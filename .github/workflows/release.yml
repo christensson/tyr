@@ -1,0 +1,209 @@
+# Releases: a signed tag vX.Y.Z on main, pushed after CI passed on its commit, is checked
+# (`cargo xtask release-check`, the tag's signature against .github/allowed_signers on
+# main), built for every target through build.yml, self-tested on each target on a system
+# of its kind, and published with SHA256SUMS, the self-test reports and their digests
+# (RESULTS), the validation bundle and a build provenance attestation; the notes are the
+# version's section of CHANGELOG.md. docs/validation.md "Releases" says what a team does
+# with them.
+#
+# Run by hand (Actions → "Release" → Run workflow) it is a dry run of the chosen branch:
+# every job but publish, with the version of Cargo.toml checked against its changelog
+# section or [Unreleased], and the signature, main and CI checks only warning.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  DRY_RUN: ${{ github.event_name != 'push' }}
+
+jobs:
+  meta:
+    name: check the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # `gh run list`: CI's verdict on the commit.
+      actions: read
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tyr $version at $(git rev-parse HEAD), dry run: $DRY_RUN"
+      - name: Changelog and changed cases (cargo xtask release-check)
+        shell: bash
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            cargo xtask release-check --dry-run --notes "$RUNNER_TEMP/notes.md"
+          else
+            cargo xtask release-check "$GITHUB_REF_NAME" --notes "$RUNNER_TEMP/notes.md"
+          fi
+      # The signers are read from main, not from the tag: a tag cannot bring its own key.
+      - name: Tag signed by a maintainer
+        shell: bash
+        run: |
+          fail() { if [ "$DRY_RUN" = true ]; then echo "::warning::$1"; exit 0; else echo "::error::$1"; exit 1; fi; }
+          [ "$DRY_RUN" = true ] && fail "dry run: no tag to verify"
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git show origin/main:.github/allowed_signers > "$RUNNER_TEMP/allowed_signers"
+          grep -qv '^\s*\(#\|$\)' "$RUNNER_TEMP/allowed_signers" \
+            || fail ".github/allowed_signers on main names no key: add the maintainer's public key"
+          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/allowed_signers" \
+            verify-tag "$GITHUB_REF_NAME" || fail "the tag $GITHUB_REF_NAME is not signed by a key of .github/allowed_signers"
+      - name: Commit on main, CI passed on it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          fail() { if [ "$DRY_RUN" = true ]; then echo "::warning::$1"; else echo "::error::$1"; exit 1; fi; }
+          git merge-base --is-ancestor "$SHA" origin/main || fail "$SHA is not on main"
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" \
+            --status success --json databaseId --jq length)
+          [ "${passed:-0}" -gt 0 ] || fail "CI has not passed on $SHA: wait for it, or run it"
+      - name: Validation bundle
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dir="tyr-validation-$VERSION"
+          mkdir -p "$RUNNER_TEMP/bundle/$dir/docs"
+          cp -r validation reqs CHANGELOG.md LICENSE tyr-model.yaml "$RUNNER_TEMP/bundle/$dir/"
+          cp docs/validation.md docs/development-process.md docs/known-issues.md "$RUNNER_TEMP/bundle/$dir/docs/"
+          jq '{about: "The known issues of tyr, from docs/known-issues.md", known_issues}' \
+            validation/index.json > "$RUNNER_TEMP/bundle/known-issues.json"
+          tar -czf "$RUNNER_TEMP/bundle/$dir.tar.gz" -C "$RUNNER_TEMP/bundle" "$dir"
+          rm -r "$RUNNER_TEMP/bundle/$dir"
+          cp "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/bundle/notes.md"
+          ls -l "$RUNNER_TEMP/bundle"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-meta
+          path: ${{ runner.temp }}/bundle/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: meta
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.meta.outputs.sha }}
+      label: ${{ needs.meta.outputs.version }}
+
+  self-test:
+    name: self-test (${{ matrix.slice }})
+    needs: [meta, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {slice: x86_64-linux-musl, dist: x86_64-linux-musl, os: ubuntu-latest}
+          - {slice: aarch64-linux-musl, dist: aarch64-linux-musl, os: ubuntu-24.04-arm}
+          - {slice: x86_64-windows, dist: x86_64-windows, os: windows-latest}
+          - {slice: macos-arm64, dist: macos-universal, os: macos-latest}
+          # The universal binary's x86_64 slice, under Rosetta on the arm runner.
+          - {slice: macos-x86_64, dist: macos-universal, os: macos-latest, arch: x86_64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-${{ matrix.dist }}
+          path: dist
+      - name: Unpack
+        shell: bash
+        run: |
+          cd dist
+          for f in *; do
+            case "$f" in
+              *.tar.gz) tar -xzf "$f" ;;
+              *.zip) pwsh -NoProfile -Command "Expand-Archive -Path '$f' -DestinationPath ." ;;
+            esac
+          done
+      - name: Rosetta
+        if: matrix.arch == 'x86_64'
+        run: arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+      # In a directory of its own, outside any git work tree (the self-test refuses one).
+      - name: tyr self-test
+        shell: bash
+        run: |
+          bin="$(cd dist/tyr-*/ && pwd)/tyr"
+          run=()
+          [ -n "${{ matrix.arch }}" ] && run=(arch "-${{ matrix.arch }}")
+          mkdir -p "$RUNNER_TEMP/self-test" && cd "$RUNNER_TEMP/self-test"
+          "${run[@]}" "$bin" --version
+          "${run[@]}" "$bin" self-test --out "$GITHUB_WORKSPACE/reports"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: self-test-${{ matrix.slice }}
+          path: reports/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: publish the release
+    needs: [meta, build, self-test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: self-test-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-meta
+          path: meta
+      - name: Checksums and the self-test digests
+        run: |
+          mv meta/tyr-validation-*.tar.gz meta/known-issues.json dist/
+          cd dist
+          for f in tyr-self-test-*.json; do
+            jq -e '.results.verdict == "pass"' "$f" > /dev/null
+            jq -r '"\(.results.target) \(.results_sha256)"' "$f"
+          done | sort > RESULTS
+          cat RESULTS
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "tyr $VERSION" --notes-file meta/notes.md

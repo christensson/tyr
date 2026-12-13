@@ -2,7 +2,7 @@
 //!
 //! Lanes run in parallel, each with a target directory of its own, so that the build
 //! without default features never overwrites `target/debug/tyr`:
-//! - `fmt`: `cargo fmt --check`;
+//! - `fmt`: `cargo fmt --check`, then the tests of xtask itself;
 //! - default: clippy and test with the default features in the usual target directory;
 //! - slim: clippy and test with `--no-default-features` in `<target>/slim` (the tests of
 //!   `tyr` only, all crates' with `--full`: `tyr-core` and `tyr-server` have no features);
@@ -958,10 +958,20 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         width: 32,
     };
 
-    let fmt = vec![Env::step(
-        "fmt",
-        env.cargo(&env.root, &["fmt", "--check", "--", "--color", "never"]),
-    )];
+    let fmt = vec![
+        Env::step(
+            "fmt",
+            env.cargo(&env.root, &["fmt", "--check", "--", "--color", "never"]),
+        ),
+        // The build tasks' own tests (`release-check` among them), as CI runs them.
+        Env::step(
+            "xtask tests",
+            env.cargo(
+                &env.root,
+                &["test", "--manifest-path", "xtask/Cargo.toml", "--locked"],
+            ),
+        ),
+    ];
     // The budget goes to the lanes that build (fmt's lane is light), and whole to the
     // steps after them.
     let shares = split(jobs, if opts.web { 3 } else { 2 });
