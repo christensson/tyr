@@ -100,7 +100,7 @@
 ```
 
 ```xml tyr
-<tyr-item id="20c9ed42-c82a-457d-b345-d3a8c8bf99b3" type="sw-req">
+<tyr-item id="20c9ed42-c82a-457d-b345-d3a8c8bf99b3" type="sw-req" status="implemented">
 ```
 
 ### Create an item from a document's text
@@ -111,6 +111,20 @@
 <tyr-field name="key">SW-CREATE-8</tyr-field>
 <tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 <tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f7e0d976-16ef-4dda-9327-eac251e976d3" type="sw-req" status="implemented">
+```
+
+### Several items from a document's text at once
+
+`create` with `items` that each have `prose` (`tyr create TYPE FILE --from FILE`) shall write them in one write of their file, all or nothing, next free keys counting up in document order whatever the order given; texts that overlap, or items of other files, shall be refused, and a refusal shall name `item N of M` and leave the file as it was.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-9</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 </tyr-item>
 ```
 

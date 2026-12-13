@@ -10,9 +10,11 @@ use super::link::choose_link_type;
 use super::{Workspace, split_field};
 use crate::edit::{self, NewItem, Placement};
 use crate::graph::value_text;
-use crate::model::{FieldKind, FileType};
+use crate::model::{FieldKind, FileType, ItemType};
 use crate::scan::Project;
 use crate::template::{self, TemplateContext};
+
+mod prose;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
@@ -30,15 +32,14 @@ pub struct CreateArgs {
     #[serde(default, alias = "field", deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// Insert after this item, in its file; in a source file, in its comment, about the
-    /// same code.
+    /// Insert after this item; in a source file, in its comment.
     #[serde(default)]
     pub after: Option<String>,
-    /// Insert before this item: in a source file, in its comment, above its tag.
+    /// Insert before this item; in a source file, in its comment.
     #[serde(default)]
     pub before: Option<String>,
-    /// With `file`, a source file: insert above the code at this line (1-based) and its
-    /// attributes; joins an item or doc comment ending right above.
+    /// In a source `file`: insert above the code at this line and its attributes. With
+    /// `prose`: the text's first place on or after it.
     #[serde(default)]
     pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.
@@ -57,8 +58,15 @@ pub struct CreateArgs {
     /// A new document's introduction, after its title.
     #[serde(default)]
     pub intro: Option<String>,
-    /// Several items with these arguments, written in order; `type`, `file` outside apply
-    /// to each; later ones may link to earlier ones.
+    /// Text of Markdown `file` made the item's where it stands, byte for byte: whole blocks
+    /// outside items, as `doc` gives them; a leading heading is the title.
+    #[serde(default)]
+    pub prose: Option<String>,
+    /// With `prose`: its prose part's `hash` from `doc`; refused if changed since.
+    #[serde(default)]
+    pub expected: Option<String>,
+    /// Several items, in order; `type`, `file` outside apply to each; later ones may link to
+    /// earlier ones.
     #[serde(default)]
     pub items: Vec<CreateArgs>,
 }
@@ -91,7 +99,195 @@ pub struct CreateResult {
     pub assigned: BTreeMap<String, String>,
 }
 
+/// A new item checked before anything is written: its type, place, fields and links.
+pub(crate) struct Prepared<'w> {
+    pub def: &'w ItemType,
+    pub ft: &'w FileType,
+    pub placement: Option<Placement>,
+    pub path: Option<PathBuf>,
+    pub rel: String,
+    pub fields: BTreeMap<String, String>,
+    pub assigned: BTreeMap<String, String>,
+    pub links: Vec<edit::NewLink>,
+}
+
+impl<'w> Prepared<'w> {
+    /// The item's key: its field `key`, else its first unique field.
+    pub fn key(&self) -> Option<String> {
+        self.def
+            .fields
+            .iter()
+            .find(|f| f.unique)
+            .and_then(|f| self.fields.get(&f.name).cloned())
+    }
+
+    /// The fields set once the item is written (several lines, ADR 0027), and the item
+    /// with `body` and the others.
+    pub fn split(self, id: &str, body: String) -> (Vec<(String, String)>, NewItem<'w>) {
+        let def = self.def;
+        let placed = self.placement.is_some();
+        let long = |k: &String| def.field(k).is_some_and(|f| f.kind.is_long());
+        let (long_fields, fields): (Vec<_>, Vec<_>) = self
+            .fields
+            .into_iter()
+            .partition(|(k, _)| long(k) && placed);
+        let (node_fields, attr_fields): (Vec<_>, Vec<_>) = fields
+            .into_iter()
+            .partition(|(k, _)| def.field(k).is_some_and(|f| f.show || f.kind.is_long()));
+        (
+            long_fields,
+            NewItem {
+                id: id.to_string(),
+                item_type: &def.name,
+                body,
+                attr_fields,
+                node_fields,
+                links: self.links,
+            },
+        )
+    }
+}
+
 pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
+    if args.expected.is_some() {
+        bail!(
+            InvalidInput,
+            "`expected` goes with `prose`: the hash of the document's text the item is made of"
+        );
+    }
+    let p = prepare(ws, args, &[])?;
+    let (def, ft) = (p.def, p.ft);
+    let model = &ws.project().model;
+    let id = edit::new_id();
+    let (title, text, level) = title_and_text(
+        ft.is_markdown(),
+        args.title.as_deref(),
+        args.text.as_deref(),
+    )?;
+    let title = title.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string());
+    let body = template::render(
+        def,
+        ft.is_markdown(),
+        &TemplateContext {
+            id: &id,
+            item_type: &def.name,
+            title: &title,
+            fields: &p.fields,
+            file: &p.rel,
+            text: text.as_deref().filter(|t| !t.trim().is_empty()),
+            level,
+        },
+    )?;
+    let key = p.key();
+    // Prose that goes with the item: checked before anything is written.
+    let new_doc = args.doc_title.is_some() || args.intro.is_some();
+    if args.heading.is_some() || new_doc {
+        if p.path.is_none() {
+            bail!(
+                InvalidInput,
+                "`heading`, `doc_title` and `intro` need a file to write to"
+            );
+        }
+        if !ft.is_markdown() {
+            bail!(
+                InvalidInput,
+                "`heading`, `doc_title` and `intro` are for Markdown documents"
+            );
+        }
+    }
+    if new_doc {
+        match &p.placement {
+            Some(Placement::Append(p)) if !crate::store::exists(p) => {}
+            _ => bail!(
+                InvalidInput,
+                "`doc_title` and `intro` start a new document; this file exists (change its prose with `tyr doc FILE --add TEXT`)"
+            ),
+        }
+    }
+    let placement = p.placement.clone();
+    let assigned = p.assigned.clone();
+    // Fields of several lines are set once the item is written, in their place (ADR 0027);
+    // an item only printed holds them as nodes.
+    let (long_fields, item) = p.split(&id, body);
+
+    match placement {
+        None => {
+            let text = edit::render_item(ft, &item);
+            Ok(CreateResult {
+                id,
+                key,
+                findings: Vec::new(),
+                file: None,
+                line: None,
+                end_line: None,
+                code_below: None,
+                text: Some(text),
+                assigned,
+            })
+        }
+        Some(pl) => {
+            if let Some(Placement::Append(p)) = new_doc.then_some(&pl) {
+                let text: Vec<String> = [
+                    args.doc_title.as_ref().map(|t| format!("# {}", t.trim())),
+                    args.intro.as_ref().map(|t| t.trim().to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                edit::edit_prose(
+                    model,
+                    p,
+                    &edit::ProseEdit::Append {
+                        text: text.join("\n\n"),
+                    },
+                )?;
+            }
+            let (p, line) = edit::insert_item(model, &pl, &item)?;
+            for (k, v) in &long_fields {
+                let markdown = def
+                    .field(k)
+                    .is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown));
+                edit::set_long_field(model, &p, &id, k, Some(v), markdown)?;
+            }
+            if let Some(h) = &args.heading {
+                let h = h.trim();
+                let text = if h.starts_with('#') {
+                    h.to_string()
+                } else {
+                    format!("## {h}")
+                };
+                edit::edit_prose(
+                    model,
+                    &p,
+                    &edit::ProseEdit::Before {
+                        id: id.clone(),
+                        text,
+                    },
+                )?;
+            }
+            let code_below = edit::code_below(model, &p, &id)?;
+            Ok(CreateResult {
+                id,
+                key,
+                findings: Vec::new(),
+                file: Some(model.rel_path(&p)),
+                line: Some(line),
+                end_line: None,
+                code_below,
+                text: None,
+                assigned,
+            })
+        }
+    }
+}
+
+/// Check a new item before anything is written: its type, where it goes, its fields (next
+/// free keys counting past `taken`, the values of items made in the same write) and links.
+pub(crate) fn prepare<'w>(
+    ws: &'w Workspace,
+    args: &CreateArgs,
+    taken: &[(String, String)],
+) -> Result<Prepared<'w>> {
     let model = &ws.project().model;
     let def = model.item_type(&args.item_type).ok_or_else(|| {
         err!(
@@ -222,7 +418,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         }
         // `PREFIX#`: the next free number after PREFIX.
         if let Some(prefix) = v.trim().strip_suffix('#') {
-            v = next_free(ws.project(), &k, prefix);
+            v = next_free_past(ws.project(), &k, prefix, taken);
             assigned.insert(k.clone(), v.clone());
         }
         let fd = def.field(&k).ok_or_else(|| {
@@ -274,6 +470,12 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                     other.location()
                 );
             }
+            if taken.iter().any(|(f, v)| *f == k && *v == text) {
+                bail!(
+                    Conflict,
+                    "field '{k}' must be unique, but '{text}' is given to another item of this call"
+                );
+            }
         }
         if fields.insert(k.clone(), v.trim().to_string()).is_some() {
             bail!(
@@ -289,7 +491,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             && !fields.contains_key(&fd.name)
             && let Some(prefix) = fixed_prefix(&fd.kind)
         {
-            let v = next_free(ws.project(), &fd.name, &prefix);
+            let v = next_free_past(ws.project(), &fd.name, &prefix, taken);
             assigned.insert(fd.name.clone(), v.clone());
             fields.insert(fd.name.clone(), v);
         }
@@ -345,143 +547,16 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         });
     }
 
-    let id = edit::new_id();
-    let (title, text, level) = title_and_text(
-        ft.is_markdown(),
-        args.title.as_deref(),
-        args.text.as_deref(),
-    )?;
-    let title = title.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string());
-    let body = template::render(
+    Ok(Prepared {
         def,
-        ft.is_markdown(),
-        &TemplateContext {
-            id: &id,
-            item_type: &def.name,
-            title: &title,
-            fields: &fields,
-            file: &rel,
-            text: text.as_deref().filter(|t| !t.trim().is_empty()),
-            level,
-        },
-    )?;
-    let key = def
-        .fields
-        .iter()
-        .find(|f| f.unique)
-        .and_then(|f| fields.get(&f.name).cloned());
-    // Prose that goes with the item: checked before anything is written.
-    let new_doc = args.doc_title.is_some() || args.intro.is_some();
-    if args.heading.is_some() || new_doc {
-        if path.is_none() {
-            bail!(
-                InvalidInput,
-                "`heading`, `doc_title` and `intro` need a file to write to"
-            );
-        }
-        if !ft.is_markdown() {
-            bail!(
-                InvalidInput,
-                "`heading`, `doc_title` and `intro` are for Markdown documents"
-            );
-        }
-    }
-    if new_doc {
-        match &placement {
-            Some(Placement::Append(p)) if !crate::store::exists(p) => {}
-            _ => bail!(
-                InvalidInput,
-                "`doc_title` and `intro` start a new document; this file exists (change its prose with `tyr doc FILE --add TEXT`)"
-            ),
-        }
-    }
-    // Fields of several lines are set once the item is written, in their place (ADR 0027);
-    // an item only printed holds them as nodes.
-    let long = |k: &String| def.field(k).is_some_and(|f| f.kind.is_long());
-    let (long_fields, fields): (Vec<_>, Vec<_>) = fields
-        .into_iter()
-        .partition(|(k, _)| long(k) && placement.is_some());
-    let (node_fields, attr_fields): (Vec<_>, Vec<_>) = fields
-        .into_iter()
-        .partition(|(k, _)| def.field(k).is_some_and(|f| f.show || f.kind.is_long()));
-    let item = NewItem {
-        id: id.clone(),
-        item_type: &def.name,
-        body,
-        attr_fields,
-        node_fields,
+        ft,
+        placement,
+        path,
+        rel,
+        fields,
+        assigned,
         links,
-    };
-
-    match placement {
-        None => {
-            let text = edit::render_item(ft, &item);
-            Ok(CreateResult {
-                id,
-                key,
-                findings: Vec::new(),
-                file: None,
-                line: None,
-                end_line: None,
-                code_below: None,
-                text: Some(text),
-                assigned,
-            })
-        }
-        Some(pl) => {
-            if let Some(Placement::Append(p)) = new_doc.then_some(&pl) {
-                let text: Vec<String> = [
-                    args.doc_title.as_ref().map(|t| format!("# {}", t.trim())),
-                    args.intro.as_ref().map(|t| t.trim().to_string()),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                edit::edit_prose(
-                    model,
-                    p,
-                    &edit::ProseEdit::Append {
-                        text: text.join("\n\n"),
-                    },
-                )?;
-            }
-            let (p, line) = edit::insert_item(model, &pl, &item)?;
-            for (k, v) in &long_fields {
-                let markdown = def
-                    .field(k)
-                    .is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown));
-                edit::set_long_field(model, &p, &id, k, Some(v), markdown)?;
-            }
-            if let Some(h) = &args.heading {
-                let h = h.trim();
-                let text = if h.starts_with('#') {
-                    h.to_string()
-                } else {
-                    format!("## {h}")
-                };
-                edit::edit_prose(
-                    model,
-                    &p,
-                    &edit::ProseEdit::Before {
-                        id: id.clone(),
-                        text,
-                    },
-                )?;
-            }
-            let code_below = edit::code_below(model, &p, &id)?;
-            Ok(CreateResult {
-                id,
-                key,
-                findings: Vec::new(),
-                file: Some(model.rel_path(&p)),
-                line: Some(line),
-                end_line: None,
-                code_below,
-                text: None,
-                assigned,
-            })
-        }
-    }
+    })
 }
 
 /// The result of `create` with `items`: each item made, in order.
@@ -563,7 +638,9 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
 
 /// `create`, with or without `items`.
 pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
-    if args.items.is_empty() {
+    if prose::wanted(args) {
+        prose::run(ws, args)
+    } else if args.items.is_empty() {
         let before = ws.findings(&[], false, false)?;
         let mut r = run(ws, args)?;
         settle(ws, &mut r)?;
@@ -672,11 +749,27 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
 /// in any item's value, plus one, padded like that value (`REQ-007` → `REQ-008`). Items of
 /// every type and state count, so a number is never handed out twice.
 pub fn next_free(project: &Project, field: &str, prefix: &str) -> String {
+    next_free_past(project, field, prefix, &[])
+}
+
+/// [`next_free`], counting the values in `taken` (field, value) too: those of items made in
+/// the same write.
+pub fn next_free_past(
+    project: &Project,
+    field: &str,
+    prefix: &str,
+    taken: &[(String, String)],
+) -> String {
     let mut best: Option<(u64, usize)> = None;
-    for it in &project.items {
-        let Some(v) = it.fields.get(field).map(value_text) else {
-            continue;
-        };
+    let values = (project.items.iter())
+        .filter_map(|it| it.fields.get(field).map(value_text))
+        .chain(
+            taken
+                .iter()
+                .filter(|(f, _)| f == field)
+                .map(|(_, v)| v.clone()),
+        );
+    for v in values {
         let Some(rest) = v.strip_prefix(prefix) else {
             continue;
         };

@@ -557,6 +557,49 @@ fn create_many_in_one_call() {
     );
 }
 
+/// <tyr-item id="bbf88729-275e-4481-8338-a98834339c40" type="integrationtest">
+/// One `tyr_create` call with `items` that each have `prose` makes items of a document's
+/// text in one write, keys counting down the document, the wording unchanged.
+/// <tyr-link type="verifies" target="f7e0d976-16ef-4dda-9327-eac251e976d3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn items_of_a_documents_text_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n",
+    )
+    .unwrap();
+    let legacy = "# Spec\n\n## One\n\nIt shall a.\n\n## Two\n\nIt shall b.\n";
+    std::fs::write(d.path().join("spec.md"), legacy).unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "spec.md", "items": [
+            {"prose": "## Two\n\nIt shall b.", "fields": {"key": "R-#"}},
+            {"prose": "## One\n\nIt shall a.", "fields": {"key": "R-#"}}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let made = r["structuredContent"]["created"].as_array().unwrap();
+    let keys: Vec<&str> = made.iter().map(|m| m["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["R-2", "R-1"], "{r}");
+    let text = std::fs::read_to_string(d.path().join("spec.md")).unwrap();
+    let words: Vec<&str> = (text.lines())
+        .filter(|l| !l.contains("tyr") && !l.starts_with("```") && !l.is_empty())
+        .collect();
+    assert_eq!(
+        words,
+        ["# Spec", "## One", "It shall a.", "## Two", "It shall b."]
+    );
+    let r = c.call("tyr_list", json!({"select": ["key", "title"]}));
+    assert_eq!(
+        r["structuredContent"]["rows"][0],
+        json!(["R-1", "One"]),
+        "{r}"
+    );
+}
+
 /// <tyr-item id="e2b8f05a-6c1d-4a37-9f42-7d3c0b5e8a16" type="integrationtest">
 /// `tyr_create {file, line}` puts an item above the code at that line of a source file and
 /// returns the code below it; with `items`, the later ones follow the first.

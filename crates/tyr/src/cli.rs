@@ -1728,9 +1728,22 @@ pub struct CreateCli {
     /// With FILE, a source file: insert above the code at line N, and above the attributes
     /// or decorators over it (`#[test]`, `@pytest.mark…`). An item's comment or a doc
     /// comment that ends right above takes it at its end (after the code's description, a
-    /// blank comment line between). Not on a blank line, in a comment or in a string.
+    /// blank comment line between). Not on a blank line, in a comment or in a string. With
+    /// --prose: the text's first place on or after line N, when it stands there more than
+    /// once.
     #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
     pub line: Option<usize>,
+    /// Make the item of this text of the Markdown document FILE, in its place and byte for
+    /// byte, without the template: whole paragraphs, headings, lists and tables outside
+    /// every item, as `tyr doc FILE` shows them. A leading heading is the title, else the
+    /// first line; --title adds a heading one level below the section's. `-` reads it from
+    /// standard input. `tyr delete ITEM --keep-text` turns it back into text.
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["text", "after", "before", "heading", "doc_title", "intro"])]
+    pub prose: Option<String>,
+    /// With --prose: the `hash` of its prose part as `tyr doc FILE --outline --format json`
+    /// gave it; refused if the text changed since.
+    #[arg(long, value_name = "HASH")]
+    pub expected: Option<String>,
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
     pub link: Vec<String>,
@@ -1747,11 +1760,12 @@ pub struct CreateCli {
     #[arg(long)]
     pub edit: bool,
     /// Create several items: a JSON list of items, each with the arguments of the `create`
-    /// operation (title, text, fields, link, type, file, after, before, line), from a file
-    /// or `-` for standard input. TYPE and FILE (or --after, --before, --line) apply to
-    /// every item that lacks them; items go in order, and later ones may link to earlier
-    /// ones (after --line, each after the one before it).
+    /// operation (title, text, fields, link, type, file, after, before, line, prose), from
+    /// a file or `-` for standard input. TYPE and FILE (or --after, --before, --line) apply
+    /// to every item that lacks them; items go in order, and later ones may link to earlier
+    /// ones (after --line, each after the one before it). Items with `prose` are made of
+    /// one file's text in one write, all or nothing, keys counting up down the document.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
-          conflicts_with_all = ["title", "field", "text", "link", "edit", "heading"])]
+          conflicts_with_all = ["title", "field", "text", "link", "edit", "heading", "prose"])]
     pub from: Option<String>,
 }

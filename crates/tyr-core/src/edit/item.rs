@@ -29,6 +29,7 @@ pub struct NewLink {
     pub text: Option<String>,
 }
 
+#[derive(Debug, Clone)]
 pub enum Placement {
     /// Append at the end of the file (created if missing).
     Append(PathBuf),

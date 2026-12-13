@@ -602,3 +602,141 @@ fn create_title_from_heading_and_placeholders() {
     assert_eq!(new("Close it with `</tyr-item>` here.").code, 0);
     assert!(read(p, "reqs.md").contains("Close it with `</tyr-item>` here."));
 }
+
+/// <tyr-item id="55e4084a-194b-4ae3-b6b2-a051beca96a5" type="integrationtest">
+/// `create --prose` makes an item of a document's text in its place, the text given or
+/// read from standard input, its place chosen by `--line` when it stands twice; a stale
+/// `--expected` is refused; `--from` makes several in one write; a text that starts inside
+/// a paragraph is refused, saying to give whole paragraphs.
+/// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
+/// <tyr-link type="verifies" target="f7e0d976-16ef-4dda-9327-eac251e976d3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_items_of_a_documents_text() {
+    let d = example();
+    let p = d.path();
+    let legacy = concat!(
+        "# Legacy\n",
+        "\n",
+        "The brake shall engage within 100 ms.\n",
+        "\n",
+        "Rationale: as fast as the driver.\n",
+        "\n",
+        "The brake shall release.\n",
+        "\n",
+        "Again.\n",
+        "\n",
+        "Again.\n",
+    );
+    write_file(p, "requirements/system/legacy.md", legacy);
+    let file = "requirements/system/legacy.md";
+    let fields = ["-f", "key=SYS-BRK-#", "-f", "asil=QM"];
+    let mut args = vec![
+        "create",
+        "sys_req",
+        file,
+        "--prose",
+        "The brake shall engage within 100 ms.",
+    ];
+    args.extend(fields);
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, file);
+    assert!(
+        text.contains("```\n\nThe brake shall engage within 100 ms.\n\n```xml tyr\n"),
+        "{text}"
+    );
+    // From standard input; a text standing twice needs --line.
+    let mut args = vec!["create", "sys_req", file, "--prose", "-"];
+    args.extend(fields);
+    let r = tyr_stdin(p, &args, "The brake shall release.\n");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let mut args = vec!["create", "sys_req", file, "--prose", "Again."];
+    args.extend(fields);
+    let r = tyr(p, &args);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains("(`--line`)") || r.stderr.contains("(`line`)"),
+        "{}",
+        r.stderr
+    );
+    let last = read(p, file).lines().count();
+    let l = last.to_string();
+    args.extend(["--line", &l]);
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        read(p, file).trim_end().ends_with("```"),
+        "{}",
+        read(p, file)
+    );
+    // A stale hash, a text inside a paragraph: refused, the file unchanged.
+    let before = read(p, file);
+    let mut args = vec![
+        "create",
+        "sys_req",
+        file,
+        "--prose",
+        "Again.",
+        "--expected",
+        "0000",
+    ];
+    args.extend(fields);
+    let r = tyr(p, &args);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains("changed since it was read"),
+        "{}",
+        r.stderr
+    );
+    let mut args = vec![
+        "create",
+        "sys_req",
+        file,
+        "--prose",
+        "as fast as the driver.",
+    ];
+    args.extend(fields);
+    let r = tyr(p, &args);
+    assert!(
+        r.stderr.contains("starts inside a paragraph (line"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains("give whole paragraphs"), "{}", r.stderr);
+    assert_eq!(read(p, file), before);
+    // Several from a JSON list, in one write, keys down the document.
+    write_file(
+        p,
+        "requirements/system/more.md",
+        "First shall.\n\nSecond shall.\n",
+    );
+    let items = r#"[{"prose": "Second shall.", "fields": {"key": "SYS-BRK-#", "asil": "QM"}},
+                    {"prose": "First shall.", "fields": {"key": "SYS-BRK-#", "asil": "QM"}}]"#;
+    let r = tyr_stdin(
+        p,
+        &[
+            "create",
+            "sys_req",
+            "requirements/system/more.md",
+            "--from",
+            "-",
+            "--format",
+            "json",
+        ],
+        items,
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let keys: Vec<&str> = (v["created"].as_array().unwrap().iter())
+        .map(|c| c["key"].as_str().unwrap())
+        .collect();
+    let n = |k: &str| k.rsplit('-').next().unwrap().parse::<u32>().unwrap();
+    assert_eq!(n(keys[0]), n(keys[1]) + 1, "{keys:?}");
+    let more = read(p, "requirements/system/more.md");
+    assert!(
+        more.find("First shall.") < more.find("Second shall."),
+        "{more}"
+    );
+    assert_eq!(more.matches("<tyr-item").count(), 2, "{more}");
+}

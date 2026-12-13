@@ -54,6 +54,9 @@ fn stdin_text(what: &str) -> Result<String> {
 /// which is never held while a person may still be typing, or a pipe filling.
 fn stdin_first(cmd: &Command, dir: &Path) -> Result<()> {
     let (text, from, fields): (_, _, Vec<&String>) = match cmd {
+        Command::Create(a) if a.prose.as_deref() == Some("-") => {
+            (&a.prose, &a.from, a.field.iter().collect())
+        }
         Command::Create(a) => (&a.text, &a.from, a.field.iter().collect()),
         Command::Set(a) => (&a.text, &a.from, a.fields.iter().chain(&a.field).collect()),
         Command::Doc(d) => (&None, &d.from, Vec::new()),
@@ -2111,6 +2114,8 @@ fn run_project(
                     Some(from) => read_json_list(from)?,
                 },
                 text: text_or_stdin(a.text, "the item text")?,
+                prose: text_or_stdin(a.prose, "the document's text")?,
+                expected: a.expected,
             };
             let r = match create::run_any(ws, &args)? {
                 create::CreateOutput::One(r) => r,

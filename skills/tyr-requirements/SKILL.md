@@ -284,6 +284,26 @@ them into the document's `<tyr-doc>` tag. `tyr_list {type: ["tyr-doc"], select: 
 "owner"]}` lists documents; a query of items reads the document as `doc`
 (`doc.owner == "ana"`). Documents are not link targets.
 
+### Bringing in an existing document
+
+A specification that exists already (a customer's document converted to Markdown, a
+design document) becomes items where its text stands, its wording unchanged:
+
+1. Read it: `tyr_doc {file, outline: true}` gives its prose in parts, each with its `line`
+   and `hash`.
+2. Choose the items: one requirement per item (two `shall`s in separate paragraphs are
+   two items); a note, rationale or list that explains a requirement goes with it, in the
+   same item; headings stay the document's structure, and a section whose heading names
+   one requirement becomes one item, its heading first (the title).
+3. Make them in one call, the text copied exactly from the outline, whole paragraphs,
+   lists and tables:
+   `tyr_create {type, file, expected: HASH, items: [{prose: "### Parking brake\n\nThe tractor shall …", fields: {key: "REG-#", …}, link: [...]}, …]}`.
+   All are written at once, or none; keys count up down the document. `line` picks the
+   place where a text stands twice; `title` adds a heading to a paragraph without one.
+4. Keep the wording: change it afterwards with `tyr_set {item, replace, with}`, so that the
+   review sees the change. A traceability field (`clause`, `source`) is the project's
+   choice; the document's own fields (`<tyr-doc>`) describe the source.
+
 ## Editing files by hand
 
 The command line has the same operations (`tyr create`, `tyr set`, `tyr link`, `tyr ref`,

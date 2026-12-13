@@ -1118,7 +1118,7 @@ pub struct EditDocResult {
 
 /// Refuse a `replace` in `rel` when `expected` is given and no prose of the file that
 /// holds the text to replace has that hash any more (ADR 0022).
-fn check_prose_expected(
+pub(crate) fn check_prose_expected(
     ws: &crate::api::Workspace,
     rel: &str,
     replace: &str,

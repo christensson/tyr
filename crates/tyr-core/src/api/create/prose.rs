@@ -1,0 +1,635 @@
+//! `create` with `prose`: items made of a Markdown document's text where it stands, its
+//! wording byte for byte (ADR 0039).
+
+use super::*;
+use crate::edit::{ProseItem, find_prose, prose_to_items};
+
+/// Whether `args` makes items of a document's text: `prose`, or `items` holding it.
+pub(super) fn wanted(args: &CreateArgs) -> bool {
+    args.prose.is_some() || args.items.iter().any(|i| i.prose.is_some())
+}
+
+/// The arguments `prose` refuses, and why.
+fn refuse_with_prose(a: &CreateArgs) -> Result<()> {
+    let given: Vec<&str> = [
+        ("text", a.text.is_some()),
+        ("after", a.after.is_some()),
+        ("before", a.before.is_some()),
+        ("heading", a.heading.is_some()),
+        ("doc_title", a.doc_title.is_some()),
+        ("intro", a.intro.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(n, g)| g.then_some(n))
+    .collect();
+    if let Some(n) = given.first() {
+        let why = match *n {
+            "text" => {
+                "the text is the prose; change it afterwards with `tyr set ITEM --replace OLD --with NEW`"
+            }
+            "after" | "before" => "the item stands where its text stands",
+            _ => {
+                "the headings around the text stay the document's; give `title` for a heading of the item's own"
+            }
+        };
+        bail!(InvalidInput, "`{n}` does not go with `prose`: {why}");
+    }
+    Ok(())
+}
+
+/// `create` with `prose`: one item, or with `items` several of one file, all in one write.
+pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
+    ws.require_write("create items")?;
+    let many = !args.items.is_empty();
+    if many && args.prose.is_some() {
+        bail!(
+            InvalidInput,
+            "with `items`, give `prose` in each item, not around them"
+        );
+    }
+    if many && (!args.fields.is_empty() || !args.link.is_empty() || args.title.is_some()) {
+        bail!(
+            InvalidInput,
+            "with `items`, give fields, links and titles in each item; only `type`, `file` and `expected` apply to all"
+        );
+    }
+    let list: Vec<CreateArgs> = if many {
+        args.items.clone()
+    } else {
+        vec![args.clone()]
+    };
+    let n = list.len();
+    let numbered = |k: usize, e: crate::Error| {
+        if many {
+            crate::Error::new(
+                e.kind,
+                format!("item {} of {n}: {}; nothing was created", k + 1, e.message),
+            )
+        } else {
+            e
+        }
+    };
+    refuse_with_prose(args)?;
+    let mut file: Option<PathBuf> = args.file.clone();
+    for (k, a) in list.iter().enumerate() {
+        if !a.items.is_empty() {
+            bail!(
+                InvalidInput,
+                "an item of `items` cannot have `items` itself"
+            );
+        }
+        refuse_with_prose(a).map_err(|e| numbered(k, e))?;
+        if a.prose.is_none() {
+            return Err(numbered(
+                k,
+                crate::err!(
+                    InvalidInput,
+                    "it has no `prose`; items made of a document's text are made in a call of their own"
+                ),
+            ));
+        }
+        match (&file, &a.file) {
+            (Some(f), Some(g)) if ws.locate(f) != ws.locate(g) => {
+                return Err(numbered(
+                    k,
+                    crate::err!(
+                        InvalidInput,
+                        "its file is not the others': items of text of one file are made per call"
+                    ),
+                ));
+            }
+            (None, Some(g)) => file = Some(g.clone()),
+            _ => {}
+        }
+    }
+    let Some(file) = file else {
+        bail!(
+            InvalidInput,
+            "`prose` needs `file`: the Markdown document the text stands in"
+        );
+    };
+    let model = ws.project().model.clone();
+    let path = edit::project_path(&model, ws.cwd(), &ws.locate(&file))?;
+    if !crate::store::exists(&path) {
+        bail!(NotFound, "{} does not exist", file.display());
+    }
+    let rel = model.rel_path(&path);
+    // Each text where it stands, unchanged since it was read when `expected` is given.
+    let mut quotes = Vec::new();
+    for (k, a) in list.iter().enumerate() {
+        let quote = a.prose.clone().unwrap_or_default();
+        let expected = a.expected.as_deref().or(args.expected.as_deref());
+        crate::api::document::check_prose_expected(
+            ws,
+            &rel,
+            quote.replace("\r\n", "\n").trim_matches('\n'),
+            a.line,
+            expected,
+        )
+        .map_err(|e| numbered(k, e))?;
+        quotes.push((quote, a.line));
+    }
+    let (read, spots) = find_prose(&model, &path, &quotes).map_err(|e| {
+        // Which item's text, when several: found again one by one.
+        let k = (0..n)
+            .find(|&k| find_prose(&model, &path, &quotes[k..=k]).is_err())
+            .unwrap_or(0);
+        numbered(k, e)
+    })?;
+    // In document order, so that next free keys count up down the document.
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&k| spots[k].range.start);
+    for w in order.windows(2) {
+        if spots[w[0]].range.end > spots[w[1]].range.start {
+            bail!(
+                InvalidInput,
+                "item {} and item {} of {n} share text; give each its own blocks",
+                w[0].min(w[1]) + 1,
+                w[0].max(w[1]) + 1
+            );
+        }
+    }
+    let mut taken: Vec<(String, String)> = Vec::new();
+    let mut made: Vec<Option<(String, Prepared, Option<String>)>> = (0..n).map(|_| None).collect();
+    for &k in &order {
+        let a = &list[k];
+        let spot = &spots[k];
+        let mut one = a.clone();
+        if one.item_type.is_empty() {
+            one.item_type = args.item_type.clone();
+        }
+        one.file = Some(path.clone());
+        one.line = None;
+        let p = prepare(ws, &one, &taken).map_err(|e| numbered(k, e))?;
+        if !p.ft.is_markdown() {
+            bail!(
+                InvalidInput,
+                "items are made of the text of Markdown documents; {rel} is not one"
+            );
+        }
+        let heading = match (&spot.heading, a.title.as_deref().map(str::trim)) {
+            (Some((_, h)), Some(_)) => {
+                return Err(numbered(
+                    k,
+                    crate::err!(
+                        InvalidInput,
+                        "the title is given twice: in `title` and as the heading the text starts with ({h}); leave out `title`"
+                    ),
+                ));
+            }
+            (None, Some(t)) if !t.is_empty() => {
+                let level = spot.section.map_or(3, |l| (l + 1).min(6));
+                Some(format!("{} {t}", "#".repeat(level)))
+            }
+            _ => None,
+        };
+        for (f, v) in &p.fields {
+            taken.push((f.clone(), v.clone()));
+        }
+        made[k] = Some((edit::new_id(), p, heading));
+    }
+    let mut keys = Vec::new();
+    let mut assigned = Vec::new();
+    let mut long = Vec::new();
+    let mut items = Vec::new();
+    for (k, m) in made.into_iter().enumerate() {
+        let (id, p, heading) = m.expect("prepared");
+        keys.push(p.key());
+        assigned.push(p.assigned.clone());
+        let (long_fields, item) = p.split(&id, String::new());
+        long.push(long_fields);
+        items.push(ProseItem {
+            at: spots[k].range.clone(),
+            item,
+            heading,
+        });
+    }
+    let ids: Vec<String> = items.iter().map(|p| p.item.id.clone()).collect();
+    let before = ws.findings(&[], false, false)?;
+    let lines = prose_to_items(&model, &path, &read, &items)?;
+    drop(items);
+    // Fields of several lines, in their place once the items stand (ADR 0027); the file
+    // goes back as it was when one fails.
+    for (k, fields) in long.iter().enumerate() {
+        for (name, v) in fields {
+            let markdown = model
+                .item_type(&list[k].item_type)
+                .or_else(|| model.item_type(&args.item_type))
+                .and_then(|d| d.field(name))
+                .is_some_and(|f| matches!(f.kind, FieldKind::Markdown));
+            if let Err(e) = edit::set_long_field(&model, &path, &ids[k], name, Some(v), markdown) {
+                let _ = edit::write_atomic(&path, &read.text);
+                let _ = ws.refresh_written();
+                return Err(numbered(k, e));
+            }
+        }
+    }
+    let mut created: Vec<CreateResult> = (0..n)
+        .map(|k| CreateResult {
+            id: ids[k].clone(),
+            findings: Vec::new(),
+            key: keys[k].clone(),
+            file: Some(rel.clone()),
+            line: Some(lines[k]),
+            end_line: None,
+            code_below: None,
+            text: None,
+            assigned: assigned[k].clone(),
+        })
+        .collect();
+    for c in created.iter_mut() {
+        settle(ws, c)?;
+    }
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    if many {
+        let (each, stale) = ws.findings_each(&refs, false, false)?;
+        for (c, f) in created.iter_mut().zip(each) {
+            c.findings = f;
+        }
+        if let (Some(line), Some(last)) = (stale, created.last_mut()) {
+            last.findings.push(line);
+        }
+        Ok(CreateOutput::Many(CreateManyResult { created }))
+    } else {
+        let mut r = created.pop().expect("one item");
+        r.findings = super::super::new_findings(&before, ws.findings(&refs, false, false)?);
+        Ok(CreateOutput::One(r))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ErrorKind;
+    use crate::api::Access;
+
+    const MODEL: &str = concat!(
+        "items:\n",
+        "  - name: req\n",
+        "    required_words: [shall]\n",
+        "    fields:\n",
+        "      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, unique: true, required: true, show: true}\n",
+        "      - {name: status, type: {type: enum, values: [draft, done]}, required: true}\n",
+        "      - {name: note, type: text}\n",
+    );
+
+    const LEGACY: &str = concat!(
+        "# Spec\n",
+        "\n",
+        "## Braking\n",
+        "\n",
+        "The brake shall hold.\n",
+        "Second line.\n",
+        "\n",
+        "A note on it.\n",
+        "\n",
+        "### Parking\n",
+        "\n",
+        "The parking brake shall hold\n",
+        "on a slope.\n",
+        "\n",
+        "- one\n",
+        "- two\n",
+        "\n",
+        "Same.\n",
+        "\n",
+        "Same.\n",
+    );
+
+    fn project(model: &str, doc: &str) -> (tempfile::TempDir, Workspace) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(d.path().join("spec.md"), doc).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        (d, ws)
+    }
+
+    fn make(ws: &mut Workspace, v: serde_json::Value) -> Result<CreateOutput> {
+        let mut args: CreateArgs = serde_json::from_value(v).unwrap();
+        if args.item_type.is_empty() {
+            args.item_type = "req".into();
+        }
+        args.file.get_or_insert_with(|| "spec.md".into());
+        run_any(ws, &args)
+    }
+
+    fn read(d: &tempfile::TempDir) -> String {
+        std::fs::read_to_string(d.path().join("spec.md")).unwrap()
+    }
+
+    /// The text without the lines tyr added: its tags' lines and blocks, and blank lines.
+    fn words(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut block = false;
+        for l in text.lines() {
+            if l.starts_with("```xml tyr") || (block && l == "```") {
+                block = !block;
+                continue;
+            }
+            if block || l.contains("<tyr-") || l.contains("</tyr-") || l.trim().is_empty() {
+                continue;
+            }
+            out.push(l.to_string());
+        }
+        out
+    }
+
+    /// <tyr-item id="91f86e7a-9a12-4d8f-b319-b8ff615d45e0" type="unittest">
+    /// A paragraph of a document becomes an item where it stands: every other byte is kept,
+    /// in fenced and hidden tag style and with CRLF line ends; its first line is its title,
+    /// a leading heading is the title, and `title` adds a heading one level below the
+    /// section's (`###` without one); a text starting or ending inside a block, holding a
+    /// heading after its first line or tags, standing twice without `line`, given twice a
+    /// title, changed since `expected`, or with `text` is refused, saying what to give.
+    /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn prose_becomes_an_item_in_place() {
+        for (style, nl) in [
+            ("", "\n"),
+            ("files:\n  - {name: markdown, tags: hidden}\n", "\r\n"),
+        ] {
+            let doc = LEGACY.replace('\n', nl);
+            let (d, mut ws) = project(&format!("{style}{MODEL}"), &doc);
+            let one = make(
+                &mut ws,
+                serde_json::json!({"prose": "The brake shall hold.\nSecond line.", "fields": {"key": "R-1", "status": "draft"}}),
+            )
+            .unwrap();
+            let CreateOutput::One(r) = one else { panic!() };
+            // The open tag's line: in its tag block below the fence, or the text's.
+            let open = if style.is_empty() { 6 } else { 5 };
+            assert_eq!((r.key.as_deref(), r.line), (Some("R-1"), Some(open)));
+            let after = read(&d);
+            assert_eq!(words(&after), words(&doc), "{after}");
+            if nl == "\r\n" {
+                assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
+            }
+            let it = ws.project().items.iter().find(|i| i.id == r.id).unwrap();
+            assert_eq!(it.title, "The brake shall hold.");
+            // Removing the added lines gives the document back.
+            let kept: String = after
+                .split_inclusive('\n')
+                .filter(|l| !doc.contains(l.trim_end()) || l.trim().is_empty())
+                .collect();
+            assert!(
+                kept.trim()
+                    .lines()
+                    .all(|l| l.contains("tyr") || l.starts_with("```") || l.trim().is_empty()),
+                "{kept}"
+            );
+            assert!(
+                ws.project().diagnostics.is_empty(),
+                "{:?}",
+                ws.project().diagnostics
+            );
+        }
+
+        let (d, mut ws) = project(MODEL, LEGACY);
+        // Under a `###` of the text a `####`.
+        let CreateOutput::One(_) = make(
+            &mut ws,
+            serde_json::json!({"prose": "- one\n- two", "title": "List", "fields": {"key": "R-4", "status": "draft"}}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert!(read(&d).contains("#### List\n\n- one\n- two\n"));
+        // A leading heading is the title; under `##`, a title is a `###`.
+        let CreateOutput::One(r) = make(
+            &mut ws,
+            serde_json::json!({"prose": "### Parking\n\nThe parking brake shall hold\non a slope.", "fields": {"key": "R-2", "status": "draft"}}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            ws.project()
+                .items
+                .iter()
+                .find(|i| i.id == r.id)
+                .unwrap()
+                .title,
+            "Parking"
+        );
+        let CreateOutput::One(r) = make(
+            &mut ws,
+            serde_json::json!({"prose": "A note on it.", "title": "Note", "fields": {"key": "R-3", "status": "draft"}}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert!(read(&d).contains("```\n\n### Note\n\nA note on it.\n\n```"));
+        assert_eq!(
+            ws.project()
+                .items
+                .iter()
+                .find(|i| i.id == r.id)
+                .unwrap()
+                .title,
+            "Note"
+        );
+        // Under no heading a `###`.
+        let (d2, mut ws2) = project(MODEL, "Plain text that shall stay.\n");
+        make(
+            &mut ws2,
+            serde_json::json!({"prose": "Plain text that shall stay.", "title": "T", "fields": {"key": "R-1", "status": "done"}}),
+        )
+        .unwrap();
+        assert!(read(&d2).contains("### T\n\nPlain text that shall stay.\n"));
+
+        // Refusals, each saying what to give, the file unchanged.
+        let before = read(&d);
+        let refused = |ws: &mut Workspace, v: serde_json::Value| {
+            let mut v = v;
+            v["fields"] = serde_json::json!({"key": "R-9", "status": "draft"});
+            make(ws, v).unwrap_err()
+        };
+        let e = refused(
+            &mut ws,
+            serde_json::json!({"prose": "The brake shall hold."}),
+        );
+        assert!(
+            e.message.contains("ends inside a paragraph (line 5)"),
+            "{}",
+            e.message
+        );
+        let e = refused(&mut ws, serde_json::json!({"prose": "Second line."}));
+        assert!(
+            e.message.contains("is not in the prose") || e.message.contains("starts inside"),
+            "{}",
+            e.message
+        );
+        let e = refused(
+            &mut ws,
+            serde_json::json!({"prose": "brake shall hold.\nSecond line."}),
+        );
+        assert!(
+            e.message.contains("starts inside a paragraph"),
+            "{}",
+            e.message
+        );
+        let e = refused(
+            &mut ws,
+            serde_json::json!({"prose": "# Spec\n\n## Braking"}),
+        );
+        assert!(
+            e.message.contains("a heading inside the text (line 3)"),
+            "{}",
+            e.message
+        );
+        let e = refused(&mut ws, serde_json::json!({"prose": "Same."}));
+        assert_eq!(e.kind, ErrorKind::Ambiguous);
+        assert!(e.message.contains("(`line`)"), "{}", e.message);
+        let e = refused(&mut ws, serde_json::json!({"prose": "Same.", "text": "x"}));
+        assert!(
+            e.message.contains("`text` does not go with `prose`"),
+            "{}",
+            e.message
+        );
+        let e = refused(
+            &mut ws,
+            serde_json::json!({"prose": "# Spec", "title": "T"}),
+        );
+        assert!(
+            e.message.contains("the title is given twice"),
+            "{}",
+            e.message
+        );
+        let e = refused(&mut ws, serde_json::json!({"prose": "<tyr-item id=\"x\">"}));
+        assert!(e.message.contains("holds tyr tags"), "{}", e.message);
+        let e = refused(
+            &mut ws,
+            serde_json::json!({"prose": "# Spec", "expected": "nope"}),
+        );
+        assert_eq!(e.kind, ErrorKind::Conflict);
+        assert_eq!(read(&d), before);
+        // `line` picks the second place; the right `expected` passes.
+        let hash = crate::api::document::run_doc(
+            &ws,
+            &crate::api::document::DocArgs {
+                file: Some("spec.md".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .parts
+        .into_iter()
+        .rev()
+        .find_map(|p| p.hash)
+        .unwrap();
+        let last = read(&d)
+            .lines()
+            .collect::<Vec<_>>()
+            .iter()
+            .rposition(|l| *l == "Same.")
+            .unwrap()
+            + 1;
+        let CreateOutput::One(r) = make(
+            &mut ws,
+            serde_json::json!({"prose": "Same.", "line": last, "expected": hash, "fields": {"key": "R-5", "status": "draft"}}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            r.line,
+            Some(read(&d).lines().position(|l| l.contains(&r.id)).unwrap() + 1)
+        );
+        let end = read(&d);
+        assert!(
+            end.ends_with(
+                "Same.\n\n```xml tyr\n<tyr-field name=\"key\">R-5</tyr-field>\n</tyr-item>\n```\n"
+            ),
+            "{end}"
+        );
+    }
+
+    /// <tyr-item id="2ad2e26f-361e-4987-842f-0a35e6fcbe66" type="unittest">
+    /// Several texts of one document become items in one write: next free keys count up
+    /// in document order whatever the order given, a field of several lines is written,
+    /// and texts that overlap or a bad field in the last item are refused naming the item,
+    /// leaving the file byte for byte as it was.
+    /// <tyr-link type="verifies" target="f7e0d976-16ef-4dda-9327-eac251e976d3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn several_items_of_prose_in_one_write() {
+        let (d, mut ws) = project(MODEL, LEGACY);
+        let item = |prose: &str| serde_json::json!({"prose": prose, "fields": {"key": "R-#", "status": "draft"}});
+        let before = read(&d);
+        let mut bad = item("- one\n- two");
+        bad["fields"]["status"] = "nope".into();
+        let e = make(
+            &mut ws,
+            serde_json::json!({"items": [item("A note on it."), item("The brake shall hold.\nSecond line."), bad]}),
+        )
+        .unwrap_err();
+        assert!(
+            e.message.starts_with("item 3 of 3: field 'status'"),
+            "{}",
+            e.message
+        );
+        assert!(e.message.ends_with("nothing was created"), "{}", e.message);
+        let e = make(
+            &mut ws,
+            serde_json::json!({"items": [item("A note on it."), item("A note on it.\n\n### Parking")]}),
+        )
+        .unwrap_err();
+        assert!(
+            e.message.contains("share text") || e.message.contains("heading inside"),
+            "{}",
+            e.message
+        );
+        let e = make(
+            &mut ws,
+            serde_json::json!({"items": [item("The brake shall hold.\nSecond line."), item("The brake shall hold.\nSecond line.\n\nA note on it.")]}),
+        )
+        .unwrap_err();
+        assert!(
+            e.message.contains("item 1 and item 2 of 2 share text"),
+            "{}",
+            e.message
+        );
+        assert_eq!(read(&d), before);
+
+        let mut last = item("- one\n- two");
+        last["fields"]["note"] = "First line\nsecond line".into();
+        let CreateOutput::Many(m) = make(
+            &mut ws,
+            serde_json::json!({"items": [last, item("A note on it."), item("The brake shall hold.\nSecond line.")]}),
+        )
+        .unwrap() else {
+            panic!()
+        };
+        let keys: Vec<_> = m.created.iter().map(|c| c.key.clone().unwrap()).collect();
+        assert_eq!(keys, ["R-3", "R-2", "R-1"]);
+        assert_eq!(
+            words(&read(&d))
+                .iter()
+                .filter(|l| !l.contains("line"))
+                .count(),
+            words(&before)
+                .iter()
+                .filter(|l| !l.contains("line"))
+                .count()
+        );
+        let note = ws
+            .project()
+            .items
+            .iter()
+            .find(|i| i.id == m.created[0].id)
+            .unwrap();
+        assert_eq!(
+            note.fields
+                .get("note")
+                .map(crate::graph::value_text)
+                .as_deref(),
+            Some("First line\nsecond line")
+        );
+        assert!(
+            ws.project().diagnostics.is_empty(),
+            "{:?}",
+            ws.project().diagnostics
+        );
+    }
+}

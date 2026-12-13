@@ -238,6 +238,27 @@ paired, `<tyr-link …></tyr-link>`: rustdoc warns about a self-closing tag it d
 (`self-closing-tag`) and `tyr check --fix` writes it paired. Doxygen shows tyr's tags as
 text.
 
+### Items of an existing document
+
+A specification that exists already (a customer's document converted to Markdown, a
+design document) becomes items where its text stands, its wording unchanged:
+
+```sh
+tyr doc specs/legacy.md --outline --format json      # the prose, each part with its line and hash
+tyr create sys_req specs/legacy.md --prose "The brake shall engage within 100 ms." -f key=SYS-BRK-# -f asil=QM
+```
+
+`--prose` takes whole blocks of the text outside every item (paragraphs, headings, lists,
+tables, code, quotes), as `tyr doc FILE --outline` shows them: a text starting or ending
+inside a paragraph is refused, and so is one with a heading after its first line (headings
+stay the document's structure: make one item per section, its heading first). The item's
+text is that text byte for byte, without the type's template; the tags go around it, so a
+diff shows only added lines. A heading it starts with is the title, else its first line;
+`--title` adds a heading one level below the section's. `--line N` picks the place on or
+after line N where the text stands twice, `--expected HASH` refuses a text changed since it
+was read. `--from FILE` makes several items of one file's text in one write, all or
+nothing, keys counting up down the document.
+
 ### References in text
 
 A `<tyr-ref>` names another item in an item's text, or in a document's text outside items:
@@ -865,7 +886,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--line N] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing), inserted after or before ITEM (in a source file, in its comment, about the same code), or with `--line N` above the code at line N of a source FILE and above the attributes or decorators over it, joining a doc comment there after its description (the answer names that code: "above `fn name`"). Without FILE, `--after` or `--before`, the item is printed for pasting. `--text` gives the text below the title, or with a heading first (`#### Title`) the title too, at that heading's level (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
+| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [--line N] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--prose TEXT [--expected HASH]] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing), inserted after or before ITEM (in a source file, in its comment, about the same code), or with `--line N` above the code at line N of a source FILE and above the attributes or decorators over it, joining a doc comment there after its description (the answer names that code: "above `fn name`"). Without FILE, `--after` or `--before`, the item is printed for pasting. `--text` gives the text below the title, or with a heading first (`#### Title`) the title too, at that heading's level (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--prose TEXT` makes the item of that text of the Markdown FILE where it stands, byte for byte ([items of an existing document](#items-of-an-existing-document); `--line N` where it stands twice, `--expected HASH` its part's hash from `tyr doc FILE --outline --format json`). `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
 | `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a field of [several lines](#the-model-tyr-modelyaml) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`); a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. ITEM may also be a document's path, to set the [document's fields](#the-model-tyr-modelyaml). All or nothing: when a later part fails, the file is put back as it was. |
 | `tyr link FROM [LINKTYPE] TO [--unreviewed]` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A new list or table in a document goes at its end, or `--before`/`--after` an item or a heading. `--remove` takes references out again: those to TO (only in the list or table on line N with `--line N`), or that list or table whole. A reference is not a link: it counts for no coverage rule. |

@@ -603,11 +603,12 @@ tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code 
 
 Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check once at the end.
 
-- Refer to items by key (a unique field such as STK-12), id or unique id prefix.
+- Refer to items by key (such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
+- Turn a document's text into items: tyr_create {file, items: [{prose, fields}]}.
 - Change an item's wording with tyr_set {item, replace, with} or {title}; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
 - Retire released items with tyr_obsolete; tyr_delete removes unlinked items (several at once); tyr_move and tyr_edit_doc {move} reorganize, keeping ids.
-- Keep answers small: tyr_list with select (only some fields), count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed in many items; tyr_show for one item in full. Avoid `full` on more than a few items.
+- Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed in many items; tyr_show for one item. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
 - Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
 - The prompt tyr-guide (or `tyr guide` on the command line) holds a longer guide: choosing types and fields, phrasing requirements, coverage queries.";
@@ -790,9 +791,9 @@ fn point_tool() -> Tool {
     Tool::new(
         POINT,
         concat!(
-            "Point the user, in every web or terminal UI they have open, at the places to look at after your work (`targets`, in order, each with a note), with a `message` saying what you did. ",
-            "Once, at the end of a piece of work; nothing moves without the user. ",
-            "Do not wait: `status` with the answer's id tells later what the user did."
+            "Point the user's open web and terminal UIs at the places to look at after your work (`targets` in order, each with a note), with a `message` saying what you did. ",
+            "Once, at the end; nothing moves without the user. ",
+            "Do not wait: `status` with the answer's id tells later what they did."
         ),
         Arc::new(schema),
     )

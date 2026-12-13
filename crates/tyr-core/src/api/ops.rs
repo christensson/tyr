@@ -598,7 +598,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "impact",
             title: "Impact of changes",
-            description: "Items added, modified or removed between two versions (default: last commit and working tree), and every item downstream of them, nearest first. External projects' changes count too (for versions given, those of a repository the project shares; another is named in a note). Needs `vcs: git`.",
+            description: "Items added, modified or removed between two versions (default: last commit and working tree), and every item downstream of them, nearest first. External projects' changes count too. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<ImpactArgs>,
             result_schema: schema::<ImpactResult>,
@@ -616,7 +616,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's, at revisions of its history, as `review` gives them); without, every changed item. Needs `vcs: git` (for another project's item, in its project or this one).",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's, at revisions of its history); without, every changed item. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -714,7 +714,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) unless `reviewed_version: false`, `history` if the target's history can be read; other projects' links here in `elsewhere`; links to obsolete or not allowed items in `skipped`.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) and `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,
@@ -723,7 +723,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "pins",
             title: "Pinned items",
-            description: "The items and documents the user pinned here and in external projects, in order: one list whichever project is named, kept outside the project, atop the terminal and web UIs. `gone`: no longer in the project; `unavailable`: its project is not available now. Pins are the user's: to suggest items, use `point`.",
+            description: "The items and documents the user pinned here and in external projects, in order: one list whichever project is named, kept outside the project. `gone`: no longer in the project; `unavailable`: its project is not available now. Pins are the user's: to suggest items, use `point`.",
             kind: Kind::Read,
             args_schema: schema::<pins::PinsArgs>,
             result_schema: schema::<pins::PinsResult>,

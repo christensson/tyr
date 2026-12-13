@@ -54,16 +54,13 @@ pub struct DiffArgs {
     /// Only items in these files, directories or globs. Not with `item`.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// The old version, a revision (default: the last commit); for another project's
-    /// item, a revision of that project's history.
+    /// The old version, a revision (default: the last commit), of the item's project.
     #[serde(default)]
     pub base: Option<String>,
-    /// The new version, a revision (default: the working tree); for another project's
-    /// item, a revision of that project's history.
+    /// The new version, a revision (default: the working tree), of the item's project.
     #[serde(default)]
     pub head: Option<String>,
-    /// What this commit changed. Not with `base` or `head`. For another project's item,
-    /// a commit of that project's history.
+    /// What this commit (of the item's project) changed. Not with `base` or `head`.
     #[serde(default)]
     pub commit: Option<String>,
     /// Only these parts (default: all).
