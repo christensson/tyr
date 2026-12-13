@@ -7,7 +7,8 @@ Both pipelines:
 
 - read the pinned release from `.tyr-version` (one line, `X.Y.Z`) and check the download
   against the release's `SHA256SUMS`;
-- run `tyr self-test` on every run and compare its digest with the release's `RESULTS`;
+- run `tyr self-test` and compare its digest with the release's `RESULTS` (on every run,
+  since the images below are not pinned; see the next list);
 - gate on `tyr check --strict --require-externals --unscanned` and `tyr coverage --strict`;
 - post `tyr report --base` on a change review, and replace that comment on every push
   (they find it by its first line, `<!-- tyr-report -->`);
@@ -19,7 +20,9 @@ Before you rely on one:
 
 - **Pin the image.** `debian:stable-slim` and `ubuntu-latest` move. Use your own image by
   digest, with tyr installed in it, once the pipeline works; the self-test on every run is
-  what notices a change until then.
+  what notices a change until then. With a pinned image, run the self-test only when
+  `.tyr-version` or the image changes (GitLab `rules: changes:`, GitHub `paths:`), and
+  archive its last report with each baseline.
 - **Run the self-test as an ordinary user.** As root one case cannot be built (a path that
   cannot be read), it is listed as not run, and the digest then differs from the release's.
   The GitLab job below runs it as `nobody` for that reason.

@@ -56,12 +56,18 @@ own archive.
 - Show: `.tyr-version` and its history; the stamp in every report (tyr's version and build
   commit).
 
-**A2. Run `tyr self-test` wherever evidence is made, in every pipeline.**
+**A2. Show that your environment gives the release's results.**
+Each release runs `tyr self-test` on every target and publishes the results in its
+`RESULTS`: that validates the binary. Run `tyr self-test` yourself when the pinned tyr,
+the image or its `git` changes, and on every run while the image is not pinned by digest.
 It takes about a second. It must pass, and its `results_sha256` must equal the line of
 your target in the release's `RESULTS`.
-- Why: it validates the binary in your environment, and notices a changed image.
-- If not met: the validation was done somewhere else, on some other system.
-- Show: the self-test report archived with each baseline.
+- Why: tyr's results also depend on the `git` it calls and on the file system. A matching
+  digest shows that your environment gives the results the release was validated with.
+- If not met: the validation was done on the release's systems only, and nothing shows
+  that yours behaves the same.
+- Show: the release's `RESULTS` and the self-test report of the last change of tyr, image
+  or `git`, archived with each baseline.
 
 **A3. The tool owner reads the changelog and watches the known issues.**
 Before a version bump: the new version's "Classified uses" in the
@@ -253,7 +259,8 @@ How to read it:
 - The classification (the *software tool criteria evaluation report*) and the
   qualification (the *software tool qualification report*): your uses, your TI, TD and TCL,
   your rationale for the methods.
-- The self-test in your environment (A2), and its report with each baseline (A16).
+- The release's `RESULTS` and the self-test in your environment (A2), archived with each
+  baseline (A16).
 - Cases for your own model and calls: `tyr self-test --cases DIR`. tyr's cases use small
   models; a model feature you rely on that no case of tyr shows needs a case of yours.
   `--bless` writes the expected reports of a new case; read them before you commit them.
@@ -268,7 +275,7 @@ GitLab and GitHub are in [CI checks for tyr](ci-check-setup.md).
 
 | Command | When | What it shows |
 |---|---|---|
-| `tyr self-test` | every pipeline | The binary gives the expected reports here; its digest equals the release's (A2) |
+| `tyr self-test` | when tyr, the image or `git` changes; every pipeline while the image is not pinned by digest | The binary gives the expected reports here; its digest equals the release's (A2) |
 | `tyr check --strict --require-externals --unscanned` | every pipeline; **the gate** | Every item valid, every required link present, no link suspect or unreviewed, every input found, the wording rules hold, and no tag in a file the scan skips by its extension |
 | `tyr coverage --strict` | every pipeline | Each rule as a sentence with its numbers, for the record. Fails unless every rule is met in full: it has items, none is missing a link, no input is unavailable. The check above already fails on a missing link; this adds that no rule is over zero items |
 | `tyr report --base MERGE_BASE` | change review | The change: word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews done, model and input changes. Posted as a comment, replaced on every push |
