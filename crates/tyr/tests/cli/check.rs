@@ -1205,12 +1205,14 @@ fn validation_cases_through_the_binary() {
         let coverage_args: Vec<&str> = (args.iter().copied())
             .filter(|a| !matches!(*a, "--strict" | "--unscanned" | "--require-externals"))
             .collect();
-        let check_args: Vec<&str> = (args.iter().enumerate())
-            .filter(|&(i, a)| {
-                !matches!(*a, "--type" | "--rule")
-                    && !(i > 0 && matches!(args[i - 1], "--type" | "--rule"))
-            })
-            .map(|(_, a)| *a)
+        // Check takes neither coverage's flags nor their values.
+        let coverage_only = |i: usize| {
+            let flag = |a: &str| matches!(a, "--type" | "--rule");
+            flag(args[i]) || (i > 0 && flag(args[i - 1]))
+        };
+        let check_args: Vec<&str> = (0..args.len())
+            .filter(|&i| !coverage_only(i))
+            .map(|i| args[i])
             .collect();
         // Each string with the copy's root as `<case>` and `/` after it, as the cases'
         // harness writes them (a Windows path in JSON is escaped: parse first).
