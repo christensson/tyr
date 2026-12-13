@@ -655,3 +655,18 @@ The web UI's edit form, new item form, Search's columns menu and query builder s
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5aaa4e9a-0433-4081-8b6d-82b67d8b113f" type="sw-req" status="implemented">
+```
+
+### Make items of a document's text
+
+In Document, the web UI shall choose blocks of a Markdown document's prose between items (a paragraph, a heading, a list) by the handle beside each block, by `V` or by a text selection, which snaps to whole blocks: Shift+click, Shift+↑ ↓ / J K or a longer selection choosing more within one text between items, ↑ ↓ / j k the next block alone, Esc letting go; the chosen blocks shall stand out and a bar say what is chosen. **Make items…** or `c` shall open a form offering the splits with their counts (as `tyr create` proposes them), the types that may be in the file, a title for one item without a heading, the key once (`PREFIX-#`, from the nearest item of the type above), each required enum or bool field with nothing chosen, the required links with the nearest item's target first, and a preview of the items with the values each needs; **Make** shall stay disabled, saying what is missing, until every choice and value is given, then make the items in one `create` (the command shown) and select the first by its key. **Turn back into text**, on the bar after making and in the item pane, shall run `delete` with `keep_text`, refused with the reason for an item in a source file or one another links to. Go to shall find the Markdown files without items yet that `doc` with `all` lists.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-47</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

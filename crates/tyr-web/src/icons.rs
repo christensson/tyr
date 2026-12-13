@@ -87,6 +87,7 @@ pub enum Icon {
     Unpin,
     Crosshair,
     LocateFixed,
+    SquarePlus,
 }
 
 impl Icon {
@@ -169,6 +170,7 @@ impl Icon {
         Icon::Unpin,
         Icon::Crosshair,
         Icon::LocateFixed,
+        Icon::SquarePlus,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -352,6 +354,10 @@ impl Icon {
                 r#"<circle cx="12" cy="12" r="10"/> <line x1="22" x2="18" y1="12" y2="12"/> <line x1="6" x2="2" y1="12" y2="12"/> <line x1="12" x2="12" y1="6" y2="2"/> <line x1="12" x2="12" y1="22" y2="18"/>"#
             }
             // locate-fixed: show the selected item (Document's bar, `L`)
+            // square-plus
+            Icon::SquarePlus => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M8 12h8"/> <path d="M12 8v8"/>"#
+            }
             Icon::LocateFixed => {
                 r#"<line x1="2" x2="5" y1="12" y2="12"/> <line x1="19" x2="22" y1="12" y2="12"/> <line x1="12" x2="12" y1="2" y2="5"/> <line x1="12" x2="12" y1="19" y2="22"/> <circle cx="12" cy="12" r="7"/> <circle cx="12" cy="12" r="3"/>"#
             }

@@ -441,9 +441,17 @@ fn keys() {
                 || s.search.builder.get_untracked()
                 || s.search.help.get_untracked()
                 || s.search.columns_menu.get_untracked();
-            // Nothing over the view to close: in Search, Esc lets the chosen items go.
+            // Nothing over the view to close: in Search, Esc lets the chosen items go; in
+            // Document, the chosen text.
             if !open && !typing && s.route.with_untracked(|r| r.persp == Persp::Search) {
                 crate::search::key(&e);
+                return;
+            }
+            if !open
+                && !typing
+                && s.route.with_untracked(|r| r.persp == Persp::Document)
+                && crate::itemize::key(&e)
+            {
                 return;
             }
             if s.find.open.get_untracked() {
@@ -465,6 +473,10 @@ fn keys() {
             return;
         }
         if typing || e.ctrl_key() || e.meta_key() || e.alt_key() {
+            return;
+        }
+        // Document: V chooses text to make items of; while chosen, the arrows, c, Enter.
+        if s.route.with_untracked(|r| r.persp == Persp::Document) && crate::itemize::key(&e) {
             return;
         }
         let served = s.served();

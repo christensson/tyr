@@ -785,6 +785,12 @@ fn doc_body(
     // The headings a new list or table may end the section of.
     let headings: Vec<String> = outline.iter().map(|e| e.text.clone()).collect();
     let written = written_by_line(&parts);
+    // Its prose, block by block, for choosing text to make items of (ADR 0039).
+    crate::itemize::drawing(&file, &parts);
+    Effect::new(move |_| {
+        let _ = crate::itemize::choice();
+        request_animation_frame(crate::itemize::show_chosen);
+    });
     // The outline's heading scrolled to last, `aria-current` until it is out of view.
     let at_heading = RwSignal::new(None::<usize>);
     // Where the selected item is: the bar offers to show it while it is out of view.
@@ -848,6 +854,7 @@ fn doc_body(
                 }}
             </div>
             {doc_fields(&v, &file, declared)}
+            {editable.then(crate::itemize::bar)}
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), None, crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
@@ -877,11 +884,12 @@ fn doc_body(
                     }).collect_view()}
                 </nav>
                 <Splitter pane=Pane::Outline/>
-                <div class="doc" on:click=follow_refs>
+                <div class="doc" on:click=move |ev| { if !crate::itemize::click(&ev) { follow_refs(ev) } }
+                    on:mouseup=move |_| { if editable { crate::itemize::selected() } }>
                     {parts.into_iter().map(|p| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
-                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { markdown_read(t, false, Read::Prose) };
+                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else if editable { crate::itemize::prose_html(line, t) } else { markdown_read(t, false, Read::Prose) };
                             if !editable {
                                 return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
                             }
@@ -895,7 +903,8 @@ fn doc_body(
                                         view! {
                                             <button class="sm ghost edit-prose" title="Edit this text (tyr doc FILE --replace)"
                                                 on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
-                                            <div class="md" inner_html=html></div>
+                                            <div class="md" data-part=line.to_string() inner_html=html></div>
+                                            {crate::itemize::form(line)}
                                         }.into_any()
                                     }}
                                 </div>

@@ -513,6 +513,24 @@ are HTML text set at once (`model/cards.rs`, every name escaped), not a view per
 which would cost the wasm dearly. A model that does not load
 shows its error and a link to the Source.
 
+- **Making items of text** (`itemize.rs`, ADR 0039): Document draws an editable part's
+  prose block by block (`prose_html`), each block's first element `data-b` and a handle
+  before it (`.blk-h`, Lucide square-plus, 16 px, `--muted`, in the margin 24 px left of
+  the text; shown on hover, focus and while chosen, always under `hover: none`). Chosen
+  blocks (`.chosen`) are tinted `--accent-soft` with a 3 px `--accent` bar on the left, set
+  on the drawn elements, not by redrawing. The bar under the document bar (`.choose-bar`,
+  sticky, `--accent-soft`) says what is chosen ("2 paragraphs, 1 heading chosen") with
+  **Make items…** (primary), **Let go** and the keys; after a make it names the items and
+  offers **Turn them back into text**. The form (`.make-items`, under the part) is rows
+  of label | control: the split as a segmented control with counts (`.seg`), the type,
+  a title for one item without a heading, the key once, each required choice as a select
+  starting on a disabled "Choose…" (`.unchosen`: `--warn` border), the required links,
+  then the preview (`.items-preview`: #, title with its mark in `--warn`, first line
+  faint, an input per value each item needs) and the command (`pre.cmd`). **Make** is
+  disabled, its tooltip and a note naming what is still to give, until every choice and
+  value is there; Ctrl+Enter makes, Esc closes. Its state lives in reference-counted
+  signals of its own (no view owns them).
+
 ## Behaviour
 
 - **Names and values in plain words** (ADR 0037). Reading views (cards, the item pane's

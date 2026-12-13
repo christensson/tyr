@@ -1604,6 +1604,7 @@ written as their tooltip; forms, the query builder and diffs keep them as writte
 | `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first. In Model, the summary or the source |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `L` | Show the selected item again in Document: scrolled back into view, a third down, when you read elsewhere |
+| `V` | Choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, `c` or Enter make items, Esc let go |
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |
@@ -1680,6 +1681,19 @@ change read while you read (on disk, by an agent, in another window) leaves the 
 it is. While the selected item is out of view, the document bar shows its key and ↑ or ↓
 at its right end; a click on it, or `L`, scrolls it back into view, a third down. Below
 760 px the document bar stays at the top of the window.
+
+Items are made of a document's text where they stand (see [Items of an existing
+document](#items-of-an-existing-document)): in Document, the handle beside a block of the
+text between items (a paragraph, a heading, a list), `V` or a text selection chooses it;
+Shift+click, Shift+↑ ↓ or a longer selection chooses more. **Make items…** (or `c`) opens a
+form under the text: one item, one per section or one per paragraph (each with its count),
+the type, the key once (`REG-#` counts up), each required choice with nothing chosen
+(**Make** waits until every one is), the required links with the nearest item's target
+first, and a preview with a row per item, its title and the values it needs; **Make** runs
+one `tyr create`, the command shown, and selects the first item made. **Turn back into
+text** (on the bar after making, or in the item pane) takes an item's tags off again with
+`tyr delete --keep-text`, the text left byte for byte. Go to (`Ctrl+K`) also finds the
+Markdown files without items yet.
 
 The tree by files lists every document, also one without items. A document's id, layout
 and fields show below its bar in the Document perspective; when the model declares fields

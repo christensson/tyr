@@ -10,6 +10,7 @@ mod current;
 mod edit;
 mod find;
 mod icons;
+mod itemize;
 mod md;
 mod model;
 mod panes;
