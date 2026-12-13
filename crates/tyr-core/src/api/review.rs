@@ -154,6 +154,10 @@ pub struct ReviewResult {
     /// project. They are reviewed in their own project, not here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<ReviewElsewhere>,
+    /// When listed in a project whose model reviews no link type: why nothing waits for
+    /// review here, and how to turn review on. The list is empty but for `elsewhere`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// With `stamp`: which tyr, model and commit made the result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<super::stamp::Stamp>,
@@ -229,24 +233,24 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
     let items = items(ws, args)?;
     let reviewed = ws.project().model.reviewed_types();
     if reviewed.is_empty() {
-        // Listed: another project's links here are reviewed there, whatever this model.
+        // Listed: nothing here can wait for review, so the list is empty and says why
+        // (ADR 0006); another project's links here are reviewed there, whatever this
+        // model. Marking, and a `--link` type, are refused.
         let list = args.list || args.items.is_empty();
         if list && args.link_type.is_none() {
             let to = match &args.to {
                 Some(t) => Some(ws.resolve_any(t)?),
                 None => None,
             };
-            let elsewhere = elsewhere(ws, &items, to);
-            if !elsewhere.is_empty() {
-                return Ok(ReviewResult {
-                    links: Vec::new(),
-                    skipped: Vec::new(),
-                    reviewed: false,
-                    findings: Vec::new(),
-                    elsewhere,
-                    stamp: None,
-                });
-            }
+            return Ok(ReviewResult {
+                links: Vec::new(),
+                skipped: Vec::new(),
+                reviewed: false,
+                findings: Vec::new(),
+                elsewhere: elsewhere(ws, &items, to),
+                note: Some(OPT_IN.to_string()),
+                stamp: None,
+            });
         }
         bail!(NotAllowed, "{OPT_IN}");
     }
@@ -350,6 +354,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
             reviewed: false,
             findings: Vec::new(),
             elsewhere,
+            note: None,
             stamp: None,
         });
     }
@@ -409,6 +414,7 @@ fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResul
         reviewed: true,
         findings,
         elsewhere: Vec::new(),
+        note: None,
         stamp: None,
     })
 }
@@ -1317,7 +1323,8 @@ mod tests {
         let r = run(&mut ws, &all).unwrap();
         assert!(r.reviewed && r.elsewhere.is_empty(), "{r:?}");
 
-        // A model that reviews no link type of its own lists them still; marking refuses.
+        // A model that reviews no link type of its own lists them still, with the note;
+        // marking refuses.
         let model = format!("id: home\n{MODEL}externals:\n  - id: ext\n    path: ../ext\n");
         let model = model.replace("review: true", "review: false");
         std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
@@ -1327,6 +1334,7 @@ mod tests {
             r.links.is_empty() && r.elsewhere[0].links.len() == 2,
             "{r:?}"
         );
+        assert_eq!(r.note.as_deref(), Some(OPT_IN));
         let e = run(&mut ws, &all).unwrap_err();
         assert_eq!(e.message, OPT_IN);
     }

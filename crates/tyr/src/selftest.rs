@@ -282,7 +282,7 @@ impl Case {
 }
 
 /// Whether a case runs `review --list`: as its `expected.json` says, or, for a team's new
-/// case, when its model reviews a link type (else the command refuses).
+/// case, when its model reviews a link type (else the list holds only a note).
 #[derive(Clone, Copy, PartialEq)]
 enum Review {
     No,
@@ -469,7 +469,12 @@ fn reports(
         got.insert(name.to_string(), out.value);
         codes.push(out.code);
     }
-    if review == Review::IfReviewed && codes.get(3) == Some(&2) {
+    // A model that reviews no link type lists nothing but the note, and the links other
+    // projects write here: without those, the case pins no review.
+    let unreviewed = |v: &Value| v.get("note").is_some() && v.get("elsewhere").is_none();
+    if review == Review::IfReviewed
+        && (codes.get(3) == Some(&2) || got.get("review").is_some_and(unreviewed))
+    {
         got.remove("review");
         codes.truncate(3);
     }
@@ -616,7 +621,7 @@ fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> 
     let want = case.wanted();
     if !case.has_report() {
         // A team's new case: its reports as given, for `--bless`, with the links to review
-        // where its model reviews a link type (else `review --list` refuses).
+        // where its model reviews a link type (else `review --list` lists only a note).
         let (got, codes) = reports(env, dir, &case.args(), Review::IfReviewed, true)?;
         return Ok((Vec::new(), json!({"reports": got, "codes": codes})));
     }

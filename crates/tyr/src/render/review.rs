@@ -67,7 +67,10 @@ impl Text for ReviewResult {
             0 => String::new(),
             k => format!("; {k} not reviewed"),
         };
-        if n == 0 {
+        if let Some(note) = &self.note {
+            // A model that reviews no link type: nothing can wait for review here.
+            out.push_str(&format!("nothing to review ({})\n", s.cmd(note)));
+        } else if n == 0 {
             out.push_str(&format!("nothing to review{skipped}\n"));
         } else if self.reviewed {
             out.push_str(&format!("reviewed {n} link{}{skipped}\n", plural(n)));

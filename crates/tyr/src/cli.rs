@@ -527,7 +527,8 @@ pub enum Command {
     /// report about the items reviewed (`findings` in JSON). A listing ends with the links
     /// external projects write to these items that wait for review there, one line per
     /// project with the command that lists them (`elsewhere` in JSON): they are reviewed
-    /// in their own project.
+    /// in their own project. In a model that reviews no link type, a listing says so and
+    /// lists nothing else (`note` in JSON); marking is refused.
     #[command(after_help = REVIEW_HELP)]
     Review(ReviewCli),
 
@@ -1232,7 +1233,8 @@ pub struct ReviewCli {
     #[arg(long, conflicts_with = "tui")]
     pub stamp: bool,
     /// When listing: exit with status 1 when any link is listed, to review or not
-    /// reviewed, the list printed all the same: a gate for CI.
+    /// reviewed, the list printed all the same: a gate for CI (it passes in a model that
+    /// reviews no link type).
     #[arg(long, conflicts_with = "tui")]
     pub strict: bool,
     /// Open the terminal UI in its Review perspective: the links to review, of the paths

@@ -29,7 +29,8 @@ pre-release and builds from source.
 - U3, U4: `tyr coverage --strict` and `tyr review --list --strict` are gates: exit status
   1 unless every rule shown is met in full (no rule, a rule with no items, an item without
   its link, of a `warn` rule too, or a rule not checked fail it) and no link waits for
-  review (KI-4, a limit until now, found and fixed in 0.2.0). The self-test gives a
+  review (KI-4, a limit until now, found and fixed in 0.2.0); in a model that reviews no
+  link type nothing waits, and `review --list` says so rather than failing. The self-test gives a
   case's `--strict` to them too and compares their exit status; new cases
   `coverage-strict` and `coverage-strict-met` pin both ways.
 
@@ -43,7 +44,8 @@ pre-release and builds from source.
   report, Markdown or JSON.
 - Known issues as items (`docs/known-issues.md`), listed by the self-test for its version.
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
-  incomplete or links wait for review, for CI (KI-4).
+  incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
+  reviews no link type lists nothing and says why (`note` in JSON) instead of failing.
 
 ### Fixed
 

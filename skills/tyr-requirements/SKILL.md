@@ -37,7 +37,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
    `strict` fails); `unreadable` and `unclosed-code` errors name files whose items were
    not read. For CI, on the command line, `tyr coverage --strict` and
    `tyr review --list --strict` are gates too: they exit 1 unless every rule is met in
-   full and no link waits for review (the tools give the same numbers, not an exit status).
+   full and no link waits for review (the tools give the same numbers, not an exit status;
+   in a model that reviews no link type, nothing waits and `tyr_review {list: true}` says
+   so in `note`).
 
 ## The model
 

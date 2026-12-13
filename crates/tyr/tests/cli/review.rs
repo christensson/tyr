@@ -90,6 +90,46 @@ fn review_list_strict_is_a_gate() {
     assert_eq!(tyr(p, &["review", "--list", "--strict"]).code, 0);
 }
 
+/// <tyr-item id="f76cde9d-3c0d-430d-8906-2ec5b1c52707" type="integrationtest">
+/// In a model that reviews no link type, nothing can wait for review: `review --list`
+/// (and bare `review`) lists nothing, saying why and how to turn review on (`note` in
+/// JSON), and `--strict` passes; marking links reviewed, and `--link`, are refused.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_list_without_reviewed_types() {
+    let d = example_without_review();
+    let p = d.path();
+    let note = "no link type is reviewed: add `review: true` to a link type in tyr-model.yaml";
+    for args in [
+        &["review", "--list", "--strict"][..],
+        &["review", "--strict"],
+        &["review", "--list", "SW-BRK-1"],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(
+            (r.code, r.stdout.as_str(), r.stderr.as_str()),
+            (0, format!("nothing to review ({note})\n").as_str(), ""),
+            "{args:?}"
+        );
+    }
+    let j = tyr(p, &["review", "--list", "--format", "json"]);
+    assert_eq!(j.code, 0, "{}", j.stderr);
+    let j = j.json();
+    assert_eq!(j["note"], note, "{j}");
+    assert_eq!(j["links"], serde_json::json!([]), "{j}");
+    assert_eq!(j["reviewed"], false, "{j}");
+
+    for args in [
+        &["review", "SW-BRK-1"][..],
+        &["review", "--list", "--link", "refines", "--strict"],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(note), "{}", r.stderr);
+    }
+}
+
 /// <tyr-item id="e64c66a1-6660-4e39-b264-c8d330de32fb" type="integrationtest">
 /// A link the model does not allow, or one to an obsolete item, is not to be reviewed:
 /// `check` reports it without asking for a review, `review` leaves it unchanged and lists
