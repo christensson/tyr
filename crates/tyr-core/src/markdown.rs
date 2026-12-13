@@ -345,10 +345,9 @@ pub fn blocks(text: &str) -> Vec<Block> {
             kind = BlockKind::Heading(level);
         } else if line.trim_start().starts_with('>') {
             k += 1;
-            while k < lines.len()
-                && !blank(k)
-                && !(starts_block(lines[k]) && !lines[k].trim_start().starts_with('>'))
-            {
+            // A block other than a quote's next line ends the quote.
+            let ends = |l: &str| starts_block(l) && !l.trim_start().starts_with('>');
+            while k < lines.len() && !blank(k) && !ends(lines[k]) {
                 k += 1;
             }
             kind = BlockKind::Quote;
@@ -446,7 +445,8 @@ pub fn blocks(text: &str) -> Vec<Block> {
                 }
                 // A numbered list interrupts a paragraph only when it starts at 1.
                 let numbered = l.trim_start().starts_with(|c: char| c.is_ascii_digit());
-                if starts_block(l) && !(numbered && !l.trim_start().starts_with("1")) {
+                let interrupts = !numbered || l.trim_start().starts_with('1');
+                if starts_block(l) && interrupts {
                     break;
                 }
                 k += 1;
