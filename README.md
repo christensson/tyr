@@ -2120,7 +2120,7 @@ each lane's tests run on 8 threads, or its jobs if more (`TYR_TEST_THREADS` to c
 it). `--web` adds the browser app's checks and quick build; `--full` adds CI's feature
 matrix, tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for Windows and
 macOS when those targets are installed (with `--web`, the app's clippy on that Rust, its
-release build and its size budgets). CI runs clippy, the tests and the build without
+release build on that Rust and its size budgets). CI runs clippy, the tests and the build without
 frontends, with `--locked`, on Linux, macOS and Windows on Rust 1.93.1, and on Linux also
 fmt, `tyr check --strict` and `tyr coverage` on the repository, the tests without
 frontends, the feature matrix, tyr-core for wasm32 and its dependency rule; a job checks

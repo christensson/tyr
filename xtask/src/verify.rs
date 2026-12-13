@@ -9,11 +9,12 @@
 //! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build:
 //!   the quick build (the app's `quick` profile: release without LTO, seconds after a
 //!   change), with `--full` the release build and clippy on the Rust CI pins, native and
-//!   wasm32 (in `crates/tyr-web/target/pinned`), when rustup has it.
+//!   wasm32 (in `crates/tyr-web/target/pinned`), when rustup has it: the budgets are for
+//!   the wasm that Rust builds.
 //!
 //! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
 //! the wasm's size, raw and gzipped (the budgets checked on the release build, with
-//! `--full`, which needs CI's wasm-opt; the quick build's sizes only shown) and tyr
+//! `--full`, which needs CI's Rust and wasm-opt; the quick build's sizes only shown) and tyr
 //! rebuilt with the app; `tyr check --strict` and
 //! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server` and the workspace's dependencies with the same features
@@ -58,6 +59,9 @@ const TAIL: usize = 60;
 /// gzipped (level 9), as the server sends it. Each about 10 % above the size when set.
 const WASM_BUDGET: u64 = 4_000_000;
 const WASM_GZIP_BUDGET: u64 = 1_600_000;
+/// The browser app's builds on CI's Rust (clippy, and the release build with `--full`),
+/// apart from the builds on the user's Rust.
+const WEB_PINNED_DIR: &str = "crates/tyr-web/target/pinned";
 /// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
 const NOT_IN_CORE: &[&str] = &[
     "clap",
@@ -164,8 +168,9 @@ pub fn usage() -> &'static str {
      clippy with CI's pinned Rust when installed, as CI runs it: without\n            \
      the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
      target/cross, when rustup has their targets); with --web the app's\n            \
-     clippy on that Rust too, its release build and its size budgets, 4 MB\n            \
-     and 1.6 MB gzipped (it needs CI's wasm-opt), instead of the quick build\n  \
+     clippy on that Rust too, its release build on it and its size budgets,\n            \
+     4 MB and 1.6 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
+     the quick build\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes; env\n            \
      TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default\n            \
      unless several runs share the machine: then cores / runs each. Each\n            \
@@ -484,11 +489,33 @@ impl Env {
 
     /// The browser app's own checks and its wasm build (which `xtask web` then finds
     /// done): the quick build, the release one with `full`; with `full` also its clippy
-    /// on CI's Rust `pinned`, native and wasm32, as CI's web job runs it.
-    fn web_lane(&self, full: bool, pinned: Option<&str>) -> Vec<Step> {
+    /// on CI's Rust `pinned`, native and wasm32 when `ci_wasm` (CI's Rust has wasm32), as
+    /// CI's web job runs it. The release build is on `ci_wasm` too, as CI builds it: the
+    /// budget is for that wasm, and another Rust's differs by tens of kB.
+    fn web_lane(&self, full: bool, pinned: Option<&str>, ci_wasm: Option<&str>) -> Vec<Step> {
         let wasm = "wasm32-unknown-unknown";
-        let mut build = vec!["build", "--locked", "--target", wasm];
-        build.extend(web_profile(full).cargo_args());
+        let pinned_dir = self.root.join(WEB_PINNED_DIR);
+        let build = match ci_wasm.filter(|_| full) {
+            Some(v) => {
+                // Through rustup's `cargo` proxy: `+VERSION` picks the toolchain.
+                let mut c = Command::new("cargo");
+                c.current_dir(self.root.join("crates/tyr-web"))
+                    .arg(format!("+{v}"))
+                    .args(["build", "--locked", "--target", wasm])
+                    .args(web_profile(full).cargo_args())
+                    .arg("--target-dir")
+                    .arg(&pinned_dir)
+                    .env("CARGO_TERM_COLOR", "never")
+                    .env_remove("CARGO_TARGET_DIR");
+                jobs_env(&mut c, self.jobs, self.threads);
+                c
+            }
+            None => {
+                let mut args = vec!["build", "--locked", "--target", wasm];
+                args.extend(web_profile(full).cargo_args());
+                self.web_cargo(&args)
+            }
+        };
         let mut steps = vec![
             Env::step(
                 "web: fmt",
@@ -518,16 +545,13 @@ impl Env {
                 } else {
                     "web: wasm build (quick)"
                 },
-                self.web_cargo(&build),
+                build,
             ),
         ];
         if let Some(v) = pinned.filter(|_| full) {
-            let pinned_dir = self.root.join("crates/tyr-web/target/pinned");
-            let targets = [("web: clippy", None)].into_iter().chain(
-                installed_targets(v, &[("web: clippy wasm32", wasm)])
-                    .into_iter()
-                    .map(|(name, t)| (name, Some(t))),
-            );
+            let targets = [("web: clippy", None)]
+                .into_iter()
+                .chain(ci_wasm.map(|_| ("web: clippy wasm32", Some(wasm))));
             for (name, target) in targets {
                 // Through rustup's `cargo` proxy: `+VERSION` picks the toolchain.
                 let mut c = Command::new("cargo");
@@ -552,12 +576,22 @@ impl Env {
     /// `cargo xtask web`, the wasm's size, and tyr built with the app. The size budget
     /// is for the release build, checked with `full`; the quick build's size is shown,
     /// so that a jump stands out.
-    fn web_tail(&self, full: bool) -> Vec<Step> {
+    fn web_tail(&self, full: bool, ci_wasm: Option<&str>) -> Vec<Step> {
         let mut web = Command::new(std::env::current_exe().unwrap_or_else(|_| "xtask".into()));
         web.current_dir(&self.root)
             .arg("web")
             .env_remove("CARGO_TARGET_DIR");
         web.args(web_profile(full).xtask_flag());
+        let ci_rust = ci_wasm.filter(|_| full).map(str::to_string);
+        if let Some(v) = &ci_rust {
+            // The release build of the web lane, on CI's Rust: `xtask web` runs `$CARGO`,
+            // here rustup's proxy, which takes the toolchain from `RUSTUP_TOOLCHAIN`.
+            web.env("CARGO", "cargo")
+                .env("RUSTUP_TOOLCHAIN", v)
+                .env_remove("RUSTC")
+                .env_remove("RUSTDOC")
+                .env("CARGO_TARGET_DIR", self.root.join(WEB_PINNED_DIR));
+        }
         let bg = self.root.join("crates/tyr-server/assets/tyr-web_bg.wasm");
         let mut build = self.cargo(&self.root, &["build", "--locked"]);
         build.env("TYR_REQUIRE_WEB", "1");
@@ -574,17 +608,32 @@ impl Env {
                         "{sizes} (quick build; the budget is checked with --web --full)"
                     ));
                 }
-                // The budget is for CI's build: without wasm-opt the file is 8 % larger.
+                // The budget is for CI's build, which only CI's Rust and CI's wasm-opt
+                // make: without wasm-opt the file is 8 % larger, and another Rust or
+                // wasm-opt gives tens of kB more or less, enough to pass here and fail
+                // there.
+                let Some(rust) = &ci_rust else {
+                    return Err(format!(
+                        "{sizes}, not checked: without CI's Rust for wasm32 the wasm is not \
+                         CI's (the note above says what to install)"
+                    ));
+                };
                 let Some(have) = wasm_opt_version() else {
                     return Err(format!(
                         "{sizes}, not checked: without wasm-opt the wasm is not CI's; {}",
                         wasm_opt_hint(&root)
                     ));
                 };
-                let mut line = format!("{sizes}, budgets {WASM_BUDGET} and {WASM_GZIP_BUDGET}");
                 if let Some(pin) = binaryen_pin(&root).filter(|pin| *pin != have) {
-                    line.push_str(&format!(" (wasm-opt {have}, CI's is {pin})"));
+                    return Err(format!(
+                        "{sizes}, not checked: wasm-opt {have} is not CI's {pin}; {}",
+                        wasm_opt_hint(&root)
+                    ));
                 }
+                let line = format!(
+                    "{sizes}, budgets {WASM_BUDGET} and {WASM_GZIP_BUDGET} (Rust {rust}, \
+                     wasm-opt {have})"
+                );
                 if size < WASM_BUDGET && gzip < WASM_GZIP_BUDGET {
                     Ok(line)
                 } else {
@@ -930,6 +979,11 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     } else {
         None
     };
+    // CI's Rust for the web app's release build and wasm32 clippy, when it has wasm32.
+    let ci_wasm = pinned
+        .as_deref()
+        .filter(|_| opts.web)
+        .filter(|v| !installed_targets(v, &[("wasm32", "wasm32-unknown-unknown")]).is_empty());
     let (mut cross_default, mut cross_slim) = (Vec::new(), Vec::new());
     for (i, step) in env.cross_steps(pinned.as_deref()).into_iter().enumerate() {
         if i % 2 == 0 {
@@ -948,7 +1002,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         limited(env.slim_lane(opts.full, cross_slim), shares[1], threads),
         if opts.web {
             limited(
-                env.web_lane(opts.full, pinned.as_deref()),
+                env.web_lane(opts.full, pinned.as_deref(), ci_wasm),
                 shares[2],
                 threads,
             )
@@ -970,9 +1024,9 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     // The web lane's wasm build is what `xtask web` needs; without it, its tail is skipped.
     if opts.web {
         if passed[3] {
-            report.lane(env.web_tail(opts.full));
+            report.lane(env.web_tail(opts.full, ci_wasm));
         } else {
-            for s in env.web_tail(opts.full) {
+            for s in env.web_tail(opts.full, ci_wasm) {
                 report.skip(&s.name);
             }
         }

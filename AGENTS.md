@@ -216,8 +216,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `cargo test -p tyr-core syntax_check_agrees_with_compile` (accept/refuse as
   `Query::compile`, its known differences listed) and `cargo xtask verify --web`; if the
   parser is gone or differs, use the fallback named at `check_syntax`.
-- The wasm budgets are for CI's build, after `wasm-opt -Oz` of the binaryen CI pins: without
-  it the file is 8 % larger and `verify --web --full`'s size step fails. Install it as
+- The wasm budgets are for CI's build: on CI's Rust, after `wasm-opt -Oz` of the binaryen
+  CI pins. Without it the file is 8 % larger, and another Rust or wasm-opt differs by tens
+  of kB, so `verify --web --full` builds on CI's Rust (`crates/tyr-web/target/pinned`) and
+  refuses to measure without both (a newer Rust passed here what failed in CI). Install it as
   ci.yml's "binaryen (wasm-opt), pinned" step does (download, check its sha256, `bin/` on
   PATH; for another platform, that release's file and `.sha256`).
 - Web: `cargo xtask web` builds `crates/tyr-web` into `crates/tyr-server/assets/`
