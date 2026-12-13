@@ -1770,20 +1770,31 @@ pub fn text_editor(
 /// What a save that needed [`needs_fix`] says after `assign_ids` wrote the text.
 pub const FILLED: &str = "References, lists and tables written";
 
-/// Whether `after` holds more than `before` of what the editor writes as tags only:
-/// references without their text (`<tyr-ref target="…"/>`), lists, queries and tables
-/// (`/` List of items…, Table of items…). Then `assign_ids` on the file writes their
-/// text after the save.
+/// Whether `after` holds a tag that `before` does not, of what the editor writes as tags
+/// only: references without their text (`<tyr-ref target="…"/>`), lists, queries and
+/// tables (`/` List of items…, Table of items…), each compared as written, so that one
+/// put in place of another counts. Then `assign_ids` on the file writes their text after
+/// the save.
 pub fn needs_fix(before: &str, after: &str) -> bool {
-    let bare =
-        |t: &str| t.matches("<tyr-ref").count() as i64 - t.matches("</tyr-ref>").count() as i64;
-    let blocks = |t: &str| {
-        ["<tyr-query", "<tyr-list", "<tyr-table"]
-            .iter()
-            .map(|tag| t.matches(tag).count())
-            .sum::<usize>()
-    };
-    bare(after) > bare(before) || blocks(after) > blocks(before)
+    fn tags(t: &str) -> std::collections::HashMap<&str, usize> {
+        let mut n = std::collections::HashMap::new();
+        for (i, _) in t.match_indices("<tyr-") {
+            let tag = &t[i..t[i..].find('>').map_or(t.len(), |e| i + e + 1)];
+            let bare = tag.starts_with("<tyr-ref") && tag.ends_with("/>");
+            if bare
+                || ["<tyr-query", "<tyr-list", "<tyr-table"]
+                    .iter()
+                    .any(|b| tag.starts_with(b))
+            {
+                *n.entry(tag).or_default() += 1;
+            }
+        }
+        n
+    }
+    let had = tags(before);
+    tags(after)
+        .into_iter()
+        .any(|(t, k)| had.get(t).copied().unwrap_or(0) < k)
 }
 
 /// The text editors' **Rich text | Markdown** switch (an item's text, a document's prose),
@@ -2373,6 +2384,13 @@ mod tests {
             "One.\n\n<tyr-list>\n\n- <tyr-ref target=\"a\"/>\n\n</tyr-list>"
         ));
         let with = format!("One.\n\n{table}\n\nTwo.");
+        // One table in place of another, the count the same.
+        assert!(needs_fix(
+            &with,
+            &with.replace("q='true'", "q='type == \"req\"'")
+        ));
+        // A filled block moved, or a written reference: nothing to fill.
+        assert!(!needs_fix(&with, &format!("Two.\n\n{table}\n\nOne.")));
         assert!(!needs_fix(&with, &with.replace("Two.", "Two, edited.")));
         assert!(!needs_fix(&with, base));
         assert!(!needs_fix(

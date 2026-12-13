@@ -1016,7 +1016,7 @@ pub fn rich_editor(
         let Some(r) = root.get_untracked() else {
             return;
         };
-        range.set_value(saved_range());
+        range.set_value(saved_range().map(|x| x.clone_range()));
         let rect = r.get_bounding_client_rect();
         let at = saved_range()
             .map(|x| x.get_bounding_client_rect())
@@ -1123,14 +1123,30 @@ pub fn rich_editor(
                 } else {
                     crate::build::Kind::Table
                 };
-                // The caret, where the block goes once the builder hands it over.
-                range.set_value(saved_range());
+                // The caret, where the block goes once the builder hands it over: a
+                // copy, which the form's own selections leave alone.
+                range.set_value(saved_range().map(|x| x.clone_range()));
                 inserting.set(Some(kind));
+                // The keys go to the form (its first field), so that Escape closes it.
+                set_timeout(
+                    move || {
+                        if let Some(i) = wrap
+                            .try_get_untracked()
+                            .flatten()
+                            .and_then(|w| w.query_selector("form.builder input").ok().flatten())
+                            .and_then(|e| e.dyn_into::<HtmlElement>().ok())
+                        {
+                            let _ = i.focus();
+                        }
+                    },
+                    std::time::Duration::from_millis(0),
+                );
                 return;
             }
             _ => {}
         }
         emit();
+        read_level();
     };
     let on_key = move |ev: web_sys::KeyboardEvent| {
         // The level buttons follow the caret once the key moved it. (No handler of its
@@ -1487,6 +1503,7 @@ pub fn rich_editor(
             }
         }
         emit();
+        read_level();
     });
     let close_insert = Callback::new(move |()| {
         inserting.set(None);

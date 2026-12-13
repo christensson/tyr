@@ -213,7 +213,7 @@ pub fn block_source(
 /// What the insert form says will be written, and when.
 pub fn written_when_saved(kind: Kind, file: &str) -> String {
     let what = if kind == Kind::Table { "rows" } else { "items" };
-    format!("{what} written when you save (tyr check --fix {file})")
+    format!("{what} filled when you save (tyr check --fix {file}; none with write_results: false)")
 }
 
 /// The query box's example: a query for the model's first item type, so that it runs as
@@ -274,23 +274,6 @@ pub fn insert_form(
         Kind::Table => "Table of items at the caret",
         _ => "List of items at the caret",
     };
-    // The keys go to the form (its first field), so that Escape closes it.
-    set_timeout(
-        || {
-            if let Some(i) = web_sys::window()
-                .and_then(|w| w.document())
-                .and_then(|d| {
-                    d.query_selector(".rich-wrap form.builder input")
-                        .ok()
-                        .flatten()
-                })
-                .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
-            {
-                let _ = i.focus();
-            }
-        },
-        std::time::Duration::from_millis(0),
-    );
     refer_form_built(
         file,
         place.into(),
@@ -563,17 +546,18 @@ pub fn prose_editor(
         }
         // Decided now: the editor may be gone when the answer comes.
         let fix = crate::edit::needs_fix(&text, &now);
+        let f = file.get_value();
         busy.set(true);
         write(
             "edit_doc",
-            json!({"file": file.get_value(), "replace": text, "with": now,
+            json!({"file": f, "replace": text, "with": now,
                    "line": line, "expected": hash}),
             "Saved",
             move |r| {
                 busy.try_set(false);
                 match r {
                     Ok(_) => {
-                        if fix && let Some(f) = file.try_get_value() {
+                        if fix {
                             write(
                                 "assign_ids",
                                 json!({"paths": [f]}),
@@ -586,7 +570,10 @@ pub fn prose_editor(
                     Err(e) if e.kind == "conflict" || e.kind == "not_found" => {
                         let p = st.project();
                         spawn_local(async move {
-                            let v = api::read(&p, "doc", json!({"file": file.get_value()})).await;
+                            let Some(f) = file.try_get_value() else {
+                                return;
+                            };
+                            let v = api::read(&p, "doc", json!({"file": f})).await;
                             theirs.try_set(Some(v.ok().and_then(|v| nearest_prose(&v, line))));
                         });
                     }
@@ -808,7 +795,7 @@ mod tests {
     /// Opened from the text editor, the builder writes the list's or table's tags as
     /// tyr-core's `new_block` writes a new one for `ref`: items by their ids, the query
     /// with its order and limit, a table's columns; an unknown item, a wrong column and a
-    /// missing choice are said instead, and the form says the rows are written on save.
+    /// missing choice are said instead, and the form says `check --fix` fills them on save.
     /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -876,11 +863,11 @@ mod tests {
         );
         assert_eq!(
             written_when_saved(Kind::Table, "reqs/sw.md"),
-            "rows written when you save (tyr check --fix reqs/sw.md)"
+            "rows filled when you save (tyr check --fix reqs/sw.md; none with write_results: false)"
         );
         assert_eq!(
             written_when_saved(Kind::List, "a.md"),
-            "items written when you save (tyr check --fix a.md)"
+            "items filled when you save (tyr check --fix a.md; none with write_results: false)"
         );
         // The form: Insert instead of Write, no Reference tab, the source shown.
         let src = include_str!("build.rs");

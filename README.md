@@ -1620,8 +1620,8 @@ and the form shows the command it runs; in a document it also asks where a new l
 table goes (at the end, or at the end of a heading's section). In the text editor, `/` and
 **List of items…** or **Table of items…** open the same form, whose **Insert** puts the list
 or table where the caret is, also in text not saved yet: it shows the Markdown it inserts,
-the editor shows the block saying its rows are written when you save, and saving writes them
-(`tyr check --fix FILE`). In Document, **Remove** on a
+the editor shows the block saying that `tyr check --fix` fills it when you save, and saving
+runs it on the file (no rows with `write_results: false`). In Document, **Remove** on a
 table or a list a query fills removes it (after a second click, which names the written
 references that go with it), and **Unlist** on an item a list names, or on a table's row a
 reference names, takes it out alone (`tyr ref FILE --remove`). In the Document perspective, **Edit** in an item's

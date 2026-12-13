@@ -625,12 +625,12 @@ shows its error and a link to the Source.
 - **Lists and tables at the caret.** `/` List of items… and Table of items… open the
   builder below the editor in insert mode (`build::insert_form`: List | Table, no
   Reference tab or Place, **Insert**, the Markdown it inserts in a `pre.cmd.source` and
-  "rows written when you save (tyr check --fix FILE)"; Escape closes it); Insert hands the tags
+  "rows filled when you save (tyr check --fix FILE; none with write_results: false)"; Escape closes it); Insert hands the tags
   (`block_source`, tyr-core's `refs::new_block`) to the editor, which puts them as an atom
   in place of the empty paragraph the `/` was typed in, else after the top-level block at
   the caret, by `insertHTML` so that Ctrl+Z takes it out. A block not filled yet is a
   `.tyr-block.unfilled` frame (accent border on accent-soft): "Table of items · query `…`
-  · rows are written when you save" (`md::unfilled`), below the atom's Edit source.
+  · tyr check --fix fills it when you save" (`md::unfilled`), below the atom's Edit source.
   The save then runs `assign_ids` on the file (`edit::needs_fix`).
 - **Derived values are marked, never edited.** A derived field (ADR 0026) carries Lucide
   `sigma` after its name, its template as the tooltip on name and value; the field form

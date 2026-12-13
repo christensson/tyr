@@ -445,11 +445,11 @@ fn alignments(l: &str) -> Option<Vec<&'static str>> {
     Some(out)
 }
 
-/// A tyr tag on a line of its own: its name, attributes, and whether it closes there.
 /// A list or table of items whose content tyr has not written yet (its references
 /// self-closing, its query empty, a table without rows), as the editor shows one just
-/// inserted: a frame saying what it is and that `check --fix` writes it when the text is
-/// saved. `None` for anything else, which is rendered.
+/// inserted: a frame saying what it is and that `check --fix` fills it when the text is
+/// saved (as the model's `write_results` says). `None` for anything else, which is
+/// rendered.
 pub fn unfilled(src: &str) -> Option<String> {
     let lines: Vec<&str> = src.lines().map(str::trim).collect();
     let (name, _, _) = tyr_tag(lines.first()?)?;
@@ -492,20 +492,14 @@ pub fn unfilled(src: &str) -> Option<String> {
             if named == 1 { "" } else { "s" }
         ));
     }
-    parts.push(
-        if table {
-            "rows are written when you save"
-        } else {
-            "its items are written when you save"
-        }
-        .into(),
-    );
+    parts.push("tyr check --fix fills it when you save".into());
     Some(format!(
         "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">{}</div></div>",
         parts.join(" · ")
     ))
 }
 
+/// A tyr tag on a line of its own: its name, attributes, and whether it closes there.
 fn tyr_tag(l: &str) -> Option<(&str, &str, bool)> {
     let t = l.trim();
     let rest = t.strip_prefix("<tyr-")?;
@@ -1593,7 +1587,7 @@ mod tests {
 
     /// <tyr-item id="87f8f0e7-c9fc-41c6-bc9b-5f477276519a" type="unittest">
     /// In the editor, a list or table of items not written yet is a frame naming what it
-    /// is, its query and the items it names, saying that its rows are written when the
+    /// is, its query and the items it names, saying that `tyr check --fix` fills it when the
     /// text is saved; one whose rows or references are written is rendered as before.
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
@@ -1603,14 +1597,14 @@ mod tests {
         let h = unfilled(table).unwrap();
         assert!(h.contains("class=\"tyr-block unfilled\""), "{h}");
         assert!(
-            h.contains("Table of items · query <code>type == &#39;req&#39; &amp;&amp; a &lt; 2</code> · rows are written when you save"),
+            h.contains("Table of items · query <code>type == &#39;req&#39; &amp;&amp; a &lt; 2</code> · tyr check --fix fills it when you save"),
             "{h}"
         );
         let list =
             "<tyr-list>\n\n- <tyr-ref target=\"a\"/>\n- <tyr-ref target=\"b\"/>\n\n</tyr-list>";
         assert_eq!(
             unfilled(list).unwrap(),
-            "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">List of items · 2 items named · its items are written when you save</div></div>"
+            "<div class=\"tyr-block unfilled\"><div class=\"tyr-block-label\">List of items · 2 items named · tyr check --fix fills it when you save</div></div>"
         );
         // Written: rendered as before.
         let rows = "<tyr-table columns=\"key\">\n<tyr-query q='true'/>\n| Key |\n| --- |\n| A-1 |\n</tyr-table>";
