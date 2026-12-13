@@ -1738,8 +1738,11 @@ Ctrl+A all) and read them below as their documents show them. A click on one sho
 the item pane, and the other perspectives open on it. A new search keeps chosen the items
 it still finds. A click on a heading (Key, Title or an added column) sorts the matches by
 it, as `tyr list --sort` does, again the other way, a third time back to the list's order;
-the chosen items are then read in that order. The address keeps the search and its sort,
-so it can be bookmarked or shared.
+the chosen items are then read in that order. Drag a heading by its name to move its
+column, or use the arrows beside each shown column in the columns menu; drag the edge of
+Key or a column (or press ← → on it) to resize it, double-click it to fit the cells, `Home`
+for the first width. Order and widths are kept per project in the browser. The address
+keeps the search and its sort, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**, at the top right of the item

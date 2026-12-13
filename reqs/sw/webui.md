@@ -474,9 +474,9 @@ The web UI shall have a Search perspective, third after Browse and Document (key
 <tyr-item id="031db0d1-3758-488a-8f72-c084b1ab4078" type="sw-req" status="implemented">
 ```
 
-### Search's columns sorted
+### Search's columns sorted, moved and resized
 
-In Search's matches, a click on a heading (Key, Title or an added column) shall sort the matches by it through `list`'s `sort`, again descending, a third time back to the list's order, the heading marked with the direction and the count line naming the sort with a way back; the address shall keep it (`sort=`), and the chosen items shall be read in the sorted order. Words matched in the index shall be put in that order at once when the index holds the column's values, else when the server answers.
+In Search's matches, a click on a heading (Key, Title or an added column) shall sort the matches by it through `list`'s `sort`, again descending, a third time back to the list's order, the heading marked with the direction and the count line naming the sort with a way back; the address shall keep it (`sort=`), and the chosen items shall be read in the sorted order. Words matched in the index shall be put in that order at once when the index holds the column's values, else when the server answers. The added columns shall be reordered by dragging a heading by its name or by the columns menu, which lists the shown columns first in their order with buttons moving each left or right, the focus kept on what was pressed; Key and each added column shall be resized by dragging the heading's edge or with ← → on it (Shift: further; Home: the first width, a double-click: as wide as the cells drawn and the heading need), within limits, Title taking the rest and the list scrolling sideways as one when wider than its pane. Order and widths shall be kept per project in the browser, not in the address.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-47</tyr-field>

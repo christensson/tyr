@@ -1215,6 +1215,8 @@ main.main:focus { outline: none; }
 .sgrid-head, .sgrid-row { grid-template-columns: var(--cols) 28px; }
 .sgrid-head { position: sticky; top: 0; z-index: 2; background: var(--panel-2); border-bottom: 1px solid var(--border); color: var(--muted); font-size: var(--t-sm); }
 .sgrid-rows { position: relative; }
+/* Wider than the pane, the header and the rows scroll sideways as one (search::columns::grid_min). */
+.sgrid-head, .sgrid-rows { min-width: var(--grid-min, 0); }
 .sgrid-row { position: absolute; left: 0; right: 0; cursor: pointer; }
 .sgrid-row:hover { background: var(--hover); }
 .sgrid-row.chosen { background: var(--accent-soft); }
@@ -1226,7 +1228,13 @@ main.main:focus { outline: none; }
 .sgrid-title { font-family: var(--serif); }
 .sgrid-check { display: flex; justify-content: center; }
 .sgrid-check input { margin: 0; accent-color: var(--accent); }
-.sgrid-col { display: inline-flex; gap: 2px; align-items: center; }
+.sgrid-col { display: inline-flex; gap: 2px; align-items: center; position: relative; align-self: stretch; padding-right: 6px; }
+.sgrid-col.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.sgrid-col.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
+.sgrid-edge { position: absolute; top: 0; bottom: 0; right: 0; width: 6px; cursor: col-resize; touch-action: none; }
+.sgrid-edge::after { content: ""; position: absolute; top: 4px; bottom: 4px; right: 0; width: 1px; background: transparent; transition: background-color .12s; }
+.sgrid-edge:hover::after, .sgrid-edge.dragging::after, .sgrid-edge:focus-visible::after { background: var(--accent); width: 2px; }
+.sgrid-edge:focus-visible { outline: none; }
 .sgrid-col-name { overflow: hidden; text-overflow: ellipsis; }
 .sgrid-sort { display: inline-flex; align-items: center; gap: 2px; min-width: 0; padding: 0 2px; margin: 0 -2px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
 .sgrid-sort:hover, .sgrid-sort.sorted { color: var(--text); }
@@ -1235,7 +1243,10 @@ main.main:focus { outline: none; }
 button.xs { height: 20px; width: 20px; padding: 0; }
 button.xs svg.i { width: 13px; height: 13px; }
 .sgrid-menu { position: fixed; z-index: 30; display: grid; align-content: start; gap: 2px; padding: var(--s2); max-height: 320px; overflow: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); min-width: 180px; }
-.sgrid-menu label.check { color: var(--text); padding: 2px var(--s1); }
+.sgrid-menu label.check { color: var(--text); padding: 2px var(--s1); flex: 1; min-width: 0; }
+.sgrid-choice { display: flex; align-items: center; gap: 2px; }
+.sgrid-choice button:disabled { visibility: hidden; }
+.sgrid-menu-sep { border: 0; border-top: 1px solid var(--border); margin: var(--s1) 0; width: 100%; }
 .sgrid > .empty { padding: var(--s5); }
 .search-read { flex: 1 1 0; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); }
 .search-read .doc { max-width: none; }

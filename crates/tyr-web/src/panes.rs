@@ -648,7 +648,7 @@ fn keep(p: Pane) {
 
 /// The whole page shows the resizing cursor while a separator is dragged: across for a
 /// width, up and down for a height (`rows`).
-fn resizing(on: bool, rows: bool) {
+pub(crate) fn resizing(on: bool, rows: bool) {
     if let Some(b) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.body())

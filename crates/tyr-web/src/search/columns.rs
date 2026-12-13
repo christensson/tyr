@@ -1,12 +1,14 @@
 //! Search's columns: the order its headings sort the matches in (`list`'s `sort`, ADR
-//! 0038), with the core's comparator for the words the index matches.
+//! 0038), with the core's comparator for the words the index matches; the added columns'
+//! order and every column's width but Title's, which takes the rest.
 
 use std::collections::HashMap;
 
+use leptos::prelude::*;
 use serde_json::Value;
 use tyr_core::api::list::sort::{self, SortValue};
 
-use crate::state::Row;
+use crate::state::{Row, save};
 
 /// The names whose values the index holds for every item: words matched in it are put in
 /// their order at once, before the server answers.
@@ -94,6 +96,219 @@ pub fn presort(
     true
 }
 
+/// Key's width: at first, at least, at most (px).
+pub const KEY_W: (f64, f64, f64) = (130.0, 80.0, 400.0);
+/// An added column's width: at first, at least, at most (px).
+pub const COL_W: (f64, f64, f64) = (150.0, 60.0, 600.0);
+/// The fixed parts of a row: the box, Title's least width, the add button's column, and
+/// the gap between columns and at the right end (`--s2`).
+const BOX_W: f64 = 36.0;
+const TITLE_MIN: f64 = 160.0;
+const ADD_W: f64 = 28.0;
+const GAP: f64 = 8.0;
+
+/// The limits of column `name`: Key's or an added column's.
+pub fn limits(name: &str) -> (f64, f64, f64) {
+    if name == "key" { KEY_W } else { COL_W }
+}
+
+/// Column `name`'s width: as kept, within its limits, else its first width.
+pub fn width_of(widths: &HashMap<String, f64>, name: &str) -> f64 {
+    let (first, least, most) = limits(name);
+    widths
+        .get(name)
+        .map_or(first, |w| w.clamp(least, most))
+        .round()
+}
+
+/// The grid's columns: the box, Key, Title taking the rest, the added columns.
+pub fn grid_template(cols: &[String], widths: &HashMap<String, f64>) -> String {
+    let mut t = format!(
+        "{BOX_W}px {}px minmax({TITLE_MIN}px, 1fr)",
+        width_of(widths, "key")
+    );
+    for c in cols {
+        t.push_str(&format!(" {}px", width_of(widths, c)));
+    }
+    t
+}
+
+/// The least width of the grid's rows: wider than the matches' pane, the header and the
+/// rows scroll sideways as one.
+pub fn grid_min(cols: &[String], widths: &HashMap<String, f64>) -> f64 {
+    let tracks = 4 + cols.len();
+    BOX_W
+        + width_of(widths, "key")
+        + TITLE_MIN
+        + cols.iter().map(|c| width_of(widths, c)).sum::<f64>()
+        + ADD_W
+        + GAP * tracks as f64
+}
+
+/// The widths kept (`tyr-search-widths:PROJECT`, a JSON object of name and pixels), of
+/// the names `known` only when given; nothing when unreadable.
+pub fn parse_widths(saved: Option<&str>, known: Option<&[String]>) -> HashMap<String, f64> {
+    let mut w: HashMap<String, f64> = saved
+        .and_then(|v| serde_json::from_str(v).ok())
+        .unwrap_or_default();
+    w.retain(|k, v| v.is_finite() && known.is_none_or(|n| n.contains(k)));
+    w
+}
+
+/// `cols` with column `i` moved `by` places (−1 left, 1 right); `None` at an end.
+pub fn moved(cols: &[String], i: usize, by: isize) -> Option<Vec<String>> {
+    let to = i
+        .checked_add_signed(by)
+        .filter(|&t| t < cols.len() && i < cols.len())?;
+    let mut v = cols.to_vec();
+    v.swap(i, to);
+    Some(v)
+}
+
+/// `cols` with column `from` moved to place `to` (as [`crate::pins::drop_at`] gives it).
+pub fn moved_to(cols: &[String], from: usize, to: usize) -> Vec<String> {
+    let mut v = cols.to_vec();
+    if from < v.len() {
+        let c = v.remove(from);
+        v.insert(to.min(v.len()), c);
+    }
+    v
+}
+
+/// Keep the added columns (`tyr-search-cols:PROJECT`).
+pub fn keep_columns(key: &str, cols: &[String]) {
+    save(key, &serde_json::to_string(cols).unwrap_or_default());
+}
+
+/// Keep the widths (`tyr-search-widths:PROJECT`).
+pub fn keep_widths(key: &str, widths: &HashMap<String, f64>) {
+    save(key, &serde_json::to_string(widths).unwrap_or_default());
+}
+
+/// The width the cells drawn of grid column `nth` (1-based, as CSS counts) and its
+/// heading need, within `name`'s limits.
+fn fitted(name: &str, nth: usize) -> Option<f64> {
+    use wasm_bindgen::JsCast;
+    let doc = web_sys::window()?.document()?;
+    let all = |sel: String| -> Vec<web_sys::Element> {
+        let Ok(list) = doc.query_selector_all(&sel) else {
+            return Vec::new();
+        };
+        (0..list.length())
+            .filter_map(|i| list.item(i)?.dyn_into::<web_sys::Element>().ok())
+            .collect()
+    };
+    // A cell is as wide as its column: its text is measured.
+    let range = doc.create_range().ok()?;
+    let mut most = 0.0f64;
+    for cell in all(format!("#search-results .sgrid-row > :nth-child({nth})")) {
+        if range.select_node_contents(&cell).is_ok() {
+            most = most.max(range.get_bounding_client_rect().width());
+        }
+    }
+    // The heading: its name and buttons, each as wide as its content, the gaps and the
+    // room the edge keeps.
+    for head in all(format!("#search-results .sgrid-head > :nth-child({nth})")) {
+        let kids = head.children();
+        let parts: Vec<f64> = (0..kids.length())
+            .filter_map(|k| kids.item(k))
+            .filter(|k| !k.class_list().contains("sgrid-edge"))
+            .map(|k| f64::from(k.scroll_width()))
+            .collect();
+        let gaps = 2.0 * parts.len().saturating_sub(1) as f64;
+        most = most.max(parts.iter().sum::<f64>() + gaps + 6.0);
+    }
+    let (_, least, max) = limits(name);
+    Some((most + 4.0).clamp(least, max).ceil())
+}
+
+/// The edge at the right of heading `name` (grid column `nth`, 1-based): a separator that a
+/// drag or ← → resize (Shift: further), Home sets back to its first width and a
+/// double-click fits to the cells drawn; the widths are kept under `key` per project.
+pub fn col_edge(
+    name: String,
+    nth: usize,
+    widths: RwSignal<HashMap<String, f64>>,
+    key: String,
+) -> AnyView {
+    let (first, least, most) = limits(&name);
+    let start = RwSignal::new(None::<(i32, f64)>);
+    let n = StoredValue::new(name.clone());
+    let key = StoredValue::new(key);
+    let now = move || widths.with(|w| width_of(w, &n.read_value()));
+    let set = move |w: f64| {
+        let w = w.clamp(least, most).round();
+        widths.update(|ws| {
+            ws.insert(n.get_value(), w);
+        });
+    };
+    let keep = move || widths.with_untracked(|w| keep_widths(&key.read_value(), w));
+    let end = move || {
+        if start.get_untracked().is_some() {
+            start.set(None);
+            crate::panes::resizing(false, false);
+            keep();
+        }
+    };
+    let shown = match name.as_str() {
+        "key" => "Key".to_string(),
+        n => crate::words::column_text(n),
+    };
+    let label = format!("Resize the column {shown}");
+    let title = format!("{label} (drag, or ← →; double-click fits, Home resets)");
+    view! {
+        <div class="sgrid-edge" role="separator" aria-orientation="vertical" tabindex="0"
+            aria-label=label title=title
+            aria-valuemin=least.to_string() aria-valuemax=most.to_string()
+            aria-valuenow=move || now().to_string()
+            aria-valuetext=move || format!("{} pixels", now())
+            class:dragging=move || start.with(Option::is_some)
+            on:click=|ev| ev.stop_propagation()
+            on:pointerdown=move |ev: web_sys::PointerEvent| {
+                if ev.button() != 0 {
+                    return;
+                }
+                ev.prevent_default();
+                ev.stop_propagation();
+                if let Some(t) = ev.current_target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok()) {
+                    let _ = t.set_pointer_capture(ev.pointer_id());
+                }
+                start.set(Some((ev.client_x(), untrack(now))));
+                crate::panes::resizing(true, false);
+            }
+            on:pointermove=move |ev: web_sys::PointerEvent| {
+                if let Some((x, w)) = start.get_untracked() {
+                    set(w + f64::from(ev.client_x() - x));
+                }
+            }
+            on:pointerup=move |_| end()
+            on:pointercancel=move |_| end()
+            on:lostpointercapture=move |_| end()
+            on:dblclick=move |ev| {
+                ev.stop_propagation();
+                if let Some(w) = fitted(&n.read_value(), nth) {
+                    set(w);
+                    keep();
+                }
+            }
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                let step = if ev.shift_key() { 64.0 } else { 16.0 };
+                let d = match ev.key().as_str() {
+                    "ArrowLeft" => -step,
+                    "ArrowRight" => step,
+                    "Home" => first - untrack(now),
+                    _ => return,
+                };
+                ev.prevent_default();
+                ev.stop_propagation();
+                set(untrack(now) + d);
+                keep();
+            }>
+        </div>
+    }
+    .into_any()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +366,48 @@ mod tests {
         assert_eq!(sorted(("key", false)), "42513");
         let mut ids = vec!["1".to_string()];
         assert!(!presort(&mut ids, find, &("asil".into(), false), &statuses));
+    }
+
+    /// <tyr-item id="e5a91c3d-7b28-4f06-a4d1-3c8f6e2b0d97" type="unittest">
+    /// The grid's columns are the box, Key, Title taking the rest and the added columns at
+    /// their kept widths within limits (first widths when none or unreadable is kept, a
+    /// name the model lacks dropped); its least width sums them, so that a wide grid
+    /// scrolls sideways as one; a column moves left and right but not past an end, and to
+    /// where a drop puts it; the CSS gives the header and the rows that least width.
+    /// <tyr-link type="verifies" target="031db0d1-3758-488a-8f72-c084b1ab4078"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn columns_move_and_resize() {
+        let cols: Vec<String> = ["status", "asil"].map(String::from).to_vec();
+        let none = HashMap::new();
+        assert_eq!(
+            grid_template(&cols, &none),
+            "36px 130px minmax(160px, 1fr) 150px 150px"
+        );
+        assert_eq!(
+            grid_min(&cols, &none),
+            36.0 + 130.0 + 160.0 + 300.0 + 28.0 + 6.0 * 8.0
+        );
+        let known: Vec<String> = ["key", "status", "asil"].map(String::from).to_vec();
+        let w = parse_widths(
+            Some(r#"{"key": 1000, "status": 10, "asil": 222.4, "gone": 90}"#),
+            Some(&known),
+        );
+        assert_eq!(w.len(), 3);
+        assert_eq!(
+            grid_template(&cols, &w),
+            "36px 400px minmax(160px, 1fr) 60px 222px"
+        );
+        assert!(parse_widths(Some("not json"), None).is_empty());
+        assert_eq!(parse_widths(Some(r#"{"gone": 90}"#), None).len(), 1);
+        let three: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        assert_eq!(moved(&three, 0, 1).unwrap(), ["b", "a", "c"]);
+        assert_eq!(moved(&three, 2, -1).unwrap(), ["a", "c", "b"]);
+        assert_eq!(moved(&three, 0, -1), None);
+        assert_eq!(moved(&three, 2, 1), None);
+        assert_eq!(moved_to(&three, 2, 0), ["c", "a", "b"]);
+        assert_eq!(moved_to(&three, 0, 2), ["b", "c", "a"]);
+        let css = include_str!("../../static/tyr.css");
+        assert!(css.contains(".sgrid-head, .sgrid-rows { min-width: var(--grid-min, 0); }"));
     }
 }

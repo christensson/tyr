@@ -104,6 +104,12 @@ pub struct SearchState {
     /// What the matches are sorted by (`list`'s `sort`) and whether descending; kept in
     /// the address.
     pub sort: RwSignal<Option<(String, bool)>>,
+    /// The widths of Key and the added columns, by name, where changed; kept per project.
+    pub widths: RwSignal<HashMap<String, f64>>,
+    /// The added column whose heading is dragged, and where it would land: before or
+    /// after (true) that column.
+    drag: StoredValue<Option<usize>>,
+    drop: RwSignal<Option<(usize, bool)>>,
     /// The added columns' values, by id, at the item's hash.
     pub values: RwSignal<HashMap<String, Values>>,
     /// The items read: the values their layouts place and their text, by id, at the
@@ -148,6 +154,9 @@ impl SearchState {
             anchor: RwSignal::new(None),
             columns: RwSignal::new(Vec::new()),
             sort: RwSignal::new(None),
+            widths: RwSignal::new(HashMap::new()),
+            drag: StoredValue::new(None),
+            drop: RwSignal::new(None),
             values: RwSignal::new(HashMap::new()),
             laid: RwSignal::new(HashMap::new()),
             pruning: StoredValue::new(0),
@@ -393,6 +402,7 @@ fn unsort() {
 
 const RECENT_KEY: &str = "tyr-search-recent";
 const COLUMNS_KEY: &str = "tyr-search-cols";
+const WIDTHS_KEY: &str = "tyr-search-widths";
 
 fn recent() -> Vec<String> {
     saved(RECENT_KEY)
@@ -410,6 +420,16 @@ fn remember_search(q: &str) {
 
 fn columns_key() -> String {
     format!("{COLUMNS_KEY}:{}", store().project())
+}
+
+fn widths_key() -> String {
+    format!("{WIDTHS_KEY}:{}", store().project())
+}
+
+/// Set the added columns and keep them.
+fn set_columns(cols: Vec<String>) {
+    columns::keep_columns(&columns_key(), &cols);
+    state().columns.set(cols);
 }
 
 /// Search what is typed: words at once, here; a query by the server (`full` also when it
@@ -912,12 +932,32 @@ fn later(ms: i32, token: StoredValue<u64>, f: impl FnOnce() + 'static) {
 pub fn search() -> AnyView {
     let s = store();
     let st = state();
-    // The columns kept for this project.
+    // The columns kept for this project, and their widths (of the model's names).
     st.columns.set(
         saved(&columns_key())
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default(),
     );
+    st.widths
+        .set(columns::parse_widths(saved(&widths_key()).as_deref(), None));
+    // Once the model is there, only its names keep a width.
+    Effect::new(move |_| {
+        if s.model
+            .with(|m| m["items"].as_array().is_none_or(|a| a.is_empty()))
+        {
+            return;
+        }
+        let mut known = untrack(columns_offered);
+        known.push("key".into());
+        if st
+            .widths
+            .with_untracked(|w| w.keys().any(|k| !known.contains(k)))
+        {
+            st.widths.update(|w| w.retain(|k, _| known.contains(k)));
+            st.widths
+                .with_untracked(|w| columns::keep_widths(&widths_key(), w));
+        }
+    });
     // What the address searches for and sorts by, when it differs (a reload, going back).
     let from_address = s.route.with_untracked(|r| r.q.clone()).unwrap_or_default();
     let sort_address = s
@@ -1261,11 +1301,15 @@ fn grid() -> AnyView {
         }
     });
     let template = move || {
-        let extra = st.columns.with(Vec::len);
-        format!(
-            "--cols: 36px 130px minmax(160px, 1fr){}",
-            " 150px".repeat(extra)
-        )
+        st.columns.with(|c| {
+            st.widths.with(|w| {
+                format!(
+                    "--cols: {}; --grid-min: {}px",
+                    columns::grid_template(c, w),
+                    columns::grid_min(c, w)
+                )
+            })
+        })
     };
     let all_state = move || {
         let (n, total) = st.results.with(|r| (r.ids.len(), r.total));
@@ -1294,18 +1338,46 @@ fn grid() -> AnyView {
                             if all_state().0 { clear_choice() } else { select_all() }
                         }/>
                 </span>
-                <span class="sgrid-col">{sort_heading("key".into(), "Key".into(), None)}</span>
-                <span class="sgrid-col">{sort_heading("title".into(), "Title".into(), None)}</span>
-                {move || st.columns.get().into_iter().map(|c| {
+                <span class="sgrid-col">
+                    {sort_heading("key".into(), "Key".into(), None, None)}
+                    {columns::col_edge("key".into(), 2, st.widths, widths_key())}
+                </span>
+                <span class="sgrid-col">{sort_heading("title".into(), "Title".into(), None, None)}</span>
+                {move || st.columns.get().into_iter().enumerate().map(|(k, c)| {
                     let c2 = c.clone();
+                    let line = move |after: bool| move || st.drop.with(|d| *d == Some((k, after)));
                     view! {
-                        <span class="sgrid-col">
-                            {sort_heading(c.clone(), crate::words::column_text(&c), Some(c.clone()))}
+                        <span class="sgrid-col" class:drop-before=line(false) class:drop-after=line(true)
+                            on:dragover=move |ev: web_sys::DragEvent| {
+                                let Some(from) = st.drag.get_value() else { return };
+                                let after = ev.current_target()
+                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                    .map(|e| { let b = e.get_bounding_client_rect(); f64::from(ev.client_x()) > b.left() + b.width() / 2.0 })
+                                    .unwrap_or(false);
+                                if crate::pins::drop_at(from, k, after).is_some() {
+                                    ev.prevent_default();
+                                    if st.drop.with_untracked(|d| *d != Some((k, after))) { st.drop.set(Some((k, after))); }
+                                } else if st.drop.with_untracked(Option::is_some) {
+                                    st.drop.set(None);
+                                }
+                            }
+                            on:drop=move |ev: web_sys::DragEvent| {
+                                ev.prevent_default();
+                                let (Some(from), Some((over, after))) = (st.drag.get_value(), st.drop.get_untracked()) else { return };
+                                st.drag.set_value(None);
+                                st.drop.set(None);
+                                if let Some(to) = crate::pins::drop_at(from, over, after) {
+                                    set_columns(columns::moved_to(&st.columns.get_untracked(), from, to));
+                                }
+                            }>
+                            {sort_heading(c.clone(), crate::words::column_text(&c), Some(c.clone()), Some(k))}
                             <button class="icon xs ghost" aria-label=format!("Remove the column {c}") title=format!("Remove the column {c}")
                                 on:click=move |_| {
-                                    st.columns.update(|cs| cs.retain(|x| *x != c2));
-                                    save(&columns_key(), &serde_json::to_string(&st.columns.get_untracked()).unwrap_or_default());
+                                    let mut cs = st.columns.get_untracked();
+                                    cs.retain(|x| *x != c2);
+                                    set_columns(cs);
                                 }>{icon(Icon::X)}</button>
+                            {columns::col_edge(c.clone(), 4 + k, st.widths, widths_key())}
                         </span>
                     }
                 }).collect_view()}
@@ -1349,7 +1421,12 @@ fn grid() -> AnyView {
 /// A heading of the matches, a button sorting them by `name` ([`sort_by`]): `shown`,
 /// the written name as its tooltip, and the direction it sorts in; its label says what a
 /// click does.
-fn sort_heading(name: String, shown: String, written: Option<String>) -> AnyView {
+fn sort_heading(
+    name: String,
+    shown: String,
+    written: Option<String>,
+    drag: Option<usize>,
+) -> AnyView {
     let st = state();
     let n = name.clone();
     let dir = Memo::new(move |_| {
@@ -1375,7 +1452,18 @@ fn sort_heading(name: String, shown: String, written: Option<String>) -> AnyView
     };
     view! {
         <button class="sgrid-sort" class:sorted=move || dir.get().is_some()
-            aria-label=label title=tip on:click=move |_| sort_by(&name)>
+            aria-label=label title=tip on:click=move |_| sort_by(&name)
+            // An added column moves by dragging its name (or the columns menu's buttons).
+            draggable=drag.map(|_| "true")
+            on:dragstart=move |ev: web_sys::DragEvent| {
+                let Some(k) = drag else { return };
+                if let Some(dt) = ev.data_transfer() {
+                    let _ = dt.set_data("text/plain", "tyr-column");
+                    dt.set_effect_allowed("move");
+                }
+                st.drag.set_value(Some(k));
+            }
+            on:dragend=move |_| { st.drag.set_value(None); st.drop.set(None); }>
             <span class="sgrid-col-name">{shown}</span>
             {move || dir.get().map(|d| icon(if d { Icon::ArrowDown } else { Icon::ArrowUp }))}
         </button>
@@ -1578,31 +1666,94 @@ fn columns_offered() -> Vec<String> {
     out
 }
 
+/// The columns menu: the columns shown, in their order, each with buttons moving it left
+/// or right, then those not shown; a tick adds a column at the end.
 fn columns_menu(menu: NodeRef<leptos::html::Div>, at: RwSignal<String>) -> AnyView {
     let st = state();
+    let offered = columns_offered();
     view! {
         <div class="menu sgrid-menu" role="menu" node_ref=menu style=move || at.get()
             on:click=|ev| ev.stop_propagation()>
-            {columns_offered().into_iter().map(|c| {
-                let (c2, c3) = (c.clone(), c.clone());
-                view! {
-                    <label class="check" role="menuitemcheckbox">
-                        <input type="checkbox" prop:checked=move || st.columns.with(|cs| cs.contains(&c2))
-                            on:change=move |ev| {
-                                let on = event_target_checked(&ev);
-                                st.columns.update(|cs| {
-                                    cs.retain(|x| *x != c3);
-                                    if on { cs.push(c3.clone()); }
-                                });
-                                save(&columns_key(), &serde_json::to_string(&st.columns.get_untracked()).unwrap_or_default());
-                            }/>
-                        {crate::words::column_label(&c)}
-                    </label>
-                }
-            }).collect_view()}
+            {move || {
+                let cols = st.columns.get();
+                let n = cols.len();
+                let rest: Vec<String> = offered.iter().filter(|c| !cols.contains(c)).cloned().collect();
+                let sep = (n > 0 && !rest.is_empty()).then(|| view! { <hr class="sgrid-menu-sep"/> });
+                let shown = cols.into_iter().enumerate().map(|(i, c)| column_choice(c, Some((i, n)))).collect_view();
+                let others = rest.into_iter().map(|c| column_choice(c, None)).collect_view();
+                view! { {shown}{sep}{others} }
+            }}
         </div>
     }
     .into_any()
+}
+
+/// One column of the columns menu, ticked when shown (the `i`th of `n`), with buttons
+/// moving it; the focus stays on what was pressed as the menu is drawn again.
+fn column_choice(c: String, at: Option<(usize, usize)>) -> AnyView {
+    let st = state();
+    let shown = crate::words::column_text(&c);
+    let pick = format!("colpick-{c}");
+    let movers = at.map(|(i, n)| {
+        let mv = move |by: isize, id: String, other: String| {
+            if let Some(v) = columns::moved(&st.columns.get_untracked(), i, by) {
+                set_columns(v);
+                refocus(id, Some(other));
+            }
+        };
+        let (l, r) = (format!("colmove-{c}-l"), format!("colmove-{c}-r"));
+        let (l2, r2, l3, r3) = (l.clone(), r.clone(), l.clone(), r.clone());
+        let (left, right) = (format!("Move {shown} left"), format!("Move {shown} right"));
+        view! {
+            <button class="icon xs ghost" role="menuitem" id=l disabled=i == 0
+                aria-label=left.clone() title=left on:click=move |_| mv(-1, l2.clone(), r2.clone())>{icon(Icon::ArrowUp)}</button>
+            <button class="icon xs ghost" role="menuitem" id=r disabled=i + 1 == n
+                aria-label=right.clone() title=right on:click=move |_| mv(1, r3.clone(), l3.clone())>{icon(Icon::ArrowDown)}</button>
+        }
+    });
+    let c2 = c.clone();
+    let pick2 = pick.clone();
+    view! {
+        <div class="sgrid-choice" role="none">
+            <label class="check" role="menuitemcheckbox" aria-checked=at.is_some().to_string()>
+                <input type="checkbox" id=pick prop:checked=at.is_some()
+                    on:change=move |ev| {
+                        let on = event_target_checked(&ev);
+                        let mut cs = st.columns.get_untracked();
+                        cs.retain(|x| *x != c2);
+                        if on {
+                            cs.push(c2.clone());
+                        }
+                        set_columns(cs);
+                        refocus(pick2.clone(), None);
+                    }/>
+                {crate::words::column_label(&c)}
+            </label>
+            {movers}
+        </div>
+    }
+    .into_any()
+}
+
+/// After the columns menu is drawn again, the focus on element `id`, or on `other` when
+/// that one is disabled.
+fn refocus(id: String, other: Option<String>) {
+    request_animation_frame(move || {
+        let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+            return;
+        };
+        let get = |i: &str| {
+            doc.get_element_by_id(i)
+                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        };
+        let usable = |e: &web_sys::HtmlElement| !e.has_attribute("disabled");
+        let target = get(&id)
+            .filter(usable)
+            .or_else(|| other.as_deref().and_then(get).filter(usable));
+        if let Some(e) = target {
+            let _ = e.focus();
+        }
+    });
 }
 
 /// Read the added columns' values for the rows in view that lack them, a moment after

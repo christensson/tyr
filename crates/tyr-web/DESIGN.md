@@ -342,8 +342,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   Clear selection (Lucide `list-x`, as Esc in the grid) follows the count. Build and
   the help open as panels floating over the parts below (`.search-panel`), not pushing
   them down; Esc closes them. The matches are a grid (`.sgrid`): a column of boxes (the
-  header's box chooses every match, mixed when some are), Key (130 px, mono), Title
-  (serif, the rest), then the added columns (150 px each, × in the header removes one) and a Lucide
+  header's box chooses every match, mixed when some are), Key (130 px at first, mono),
+  Title (serif, the rest, at least 160 px), then the added columns (150 px at first, × in
+  the header removes one) and a Lucide
   `columns-3` button listing what can be added: a menu (`.sgrid-menu`) fixed to the
   window as the combobox's list is, drawn after the grid rather than in it (the grid
   scrolls and would cut it), under the button with their right edges lined up (above
@@ -356,7 +357,18 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   click does; the count line adds "· sorted by Status ↓" and an × back to the list's
   order, also for a column not shown (`&sort=` in the address). Words the index matched
   are put in that order at once for a column it holds (`search::columns::presort`, the
-  core's comparator), else when the server answers. Rows are 30 px and only those in view
+  core's comparator), else when the server answers. An added column moves by dragging its
+  heading's name (HTML5 drag; a 2 px accent bar on the side it lands, `pins::drop_at`) or
+  by the menu, which lists the shown columns first, in their order, each with Lucide
+  `arrow-up` / `arrow-down` buttons (left, right; hidden at the ends, the focus kept),
+  then a rule and the rest; a tick adds at the end. Key and each added column have an
+  edge (`.sgrid-edge`, 6 px, `role="separator"`, accent on hover and focus, as the panes'
+  edges): a drag or ← → (Shift: 64 px) resizes, Home sets the first width, a double-click
+  fits the cells drawn and the heading; Key 80–400 px, a column 60–600 px. Order and widths
+  are kept per project (`tyr-search-cols:`, `tyr-search-widths:`), never in the address;
+  `--cols` and `--grid-min` (`search::columns::grid_template`, `grid_min`) give the header
+  and the rows one least width, so a grid wider than its pane scrolls sideways as one.
+  Rows are 30 px and only those in view
   (and 20 beyond) are drawn; a chosen row has the accent's soft background, the focused
   item a 3 px accent edge, the keyboard's row a dashed outline. Rows a narrower search
   let go are remembered with it and chosen again when the box returns to it (the same
