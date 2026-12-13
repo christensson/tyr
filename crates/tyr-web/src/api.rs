@@ -88,8 +88,9 @@ async fn fetch(method: &str, url: &str, body: Option<String>) -> Result<(u16, St
     Ok((resp.status(), text))
 }
 
-/// Run an operation; its JSON result and the revision it was computed at.
-pub async fn op(project: &str, name: &str, args: Value) -> Result<(Value, u64), ApiError> {
+/// Post operation `name`: the answer's status and text, when it was asked and when it
+/// came. Not generic, so that [`op_as`] does not copy it for each type it reads.
+async fn post(project: &str, name: &str, args: Value) -> Result<(u16, String, f64, f64), ApiError> {
     let url = format!(
         "/api/v1/projects/{}/ops/{name}",
         js_sys::encode_uri_component(project)
@@ -99,15 +100,25 @@ pub async fn op(project: &str, name: &str, args: Value) -> Result<(Value, u64), 
     if status == 401 {
         return Err(err("unauthorized", text));
     }
-    let t1 = perf::now();
-    let a: OpAnswer = serde_json::from_str(&text)
-        .map_err(|_| err("io", format!("unexpected answer ({status}): {text}")))?;
+    Ok((status, text, t0, perf::now()))
+}
+
+/// The timings of an answer read, for `?perf`.
+fn timed(name: &str, text: &str, t0: f64, t1: f64) {
     perf::log(&format!(
         "{name}: {} kB, fetched in {:.0} ms, read in {:.0} ms",
         text.len() / 1000,
         t1 - t0,
         perf::now() - t1
     ));
+}
+
+/// Run an operation; its JSON result and the revision it was computed at.
+pub async fn op(project: &str, name: &str, args: Value) -> Result<(Value, u64), ApiError> {
+    let (status, text, t0, t1) = post(project, name, args).await?;
+    let a: OpAnswer = serde_json::from_str(&text)
+        .map_err(|_| err("io", format!("unexpected answer ({status}): {text}")))?;
+    timed(name, &text, t0, t1);
     match (a.result, a.error) {
         (Some(r), None) => Ok((r, a.revision)),
         (_, Some(e)) => Err(ApiError {
@@ -134,24 +145,10 @@ pub async fn op_as<T: serde::de::DeserializeOwned>(
     name: &str,
     args: Value,
 ) -> Result<(T, u64), ApiError> {
-    let url = format!(
-        "/api/v1/projects/{}/ops/{name}",
-        js_sys::encode_uri_component(project)
-    );
-    let t0 = perf::now();
-    let (status, text) = fetch("POST", &url, Some(args.to_string())).await?;
-    if status == 401 {
-        return Err(err("unauthorized", text));
-    }
-    let t1 = perf::now();
+    let (status, text, t0, t1) = post(project, name, args).await?;
     let a: Answer<T> = serde_json::from_str(&text)
         .map_err(|e| err("io", format!("unexpected answer ({status}): {e}")))?;
-    perf::log(&format!(
-        "{name}: {} kB, fetched in {:.0} ms, read in {:.0} ms",
-        text.len() / 1000,
-        t1 - t0,
-        perf::now() - t1
-    ));
+    timed(name, &text, t0, t1);
     match (a.result, a.error) {
         (Some(r), None) => Ok((r, a.revision)),
         (_, Some(e)) => Err(ApiError {
