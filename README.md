@@ -959,6 +959,7 @@ may come next. The terminal UI's status line shows the first of them.
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly \| [--write-externals] [--files]] [--port N [--host ADDR] [--allowed-host HOST]… [--token TOKEN]]` | Serve tyr's commands as MCP tools on stdin/stdout. With `--port`, MCP over HTTP at `/mcp` behind a bearer token. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
+| `tyr self-test [--out DIR] [--work DIR]` | Test this tyr binary against the cases it carries. Not your project (that is `tyr check`): the binary as installed, run on tyr's validation cases with a verdict per classified use; `--out DIR` also writes the report as Markdown and JSON. See [Self-test of the installed binary](#self-test-of-the-installed-binary). |
 
 **Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
 to the current directory (`tyr list .` lists what is below it), or globs such as
@@ -1009,6 +1010,37 @@ the `problem` that kept git from being read (the report is made all the same), a
 `externals` (each project's `id`, `model` and `vcs` or `problem`). Without `vcs:` there
 is no commit, and nothing says so. A stamp holds no date: the same binary, files and commit give the same report.
 `tyr --version` names the build commit too, as `tyr 0.2.0 (4f2c9a1e07b3)`.
+
+### Self-test of the installed binary
+
+A team that relies on tyr's reports in a safety-related project validates the tool where
+it is used: `tyr self-test` runs the binary it is on the validation cases it carries
+(`validation/cases`, each a small project with a fault, a near miss and the reports
+expected of it), in a directory of its own outside any project, in your CI image or on
+your machine. Nothing else is needed: no project, no source, no other program.
+
+Each case is run as `check`, `coverage`, `info` and, where the case reviews links,
+`review --list`, as separate processes with `--format json` and tyr's environment
+variables cleared, so that your configuration cannot change a report; the whole JSON and
+the exit status are compared with the case's, and every case runs twice and must give the
+same reports twice. A case that `check --fix` fixes is also fixed on a copy, which must
+leave nothing else changed. First a control case whose expected report is wrong in one
+line must be found to differ in that line, or the run proves nothing and fails. Three
+cases are built when it runs: 1,000 files in a tree 40 directories deep, symbolic links
+(not on Windows) and paths it cannot read (not on Windows, not as root); one a system
+cannot build is listed as not run, with the reason, never as passed.
+
+The report, Markdown (`--format json` for JSON), names tyr's version and build, the
+target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases, the
+control's difference, each classified use (U2 structure and fields, U3 coverage, U4
+suspect links, U5 reports) with its requirements, their cases and a verdict, and every
+case with what it shows. Its `results_sha256` leaves out the date, duration, paths and
+system: two runs of one binary give the same value. The exit status is 0 when it passed,
+1 when it did not.
+
+```sh
+tyr self-test --out reports     # reports/tyr-self-test-0.2.0-x86_64-unknown-linux-musl.md, .json
+```
 
 ### Queries
 

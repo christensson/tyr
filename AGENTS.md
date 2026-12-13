@@ -88,7 +88,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`).
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
-  `cli.rs` `main.rs` (clap), `render.rs` (text output: traits, `Styles`, shared helpers)
+  `cli.rs` `main.rs` (clap), `selftest.rs` (`tyr self-test`: the cases, which
+  `build.rs` embeds, run through this binary; `selftest/built.rs` the cases built at run
+  time, `selftest/report.rs` its Markdown; ADR 0040), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
   `for_tools`), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
@@ -117,6 +119,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `validation/cases.md` (fault, near miss, expected, the malfunction it reveals) that
   `verifies` what it pins; every sw-req with `uses` (U2–U5, the classified uses) needs
   one, and `validation/index.json` lists them by use (blessed with the cases).
+  `tyr self-test` runs them through the binary, after `validation/control` (wrong in
+  one line on purpose); `run-time/NAME` items are the cases it builds when it runs.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `.github/workflows/`: `ci.yml` (on Linux also most of what `xtask verify --web --full`
   runs, `tyr check --strict` and coverage included); `dev-release.yml` builds the binaries

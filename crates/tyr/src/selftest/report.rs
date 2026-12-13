@@ -1,0 +1,164 @@
+//! The self-test's report in Markdown: what ran, the verdict, each classified use with its
+//! requirements and their cases, and every case with what it shows.
+
+use super::{CaseResult, Report};
+
+/// The report's head: what ran where, and the verdict.
+pub(super) fn head(r: &Report) -> String {
+    let (res, run) = (&r.results, &r.run);
+    let tyr = crate::cli::version_text(&res.tyr, res.build.as_deref());
+    let system = match &run.system_version {
+        Some(v) => format!("{} ({v})", run.system),
+        None => run.system.clone(),
+    };
+    let cases = res.passed + res.failed + res.not_run;
+    let mut out = String::from("# tyr self-test report\n\n");
+    out += &format!("- tyr {tyr}, {}\n", res.target);
+    out += &format!(
+        "- binary `{}`, sha256 `{}`\n",
+        run.binary, res.binary_sha256
+    );
+    out += &format!(
+        "- cases sha256 `{}` ({cases} cases and a control), index sha256 `{}`\n",
+        res.cases_sha256, res.index_sha256
+    );
+    out += &format!(
+        "- run {} on {system}, {} s, {} processes\n\n",
+        run.date, run.seconds, run.processes
+    );
+    out += &format!("{}\n\n", verdict(r));
+    out += &format!("Results sha256: `{}`\n", r.results_sha256);
+    out
+}
+
+/// The verdict in a paragraph.
+fn verdict(r: &Report) -> String {
+    let res = &r.results;
+    let ran = res.passed + res.failed;
+    let mut parts = Vec::new();
+    parts.push(match res.control.noticed {
+        true => "the control was noticed".to_string(),
+        false => "the control was NOT noticed: this run cannot tell a wrong report from a \
+                  right one, and proves nothing"
+            .to_string(),
+    });
+    parts.push(match res.failed {
+        0 => format!(
+            "{} of {ran} cases passed, each twice with the same report",
+            res.passed
+        ),
+        n => {
+            let failed: Vec<String> = (res.cases.iter())
+                .filter(|c| c.verdict == "fail" && c.case != super::EVERY_CASE)
+                .map(|c| format!("`{}`", c.case))
+                .collect();
+            format!("{n} of {ran} cases failed: {}", failed.join(", "))
+        }
+    });
+    if res.not_run > 0 {
+        parts.push(format!(
+            "{} not run on this system (listed below)",
+            res.not_run
+        ));
+    }
+    let open: Vec<String> = (res.uses.iter())
+        .flat_map(|u| &u.requirements)
+        .filter(|q| q.verdict != "pass")
+        .map(|q| format!("{} ({})", q.key, q.verdict))
+        .collect();
+    parts.push(match open.is_empty() {
+        true => "every classified requirement has a passing case".to_string(),
+        false => format!("requirements without a passing case: {}", open.join(", ")),
+    });
+    let word = match res.verdict.as_str() {
+        "pass" => "PASS",
+        _ => "FAIL",
+    };
+    format!("**Verdict: {word}.** {}.", capitalised(&parts.join("; ")))
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// Text for a table cell: `|` escaped, on one line.
+fn cell(s: &str) -> String {
+    s.replace('|', "\\|").replace('\n', " ")
+}
+
+/// The whole report.
+pub(super) fn markdown(r: &Report) -> String {
+    let res = &r.results;
+    let mut out = head(r);
+    {
+        let mut parts = vec![
+            "## The control".to_string(),
+            "Its expected report is wrong on purpose (line 10 for 9): the run must find that \
+             one line, and nothing else."
+                .to_string(),
+        ];
+        parts.extend(differences(&res.control.differences));
+        out += &format!("\n{}\n", parts.join("\n\n"));
+    }
+    for u in &res.uses {
+        out += &format!(
+            "\n## {}\n\n| Requirement | Cases | Verdict |\n|---|---|---|\n",
+            u.name
+        );
+        for q in &u.requirements {
+            let cases: Vec<String> = q.cases.iter().map(|c| format!("`{c}`")).collect();
+            out += &format!(
+                "| {} {} | {} | {} |\n",
+                q.key,
+                cell(&q.title),
+                cases.join(", "),
+                q.verdict
+            );
+        }
+    }
+    let not_run: Vec<&CaseResult> = (res.cases.iter())
+        .filter(|c| c.verdict == "not run")
+        .collect();
+    if !not_run.is_empty() {
+        out += "\n## Not run on this system\n\n";
+        for c in not_run {
+            out += &format!(
+                "- `{}`: {}\n",
+                c.case,
+                c.reason.as_deref().unwrap_or_default()
+            );
+        }
+    }
+    out += "\n## Cases\n";
+    for c in &res.cases {
+        let mut parts = vec![format!("### `{}`: {}", c.case, c.verdict)];
+        if !c.title.is_empty() {
+            parts.push(format!("**{}**", c.title));
+        }
+        if !c.text.is_empty() {
+            parts.push(c.text.trim_end().to_string());
+        }
+        if !c.verifies.is_empty() {
+            parts.push(format!("Verifies {}.", c.verifies.join(", ")));
+        }
+        parts.extend(differences(&c.differences));
+        out += &format!("\n{}\n", parts.join("\n\n"));
+    }
+    out
+}
+
+/// What differed, as paragraphs: the report's name, and the lines in a `diff` block.
+fn differences(list: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for d in list {
+        let (first, rest) = d.split_once('\n').unwrap_or((d, ""));
+        out.push(first.to_string());
+        if !rest.is_empty() {
+            out.push(format!("```diff\n{}\n```", rest.trim_end()));
+        }
+    }
+    out
+}

@@ -34,3 +34,5 @@ the core.
 - Some operations are *personal* (ADR 0032: `pins`, `pin`, `unpin`): they change only the
   user's own state, so they take no project write lock and run on a read-only workspace;
   the MCP server offers only the reading one.
+- Commands about the binary or the user's settings rather than a project (`guide`,
+  `completions`, `config`, `self-test`) are not operations (ADR 0040).

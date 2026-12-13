@@ -19,6 +19,7 @@ mod pins;
 mod project;
 mod refs;
 mod review;
+mod selftest;
 mod set;
 mod show;
 mod tui;

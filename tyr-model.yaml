@@ -60,7 +60,8 @@ items:
     files: [rust]
     paths: [crates/*/tests/**]
   # A case of validation/cases: its fault, its expected report and the malfunction it
-  # reveals, named by its directory (`*` for what is checked over every case).
+  # reveals, named by its directory (`*` for what is checked over every case,
+  # `run-time/NAME` for one `tyr self-test` builds when it runs).
   - name: case
     files: [markdown]
     paths: [validation/*.md]

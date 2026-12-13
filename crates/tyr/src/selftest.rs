@@ -1,0 +1,1130 @@
+//! `tyr self-test`: this binary run on the validation cases it carries, as a team runs it
+//! in its own environment to validate the tool (ADR 0040). Not an operation: it asks no
+//! project anything and works by starting this binary (ADR 0003).
+//!
+//! Each case of `validation/cases` (embedded by `build.rs`) is laid out in a directory of
+//! its own and given to this binary as separate processes, `check`, `coverage`, `info`
+//! and, where the case has them, the links to review, with `--format json`, tyr's
+//! environment variables cleared; the reports are compared whole with the case's
+//! `expected.json`, and the exit status too, twice. A control case whose expected report
+//! is wrong on purpose must be found to differ first, or nothing the run says counts.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+mod built;
+mod report;
+
+/// The files of the cases, embedded by `build.rs`.
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/self_test_files.rs"));
+}
+
+/// The target this tyr was built for.
+pub(crate) const TARGET: &str = env!("TYR_TARGET");
+
+/// What `tyr self-test` was asked.
+pub(crate) struct Options {
+    pub out: Option<PathBuf>,
+    pub work: Option<PathBuf>,
+}
+
+/// The report: what was found, its digest, and the run that found it.
+#[derive(Serialize)]
+pub(crate) struct Report {
+    pub results: Results,
+    /// SHA-256 of `results` as compact JSON with sorted keys: the same for the same
+    /// binary and cases on every run.
+    pub results_sha256: String,
+    pub run: Run,
+}
+
+/// What the run found, and nothing that differs between runs of one binary.
+#[derive(Serialize)]
+pub(crate) struct Results {
+    /// tyr's version, and the commit it was built from (an official build).
+    pub tyr: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    pub target: String,
+    pub binary_sha256: String,
+    /// SHA-256 over the cases' paths and bytes, sorted by path, and of their index.
+    pub cases_sha256: String,
+    pub index_sha256: String,
+    /// `pass` or `fail`.
+    pub verdict: String,
+    pub control: Control,
+    pub passed: usize,
+    pub failed: usize,
+    pub not_run: usize,
+    pub uses: Vec<UseResult>,
+    pub cases: Vec<CaseResult>,
+}
+
+/// The control case: its expected report is wrong on purpose.
+#[derive(Serialize)]
+pub(crate) struct Control {
+    /// Whether the run found that it differs, as it must.
+    pub noticed: bool,
+    pub differences: Vec<String>,
+}
+
+/// A classified use and how its requirements fared.
+#[derive(Serialize)]
+pub(crate) struct UseResult {
+    #[serde(rename = "use")]
+    pub use_: String,
+    pub name: String,
+    pub requirements: Vec<RequirementResult>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct RequirementResult {
+    pub key: String,
+    pub title: String,
+    pub cases: Vec<String>,
+    /// `pass` when a case of it passed and none failed, `fail` when one failed, `not run`
+    /// when none ran.
+    pub verdict: String,
+}
+
+/// One case and its verdict.
+#[derive(Serialize)]
+pub(crate) struct CaseResult {
+    pub case: String,
+    pub title: String,
+    pub text: String,
+    /// The requirements it verifies, by key.
+    pub verifies: Vec<String>,
+    /// `pass`, `fail` or `not run`.
+    pub verdict: String,
+    /// Why it was not run here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// What differed from the expected report, one entry per report.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<String>,
+}
+
+/// Where and when it ran: what differs between runs.
+#[derive(Serialize)]
+pub(crate) struct Run {
+    /// UTC, to the second.
+    pub date: String,
+    pub seconds: f64,
+    pub binary: String,
+    pub work: String,
+    /// The operating system and processor, and the system's version where tyr can tell.
+    pub system: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_version: Option<String>,
+    pub processes: usize,
+}
+
+/// `validation/index.json`: the uses, their requirements and the cases.
+#[derive(Deserialize)]
+struct Index {
+    uses: Vec<IndexUse>,
+    requirements: Vec<IndexRequirement>,
+    cases: Vec<IndexCase>,
+}
+
+#[derive(Deserialize)]
+struct IndexUse {
+    #[serde(rename = "use")]
+    use_: String,
+    name: String,
+    requirements: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct IndexRequirement {
+    key: String,
+    title: String,
+    cases: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct IndexCase {
+    case: String,
+    title: String,
+    text: String,
+    verifies: Vec<String>,
+}
+
+/// The case item that stands for what is checked over every case.
+const EVERY_CASE: &str = "*";
+
+/// The name a case built at run time has in the index: `run-time/NAME`.
+const RUN_TIME: &str = "run-time/";
+
+/// The embedded cases, by name: their files below the case's directory.
+fn embedded_cases(part: &str) -> BTreeMap<String, Vec<(&'static str, &'static [u8])>> {
+    let mut cases: BTreeMap<String, Vec<_>> = BTreeMap::new();
+    for (path, bytes) in embedded::FILES {
+        let Some(rest) = path.strip_prefix(part).and_then(|r| r.strip_prefix('/')) else {
+            continue;
+        };
+        let (name, file) = match part {
+            "control" => ("control", rest),
+            _ => rest.split_once('/').unwrap_or(("", rest)),
+        };
+        cases
+            .entry(name.to_string())
+            .or_default()
+            .push((file, *bytes));
+    }
+    cases
+}
+
+/// SHA-256 of the embedded files, each as its path and bytes with their lengths.
+fn files_sha256() -> String {
+    let mut all = Vec::new();
+    for (path, bytes) in embedded::FILES {
+        for part in [path.as_bytes(), bytes] {
+            all.extend((part.len() as u64).to_le_bytes());
+            all.extend(part);
+        }
+    }
+    tyr_core::model::sha256_hex(&all)
+}
+
+/// A case laid out and run: where its files come from and what it is expected to give.
+struct Case {
+    name: String,
+    files: Vec<(&'static str, &'static [u8])>,
+    /// `expected.json`, parsed.
+    expected: Value,
+}
+
+impl Case {
+    fn from_files(name: &str, files: Vec<(&'static str, &'static [u8])>) -> Result<Case> {
+        let expected = (files.iter())
+            .find(|(f, _)| *f == "expected.json")
+            .with_context(|| format!("case {name} has no expected.json"))?;
+        let expected = serde_json::from_slice(expected.1)
+            .with_context(|| format!("case {name}: expected.json"))?;
+        Ok(Case {
+            name: name.to_string(),
+            files,
+            expected,
+        })
+    }
+
+    /// Its files, `expected.json` left out, in `dir`.
+    fn lay_out(&self, dir: &Path) -> Result<()> {
+        for (file, bytes) in (self.files.iter()).filter(|(f, _)| *f != "expected.json") {
+            let path = dir.join(file);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            std::fs::write(&path, bytes)
+                .with_context(|| format!("cannot write {}", path.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Its `args`, as given to each command.
+    fn args(&self) -> Vec<String> {
+        (self.expected["args"].as_array().into_iter().flatten())
+            .filter_map(|a| a.as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// The reports it expects: `expected.json` without what is written by hand.
+    fn wanted(&self) -> Value {
+        let mut want = self.expected.clone();
+        if let Some(o) = want.as_object_mut() {
+            o.remove("args");
+            o.remove("codes");
+        }
+        want
+    }
+}
+
+/// The commands a case runs, with the arguments of its `args` each takes.
+fn commands(args: &[String], review: bool) -> Vec<(&'static str, Vec<String>)> {
+    let mut check = vec!["check".to_string()];
+    let mut coverage = vec!["coverage".to_string()];
+    let mut info = vec!["info".to_string()];
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--strict" | "--unscanned" | "--require-externals" => check.push(a.clone()),
+            "--type" | "--rule" => {
+                coverage.push(a.clone());
+                coverage.extend(it.next().cloned());
+            }
+            path => {
+                for c in [&mut check, &mut coverage, &mut info] {
+                    c.push(path.to_string());
+                }
+            }
+        }
+    }
+    let mut all = vec![("check", check), ("coverage", coverage), ("info", info)];
+    if review {
+        all.push(("review", vec!["review".into(), "--list".into()]));
+    }
+    all
+}
+
+/// The settings of the run that every child process gets.
+struct Env {
+    exe: PathBuf,
+    config: PathBuf,
+    runtime: PathBuf,
+    state: PathBuf,
+    processes: std::sync::atomic::AtomicUsize,
+}
+
+/// What one command gave: its exit status, and its JSON or its error.
+struct Output {
+    code: i32,
+    value: Value,
+}
+
+impl Env {
+    /// This binary in `dir` with `args`, as JSON, without colour; none of tyr's or git's
+    /// environment variables but the run's own configuration, runtime and state
+    /// directories, so that nothing of the user's settings changes a report.
+    fn run(&self, dir: &Path, args: &[String]) -> Result<Output> {
+        let mut c = Command::new(&self.exe);
+        for (name, _) in std::env::vars_os() {
+            let n = name.to_string_lossy();
+            if n.starts_with("TYR_") || n.starts_with("GIT_") {
+                c.env_remove(&name);
+            }
+        }
+        c.env("TYR_CONFIG", &self.config)
+            .env("TYR_RUNTIME_DIR", &self.runtime)
+            .env("TYR_STATE_DIR", &self.state)
+            .env("NO_COLOR", "1")
+            .current_dir(dir)
+            .args(args)
+            .args(["--format", "json", "--color", "never"])
+            .stdin(std::process::Stdio::null());
+        self.processes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let o = c
+            .output()
+            .with_context(|| format!("cannot run {}", self.exe.display()))?;
+        let code = o.status.code().unwrap_or(-1);
+        let stdout = String::from_utf8_lossy(&o.stdout);
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        let value = match serde_json::from_str::<Value>(&stdout) {
+            Ok(v) if !stdout.trim().is_empty() => v,
+            _ if code == 2 && stdout.trim().is_empty() => {
+                let message = stderr
+                    .trim()
+                    .strip_prefix("error: ")
+                    .unwrap_or(stderr.trim());
+                json!({"error": message})
+            }
+            _ => json!({"output": stdout, "error output": stderr}),
+        };
+        Ok(Output { code, value })
+    }
+}
+
+/// The ways a report may write the case's directory: as given, its real path, and that
+/// without Windows' `\\?\`; the longest first.
+fn roots(dir: &Path) -> Vec<String> {
+    let mut all = vec![dir.to_string_lossy().into_owned()];
+    if let Ok(real) = tyr_core::store::canonical(dir) {
+        let real = real.to_string_lossy().into_owned();
+        all.extend(real.strip_prefix(r"\\?\").map(str::to_string));
+        all.push(real);
+    }
+    all.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    all.dedup();
+    all
+}
+
+/// Every string in `v` with the case's directory written `<case>` and its separators as
+/// `/`, as the cases are written.
+fn normalised(v: &mut Value, roots: &[String]) {
+    match v {
+        Value::String(s) => {
+            if let Some(root) = roots.iter().find(|r| s.contains(r.as_str())) {
+                *s = s.replace(root.as_str(), "<case>").replace('\\', "/");
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| normalised(v, roots)),
+        Value::Object(o) => o.values_mut().for_each(|v| normalised(v, roots)),
+        _ => {}
+    }
+}
+
+/// The reports a case's commands gave in `dir`, normalised and shaped as `expected.json`
+/// holds them, with each command's exit status.
+fn reports(env: &Env, dir: &Path, args: &[String], review: bool) -> Result<(Value, Vec<i32>)> {
+    let roots = roots(dir);
+    let mut got = serde_json::Map::new();
+    let mut codes = Vec::new();
+    for (name, args) in commands(args, review) {
+        let mut out = env.run(dir, &args)?;
+        if name == "info"
+            && let Some(o) = out.value.as_object_mut()
+        {
+            // The time it took, the root and the coverage (in full beside it) aside.
+            for k in ["timing", "project", "coverage"] {
+                o.remove(k);
+            }
+        }
+        normalised(&mut out.value, &roots);
+        got.insert(name.to_string(), out.value);
+        codes.push(out.code);
+    }
+    // A project that does not open: each command gives the same error.
+    let errors: Vec<Value> = (got.values())
+        .filter(|v| v.as_object().is_some_and(|o| o.len() == 1))
+        .filter_map(|v| v.get("error").cloned())
+        .collect();
+    if errors.len() == codes.len() && errors.windows(2).all(|w| w[0] == w[1]) {
+        return Ok((json!({"open": {"error": errors[0]}}), codes));
+    }
+    Ok((Value::Object(got), codes))
+}
+
+/// The exit status each command must give for the reports `want`: 2 for an error, 1 for
+/// a check that fails, else 0.
+fn wanted_codes(want: &Value, review: bool) -> Vec<i32> {
+    let mut names = vec!["check", "coverage", "info"];
+    if review {
+        names.push("review");
+    }
+    (names.iter())
+        .map(|n| {
+            let v = want.get("open").unwrap_or(&want[n]);
+            if v.get("error").is_some() {
+                2
+            } else if *n == "check" && v["ok"] == json!(false) {
+                1
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
+/// What differs between `want` and `got`, one entry per report, as lines of `want`
+/// missing (`-`) and lines added (`+`).
+fn differences(want: &Value, got: &Value) -> Vec<String> {
+    if want == got {
+        return Vec::new();
+    }
+    let keys: std::collections::BTreeSet<&String> = (want.as_object().into_iter())
+        .chain(got.as_object())
+        .flat_map(|o| o.keys())
+        .collect();
+    let mut out = Vec::new();
+    for k in keys {
+        let (w, g) = (want.get(k), got.get(k));
+        if w == g {
+            continue;
+        }
+        let text = |v: Option<&Value>| match v {
+            Some(v) => serde_json::to_string_pretty(v).unwrap_or_default(),
+            None => String::new(),
+        };
+        out.push(format!("{k}:\n{}", line_diff(&text(w), &text(g))));
+    }
+    out
+}
+
+/// The lines of `got` that `want` lacks (`+`) and the other way round (`-`), in order,
+/// with the two lines around each change.
+fn line_diff(want: &str, got: &str) -> String {
+    let (w, g): (Vec<&str>, Vec<&str>) = (want.lines().collect(), got.lines().collect());
+    let mut lines: Vec<(char, &str)> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < w.len() || j < g.len() {
+        if i < w.len() && j < g.len() && w[i] == g[j] {
+            lines.push((' ', w[i]));
+            (i, j) = (i + 1, j + 1);
+        } else if j < g.len() && !w[i..].contains(&g[j]) {
+            lines.push(('+', g[j]));
+            j += 1;
+        } else if i < w.len() {
+            lines.push(('-', w[i]));
+            i += 1;
+        } else {
+            lines.push(('+', g[j]));
+            j += 1;
+        }
+    }
+    let near = |k: usize| {
+        let (from, to) = (k.saturating_sub(2), (k + 3).min(lines.len()));
+        lines[from..to].iter().any(|(c, _)| *c != ' ')
+    };
+    let mut out = String::new();
+    let mut gap = false;
+    for (k, (c, l)) in lines.iter().enumerate() {
+        if near(k) {
+            out += &format!("{c} {l}\n");
+            gap = false;
+        } else if !gap {
+            out += "  …\n";
+            gap = true;
+        }
+    }
+    out
+}
+
+/// One run of a case: its directory, what differs from its expected reports and exit
+/// statuses, and the reports as given (compared with those of the other run).
+fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    case.lay_out(dir)?;
+    let want = case.wanted();
+    let review = want.get("review").is_some();
+    let (got, codes) = reports(env, dir, &case.args(), review)?;
+    let mut wrong = differences(&want, &got);
+    let wanted = wanted_codes(&want, review);
+    for (((name, _), have), want) in (commands(&case.args(), review).iter())
+        .zip(&codes)
+        .zip(&wanted)
+    {
+        if have != want {
+            wrong.push(format!("{name}: exit status {have}, expected {want}"));
+        }
+    }
+    // The codes its `codes` names must be among those the check gives.
+    let given: Vec<&str> = (got["check"]["diagnostics"].as_array().into_iter().flatten())
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    for c in (case.expected["codes"].as_array().into_iter().flatten()).filter_map(|c| c.as_str()) {
+        if !given.contains(&c) {
+            wrong.push(format!("codes: {c} is not reported"));
+        }
+    }
+    if given.iter().any(|c| fixed_by_check(c)) {
+        wrong.extend(left_after_fix(env, case, &dir.with_extension("fix"))?);
+    }
+    Ok((wrong, json!({"reports": got, "codes": codes})))
+}
+
+/// Whether `check --fix` takes away the diagnostics of `code`.
+fn fixed_by_check(code: &str) -> bool {
+    (tyr_core::diagnostic::FIXED_BY_CHECK.iter()).any(|c| c.as_str() == code)
+}
+
+/// What `check --fix` got wrong on a copy of the case: a code it was to fix still
+/// reported, a diagnostic of another code added or taken away, or a second `--fix`
+/// changing more.
+fn left_after_fix(env: &Env, case: &Case, dir: &Path) -> Result<Vec<String>> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    case.lay_out(dir)?;
+    let check = &commands(&case.args(), false)[0].1;
+    let fix: Vec<String> = check.iter().cloned().chain(["--fix".into()]).collect();
+    // Code and message, without the place: a fix that rewrites a tag moves lines.
+    let others = |v: &Value| {
+        let mut list: Vec<String> = (v["diagnostics"].as_array().into_iter().flatten())
+            .filter(|d| !d["code"].as_str().is_some_and(fixed_by_check))
+            .map(|d| format!("{} {}", d["code"], d["message"]))
+            .collect();
+        list.sort();
+        list
+    };
+    let before = env.run(dir, check)?.value;
+    env.run(dir, &fix)?;
+    let after = env.run(dir, check)?.value;
+    let mut wrong = Vec::new();
+    for d in (after["diagnostics"].as_array().into_iter().flatten())
+        .filter(|d| d["code"].as_str().is_some_and(fixed_by_check))
+    {
+        wrong.push(format!(
+            "check --fix: {} is still reported: {}",
+            d["code"], d["message"]
+        ));
+    }
+    if others(&before) != others(&after) {
+        wrong.push(format!(
+            "check --fix: other diagnostics changed: {:?} became {:?}",
+            others(&before),
+            others(&after)
+        ));
+    }
+    let again = env.run(dir, &fix)?.value;
+    let more = again["fixed"].as_array().map_or(0, Vec::len);
+    if more > 0 {
+        wrong.push(format!(
+            "check --fix: a second --fix changed {more} more files"
+        ));
+    }
+    Ok(wrong)
+}
+
+/// Whether the run found the control's one wrong line, and nothing else: its
+/// `expected.json` (a copy of the case `invalid-field-value`'s) puts the second
+/// diagnostic on line 10, where the check reports line 9.
+fn noticed(differences: &[String]) -> bool {
+    match differences {
+        [d] => {
+            d.starts_with("check:\n")
+                && d.lines()
+                    .any(|l| l.starts_with('-') && l.contains("\"line\": 10,"))
+                && d.lines()
+                    .any(|l| l.starts_with('+') && l.contains("\"line\": 9,"))
+        }
+        _ => false,
+    }
+}
+
+/// A job of the run: a case, its run (1 or 2), and where it goes.
+enum Job<'a> {
+    Committed(&'a Case, usize),
+    Built(&'a built::Built, usize),
+}
+
+/// What one run of a case found: what went wrong and the reports it gave, or why it did
+/// not run.
+type Ran = Result<(Vec<String>, Value), String>;
+
+/// What a job found: the case's name, the run, and what it found.
+type Found = (String, usize, Ran);
+
+/// Run every job on `threads` threads.
+fn run_jobs(env: &Env, work: &Path, jobs: &[Job], threads: usize) -> Vec<Found> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..threads.max(1) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(job) = jobs.get(i) else { break };
+                    let dir = work.join(format!("{i}"));
+                    let (name, run, r) = match job {
+                        Job::Committed(case, run) => (
+                            case.name.clone(),
+                            *run,
+                            run_case(env, case, &dir.join("case")).map_err(|e| format!("{e:#}")),
+                        ),
+                        Job::Built(b, run) => (
+                            format!("{RUN_TIME}{}", b.name),
+                            *run,
+                            b.run(env, &dir.join("case")),
+                        ),
+                    };
+                    // A case's files are gone once it has run; a directory left made
+                    // unreadable by a built case is made readable first.
+                    built::restore(&dir);
+                    let _ = std::fs::remove_dir_all(&dir);
+                    found
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((name, run, r));
+                }
+            });
+        }
+    });
+    let mut found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    found.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    found
+}
+
+/// The directory the run works in: a new one in `--work DIR` or the system's temporary
+/// directory, refused inside a git work tree or below a `tyr-projects.yml`, which would
+/// change what a case reports.
+fn work_dir(asked: Option<&Path>) -> Result<PathBuf> {
+    let parent = match asked {
+        Some(p) => std::env::current_dir()?.join(p),
+        None => std::env::temp_dir(),
+    };
+    std::fs::create_dir_all(&parent)
+        .with_context(|| format!("cannot create {}", parent.display()))?;
+    let parent = tyr_core::store::canonical(&parent)
+        .with_context(|| format!("cannot read {}", parent.display()))?;
+    for dir in parent.ancestors() {
+        for name in [".git", "tyr-projects.yml"] {
+            if dir.join(name).exists() {
+                bail!(
+                    "{} is below {}, which would change what the cases report: \
+                     give a directory outside it with `tyr self-test --work DIR`",
+                    parent.display(),
+                    dir.join(name).display()
+                );
+            }
+        }
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let work = parent.join(format!("tyr-self-test-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&work).with_context(|| format!("cannot create {}", work.display()))?;
+    Ok(work)
+}
+
+/// `tyr self-test`: the report, and whether it passed.
+pub(crate) fn self_test(options: &Options) -> Result<(Report, bool)> {
+    let started = std::time::Instant::now();
+    let date = utc_now();
+    let exe = std::env::current_exe().context("cannot tell where this tyr is")?;
+    let binary = std::fs::read(&exe).with_context(|| format!("cannot read {}", exe.display()))?;
+    let index: Index = serde_json::from_str(embedded::INDEX).context("validation/index.json")?;
+    let work = work_dir(options.work.as_deref())?;
+    let result = (|| {
+        let config = work.join("tyr-config.yml");
+        std::fs::write(&config, "")?;
+        let env = Env {
+            exe: exe.clone(),
+            config,
+            runtime: work.join("runtime"),
+            state: work.join("state"),
+            processes: Default::default(),
+        };
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        // The control first: a run that does not notice it proves nothing.
+        let control = embedded_cases("control").into_iter().next();
+        let control = control.context("no control case is embedded")?;
+        let control = Case::from_files("control", control.1)?;
+        let differences = run_case(&env, &control, &work.join("control"))?.0;
+        let control = Control {
+            noticed: noticed(&differences),
+            differences,
+        };
+        let cases: Vec<Case> = (embedded_cases("cases").into_iter())
+            .map(|(name, files)| Case::from_files(&name, files))
+            .collect::<Result<_>>()?;
+        let built = built::all();
+        let mut jobs = Vec::new();
+        for run in [1, 2] {
+            jobs.extend(cases.iter().map(|c| Job::Committed(c, run)));
+            jobs.extend(built.iter().map(|b| Job::Built(b, run)));
+        }
+        let found = run_jobs(&env, &work.join("runs"), &jobs, threads);
+        let processes = env.processes.load(std::sync::atomic::Ordering::Relaxed);
+        Ok::<_, anyhow::Error>((control, found, processes))
+    })();
+    built::restore(&work);
+    let _ = std::fs::remove_dir_all(&work);
+    let (control, found, processes) = result?;
+    let results = results(&index, &binary, control, found);
+    let passed = results.verdict == "pass";
+    let digest = digest(&results);
+    let (system, system_version) = system();
+    let report = Report {
+        results,
+        results_sha256: digest,
+        run: Run {
+            date,
+            seconds: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+            binary: exe.display().to_string(),
+            work: work.display().to_string(),
+            system,
+            system_version,
+            processes,
+        },
+    };
+    Ok((report, passed))
+}
+
+/// SHA-256 of the results as compact JSON, keys sorted.
+fn digest(results: &Results) -> String {
+    // serde_json's map keeps its keys sorted.
+    let v = serde_json::to_value(results).unwrap_or_default();
+    tyr_core::model::sha256_hex(v.to_string().as_bytes())
+}
+
+/// The verdict of each case from its two runs, and of each requirement and use.
+fn results(index: &Index, binary: &[u8], control: Control, found: Vec<Found>) -> Results {
+    let (tyr, build) = (env!("CARGO_PKG_VERSION"), crate::cli::build_commit());
+    let by_name: BTreeMap<&str, &IndexCase> =
+        (index.cases.iter()).map(|c| (c.case.as_str(), c)).collect();
+    // Each case's two runs.
+    let mut runs: BTreeMap<String, Vec<Ran>> = BTreeMap::new();
+    for (name, _, r) in found {
+        runs.entry(name).or_default().push(r);
+    }
+    let mut cases = Vec::new();
+    let mut every = Vec::new();
+    for (name, runs) in runs {
+        let (verdict, reason, differences) = verdict_of(&runs);
+        if verdict == "fail" && !name.starts_with(RUN_TIME) {
+            every.push(name.clone());
+        }
+        let item = by_name.get(name.as_str());
+        cases.push(CaseResult {
+            case: name.clone(),
+            title: item.map(|c| c.title.clone()).unwrap_or_default(),
+            text: item.map(|c| c.text.clone()).unwrap_or_default(),
+            verifies: item.map(|c| c.verifies.clone()).unwrap_or_default(),
+            verdict: verdict.to_string(),
+            reason,
+            differences,
+        });
+    }
+    // What is checked over every case: each passed, twice the same.
+    if let Some(item) = by_name.get(EVERY_CASE) {
+        cases.insert(
+            0,
+            CaseResult {
+                case: EVERY_CASE.to_string(),
+                title: item.title.clone(),
+                text: item.text.clone(),
+                verifies: item.verifies.clone(),
+                verdict: if every.is_empty() { "pass" } else { "fail" }.to_string(),
+                reason: None,
+                differences: (every.iter()).map(|n| format!("case {n} failed")).collect(),
+            },
+        );
+    }
+    let verdict_by_case: BTreeMap<&str, &str> = (cases.iter())
+        .map(|c| (c.case.as_str(), c.verdict.as_str()))
+        .collect();
+    let requirements: BTreeMap<&str, RequirementResult> = (index.requirements.iter())
+        .map(|r| {
+            let verdicts: Vec<&str> = (r.cases.iter())
+                .map(|c| {
+                    verdict_by_case
+                        .get(c.as_str())
+                        .copied()
+                        .unwrap_or("not run")
+                })
+                .collect();
+            let verdict = if verdicts.contains(&"fail") {
+                "fail"
+            } else if verdicts.contains(&"pass") {
+                "pass"
+            } else {
+                "not run"
+            };
+            let result = RequirementResult {
+                key: r.key.clone(),
+                title: r.title.clone(),
+                cases: r.cases.clone(),
+                verdict: verdict.to_string(),
+            };
+            (r.key.as_str(), result)
+        })
+        .collect();
+    let uses: Vec<UseResult> = (index.uses.iter())
+        .map(|u| UseResult {
+            use_: u.use_.clone(),
+            name: u.name.clone(),
+            requirements: (u.requirements.iter())
+                .filter_map(|k| requirements.get(k.as_str()))
+                .map(|r| RequirementResult {
+                    key: r.key.clone(),
+                    title: r.title.clone(),
+                    cases: r.cases.clone(),
+                    verdict: r.verdict.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+    // `*` is a summary, not a case of its own.
+    let counted = || cases.iter().filter(|c| c.case != EVERY_CASE);
+    let count = |v: &str| counted().filter(|c| c.verdict == v).count();
+    let (passed, failed, not_run) = (count("pass"), count("fail"), count("not run"));
+    let every_requirement = (requirements.values()).all(|r| r.verdict == "pass");
+    let verdict = if control.noticed && failed == 0 && every_requirement {
+        "pass"
+    } else {
+        "fail"
+    };
+    Results {
+        tyr: tyr.to_string(),
+        build: build.map(str::to_string),
+        target: TARGET.to_string(),
+        binary_sha256: tyr_core::model::sha256_hex(binary),
+        cases_sha256: files_sha256(),
+        index_sha256: tyr_core::model::sha256_hex(embedded::INDEX.as_bytes()),
+        verdict: verdict.to_string(),
+        control,
+        passed,
+        failed,
+        not_run,
+        uses,
+        cases,
+    }
+}
+
+/// A case's verdict from its runs: `not run` with the reason when it could not be built
+/// here, `fail` with what differed (also between the two runs), else `pass`.
+fn verdict_of(runs: &[Ran]) -> (&'static str, Option<String>, Vec<String>) {
+    if let Some(Err(why)) = runs.first()
+        && let Some(reason) = why.strip_prefix(built::NOT_RUN)
+    {
+        return ("not run", Some(reason.to_string()), Vec::new());
+    }
+    let mut differences = Vec::new();
+    for (k, r) in runs.iter().enumerate() {
+        match r {
+            Err(e) => differences.push(format!("run {}: {e}", k + 1)),
+            Ok((wrong, _)) if k == 0 => differences.extend(wrong.iter().cloned()),
+            Ok(_) => {}
+        }
+    }
+    if let [Ok((_, first)), Ok((_, second))] = runs
+        && first != second
+    {
+        differences.push(format!(
+            "the second run gave other reports:\n{}",
+            line_diff(
+                &serde_json::to_string_pretty(first).unwrap_or_default(),
+                &serde_json::to_string_pretty(second).unwrap_or_default()
+            )
+        ));
+    }
+    match differences.is_empty() {
+        true => ("pass", None, differences),
+        false => ("fail", None, differences),
+    }
+}
+
+/// The operating system and processor, and the system's version where it can be read.
+fn system() -> (String, Option<String>) {
+    let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let first_line = |program: &str, args: &[&str]| {
+        let o = Command::new(program).args(args).output().ok()?;
+        let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        (o.status.success() && !text.is_empty()).then(|| text.lines().next().unwrap().to_string())
+    };
+    let version = match std::env::consts::OS {
+        "linux" => {
+            let release = std::fs::read_to_string("/etc/os-release")
+                .ok()
+                .and_then(|t| {
+                    (t.lines())
+                        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+                        .map(|v| v.trim_matches('"').to_string())
+                });
+            let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+                .ok()
+                .map(|k| format!("kernel {}", k.trim()));
+            let both: Vec<String> = release.into_iter().chain(kernel).collect();
+            (!both.is_empty()).then(|| both.join(", "))
+        }
+        "macos" => first_line("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}")),
+        "windows" => first_line("cmd", &["/C", "ver"]),
+        _ => None,
+    };
+    (system, version)
+}
+
+/// Now in UTC, as `2026-12-13T09:14:03Z`.
+fn utc_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    utc(secs)
+}
+
+/// The UTC date and time of `secs` after 1970 (the civil calendar from days, as in
+/// Howard Hinnant's `civil_from_days`).
+fn utc(secs: u64) -> String {
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// `tyr self-test`: run, print the report and with `--out` write it; exit 1 unless it
+/// passed.
+pub(crate) fn run(options: Options, format: crate::cli::Format) -> Result<std::process::ExitCode> {
+    let (report, passed) = self_test(&options)?;
+    let markdown = report::markdown(&report);
+    let json = serde_json::to_string_pretty(&report)? + "\n";
+    let mut printed = match format {
+        crate::cli::Format::Json => json.clone(),
+        crate::cli::Format::Text => markdown.clone(),
+    };
+    if let Some(dir) = &options.out {
+        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        let base = format!("tyr-self-test-{}-{TARGET}", report.results.tyr);
+        let md = dir.join(format!("{base}.md"));
+        let js = dir.join(format!("{base}.json"));
+        std::fs::write(&md, &markdown).with_context(|| format!("cannot write {}", md.display()))?;
+        std::fs::write(&js, &json).with_context(|| format!("cannot write {}", js.display()))?;
+        if format == crate::cli::Format::Text {
+            // The whole report is in the files: here its head, and where they are.
+            printed = report::head(&report);
+            printed += &format!("\nwritten: {}\n         {}\n", md.display(), js.display());
+        }
+    }
+    crate::out(&printed)?;
+    Ok(match passed {
+        true => std::process::ExitCode::SUCCESS,
+        false => std::process::ExitCode::from(1),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="503b8ce4-1273-483e-a42d-39c785a8fd9b" type="unittest">
+    /// The comparison of the self-test: reports equal but for the order of their keys
+    /// agree; a report with one line changed differs in that report only, its lines shown
+    /// as expected (`-`) and given (`+`); the control counts as noticed only when its one
+    /// wrong line is all that differs; and the exit status wanted is 2 for a project that
+    /// does not open, 1 for a failed check, else 0.
+    /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_control_must_fail() {
+        let want: Value = serde_json::from_str(
+            r#"{"check": {"ok": false, "diagnostics": [{"line": 10, "code": "x"}]},
+                "info": {"items": 3}}"#,
+        )
+        .unwrap();
+        let reordered: Value = serde_json::from_str(
+            r#"{"info": {"items": 3},
+                "check": {"diagnostics": [{"code": "x", "line": 10}], "ok": false}}"#,
+        )
+        .unwrap();
+        assert!(differences(&want, &reordered).is_empty());
+        let mut got = want.clone();
+        got["check"]["diagnostics"][0]["line"] = json!(9);
+        let found = differences(&want, &got);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("check:\n"), "{}", found[0]);
+        assert!(found[0].contains("-       \"line\": 10\n"), "{}", found[0]);
+        assert!(found[0].contains("+       \"line\": 9\n"), "{}", found[0]);
+        // The control's wrong line is followed by a comma in its report.
+        let control = "check:\n  …\n-       \"line\": 10,\n+       \"line\": 9,\n  …\n";
+        assert!(noticed(&[control.to_string()]));
+        assert!(!noticed(&[]), "a run that finds nothing proves nothing");
+        assert!(!noticed(&[
+            control.to_string(),
+            "info:\n- 3\n+ 4\n".to_string()
+        ]));
+        assert!(!noticed(&[
+            "check:\n- \"line\": 11,\n+ \"line\": 9,\n".to_string()
+        ]));
+        assert_eq!(wanted_codes(&want, false), [1, 0, 0]);
+        let open = json!({"open": {"error": "invalid model"}});
+        assert_eq!(wanted_codes(&open, true), [2, 2, 2, 2]);
+    }
+
+    /// <tyr-item id="2b2c4f04-5052-4b5f-b24a-b603fc3364fa" type="unittest">
+    /// The cases the self-test carries are those of the index, and the other way round:
+    /// every case directory and every case built at run time (`run-time/NAME`) has its
+    /// item in `validation/index.json`, and every case of the index but `*` is a directory
+    /// carried or a case built; the control is carried apart; a case's `args` split
+    /// between the commands that take them, as the cases' harness splits them.
+    /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_cases_carried_are_the_index() {
+        let index: Index = serde_json::from_str(embedded::INDEX).unwrap();
+        let mut carried: Vec<String> = embedded_cases("cases").into_keys().collect();
+        carried.extend(built::all().iter().map(|b| format!("{RUN_TIME}{}", b.name)));
+        carried.sort();
+        let mut indexed: Vec<String> = (index.cases.iter())
+            .map(|c| c.case.clone())
+            .filter(|c| c != EVERY_CASE)
+            .collect();
+        indexed.sort();
+        assert_eq!(carried, indexed);
+        let control = embedded_cases("control");
+        assert_eq!(control.keys().collect::<Vec<_>>(), ["control"]);
+        assert!(
+            control["control"]
+                .iter()
+                .any(|(f, _)| *f == "expected.json")
+        );
+        let args: Vec<String> = ["--strict", "--type", "req", "a.md", "--rule", "verifies"]
+            .map(String::from)
+            .to_vec();
+        let split: Vec<(&str, Vec<String>)> = commands(&args, true);
+        let as_str = |v: &Vec<String>| v.join(" ");
+        assert_eq!(as_str(&split[0].1), "check --strict a.md");
+        assert_eq!(
+            as_str(&split[1].1),
+            "coverage --type req a.md --rule verifies"
+        );
+        assert_eq!(as_str(&split[2].1), "info a.md");
+        assert_eq!(as_str(&split[3].1), "review --list");
+    }
+
+    /// <tyr-item id="88af0dd8-49f5-4a9f-a1c1-12a2f9711f38" type="unittest">
+    /// The self-test's report: its date in UTC; a results digest that the date,
+    /// duration, paths and system do not change, and a case's verdict does; and Markdown
+    /// whose head names the binary, the cases and the verdict, and lists each use with its
+    /// requirements and every case with its verdict.
+    /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_report_names_what_ran() {
+        assert_eq!(utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(utc(1_797_157_443), "2026-12-13T10:24:03Z");
+        let index: Index = serde_json::from_str(embedded::INDEX).unwrap();
+        let control = || Control {
+            noticed: true,
+            differences: vec!["check:\n- 10\n+ 9\n".into()],
+        };
+        let found = |verdict_wrong: bool| -> Vec<Found> {
+            let mut found = Vec::new();
+            for c in index.cases.iter().filter(|c| c.case != EVERY_CASE) {
+                for run in [1, 2] {
+                    let wrong = match verdict_wrong && c.case == "coverage-any-of" {
+                        true => vec!["coverage:\n- 1\n+ 2\n".to_string()],
+                        false => Vec::new(),
+                    };
+                    found.push((c.case.clone(), run, Ok((wrong, json!({})))));
+                }
+            }
+            found
+        };
+        let passing = results(&index, b"tyr", control(), found(false));
+        assert_eq!(passing.verdict, "pass");
+        let failing = results(&index, b"tyr", control(), found(true));
+        assert_eq!(failing.verdict, "fail");
+        assert_ne!(digest(&passing), digest(&failing));
+        assert_eq!(
+            digest(&passing),
+            digest(&results(&index, b"tyr", control(), found(false)))
+        );
+        let report = |results| Report {
+            results_sha256: digest(&results),
+            results,
+            run: Run {
+                date: utc(0),
+                seconds: 1.5,
+                binary: "/usr/bin/tyr".into(),
+                work: "/tmp/w".into(),
+                system: "linux x86_64".into(),
+                system_version: None,
+                processes: 10,
+            },
+        };
+        let md = report::markdown(&report(failing));
+        assert!(md.starts_with("# tyr self-test report\n\n- tyr "), "{md}");
+        assert!(md.contains("- binary `/usr/bin/tyr`, sha256 `"), "{md}");
+        assert!(
+            md.contains("**Verdict: FAIL.** The control was noticed; 1 of "),
+            "{md}"
+        );
+        assert!(md.contains("cases failed: `coverage-any-of`"), "{md}");
+        assert!(
+            md.contains("\n## U3 coverage\n\n| Requirement | Cases | Verdict |\n"),
+            "{md}"
+        );
+        assert!(md.contains("\n### `coverage-any-of`: fail\n"), "{md}");
+        assert!(md.contains("coverage:\n\n```diff\n- 1\n+ 2\n```\n"), "{md}");
+        assert!(md.contains("\n### `*`: fail\n"), "{md}");
+    }
+}

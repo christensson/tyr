@@ -3,7 +3,7 @@
   "cases": [
     {
       "case": "*",
-      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`, and seven of them also through the binary, with `--format json` and its exit status.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
+      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
       "title": "What is checked over every case",
       "verifies": [
         "SW-CLI-1",
@@ -624,6 +624,32 @@
         "SW-CHECK-9",
         "SW-PARSE-8",
         "SW-MODEL-8"
+      ]
+    },
+    {
+      "case": "run-time/scale",
+      "text": "Fault: tyr self-test builds a project of 1,000 Markdown files, one item each, in a tree 40 directories deep, every hundredth file's extension written in upper case (`.MD`). Expected: `check` and `info` count 1,000 items, no diagnostic, and every command exits 0, twice. Not committed: a thousand files would make the cases' bundle large for one fact.\n\nMalfunction it reveals: a file left out of the scan in a deep tree, a walk that stops early, or an extension read in one letter case only.",
+      "title": "A thousand files forty directories deep, built at run time",
+      "verifies": [
+        "SW-SCAN-1",
+        "SW-SCAN-5"
+      ]
+    },
+    {
+      "case": "run-time/symbolic-links",
+      "text": "Fault: tyr self-test builds a project of three files with an item each, a symbolic link to a file outside the project and one to a directory outside it, each holding an item. Expected: `check` and `info` count 3 items, no diagnostic. Not run on Windows, where a symbolic link needs a privilege; git cannot be relied on to keep a link in the cases.\n\nMalfunction it reveals: a link followed, so that items outside the project count, or counted twice.",
+      "title": "Symbolic links are not followed, built at run time",
+      "verifies": [
+        "SW-SCAN-1",
+        "SW-SCAN-5"
+      ]
+    },
+    {
+      "case": "run-time/unreadable",
+      "text": "Fault: tyr self-test builds a project of three files with an item each, then takes away the permission to read one file and to enter the directory of another. Near miss: the third file, readable. Expected: `check` fails with an `unreadable` error at line 1 of the file and of the directory, and counts the one item it read. Not run on Windows (file modes do not deny reading there) nor as root (they deny root nothing); git keeps no such permissions in the cases.\n\nMalfunction it reveals: a file or a directory left out without a word, so that a check passes over items it never read.",
+      "title": "Paths the scan cannot read, built at run time",
+      "verifies": [
+        "SW-SCAN-5"
       ]
     },
     {
@@ -1393,6 +1419,8 @@
     },
     {
       "cases": [
+        "run-time/scale",
+        "run-time/symbolic-links",
         "unreadable-ignore-line",
         "unscanned-tag",
         "upper-case-extension"
@@ -1420,6 +1448,9 @@
     {
       "cases": [
         "not-utf8",
+        "run-time/scale",
+        "run-time/symbolic-links",
+        "run-time/unreadable",
         "unclosed-code",
         "unreadable-ignore-line",
         "upper-case-extension"

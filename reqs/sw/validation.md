@@ -15,3 +15,31 @@ Each software requirement that a team's classified use relies on shall name the 
 <tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="2e2285ef-2b00-4062-bbc8-534952059b86" type="sw-req" status="implemented">
+```
+
+### Self-test of the installed binary
+
+`tyr self-test` shall run every case of `validation/cases` that it carries with the binary it is, as separate processes (`check`, `coverage`, `info`, and `review --list` where the case expects it, with `--format json` and the case's arguments) with tyr's and git's environment variables cleared and a configuration, runtime and state directory of its own, and compare each whole JSON report and exit status with the expected ones; it shall run each case twice and require the same reports, and for a case whose check gives codes that `check --fix` fixes, require on a copy that the fix takes those away, changes nothing else and leaves nothing for a second fix. It shall fail unless a control case, whose expected report is wrong in one line, is found to differ in that line and nothing else. Of the cases it builds at run time (a tree of 1,000 files 40 directories deep, symbolic links, paths it cannot read), one the system cannot build (symbolic links and unreadable paths on Windows, unreadable paths as root) shall be listed as not run with the reason, never as passed. It shall need no project, refuse a work directory inside a git work tree or below a `tyr-projects.yml`, and exit 1 unless it passed.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-2</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5823107c-48c2-4a00-a398-883acb6ff23e" type="sw-req" status="implemented">
+```
+
+### Self-test report
+
+`tyr self-test` shall report in Markdown, or in JSON with `--format json`, tyr's version and build commit, the target it was built for, the binary's path and SHA-256, the system, the date (UTC) and duration, the SHA-256 of the cases and of their index, what the control case was found to differ in, each classified use with its requirements, their cases and a verdict, every case with its description, the requirements it verifies, its verdict and the differences of a failed one, and a verdict; with `--out DIR` it shall write both as `tyr-self-test-VERSION-TARGET.md` and `.json` and print the report's head. A digest of the results, which leave out the date, duration, paths and system, shall be the same on every run of one binary where the same cases run.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-3</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```

@@ -18,6 +18,7 @@ mod mcp;
 #[cfg(any(feature = "tui", feature = "webui"))]
 mod opener;
 mod render;
+mod selftest;
 #[cfg(feature = "tui")]
 mod tui;
 #[cfg(any(feature = "webui", feature = "mcp-http"))]
@@ -26,8 +27,8 @@ mod webui;
 use crate::cli::{
     CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
     EditCli, Format, ImpactCli, InfoCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, MoveCli,
-    ObsoleteCli, PinCli, PinsCli, ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli,
-    TuiCli, UnlinkCli, UnpinCli,
+    ObsoleteCli, PinCli, PinsCli, ProjectsCli, RefCli, ReviewCli, SchemaCli, SelfTestCli, SetCli,
+    ShowCli, TuiCli, UnlinkCli, UnpinCli,
 };
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
@@ -420,6 +421,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Guide => {
             print!("{}", guide());
             Ok(ExitCode::SUCCESS)
+        }
+        Command::SelfTest(SelfTestCli { out, work }) => {
+            selftest::run(selftest::Options { out, work }, f)
         }
         Command::Config(ConfigCli { init }) => config_command(init, f),
         #[cfg(feature = "mcp")]
@@ -975,7 +979,8 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         | Command::Point(_)
         | Command::Config(_)
         | Command::Completions(_)
-        | Command::Guide => return None,
+        | Command::Guide
+        | Command::SelfTest(_) => return None,
     })
 }
 
@@ -2290,6 +2295,7 @@ fn run_project(
         | Command::Webui(_)
         | Command::Point(_)
         | Command::Guide
+        | Command::SelfTest(_)
         | Command::Model(ModelCli { .. })
         | Command::Schema(SchemaCli { .. })
         | Command::Tui(TuiCli { .. }) => {

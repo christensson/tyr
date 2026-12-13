@@ -1,0 +1,124 @@
+use super::*;
+
+/// <tyr-item id="24ee66a0-464f-4c0b-81d4-3bfdf7ef1f4d" type="integrationtest">
+/// `tyr self-test` started in a directory that is no project, with a user's configuration
+/// and external project locations set that a child must not read, passes: the control is
+/// noticed in its one wrong line, every case passes, every classified requirement has a
+/// passing case; `--out` writes the Markdown and JSON reports and prints the head; the
+/// report names this binary's SHA-256, and a second run (`--format json`) gives the same
+/// results digest.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn self_test_passes_on_this_binary() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    // A configuration and project locations a child would read, were they not cleared.
+    std::fs::write(dir.join("config.yml"), "editor: nowhere\n").unwrap();
+    let config = dir.join("config.yml").to_string_lossy().into_owned();
+    let env = [
+        ("TYR_CONFIG", config.as_str()),
+        ("TYR_PROJECTS", "regs=/nowhere"),
+    ];
+    let first = tyr_env(&dir, &["self-test", "--out", "reports"], &env);
+    assert_eq!(first.code, 0, "{}{}", first.stdout, first.stderr);
+    assert!(
+        first.stdout.starts_with("# tyr self-test report\n"),
+        "{}",
+        first.stdout
+    );
+    assert!(
+        first.stdout.contains("**Verdict: PASS.**"),
+        "{}",
+        first.stdout
+    );
+    assert!(first.stdout.contains("\nwritten: "), "{}", first.stdout);
+    // The head only: the cases are in the files.
+    assert!(!first.stdout.contains("## Cases"), "{}", first.stdout);
+    let files: Vec<String> = std::fs::read_dir(dir.join("reports"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    let base = format!("tyr-self-test-{}-", env!("CARGO_PKG_VERSION"));
+    let json_file = (files.iter())
+        .find(|f| f.starts_with(&base) && f.ends_with(".json"))
+        .unwrap_or_else(|| panic!("{files:?}"));
+    let md = read(
+        &dir,
+        &format!("reports/{}", json_file.replace(".json", ".md")),
+    );
+    assert!(md.starts_with(&first.stdout[..first.stdout.find("\nwritten: ").unwrap()]));
+    for part in [
+        "## The control",
+        "## U2 structure and fields",
+        "## U3 coverage",
+        "## U4 suspect links",
+        "## U5 reports",
+        "## Cases",
+        "### `coverage-any-of`: pass",
+        "### `run-time/scale`: pass",
+    ] {
+        assert!(md.contains(part), "{part} in\n{md}");
+    }
+    let report: Value = serde_json::from_str(&read(&dir, &format!("reports/{json_file}"))).unwrap();
+    let results = &report["results"];
+    assert_eq!(results["verdict"], "pass");
+    assert_eq!(results["failed"], 0);
+    assert_eq!(results["control"]["noticed"], true);
+    let control = results["control"]["differences"].as_array().unwrap();
+    assert_eq!(control.len(), 1, "{control:?}");
+    assert!(control[0].as_str().unwrap().starts_with("check:\n"));
+    let exe = std::fs::read(env!("CARGO_BIN_EXE_tyr")).unwrap();
+    assert_eq!(
+        results["binary_sha256"],
+        json!(tyr_core::model::sha256_hex(&exe))
+    );
+    assert_eq!(results["tyr"], env!("CARGO_PKG_VERSION"));
+    let uses: Vec<&str> = (results["uses"].as_array().unwrap().iter())
+        .map(|u| u["use"].as_str().unwrap())
+        .collect();
+    assert_eq!(uses, ["U2", "U3", "U4", "U5"]);
+    for u in results["uses"].as_array().unwrap() {
+        for r in u["requirements"].as_array().unwrap() {
+            assert_eq!(r["verdict"], "pass", "{r}");
+        }
+    }
+    let case = |name: &str| {
+        (results["cases"].as_array().unwrap().iter())
+            .find(|c| c["case"] == name)
+            .unwrap_or_else(|| panic!("no case {name}"))
+            .clone()
+    };
+    assert_eq!(case("*")["verdict"], "pass");
+    assert!(
+        !case("coverage-any-of")["verifies"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(report["run"]["date"].as_str().unwrap().ends_with('Z'));
+    let second = tyr_env(&dir, &["self-test", "--format", "json"], &env);
+    assert_eq!(second.code, 0, "{}", second.stderr);
+    assert_eq!(second.json()["results_sha256"], report["results_sha256"]);
+}
+
+/// <tyr-item id="c259d05c-13f6-42fc-a111-41b836ec37f4" type="integrationtest">
+/// `tyr self-test --work DIR` refuses a directory inside a git work tree, where a case
+/// with version control would read that repository's history, naming `--work`.
+/// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
+/// </tyr-item>
+#[test]
+fn self_test_refuses_a_work_tree() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = real_path(t.path());
+    std::fs::create_dir(dir.join(".git")).unwrap();
+    let r = tyr(&dir, &["self-test", "--work", "inside"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("`tyr self-test --work DIR`"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains(".git"), "{}", r.stderr);
+}

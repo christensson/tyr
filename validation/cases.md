@@ -8,7 +8,7 @@ Each case of `validation/cases` is a small project with a fault, usually beside 
 
 ### What is checked over every case
 
-Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`, and seven of them also through the binary, with `--format json` and its exit status.
+Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
 
 Malfunction it reveals: a report that differs between systems, a path written with `\`, or a field of the JSON lost, renamed or added without a case saying so.
 
@@ -1872,5 +1872,55 @@ Malfunction it reveals: A written value overriding the derived one, or passing u
 <tyr-field name="case">written-derived-field</tyr-field>
 <tyr-link type="verifies" target="4c852b31-a71e-4147-b69e-87542e0c14ba"/>
 <tyr-link type="verifies" target="9286a9e8-96a3-4909-a4e0-a84845168d3f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="59092c20-55cc-4a38-ab87-65965968ed0f" type="case">
+```
+
+### A thousand files forty directories deep, built at run time
+
+Fault: tyr self-test builds a project of 1,000 Markdown files, one item each, in a tree 40 directories deep, every hundredth file's extension written in upper case (`.MD`). Expected: `check` and `info` count 1,000 items, no diagnostic, and every command exits 0, twice. Not committed: a thousand files would make the cases' bundle large for one fact.
+
+Malfunction it reveals: a file left out of the scan in a deep tree, a walk that stops early, or an extension read in one letter case only.
+
+```xml tyr
+<tyr-field name="case">run-time/scale</tyr-field>
+<tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7893ba28-ef47-4857-b302-e26fb1a83e51" type="case">
+```
+
+### Symbolic links are not followed, built at run time
+
+Fault: tyr self-test builds a project of three files with an item each, a symbolic link to a file outside the project and one to a directory outside it, each holding an item. Expected: `check` and `info` count 3 items, no diagnostic. Not run on Windows, where a symbolic link needs a privilege; git cannot be relied on to keep a link in the cases.
+
+Malfunction it reveals: a link followed, so that items outside the project count, or counted twice.
+
+```xml tyr
+<tyr-field name="case">run-time/symbolic-links</tyr-field>
+<tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="34f2002c-8812-4ac5-96ca-18d9c6ab5288" type="case">
+```
+
+### Paths the scan cannot read, built at run time
+
+Fault: tyr self-test builds a project of three files with an item each, then takes away the permission to read one file and to enter the directory of another. Near miss: the third file, readable. Expected: `check` fails with an `unreadable` error at line 1 of the file and of the directory, and counts the one item it read. Not run on Windows (file modes do not deny reading there) nor as root (they deny root nothing); git keeps no such permissions in the cases.
+
+Malfunction it reveals: a file or a directory left out without a word, so that a check passes over items it never read.
+
+```xml tyr
+<tyr-field name="case">run-time/unreadable</tyr-field>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
 </tyr-item>
 ```

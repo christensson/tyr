@@ -60,7 +60,10 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         &["log", "diff", "impact"],
     ),
     ("Project", &["info", "projects"]),
-    ("For tools", &["model", "schema", "mcp", "guide"]),
+    (
+        "For tools",
+        &["model", "schema", "mcp", "guide", "self-test"],
+    ),
 ];
 
 /// The summary of clap's own `help` command, which is added when the help is built.
@@ -597,6 +600,21 @@ pub enum Command {
     /// How to model, write and check requirements with tyr's tools. The same text as the skill in the repository's skills/tyr-requirements/SKILL.md, for
     /// assistants that do not load skills: point them at `tyr guide`.
     Guide,
+
+    /// Test this tyr binary against the cases it carries.
+    ///
+    /// Not your project (that is `tyr check`): this binary, as installed, for a team that
+    /// validates tyr in its own environment. It runs itself as separate processes on
+    /// every case of tyr's validation cases it carries (`check`, `coverage`, `info` and
+    /// `review --list`, as JSON, tyr's environment variables cleared), each twice,
+    /// compares the whole reports and exit statuses with the expected ones, and reports
+    /// each classified use with its requirements, their cases and a verdict, and a
+    /// digest of the results that two runs of one binary share. A control case whose
+    /// expected report is wrong on purpose must be found to differ, or the run fails.
+    /// Cases a system cannot build are listed as not run, with the reason. Exits 1
+    /// unless it passed. Works anywhere: it needs no project.
+    #[command(after_help = SELF_TEST_HELP)]
+    SelfTest(SelfTestCli),
 
     /// Show your tyr-config.yml and the settings in use.
     ///
@@ -1392,6 +1410,25 @@ pub struct ConfigCli {
     #[arg(long)]
     pub init: bool,
 }
+
+#[derive(Args, Debug)]
+pub struct SelfTestCli {
+    /// Also write the report to DIR, as tyr-self-test-VERSION-TARGET.md and .json; the
+    /// output is then the report's head.
+    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
+    pub out: Option<PathBuf>,
+    /// Lay the cases out under DIR instead of the system's temporary directory (not
+    /// inside a git work tree).
+    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
+    pub work: Option<PathBuf>,
+}
+
+const SELF_TEST_HELP: &str = concat!(
+    "Examples:\n",
+    "  tyr self-test                     run, print the report as Markdown\n",
+    "  tyr self-test --out reports       write reports/tyr-self-test-*.md and .json\n",
+    "  tyr self-test --format json       the report as JSON\n",
+);
 
 #[derive(Args, Debug)]
 pub struct CompletionsCli {

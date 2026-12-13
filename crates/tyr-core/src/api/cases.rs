@@ -156,20 +156,7 @@ pub(crate) fn case_args(name: &str, expected: &str) -> (Value, Vec<String>, Opti
 }
 
 /// The codes `check --fix` takes away.
-const FIXED: &[Code] = &[
-    Code::MissingId,
-    Code::TagStyle,
-    Code::LongTag,
-    Code::SelfClosingTag,
-    Code::StaleRef,
-    Code::StaleTable,
-    Code::StaleQuery,
-    Code::StaleLinkText,
-    Code::LinkByKey,
-    Code::PlainKey,
-    Code::WrittenDerivedField,
-    Code::OldFingerprint,
-];
+const FIXED: &[Code] = crate::diagnostic::FIXED_BY_CHECK;
 
 /// Codes only a case built at run time gives (a file the scan cannot read): see
 /// `cases_built_at_run_time`.
@@ -398,7 +385,8 @@ mod tests {
     /// <tyr-item id="a97d04a7-ca12-4623-9958-39407c379f1c" type="unittest">
     /// Every case directory of `validation/cases` is described by exactly one `case` item
     /// of tyr's own requirements, named by its `case` field, and every `case` item names a
-    /// directory, or `*` for what is checked over every case.
+    /// directory, `*` for what is checked over every case, or `run-time/NAME` for a case
+    /// `tyr self-test` builds (its own test holds those to the cases it builds).
     /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -409,7 +397,9 @@ mod tests {
         dirs.push("*".to_string());
         dirs.sort();
         let missing: Vec<&String> = dirs.iter().filter(|d| !items.contains(d)).collect();
-        let extra: Vec<&String> = items.iter().filter(|i| !dirs.contains(i)).collect();
+        let extra: Vec<&String> = (items.iter())
+            .filter(|i| !dirs.contains(i) && !i.starts_with("run-time/"))
+            .collect();
         assert!(
             missing.is_empty() && extra.is_empty(),
             "cases without a case item (validation/*.md): {missing:?}; \

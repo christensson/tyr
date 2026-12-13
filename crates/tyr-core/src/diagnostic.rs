@@ -125,6 +125,23 @@ codes! {
     Placeholder = "placeholder": "The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`, or what the type's own template writes when no text is given). A warning; an error with --strict.",
 }
 
+/// The codes `tyr check --fix` takes away: the cases (`validation/cases`) and
+/// `tyr self-test` check that it does, and nothing else.
+pub const FIXED_BY_CHECK: &[Code] = &[
+    Code::MissingId,
+    Code::TagStyle,
+    Code::LongTag,
+    Code::SelfClosingTag,
+    Code::StaleRef,
+    Code::StaleTable,
+    Code::StaleQuery,
+    Code::StaleLinkText,
+    Code::LinkByKey,
+    Code::PlainKey,
+    Code::WrittenDerivedField,
+    Code::OldFingerprint,
+];
+
 impl std::fmt::Display for Code {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
