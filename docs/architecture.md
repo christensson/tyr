@@ -95,8 +95,9 @@ gives a small CLI.
 | `crates/tyr-core/src/refs.rs` | References in text, lists, queries and tables (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`): their targets, the items a query finds, a table's rows (pipe table, ASCII grid or records), the text tyr writes in them, heading anchors, their checks and fixes ([ADR 0015](adr/0015-references-in-text.md)). |
 | `crates/tyr-core/src/review.rs` | Fingerprints of link targets for suspect links ([ADR 0006](adr/0006-suspect-links.md)). |
 | `crates/tyr-core/src/diff.rs` | What changed in an item between two versions: fields, links, text. |
+| `crates/tyr-core/src/api/report.rs`, `report/` | `tyr report`: a baseline's or a change's evidence; the base version read as the head's files with those that differ read at the base, checked by the same code (`report/version.rs`), and findings and gaps compared ([ADR 0041](adr/0041-one-report-for-a-baseline-and-a-change.md)). |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff` and `review`. |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff`, `review` and `report`. |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |

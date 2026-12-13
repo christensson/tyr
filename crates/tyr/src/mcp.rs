@@ -61,7 +61,7 @@ struct Route {
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
-const PROJECT_ARG: &str = "Run in one of the externals: its id, or its last part.";
+const PROJECT_ARG: &str = "Run in this external: its id or last part.";
 
 impl TyrServer {
     pub fn new(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> TyrServer {
@@ -132,15 +132,17 @@ impl TyrServer {
             .filter(offered)
             .map(|o| {
                 // A hint is left out where MCP's default says it (not read-only, not
-                // idempotent): `tools/list` is read at the start of every session.
-                let mut ann = ToolAnnotations::with_title(o.title)
-                    .destructive(o.kind == Kind::Destructive)
-                    .open_world(false);
+                // idempotent), and where MCP says it means nothing (destructive and
+                // idempotent of a read-only tool): `tools/list` is read at the start of
+                // every session.
+                let mut ann = ToolAnnotations::with_title(o.title).open_world(false);
                 if o.kind == Kind::Read {
                     ann = ann.read_only(true);
-                }
-                if o.kind != Kind::Write {
-                    ann = ann.idempotent(true);
+                } else {
+                    ann = ann.destructive(o.kind == Kind::Destructive);
+                    if o.kind != Kind::Write {
+                        ann = ann.idempotent(true);
+                    }
                 }
                 let mut schema: JsonObject = match compact((o.args_schema)()) {
                     Value::Object(m) => m,
@@ -578,6 +580,7 @@ fn text(out: &Output) -> String {
         Output::Show(r) => r.text(&s),
         Output::Trace(r) => r.text(&s),
         Output::Impact(r) => r.text(&s),
+        Output::Report(r) => r.text(&s),
         Output::Log(r) => r.text(&s),
         Output::Diff(r) => r.text(&s),
         Output::Set(r) => r.text(&s),
@@ -790,7 +793,7 @@ fn point_tool() -> Tool {
     Tool::new(
         POINT,
         concat!(
-            "Point the user's open web and terminal UIs at the places to look at after your work (`targets` in order, each with a note), with a `message` saying what you did. ",
+            "Point the user's open UIs at the places to look at after your work (`targets` in order, each with a note), with a `message` saying what you did. ",
             "Once, at the end; nothing moves without the user. ",
             "Do not wait: `status` with the answer's id tells later what they did."
         ),
@@ -799,8 +802,6 @@ fn point_tool() -> Tool {
     .annotate(
         ToolAnnotations::with_title("Point the user at places in the UI")
             .read_only(true)
-            .destructive(false)
-            .idempotent(false)
             .open_world(false),
     )
 }

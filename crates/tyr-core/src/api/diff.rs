@@ -47,8 +47,8 @@ impl Part {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct DiffArgs {
-    /// One item (id, id prefix or key; also one removed since, or another project's).
-    /// Without: every changed item.
+    /// One item (also one removed since, or another project's). Without: every changed
+    /// item.
     #[serde(default)]
     pub item: Option<String>,
     /// Only items in these files, directories or globs. Not with `item`.

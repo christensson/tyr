@@ -1773,6 +1773,9 @@ pub struct Coverage {
     /// Items of this project whose only link the rule counts goes into a project that is not
     /// loaded: taken as given by `check`, but not counted as covered (nor in `total`).
     pub unchecked: Vec<usize>,
+    /// With [`coverage_with`] asked for them: each covered subject with the items at the
+    /// other end of the links that cover it, in the order of the subjects.
+    pub covering: Vec<(ItemRef, Vec<ItemRef>)>,
 }
 
 impl Coverage {
@@ -1825,6 +1828,17 @@ pub fn coverage(w: &World) -> Vec<Coverage> {
 /// needs a link from this project. With `require_outgoing`, a link into an external
 /// project counts; one into a project that is not loaded is taken as given.
 pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) -> Vec<Coverage> {
+    coverage_with(w, keep, externals, false)
+}
+
+/// [`coverage_where`], with `covering`: for each covered subject, the items whose links
+/// cover it (`tyr report`'s trace matrices).
+pub fn coverage_with(
+    w: &World,
+    keep: &dyn Fn(usize) -> bool,
+    externals: bool,
+    covering: bool,
+) -> Vec<Coverage> {
     let Member { project, graph } = w.own();
     let model = &project.model;
     let items = &project.items;
@@ -1869,6 +1883,7 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
             let mut missing_external = Vec::new();
             let mut unavailable: Vec<String> = Vec::new();
             let mut unchecked = Vec::new();
+            let mut covers: Vec<(ItemRef, Vec<ItemRef>)> = Vec::new();
             for (i, it) in items.iter().enumerate() {
                 if !applies(&it.item_type) || !keep(i) || it.obsolete {
                     continue;
@@ -1932,6 +1947,8 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                 }
                 if !ok {
                     missing.push(i);
+                } else if covering {
+                    covers.push((ItemRef::local(i), covering_of(w, incoming, i, &counts)));
                 }
             }
             if incoming {
@@ -1972,6 +1989,19 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                                 });
                         if !ok {
                             missing_external.push(r);
+                        } else if covering {
+                            let mut by: Vec<ItemRef> = (w.cross.incoming.get(&r).into_iter())
+                                .flatten()
+                                .filter(|&&(src, li)| {
+                                    let from = w.item(src);
+                                    src.is_local()
+                                        && !from.obsolete
+                                        && counts(&from.links[li].link_type, &from.item_type, &to)
+                                })
+                                .map(|&(src, _)| src)
+                                .collect();
+                            by.dedup();
+                            covers.push((r, by));
                         }
                     }
                 }
@@ -1993,7 +2023,54 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                 missing_external,
                 unavailable,
                 unchecked,
+                covering: covers,
             });
+        }
+    }
+    out
+}
+
+/// The items whose links cover item `i` of this project (`incoming`: links
+/// into it, else out of it, also into other projects), each once, in link order. `counts`
+/// tells whether a link of a name between two types counts for the rule.
+fn covering_of(
+    w: &World,
+    incoming: bool,
+    i: usize,
+    counts: &dyn Fn(&str, &str, &str) -> bool,
+) -> Vec<ItemRef> {
+    let Member { project, graph } = w.own();
+    let items = &project.items;
+    let it = &items[i];
+    let edges = if incoming {
+        &graph.incoming[i]
+    } else {
+        &graph.outgoing[i]
+    };
+    let mut out: Vec<ItemRef> = Vec::new();
+    for e in edges {
+        let other = &items[e.other];
+        let (from, to) = if incoming {
+            (&other.item_type, &it.item_type)
+        } else {
+            (&it.item_type, &other.item_type)
+        };
+        if !other.obsolete && counts(graph.link_type(items, i, e), from, to) {
+            let r = ItemRef::local(e.other);
+            if !out.contains(&r) {
+                out.push(r);
+            }
+        }
+    }
+    if !incoming {
+        let r = ItemRef::local(i);
+        for &(li, t) in w.cross.outgoing.get(&r).into_iter().flatten() {
+            if !w.item(t).obsolete
+                && counts(&it.links[li].link_type, &it.item_type, &w.type_name(t, 0))
+                && !out.contains(&t)
+            {
+                out.push(t);
+            }
         }
     }
     out

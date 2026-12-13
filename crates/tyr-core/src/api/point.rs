@@ -596,7 +596,7 @@ pub fn targets_schema() -> Value {
             }
             props.insert(
                 "note".into(),
-                json!({"type": "string", "description": "What to look for there (≤ 300 characters)."}),
+                json!({"type": "string", "description": "What to look for (≤ 300 characters)."}),
             );
             json!({"type": "object", "description": k.about, "properties": props, "required": required})
         })

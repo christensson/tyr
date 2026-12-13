@@ -21,7 +21,7 @@ pub struct InitArgs {
     #[serde(default)]
     pub id: Option<String>,
     /// Write tyr-index.yaml here instead, opening the project in this directory below
-    /// (`software/reqs`), with a starter model there if it has none.
+    /// (`software/reqs`; a starter model there if none).
     #[serde(default)]
     pub index: Option<String>,
 }

@@ -50,8 +50,8 @@ pub struct RefArgs {
     /// In a document: put it after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Remove instead: references to `to` (even to no item) in `from`, or only in the list
-    /// at `line`; with `line` alone that list or table.
+    /// Remove instead: references to `to` in `from`, or only in the list at `line`; with
+    /// `line` alone that list or table.
     #[serde(default)]
     pub remove: bool,
     /// With `remove`: a line of the list or table (`doc` gives it).

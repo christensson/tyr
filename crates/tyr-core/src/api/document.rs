@@ -1156,8 +1156,8 @@ pub struct EditDocArgs {
     /// Add or move just after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Move this section of `file` (its heading's text or line, up to the next heading of
-    /// its level or higher) by `before`/`after`, or to `to`.
+    /// Move this section of `file` (its heading's text or line, to the next heading of
+    /// its level) by `before`/`after`, or to `to`.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
     /// With `move`: the Markdown file it goes to (created if missing; its end without

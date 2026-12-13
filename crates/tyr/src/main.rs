@@ -944,6 +944,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Check(c) => (if c.fix { "assign_ids" } else { "check" }, none),
         Command::Info(_) => ("info", none),
         Command::Coverage(_) => ("coverage", none),
+        Command::Report(_) => ("report", none),
         Command::List(_) => ("list", none),
         Command::Show(_) => ("show", none),
         Command::Doc(d) => {
@@ -1761,6 +1762,33 @@ fn run_project(
                     types: a.types,
                     summary: a.summary,
                     stamp: a.stamp,
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Report(a) => {
+            query_hint(ws, &a.paths)?;
+            let sections = (a.section.iter())
+                .map(|s| api::report::Section::parse(s).map_err(|e| anyhow::anyhow!(e)))
+                .collect::<Result<Vec<_>>>()?;
+            let diff_marks = match a.diff_marks.as_str() {
+                "markdown" => api::report::DiffMarks::Markdown,
+                _ => api::report::DiffMarks::Html,
+            };
+            let r = api::report::report(
+                ws,
+                &api::report::ReportArgs {
+                    paths: a.paths,
+                    since: a.since,
+                    base: a.base,
+                    head: a.head,
+                    strict: a.strict,
+                    summary: a.summary,
+                    limit: a.limit,
+                    sections,
+                    fields: a.field,
+                    diff_marks,
+                    diff_limit: a.diff_limit,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -2770,6 +2798,7 @@ mod tests {
             ("model", "model", false),
             ("init", "init", true),
             ("info", "info", false),
+            ("report --base main", "report", false),
             ("coverage", "coverage", false),
             ("list", "list", false),
             ("show SW-1", "show", false),

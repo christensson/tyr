@@ -1,0 +1,1113 @@
+//! `tyr report`: the evidence of a baseline, or of a change, in one result (ADR 0041).
+//!
+//! A baseline report (no `base`) gives the stamp of the project as it is, a verdict per
+//! gate, every item with its hash, a matrix per coverage rule both ways and every open
+//! finding; with `since`, what changed since that version. A change report (`base`)
+//! checks the base version too, read as the base wrote its files and model
+//! ([`version::at`]), and gives what the change introduced and closed. Everything comes
+//! from the operations that show each part on its own (`check`, `coverage`, `review
+//! --list`, `diff`, `impact`): the report adds the base version, the matching and the
+//! matrices, and decides nothing of its own. It reads files and version control and
+//! nothing else: no host, no token.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::check::CheckArgs;
+use super::coverage::RuleCoverage;
+use super::diff::{DiffArgs, FieldDiff, ItemChange, LinkDiff, Moved};
+use super::history::ImpactArgs;
+use super::review::ReviewArgs;
+use super::scope::Scope;
+use super::stamp::{ModelStamp, Stamp};
+use super::{ItemSummary, Workspace};
+use crate::diagnostic::{Diagnostic, Severity};
+use crate::graph::ItemRef;
+use crate::{Result, bail};
+
+
+
+// A part of the report that can be asked for on its own (`sections`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum Section {
+    Verdict,
+    Items,
+    Trace,
+    Open,
+    Since,
+    Changed,
+    Impact,
+    Findings,
+    Gaps,
+    Reviews,
+    Model,
+    Inputs,
+}
+
+impl Section {
+    /// The sections of a baseline report (`since` only with `since`).
+    pub const BASELINE: &[Section] = &[
+        Section::Verdict,
+        Section::Items,
+        Section::Trace,
+        Section::Open,
+        Section::Since,
+    ];
+    /// The sections of a change report (`base`).
+    pub const CHANGE: &[Section] = &[
+        Section::Verdict,
+        Section::Changed,
+        Section::Impact,
+        Section::Findings,
+        Section::Gaps,
+        Section::Reviews,
+        Section::Model,
+        Section::Inputs,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Section::Verdict => "verdict",
+            Section::Items => "items",
+            Section::Trace => "trace",
+            Section::Open => "open",
+            Section::Since => "since",
+            Section::Changed => "changed",
+            Section::Impact => "impact",
+            Section::Findings => "findings",
+            Section::Gaps => "gaps",
+            Section::Reviews => "reviews",
+            Section::Model => "model",
+            Section::Inputs => "inputs",
+        }
+    }
+
+    pub fn parse(name: &str) -> std::result::Result<Section, String> {
+        (Section::BASELINE.iter().chain(Section::CHANGE))
+            .find(|s| s.name() == name)
+            .copied()
+            .ok_or_else(|| {
+                let all: BTreeSet<&str> = (Section::BASELINE.iter().chain(Section::CHANGE))
+                    .map(|s| s.name())
+                    .collect();
+                format!(
+                    "unknown section '{name}'; expected one of: {}",
+                    all.into_iter().collect::<Vec<_>>().join(", ")
+                )
+            })
+    }
+}
+
+// How the Markdown marks the words of a word diff: `<del>old</del>` and `<ins>new</ins>`,
+// which code hosts render, or `~~old~~` and `**new**`, Markdown only. (Not doc comments:
+// the schema MCP lists stays small.)
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum DiffMarks {
+    #[default]
+    Html,
+    Markdown,
+}
+
+impl DiffMarks {
+    pub const NAMES: &[&str] = &["html", "markdown"];
+}
+
+/// Changed words of an item's text above which its word diff is not given whole.
+pub const DIFF_LIMIT: usize = 300;
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ReportArgs {
+    /// Only items in these files, directories or globs.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Add the changes since this version.
+    #[serde(default)]
+    pub since: Option<String>,
+    /// Report a change from this version (as in `impact`).
+    #[serde(default)]
+    pub base: Option<String>,
+    /// The changed version (default: working tree).
+    #[serde(default)]
+    pub head: Option<String>,
+    /// Judge the check as `check --strict`.
+    #[serde(default)]
+    pub strict: bool,
+    /// The manifest, verdict and counts only.
+    #[serde(default)]
+    pub summary: bool,
+    /// At most this many rows per list.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Only these sections.
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    /// The items' field columns (`status`).
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Word diff marks: `html` (`<del>`) or `markdown`.
+    #[serde(default)]
+    pub diff_marks: DiffMarks,
+    /// No word diff above this many words (300).
+    #[serde(default)]
+    pub diff_limit: Option<usize>,
+}
+
+/// Which report: of a baseline, or of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Baseline,
+    Change,
+}
+
+/// Rows of a list, at most `limit` of them, and how many there are.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Rows<T> {
+    pub count: usize,
+    /// Left out with `summary`; cut to `limit`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<T>,
+}
+
+impl<T> Rows<T> {
+    fn new(mut rows: Vec<T>, size: Size) -> Rows<T> {
+        let count = rows.len();
+        if size.summary {
+            rows.clear();
+        } else if let Some(l) = size.limit {
+            rows.truncate(l);
+        }
+        Rows { count, rows }
+    }
+
+    /// How many rows were left out (`limit`), none with `summary`.
+    pub fn more(&self) -> usize {
+        if self.rows.is_empty() {
+            0
+        } else {
+            self.count - self.rows.len()
+        }
+    }
+}
+
+/// How big the lists may be.
+#[derive(Debug, Clone, Copy)]
+struct Size {
+    summary: bool,
+    limit: Option<usize>,
+}
+
+/// A version compared: the revision named, its commit, its model.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct VersionInfo {
+    /// As given, or `working tree`.
+    pub rev: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The model file and its SHA-256 at that version; absent when it does not load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelStamp>,
+    /// Each external project's commit at that version, where it is known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub externals: Vec<ExternalVersion>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ExternalVersion {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
+/// An item, named: its key or short id (`PROJECT:KEY` for another project's), its title.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+pub struct Named {
+    pub name: String,
+    pub title: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct CheckVerdict {
+    /// As `check` (with `strict`, `check --strict`) would exit: no errors (nor warnings).
+    pub ok: bool,
+    pub errors: usize,
+    pub warnings: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct CoverageVerdict {
+    /// No item misses a link that an error-level rule requires.
+    pub ok: bool,
+    pub rules: usize,
+    /// Rules every item meets.
+    pub met: usize,
+    /// Items missing a required link, over all rules.
+    pub gaps: usize,
+    /// Rules with no items yet.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub no_items: usize,
+    /// Rules nothing of which could be checked (their projects are not available).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub not_checked: usize,
+}
+
+/// What the change did, in counts.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ChangeVerdict {
+    /// False when the base version could not be checked (its model does not load):
+    /// findings and gaps are then not compared.
+    pub compared: bool,
+    pub findings_introduced: usize,
+    pub findings_closed: usize,
+    pub gaps_introduced: usize,
+    pub gaps_closed: usize,
+    pub made_suspect: usize,
+    pub reviews_done: usize,
+    pub model_changed: bool,
+    pub inputs_changed: bool,
+}
+
+/// One line per gate, as the gates would judge.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Verdict {
+    pub check: CheckVerdict,
+    pub coverage: CoverageVerdict,
+    /// With a reviewed link type: links whose target changed since their review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suspect: Option<usize>,
+    /// With a reviewed link type: links never reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreviewed: Option<usize>,
+    /// In a change report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<ChangeVerdict>,
+}
+
+/// An item of the inventory.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct InventoryItem {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(rename = "type")]
+    pub item_type: String,
+    pub title: String,
+    /// The field columns asked for, as written (several values joined by `, `).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obsolete: bool,
+    pub file: String,
+    pub line: usize,
+    /// The item's hash (type, fields, links, text; not its place), 16 hex digits: what
+    /// `impact` and `expected` compare.
+    pub hash: String,
+}
+
+/// A row of a trace matrix: an item and the items at the other end of its links.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TraceRow {
+    pub item: Named,
+    pub linked: Vec<String>,
+}
+
+/// The trace of one coverage rule, both ways.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct RuleTrace {
+    pub rule: String,
+    pub sentence: String,
+    #[serde(skip_serializing_if = "is_error")]
+    pub severity: Severity,
+    pub covered: usize,
+    pub total: usize,
+    /// Items without the link the rule requires.
+    pub gaps: Rows<Named>,
+    /// Items whose link goes into a project that is not available.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub unchecked: Rows<Named>,
+    /// Each covered item with the items whose links cover it.
+    pub subjects: Rows<TraceRow>,
+    /// Each item at the other end with the items it covers.
+    pub others: Rows<TraceRow>,
+}
+
+impl<T> Rows<T> {
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+}
+
+/// A link that waits for review.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+pub struct OpenLink {
+    /// The item the link is written in.
+    pub item: String,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: String,
+    /// `suspect` or `unreviewed`.
+    pub state: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Open {
+    /// Every finding of `check`.
+    pub findings: Rows<Diagnostic>,
+    /// Suspect and unreviewed links, with a reviewed link type.
+    pub links: Rows<OpenLink>,
+}
+
+/// How an item changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Change {
+    Added,
+    Modified,
+    /// Marked obsolete.
+    Retired,
+    Removed,
+}
+
+/// An item affected downstream of a change.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Affected {
+    pub item: Named,
+    pub distance: usize,
+    pub link: String,
+    pub via: String,
+}
+
+/// An item's text, changed.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TextChange {
+    /// Words taken out and put in.
+    pub removed: usize,
+    pub added: usize,
+    /// The word diff, as runs of kept, removed and added words; left out above
+    /// `diff_limit` changed words, with `command` instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<Words>,
+    /// The command that shows the whole diff, when `words` is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+}
+
+/// A run of words: kept (`equal`), taken out (`delete`) or put in (`insert`), with the
+/// whitespace after them.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Words {
+    pub op: crate::diff::Op,
+    pub text: String,
+}
+
+/// An item that changed, with what changed in it.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ChangedItem {
+    pub change: Change,
+    pub item: ItemSummary,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<Moved>,
+    /// Only the way it is written changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub formatting_only: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldDiff>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LinkDiff>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextChange>,
+}
+
+/// What a version changed in the model.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ModelChanges {
+    pub changed: bool,
+    /// What changed, one line each, as `diff` gives it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
+    /// Rules made weaker, in words: for the tool owner to read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weakened: Vec<String>,
+}
+
+/// Changes since the last baseline.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Since {
+    pub changed: Rows<SinceItem>,
+    pub affected: Rows<Affected>,
+    pub model: ModelChanges,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct SinceItem {
+    pub change: Change,
+    pub item: ItemSummary,
+    /// What changed in it: `fields`, `links`, `text`, `file`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Impact {
+    /// Items downstream of the changed ones, nearest first.
+    pub affected: Rows<Affected>,
+    /// Links suspect at the head and not at the base.
+    pub made_suspect: Rows<OpenLink>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Findings {
+    /// Findings of the head that the base did not have.
+    pub introduced: Rows<Diagnostic>,
+    /// Findings of the base that the head does not have.
+    pub closed: Rows<Diagnostic>,
+    /// Findings both have.
+    pub unchanged: usize,
+}
+
+/// A rule's coverage before and after.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct GapChange {
+    pub rule: String,
+    pub sentence: String,
+    /// Covered and total at the base; absent for a rule the base does not have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<[usize; 2]>,
+    /// Covered and total at the head; absent for a rule the head does not have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<[usize; 2]>,
+    /// Items uncovered at the head and not at the base.
+    pub introduced: Rows<Named>,
+    /// Items uncovered at the base and not at the head.
+    pub closed: Rows<Named>,
+}
+
+/// A link whose review was written by the change.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+pub struct ReviewDone {
+    pub item: String,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: String,
+    /// At the base: `suspect`, `unreviewed`, `reviewed` (reviewed again) or `new` (no such
+    /// link).
+    pub was: String,
+}
+
+/// An external project whose version the change moved.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Input {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// Its items added, changed, retired or removed.
+    pub changed: Rows<InputItem>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct InputItem {
+    pub change: Change,
+    pub item: Named,
+    /// What here must answer it: a link it now needs, links made suspect.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answer: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ReportResult {
+    pub mode: Mode,
+    /// Which tyr, model and commit made the report (the stamp of `--stamp`).
+    pub manifest: Stamp,
+    /// The version compared with: `base`, or `since`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<VersionInfo>,
+    /// In a change report: the changed version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<VersionInfo>,
+    /// The paths the report was limited to, project-relative.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Rows<InventoryItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<Vec<RuleTrace>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<Open>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Since>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Rows<ChangedItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact: Option<Impact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub findings: Option<Findings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaps: Option<Vec<GapChange>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviews: Option<Rows<ReviewDone>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Vec<Input>>,
+    /// What could not be read as asked, and how the report took it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// How the text output marks word diffs.
+    #[serde(skip)]
+    pub marks: DiffMarks,
+    /// With `summary`.
+    #[serde(skip)]
+    pub summary: bool,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+fn is_error(s: &Severity) -> bool {
+    *s == Severity::Error
+}
+
+pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
+    if args.since.is_some() && args.base.is_some() {
+        bail!(
+            InvalidInput,
+            "give --since for a baseline or --base for a change, not both"
+        );
+    }
+    if args.head.is_some() && args.base.is_none() {
+        bail!(
+            InvalidInput,
+            "--head names the changed version of a change report: give --base too"
+        );
+    }
+    let mode = match args.base {
+        Some(_) => Mode::Change,
+        None => Mode::Baseline,
+    };
+    let (own, other) = match mode {
+        Mode::Baseline => (Section::BASELINE, "a change report (--base)"),
+        Mode::Change => (Section::CHANGE, "a baseline report (no --base)"),
+    };
+    for s in &args.sections {
+        if !own.contains(s) {
+            bail!(InvalidInput, "the section '{}' is of {other}", s.name());
+        }
+    }
+    if args.sections.contains(&Section::Since) && args.since.is_none() {
+        bail!(
+            InvalidInput,
+            "the section 'since' needs --since: the version of the last baseline"
+        );
+    }
+    super::diff::check_fields(&ws.project().model, &args.fields)?;
+    let scope = Scope::resolve(ws, &args.paths)?;
+    let size = Size {
+        summary: args.summary,
+        limit: args.limit,
+    };
+    let mut r = ReportResult {
+        mode,
+        manifest: super::stamp::stamp(ws)?,
+        base: None,
+        head: None,
+        scope: scope.labels().to_vec(),
+        verdict: None,
+        items: None,
+        trace: None,
+        open: None,
+        since: None,
+        changed: None,
+        impact: None,
+        findings: None,
+        gaps: None,
+        reviews: None,
+        model: None,
+        inputs: None,
+        notes: Vec::new(),
+        marks: args.diff_marks,
+        summary: args.summary,
+    };
+    let wants = |s: Section| args.sections.is_empty() || args.sections.contains(&s);
+    match mode {
+        Mode::Baseline => baseline(ws, args, &scope, size, &wants, &mut r)?,
+        Mode::Change => {
+            ws.vcs()?;
+            bail!(NotAllowed, "a change report (--base) is not implemented yet");
+        }
+    }
+    Ok(r)
+}
+
+/// What a version's check, coverage and links to review are.
+struct State {
+    findings: Vec<Diagnostic>,
+    check: CheckVerdict,
+    rules: Vec<RuleCoverage>,
+    /// Suspect and unreviewed links, when the model reviews a link type.
+    links: Option<Vec<(LinkId, OpenLink)>>,
+}
+
+/// A link by the ids of its item, its type and its target.
+type LinkId = (String, String, String);
+
+fn state(ws: &Workspace, args: &ReportArgs) -> Result<State> {
+    let mut w = ws.clone();
+    let checked = super::check::run(
+        &mut w,
+        &CheckArgs {
+            strict: args.strict,
+            paths: args.paths.clone(),
+            ..Default::default()
+        },
+    )?;
+    let scope = Scope::resolve(ws, &args.paths)?;
+    let rules = super::coverage::rules(ws, &scope, &[], &[], true);
+    let links = if ws.project().model.reviewed_types().is_empty() {
+        None
+    } else {
+        let listed = super::review::run(
+            &mut w,
+            &ReviewArgs {
+                list: true,
+                reviewed_version: false,
+                ..Default::default()
+            },
+        )?;
+        let mut links: Vec<(LinkId, OpenLink)> = (listed.links.iter())
+            .filter(|l| scope.contains(&l.item.file))
+            .map(|l| {
+                let target = match &l.target.project {
+                    Some(p) => format!("{p}:{}", l.target.name()),
+                    None => l.target.name(),
+                };
+                let reason = match l.state.as_str() {
+                    "suspect" => "its target changed since the review",
+                    _ => "never reviewed",
+                };
+                let id = (
+                    l.item.id.clone(),
+                    l.link_type.clone(),
+                    format!(
+                        "{}:{}",
+                        l.target.project.as_deref().unwrap_or(""),
+                        l.target.id
+                    ),
+                );
+                (
+                    id,
+                    OpenLink {
+                        item: l.item.name(),
+                        link_type: l.link_type.clone(),
+                        target,
+                        state: l.state.clone(),
+                        reason: reason.to_string(),
+                    },
+                )
+            })
+            .collect();
+        links.sort_by(|a, b| a.1.cmp(&b.1));
+        Some(links)
+    };
+    Ok(State {
+        check: CheckVerdict {
+            ok: checked.ok,
+            errors: checked.errors,
+            warnings: checked.warnings,
+            strict: args.strict,
+        },
+        findings: checked.diagnostics.unwrap_or_default(),
+        rules,
+        links,
+    })
+}
+
+fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
+    CoverageVerdict {
+        ok: !rules
+            .iter()
+            .any(|r| r.severity == Severity::Error && r.covered < r.total),
+        rules: rules.len(),
+        met: rules
+            .iter()
+            .filter(|r| r.total > 0 && r.covered == r.total)
+            .count(),
+        gaps: rules.iter().map(|r| r.total - r.covered).sum(),
+        no_items: rules.iter().filter(|r| r.no_items()).count(),
+        not_checked: rules.iter().filter(|r| r.not_checked()).count(),
+    }
+}
+
+fn verdict(s: &State) -> Verdict {
+    let count = |state: &str| {
+        (s.links.as_ref()).map(|l| l.iter().filter(|(_, l)| l.state == state).count())
+    };
+    Verdict {
+        check: s.check.clone(),
+        coverage: coverage_verdict(&s.rules),
+        suspect: count("suspect"),
+        unreviewed: count("unreviewed"),
+        change: None,
+    }
+}
+
+/// An item of the workspace's world, named.
+fn named(ws: &Workspace, r: ItemRef) -> Named {
+    let s = ws.summary_ref(r);
+    let name = match &s.project {
+        Some(p) => format!("{p}:{}", s.name()),
+        None => s.name(),
+    };
+    Named {
+        name,
+        title: s.title,
+        id: s.id,
+    }
+}
+
+fn named_summary(s: &ItemSummary) -> Named {
+    Named {
+        name: match &s.project {
+            Some(p) => format!("{p}:{}", s.name()),
+            None => s.name(),
+        },
+        title: s.title.clone(),
+        id: s.id.clone(),
+    }
+}
+
+fn baseline(
+    ws: &Workspace,
+    args: &ReportArgs,
+    scope: &Scope,
+    size: Size,
+    wants: &dyn Fn(Section) -> bool,
+    r: &mut ReportResult,
+) -> Result<()> {
+    let s = state(ws, args)?;
+    if wants(Section::Verdict) {
+        r.verdict = Some(verdict(&s));
+    }
+    if wants(Section::Items) {
+        r.items = Some(Rows::new(inventory(ws, args, scope), size));
+    }
+    if wants(Section::Trace) {
+        r.trace = Some(trace(ws, scope, size));
+    }
+    if wants(Section::Open) {
+        r.open = Some(Open {
+            findings: Rows::new(s.findings.clone(), size),
+            links: Rows::new(
+                s.links.iter().flatten().map(|(_, l)| l.clone()).collect(),
+                size,
+            ),
+        });
+    }
+    if let Some(since) = &args.since
+        && wants(Section::Since)
+    {
+        let vcs = ws.vcs()?;
+        let commit = vcs.show(since)?.commit.id;
+        let d = super::diff::diff(
+            ws,
+            &DiffArgs {
+                base: Some(since.clone()),
+                paths: args.paths.clone(),
+                summary: true,
+                ..Default::default()
+            },
+        )?;
+        let impact = super::history::impact(
+            ws,
+            &ImpactArgs {
+                base: Some(since.clone()),
+                head: None,
+                paths: args.paths.clone(),
+            },
+        )?;
+        let changed: Vec<SinceItem> = (d.items.iter())
+            .filter_map(|i| {
+                let change = change_of(i.change, &i.fields)?;
+                let mut parts = Vec::new();
+                if !i.fields.is_empty() {
+                    parts.push("fields".to_string());
+                }
+                if !i.links.is_empty() {
+                    parts.push("links".to_string());
+                }
+                if i.text_changed || i.text.is_some() {
+                    parts.push("text".to_string());
+                }
+                if i.moved.is_some() {
+                    parts.push("file".to_string());
+                }
+                (change != Change::Modified || !parts.is_empty() || i.formatting_only).then(|| {
+                    SinceItem {
+                        change,
+                        item: i.item.clone(),
+                        parts,
+                    }
+                })
+            })
+            .collect();
+        let base_model = model_at(&*vcs, &ws.project().model, since)?;
+        r.notes.extend(d.notes.iter().cloned());
+        r.notes.extend(impact.notes.iter().cloned());
+        r.notes.sort();
+        r.notes.dedup();
+        r.base = Some(VersionInfo {
+            rev: since.clone(),
+            commit: Some(commit),
+            model: base_model.as_ref().ok().map(model_stamp),
+            externals: Vec::new(),
+        });
+        r.since = Some(Since {
+            changed: Rows::new(changed, size),
+            affected: Rows::new(affected(&impact.affected), size),
+            model: ModelChanges {
+                changed: !d.model.is_empty(),
+                lines: d.model.clone(),
+                weakened: match &base_model {
+                    Ok(m) => weakened(m, &ws.project().model),
+                    Err(_) => Vec::new(),
+                },
+            },
+        });
+    }
+    Ok(())
+}
+
+fn model_stamp(m: &crate::model::Model) -> ModelStamp {
+    ModelStamp {
+        file: m.rel_path(&m.model_path),
+        sha256: m.sha256.clone(),
+    }
+}
+
+/// The model as version `rev` has it, or why it does not load there.
+fn model_at(
+    vcs: &dyn crate::vcs::Vcs,
+    model: &crate::model::Model,
+    rev: &str,
+) -> Result<std::result::Result<crate::model::Model, String>> {
+    let rel = model.rel_path(&model.model_path);
+    Ok(match vcs.read_at(Some(rev), &rel)? {
+        None => Err(format!("{rev} has no {rel}")),
+        Some(t) => {
+            crate::model::Model::from_str(&t, &model.root, &model.model_path).map_err(|e| e.message)
+        }
+    })
+}
+
+/// How an item changed, as the report names it; `None` for one unchanged.
+fn change_of(c: ItemChange, fields: &[FieldDiff]) -> Option<Change> {
+    Some(match c {
+        ItemChange::Added => Change::Added,
+        ItemChange::Removed => Change::Removed,
+        ItemChange::Unchanged => return None,
+        ItemChange::Modified
+            if (fields.iter())
+                .any(|f| f.name == "obsolete" && f.new.as_deref() == Some("true")) =>
+        {
+            Change::Retired
+        }
+        ItemChange::Modified => Change::Modified,
+    })
+}
+
+fn affected(list: &[super::history::AffectedItem]) -> Vec<Affected> {
+    (list.iter())
+        .map(|a| Affected {
+            item: named_summary(&a.item),
+            distance: a.distance,
+            link: a.link.clone(),
+            via: a.via.clone(),
+        })
+        .collect()
+}
+
+/// The items in `scope`, by file and line.
+fn inventory(ws: &Workspace, args: &ReportArgs, scope: &Scope) -> Vec<InventoryItem> {
+    let project = ws.project();
+    let columns: Vec<String> = if args.fields.is_empty() {
+        let has_status = (project.model.items.iter()).any(|t| t.field("status").is_some());
+        if has_status {
+            vec!["status".to_string()]
+        } else {
+            Vec::new()
+        }
+    } else {
+        args.fields.clone()
+    };
+    let mut out: Vec<InventoryItem> = (project.items.iter())
+        .filter(|it| scope.contains(&it.file))
+        .map(|it| InventoryItem {
+            id: it.id.clone(),
+            key: crate::graph::item_key(project, it),
+            item_type: it.item_type.clone(),
+            title: it.title.clone(),
+            fields: (columns.iter())
+                .filter_map(|c| Some((c.clone(), value_text(it.fields.get(c)?))))
+                .collect(),
+            obsolete: it.obsolete,
+            file: it.file.clone(),
+            line: it.line,
+            hash: it.hash(),
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    out
+}
+
+/// A field's value as written: several joined by `, `.
+fn value_text(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => (a.iter()).map(value_text).collect::<Vec<_>>().join(", "),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// A matrix per coverage rule, in the model's order, both ways, the gaps first.
+fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
+    let shown = super::coverage::rules(ws, scope, &[], &[], true);
+    let p = ws.project();
+    let keep = |i: usize| scope.contains(&p.items[i].file);
+    let world = ws.snapshot().world();
+    let raw = crate::check::coverage_with(&world, &keep, scope.is_all(), true);
+    let sorted = |mut v: Vec<Named>| {
+        v.sort();
+        v
+    };
+    (shown.into_iter().zip(raw))
+        .map(|(c, raw)| {
+            let mut subjects: Vec<TraceRow> = Vec::new();
+            let mut others: BTreeMap<Named, BTreeSet<String>> = BTreeMap::new();
+            for (s, by) in &raw.covering {
+                let subject = named(ws, *s);
+                let mut linked: Vec<String> = by.iter().map(|&o| named(ws, o).name).collect();
+                linked.sort();
+                for &o in by {
+                    others
+                        .entry(named(ws, o))
+                        .or_default()
+                        .insert(subject.name.clone());
+                }
+                subjects.push(TraceRow {
+                    item: subject,
+                    linked,
+                });
+            }
+            subjects.sort_by(|a, b| a.item.cmp(&b.item));
+            let others: Vec<TraceRow> = (others.into_iter())
+                .map(|(item, s)| TraceRow {
+                    item,
+                    linked: s.into_iter().collect(),
+                })
+                .collect();
+            RuleTrace {
+                rule: c.rule.clone(),
+                sentence: c.sentence.clone(),
+                severity: c.severity,
+                covered: c.covered,
+                total: c.total,
+                gaps: Rows::new(
+                    sorted(c.uncovered.iter().map(named_summary).collect()),
+                    size,
+                ),
+                unchecked: Rows::new(
+                    sorted(
+                        raw.unchecked
+                            .iter()
+                            .map(|&i| named(ws, ItemRef::local(i)))
+                            .collect(),
+                    ),
+                    size,
+                ),
+                subjects: Rows::new(subjects, size),
+                others: Rows::new(others, size),
+            }
+        })
+        .collect()
+}
+
+/// The rules of `new` weaker than in `old`, in words: a required link no longer required
+/// or only warned about, a reviewed link type no longer reviewed, a required field no
+/// longer required or gone, a link type with a rule removed.
+fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String> {
+    let mut out = Vec::new();
+    for o in &old.links {
+        // The rule of the same name and types, else the only one of its name.
+        let named: Vec<_> = new.links.iter().filter(|n| n.name == o.name).collect();
+        let only = match named.as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
+        let same = (named.iter().copied())
+            .find(|n| n.from == o.from && n.to == o.to)
+            .or(only);
+        let Some(n) = same else {
+            if o.require_incoming.is_some() || o.require_outgoing.is_some() || o.review {
+                out.push(format!(
+                    "link type '{}' was removed, with its rules",
+                    o.name
+                ));
+            }
+            continue;
+        };
+        for (what, a, b) in [
+            ("require_incoming", o.require_incoming, n.require_incoming),
+            ("require_outgoing", o.require_outgoing, n.require_outgoing),
+        ] {
+            match (a, b) {
+                (Some(_), None) => {
+                    out.push(format!("links[{}].{what} was removed", o.name));
+                }
+                (Some(Severity::Error), Some(Severity::Warning)) => {
+                    out.push(format!("links[{}].{what} became warn", o.name));
+                }
+                _ => {}
+            }
+        }
+        if o.review && !n.review {
+            out.push(format!("links[{}].review was turned off", o.name));
+        }
+    }
+    for t in &old.items {
+        for f in t.fields.iter().filter(|f| f.required) {
+            match new.item_type(&t.name).and_then(|n| n.field(&f.name)) {
+                None if new.item_type(&t.name).is_some() => {
+                    out.push(format!(
+                        "items[{}].fields[{}], required, was removed",
+                        t.name, f.name
+                    ));
+                }
+                Some(n) if !n.required => {
+                    out.push(format!(
+                        "items[{}].fields[{}] is no longer required",
+                        t.name, f.name
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}

@@ -189,6 +189,10 @@ The tool descriptions are short; what they leave out is here.
   `reviewed`. `tyr_review {list: true}` gives a suspect link's
   `reviewed_version`: `tyr_diff {item: target, base: that commit}` shows what changed;
   `history: false` means the target's project has no version control to compare in.
+- **`tyr_report`**: a baseline's evidence (verdicts, items with hashes, trace matrices,
+  what is open), or with `base` a change's (word diffs, findings and gaps introduced and
+  closed, links made suspect, reviews done): call it with `summary` first, then
+  `sections` and `limit`.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the
   type, when the item shares its comment with other text, and when it would not read the

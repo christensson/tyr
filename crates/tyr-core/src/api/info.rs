@@ -15,7 +15,7 @@ pub struct InfoArgs {
     /// Only count items in these files, directories or globs.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// Add `stamp`: which tyr, model and commit made the result.
+    /// Add `stamp`: the tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
 }

@@ -376,6 +376,7 @@ pub enum Output {
     Show(ShowResult),
     Trace(TraceResult),
     Impact(ImpactResult),
+    Report(Box<super::report::ReportResult>),
     Log(LogResult),
     Diff(DiffResult),
     Set(SetResult),
@@ -409,6 +410,7 @@ impl Output {
             Output::Show(r) => j(r),
             Output::Trace(r) => j(r),
             Output::Impact(r) => j(r),
+            Output::Report(r) => j(r),
             Output::Log(r) => j(r),
             Output::Diff(r) => j(r),
             Output::Set(r) => j(r),
@@ -466,7 +468,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "init",
             title: "Start a project",
-            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`. With `index`, write a tyr-index.yaml here that opens a project in a directory below (with a starter model there when it has none).",
+            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`. With `index`, write a tyr-index.yaml here that opens a project in a directory below.",
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,
@@ -605,9 +607,23 @@ pub fn operations() -> Vec<Operation> {
             run: Runner::Project(|ws, a| Ok(Output::Impact(history::impact(ws, &args(a)?)?))),
         },
         Operation {
+            name: "report",
+            title: "Report",
+            description: "Evidence in one report. Baseline: stamp, verdicts, items with hashes, trace matrices, open findings (`since`: changes since). Change (`base`): word diffs, affected items, links made suspect, findings and gaps opened and closed, reviews done, model and input changes. Try `summary` first.",
+            kind: Kind::Read,
+            args_schema: schema::<super::report::ReportArgs>,
+            result_schema: schema::<super::report::ReportResult>,
+            run: Runner::Project(|ws, a| {
+                Ok(Output::Report(Box::new(super::report::report(
+                    ws,
+                    &args(a)?,
+                )?)))
+            }),
+        },
+        Operation {
             name: "log",
             title: "History",
-            description: "The commits that changed an item (with `item`), or that changed items of the project or `paths`, newest first, after uncommitted changes; `patch` adds each commit's diff. A long history is paged: call again with `next`. Needs `vcs: git`.",
+            description: "The commits that changed an item (with `item`), or that changed items of the project or `paths`, newest first; `patch` adds each commit's diff. A long history is paged: call again with `next`. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,
@@ -616,7 +632,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's, at revisions of its history); without, every changed item. Needs `vcs: git`.",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item; without, every changed item. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -634,7 +650,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item's fields, title or text (`replace`/`with` for a piece, `edits` for several, `text` for all); values are checked against the model before writing. `item` may be a document's path, for its own fields. Retire with `obsolete`, not a field.",
+            description: "Change an item's fields, title or text (`replace`/`with` for a piece, `edits` for several, `text` for all); values are checked before writing. `item` may be a document's path, for its own fields. Retire with `obsolete`, not a field.",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetResult>,
@@ -696,7 +712,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items never released (samples, drafts) from their files, all or nothing. Refused while another item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`; `keep_text` keeps text as prose.",
+            description: "Remove items never released (samples, drafts) from their files, all or nothing. Refused while another item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,
@@ -714,7 +730,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`; not with `reviewed_version: false`) and, when readable, `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing the targets' fingerprints; without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) and `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,
@@ -723,7 +739,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "pins",
             title: "Pinned items",
-            description: "The items and documents the user pinned here and in external projects, in order: one list whichever project is named, kept outside the project. `gone`: no longer in the project; `unavailable`: its project is not available now. Pins are the user's: to suggest items, use `point`.",
+            description: "The user's pinned items and documents, here and in external projects, in order: one list, kept outside the project. `gone`: no longer there; `unavailable`: its project is not available. Pins are the user's: to suggest items, use `point`.",
             kind: Kind::Read,
             args_schema: schema::<pins::PinsArgs>,
             result_schema: schema::<pins::PinsResult>,

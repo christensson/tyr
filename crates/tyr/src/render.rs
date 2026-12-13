@@ -41,6 +41,7 @@ mod obsolete;
 mod pins;
 mod projects;
 mod reference;
+mod report;
 mod review;
 mod set;
 mod show;

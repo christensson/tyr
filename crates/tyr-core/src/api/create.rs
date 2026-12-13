@@ -38,8 +38,8 @@ pub struct CreateArgs {
     /// Insert before this item; in a source file, in its comment.
     #[serde(default)]
     pub before: Option<String>,
-    /// In a source `file`: insert above the code at this line and its attributes. With
-    /// `prose`: its first place from this line on.
+    /// In a source `file`: insert above the code at this line. With `prose`: its first
+    /// place from this line on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.
@@ -58,8 +58,8 @@ pub struct CreateArgs {
     /// A new document's introduction, after its title.
     #[serde(default)]
     pub intro: Option<String>,
-    /// Text of Markdown `file` made the item in place: whole blocks outside items, as `doc`
-    /// gives them; a leading heading is the title.
+    /// Text of Markdown `file` made the item in place: whole blocks, as `doc` gives them;
+    /// a leading heading is the title.
     #[serde(default)]
     pub prose: Option<String>,
     /// With `prose`: its part's `hash` from `doc`, refused if changed.

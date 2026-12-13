@@ -49,7 +49,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### Clear errors without version control
 
-`impact` and `log`, with an item or without, shall fail with a not-allowed error that says how to set `vcs:` when the model has none or the project is not in such a repository, and with a not-found error when the program cannot be run.
+`impact`, `log` with an item or without, and `report` with `--since` or `--base` shall fail with a not-allowed error that says how to set `vcs:` when the model has none or the project is not in such a repository, and with a not-found error when the program cannot be run.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-4</tyr-field>

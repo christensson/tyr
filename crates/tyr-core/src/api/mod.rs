@@ -29,6 +29,7 @@ pub mod pins;
 pub mod point;
 pub mod projects;
 pub mod reference;
+pub mod report;
 pub mod review;
 pub mod scope;
 pub mod set;

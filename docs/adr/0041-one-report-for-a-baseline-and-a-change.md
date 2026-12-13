@@ -1,0 +1,69 @@
+# ADR 0041: One report for a baseline and for a change
+
+Status: accepted (2026-12). Keeps ADR 0003, 0005, 0006 and 0007; builds on ADR 0040 (the
+stamp of `--stamp`) and ADR 0038 (the cases).
+
+## Context
+
+A team archiving a baseline put together five outputs by hand (`info`, `check`,
+`coverage`, `review --list`, the commit), and no trace matrix existed. A reviewer of a
+branch read `impact` and `diff` but could not tell which findings and coverage gaps the
+branch itself introduced or closed: that needs the check of the base version too, and the
+two lists compared. Both reports are U5 evidence (ADR 0040): they must name their source
+and be the same for the same files.
+
+Measured on tyr's own repository: the head's scan and check take 0.1 s; checking the base
+again as a second full scan of a checkout would double that and more for a large tree,
+while a branch usually changes a few files.
+
+## Decision
+
+- **One operation, two modes** (ADR 0003): `report`, over the CLI and MCP. Without `base`
+  a baseline: the manifest, a verdict per gate, the items with their hashes (`impact`'s
+  item hash, which `expected` compares), a trace matrix per coverage rule both ways with
+  its gaps first, and every open finding and suspect or unreviewed link with its reason;
+  `since` adds what changed since then, as `impact` and `diff` find it. With `base`, as
+  in `impact` (the version compared with; CI passes the merge base), a change: changed
+  items as word diffs, the items affected, links made suspect, findings and gaps
+  introduced and closed, reviews done, the model's changes with the rules made weaker,
+  and external projects whose version moved. Both modes always exit 0: `check --strict`
+  is the gate, the report its evidence.
+- **The manifest is the stamp** (ADR 0040's `Stamp`), always given, of the head.
+- **The base read as the base wrote it.** The head's walk, with the files that differ read
+  at the base, files added since left out and files removed since read back, and the
+  base's model when it differs; the same scan and check code then runs on it. When an
+  ignore file differs, the walk itself may differ: the base is written out whole and
+  scanned. An external project in the same repository is read at the same version, a
+  nested repository at the commit the base records, another at the same commit if its
+  history has it, else as it is now, with a note. A base whose model does not load is
+  reported, its findings and gaps not compared.
+- **Findings matched without places.** A finding is the same at base and head when its
+  code, its item (else its file) and its message with `FILE:LINE` and `line N` left out
+  are; equal ones are counted, so two of one kind and one closed reads as one closed.
+  Coverage gaps are matched per rule, by its sentence, else by its link and direction.
+- **Markdown to be posted, and JSON.** The first line `<!-- tyr-report -->` lets a
+  pipeline find and replace its own comment; each section is folded (`<details>`) with
+  its counts in the summary line; word diffs are marked `<del>`/`<ins>` or, for a host
+  that drops HTML, `~~old~~ **new**`. An item changed in more words than `diff_limit`
+  (300) is named with its counts and the `tyr diff` command instead: a review comment
+  stays readable. No date and no timing: the same files and versions give the same bytes.
+- **Host-neutral.** tyr calls no host and reads no token; the pipeline posts the file.
+- **Not in the TUI and the web UI**, which show each part live (Check, Impact, Review,
+  the diff); a report there would be a second, stale view.
+
+Rejected: a full second scan of a checkout of the base (slower, the same result, a
+checkout to clean up); `--base` as the merge base computed by tyr (two meanings for one
+argument; `impact` takes the version compared with); posting from tyr (tokens, hosts);
+a byte cap on the report (it would cut a section in the middle: `summary`, `limit` and
+`sections` keep it small instead).
+
+## Consequences
+
+- A finding whose message changes its wording between versions counts as closed and
+  introduced.
+- Templates are read from the working tree when the base is scanned; a template that
+  changed does not change the base's findings.
+- The base's check costs about one more scan of the changed files; a changed ignore file
+  costs a written-out version and a full scan.
+- The cases pin both modes (`report` in `expected.json`; `report-change-*` built in git
+  when the cases run).

@@ -18,6 +18,7 @@ mod model;
 mod pins;
 mod project;
 mod refs;
+mod report;
 mod review;
 mod selftest;
 mod set;

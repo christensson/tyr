@@ -133,6 +133,7 @@ fn read_write_server() {
             "tyr_doc",
             "tyr_trace",
             "tyr_impact",
+            "tyr_report",
             "tyr_log",
             "tyr_diff",
             "tyr_create",
@@ -306,6 +307,7 @@ fn readonly_server() {
             "tyr_doc",
             "tyr_trace",
             "tyr_impact",
+            "tyr_report",
             "tyr_log",
             "tyr_diff",
             "tyr_pins"
@@ -1035,7 +1037,7 @@ fn one_server_for_a_project_and_its_externals() {
     assert!(
         create["inputSchema"]["properties"]["project"]["description"]
             .as_str()
-            .is_some_and(|t| t.contains("externals")),
+            .is_some_and(|t| t.contains("external")),
         "{create}"
     );
     let r = c.call("tyr_init", json!({"project": "regs"}));
@@ -1857,6 +1859,27 @@ fn tool_list_kept_small() {
             assert!(!a.contains('\n') && a.len() <= 160, "{}: {a}", t["name"]);
         }
     }
+}
+
+/// <tyr-item id="2712a3a8-0ccc-4c66-9d02-27a75bacfa37" type="integrationtest">
+/// `tyr_report` gives what `tyr report --format json` gives, and its text is the Markdown
+/// report; `summary` keeps the answer small.
+/// <tyr-link type="verifies" target="cdc32f90-0cbd-441f-b1aa-9d216a04b619"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_over_mcp_as_on_the_command_line() {
+    let d = example();
+    let mut c = Client::start(d.path(), true);
+    let r = c.call("tyr_report", json!({"limit": 2}));
+    assert_ne!(r["isError"], true, "{r}");
+    let cli = tyr(d.path(), &["report", "--limit", "2", "--format", "json"]).json();
+    assert_eq!(r["structuredContent"], cli);
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("<!-- tyr-report -->"), "{text}");
+    let s = c.call("tyr_report", json!({"summary": true}));
+    assert!(s.to_string().len() < 3000, "{s}");
+    let wrong = c.call("tyr_report", json!({"since": "HEAD"}));
+    assert_eq!(wrong["isError"], true, "{wrong}");
 }
 
 /// <tyr-item id="0ae4c04c-faf1-4fab-99a2-0441488f1824" type="integrationtest">

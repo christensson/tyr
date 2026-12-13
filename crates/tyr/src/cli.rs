@@ -47,7 +47,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Your pinned items (not the project's)",
         &["pins", "pin", "unpin"],
     ),
-    ("Check", &["check", "coverage"]),
+    ("Check", &["check", "coverage", "report"]),
     (
         "Change",
         &[
@@ -331,6 +331,21 @@ pub enum Command {
     /// coverage: `tyr check` fails on missing links.
     #[command(visible_alias = "cov")]
     Coverage(CoverageCli),
+
+    /// Report a baseline's or a change's evidence in Markdown.
+    ///
+    /// Without --base, a baseline: the stamp (which tyr, model and commit), a verdict per
+    /// gate, every item with its hash, a trace matrix per coverage rule both ways with the
+    /// gaps first, and every open finding with its reason; --since REV adds what changed
+    /// since that version. With --base REV, a change: the changed items with their text as
+    /// a word diff, the items affected, links made suspect, check findings and coverage
+    /// gaps introduced and closed (the base version is checked too, as it wrote its files
+    /// and model), reviews done, model changes for the tool owner, and external projects
+    /// whose version moved. Markdown made to be posted (the first line `<!-- tyr-report
+    /// -->`, each section folded with its counts), or JSON. Exits with status 0: `tyr check
+    /// --strict` is the gate, the report the record.
+    #[command(after_help = REPORT_HELP)]
+    Report(ReportCli),
 
     /// List items, by path, query or field.
     ///
@@ -751,6 +766,48 @@ pub struct CoverageCli {
     /// With --tui: start without the mouse.
     #[arg(long, requires = "tui")]
     pub no_mouse: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ReportCli {
+    /// Only items in these files or directories (relative to the current directory;
+    /// globs allowed).
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
+    /// A baseline: add what changed since this version (the last baseline's tag). Needs
+    /// `vcs: git`.
+    #[arg(long, value_name = "REV", conflicts_with = "base")]
+    pub since: Option<String>,
+    /// A change report: the version compared with, as in `tyr impact` (pass the merge base
+    /// for a branch). Needs `vcs: git`.
+    #[arg(long, value_name = "REV")]
+    pub base: Option<String>,
+    /// With --base: the changed version [default: the working tree].
+    #[arg(long, value_name = "REV", requires = "base")]
+    pub head: Option<String>,
+    /// Judge the check as `tyr check --strict` does (wording rules; warnings fail).
+    #[arg(long)]
+    pub strict: bool,
+    /// Only the manifest, the verdict and each section's counts.
+    #[arg(long)]
+    pub summary: bool,
+    /// At most N rows per list; the counts stay whole.
+    #[arg(long, value_name = "N")]
+    pub limit: Option<usize>,
+    /// Only this section (repeatable; the manifest always): verdict, items, trace, open,
+    /// since (baseline); verdict, changed, impact, findings, gaps, reviews, model, inputs
+    /// (change).
+    #[arg(long, value_name = "SECTION", value_delimiter = ',')]
+    pub section: Vec<String>,
+    /// A field shown for each item (repeatable) [default: status, when the model has it].
+    #[arg(long, value_name = "FIELD")]
+    pub field: Vec<String>,
+    /// How word diffs are marked: html (<del>, <ins>) or markdown (~~old~~ **new**).
+    #[arg(long, value_name = "MARKS", default_value = "html", value_parser = ["html", "markdown"])]
+    pub diff_marks: String,
+    /// An item's text changed in more words than N is counted, not diffed [default: 300].
+    #[arg(long, value_name = "N")]
+    pub diff_limit: Option<usize>,
 }
 
 #[derive(Args, Debug)]
@@ -1546,6 +1603,22 @@ Examples:
   tyr impact --base v1.0 --head v1.1 reqs/
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
+
+const REPORT_HELP: &str = "\
+A finding is the same in both versions when its code, item and message without places are:
+lines may move. A coverage gap is an item without a required link, by rule. An item whose
+text changed in more words than --diff-limit is named with its counts and the `tyr diff`
+command that shows it. CI passes the merge base as --base (GitLab:
+$CI_MERGE_REQUEST_DIFF_BASE_SHA; GitHub: `git merge-base origin/$GITHUB_BASE_REF HEAD`)
+and posts the Markdown itself: tyr calls no host.
+
+Examples:
+  tyr report > baseline.md                   the baseline as it is
+  tyr report --since v1.0 --format json      with what changed since v1.0
+  tyr report --base main --limit 25          what this branch changes, opens and closes
+  tyr report --base main --summary           the counts only
+
+Without `vcs: git` in tyr-model.yaml only the baseline without --since is made.";
 
 const REVIEW_HELP: &str = "\
 Turn review on with `review: true` on a link type in tyr-model.yaml; `suspect: false` on a

@@ -20,7 +20,7 @@ pub struct CoverageArgs {
     /// Each rule's numbers without its uncovered items.
     #[serde(default)]
     pub summary: bool,
-    /// Add `stamp`: which tyr, model and commit made the result.
+    /// Add `stamp`: the tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
 }

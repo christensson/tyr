@@ -17,8 +17,8 @@ pub struct CheckArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub fix: bool,
-    /// Also apply the wording rules (titles, words, paragraphs) and fail on warnings;
-    /// `notes` names the types without them.
+    /// Also apply the wording rules and fail on warnings; `notes` names the types
+    /// without them.
     #[serde(default)]
     pub strict: bool,
     /// Only diagnostics in these files, directories or globs (model errors always).
@@ -33,7 +33,7 @@ pub struct CheckArgs {
     /// Counts per code with three examples each, instead of the full list.
     #[serde(default)]
     pub summary: bool,
-    /// Add `stamp`: which tyr, model and commit made the result.
+    /// Add `stamp`: the tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
 }
