@@ -1795,18 +1795,17 @@ Items are made of a document's text where they stand (see [Items of an existing
 document](#items-of-an-existing-document)): in Document, the handle beside a block of the
 text between items (a paragraph, a heading, a list), `V` or a text selection chooses it;
 Shift+click, Shift+↑ ↓ or a longer selection chooses more. **Make items…** (or `c`) opens a
-form right after the chosen text: one item, one per section or one per paragraph (each with its count),
-the type, the key once (`REG-#` counts up), each required choice with nothing chosen
-(**Make** waits until every one is), the required links with the nearest item's target
-first, and a preview with a row per item, its title and the values it needs; **Make** runs
-one `tyr create`, the command shown, and selects the first item made. **Turn back into
+form right after the chosen text: one item, one per section or one per paragraph (each with
+its count), the type, the key once (`REG-#` counts up), each required choice with nothing
+chosen (**Make** waits until every one is), the required links with the nearest item's
+target first, and a preview with a row per item, its title and the values it needs; **Make**
+runs one `tyr create`, the command shown, and selects the first item made. **Turn back into
 text** (on the bar after making, while the document still has the items, or in the item
-pane) takes an item's tags off again with
-`tyr delete --keep-text`, the text left byte for byte. Go to (`Ctrl+K`) also finds every
-other Markdown file of the project. In a document's text, a relative link to another
-Markdown file of the project opens it in Document at the heading its `#anchor` names (the
-browser's Back comes back); an image shows as a chip naming it and is never loaded, and
-front matter shows as written.
+pane) takes an item's tags off again with `tyr delete --keep-text`, the text left byte for
+byte. Go to (`Ctrl+K`) also finds every other Markdown file of the project. In a document's
+text, a relative link to another Markdown file of the project opens it in Document at the
+heading its `#anchor` names (the browser's Back comes back); an image shows as a chip naming
+it and is never loaded, and front matter shows as written.
 
 The tree by files lists every document, also one without items. A document's id, layout
 and fields show below its bar in the Document perspective; when the model declares fields

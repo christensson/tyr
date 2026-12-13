@@ -193,7 +193,7 @@ fn prose_blocks(line: u64, text: &str, read: &dyn Fn(&str) -> String) -> Vec<Str
 /// last block chosen while it is open there, the blocks after that one below the form.
 pub fn part(line: u64, text: &str) -> AnyView {
     let blocks = prose_blocks(line, text, &|t| markdown_read(t, false, Read::Prose));
-    let state = st();
+    let (state, choice) = (st(), st().choice);
     // The block the form follows: changes only as the form opens, closes or moves.
     let after = crate::effects::memo(move || {
         let open = state.form.get();
@@ -206,8 +206,10 @@ pub fn part(line: u64, text: &str) -> AnyView {
         {move || {
             let n = blocks.len();
             let cut = after.get().map_or(n, |e| (e + 1).min(n));
-            // New nodes: the chosen blocks are marked again.
-            request_animation_frame(show_chosen);
+            // New nodes: the chosen blocks are marked again, when this part holds them.
+            if choice.with_untracked(|c| c.as_ref().is_some_and(|c| c.line == line)) {
+                request_animation_frame(show_chosen);
+            }
             let md = |html: String| view! { <div class="md" data-part=line.to_string() inner_html=html></div> };
             let rest = (cut < n).then(|| md(blocks[cut..].concat()));
             view! { {md(blocks[..cut].concat())} {form(line)} {rest} }
@@ -714,7 +716,7 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
         .collect()
 }
 
-/// The form under the chosen text: how to split it, the type, a title, the required
+/// The form right after the last chosen block: how to split it, the type, a title, the required
 /// fields and links, the items it makes and the command; Make writes them in one `create`.
 fn form(line: u64) -> AnyView {
     let state = st();
@@ -1047,12 +1049,20 @@ fn form_body() -> AnyView {
             if let Some(first) = names.first() {
                 store().focus(first);
             }
-            st().made.try_set(Some(Made {
+            // The document may have been drawn with them already (the change's event
+            // came before this answer): that drawing counts as having shown them.
+            let made = Made {
                 file,
                 ids,
                 names,
                 seen: false,
-            }));
+            };
+            let made = DRAWN.with(|d| {
+                let d = d.borrow();
+                let drawn: Vec<String> = d.items.iter().map(|(i, _, _)| i.clone()).collect();
+                still_made(made, &d.file, &drawn)
+            });
+            st().made.try_set(made);
         });
     };
     let close = move || st().form.set(false);
@@ -1063,7 +1073,9 @@ fn form_body() -> AnyView {
         let Ok(Some(f)) = d.query_selector(".make-items") else {
             return;
         };
-        f.scroll_into_view_with_bool(false);
+        let opts = web_sys::ScrollIntoViewOptions::new();
+        opts.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        f.scroll_into_view_with_scroll_into_view_options(&opts);
         let first = f
             .query_selector("select.unchosen, .seg button.active, select, input")
             .ok()
