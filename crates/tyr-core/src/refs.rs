@@ -1019,9 +1019,108 @@ pub fn removal(kind: &str, written: usize) -> String {
     }
 }
 
+/// The `<tyr-ref>` tag for a new reference to the item `id` (of the external project
+/// `project`, by its model's id), as `tyr ref` writes it: self-closing, its text written
+/// by `tyr check --fix`.
+pub fn ref_tag(id: &str, project: Option<&str>, show: Show) -> String {
+    let mut tag = format!("<tyr-ref target=\"{id}\"");
+    if let Some(p) = project {
+        tag.push_str(&format!(" project=\"{p}\""));
+    }
+    if show == Show::KeyTitle {
+        tag.push_str(" show=\"key-title\"");
+    }
+    tag.push_str("/>");
+    tag
+}
+
+/// The `<tyr-query>` tag for `q`: single-quoted (CEL strings are double-quoted), with `&`,
+/// `<`, `>` and `'` written as entities, which tyr decodes when it reads the attribute.
+pub fn query_tag(q: &str, sort: Option<&str>, limit: Option<usize>, show: Option<Show>) -> String {
+    let q = q
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\'', "&apos;");
+    let mut tag = format!("<tyr-query q='{q}'");
+    if let Some(s) = sort {
+        tag.push_str(&format!(" sort=\"{s}\""));
+    }
+    if let Some(n) = limit {
+        tag.push_str(&format!(" limit=\"{n}\""));
+    }
+    if let Some(s) = show {
+        tag.push_str(&format!(" show=\"{}\"", s.name()));
+    }
+    tag.push_str("/>");
+    tag
+}
+
+/// A child's line in a list or table, as `tyr ref` adds it: from the line end `nl`, with
+/// the line's `prefix` (a comment's marker, a blockquote's `>`). A query stands on its own
+/// line, after a blank one in a list (so that it does not continue the item before it); a
+/// reference in a list is a list item; in a table, children are plain lines. `first`:
+/// right after the list's opening tag or a query, where a blank line makes what follows
+/// read as a list (after a tag line, Markdown reads on as HTML).
+pub fn child_line(tag: &str, prefix: &str, nl: &str, table: bool, first: bool) -> String {
+    let blank = prefix.trim_end();
+    if table {
+        format!("{nl}{prefix}{tag}")
+    } else if tag.starts_with("<tyr-query") {
+        format!("{nl}{blank}{nl}{prefix}{tag}")
+    } else if first {
+        format!("{nl}{blank}{nl}{prefix}- {tag}")
+    } else {
+        format!("{nl}{prefix}- {tag}")
+    }
+}
+
+/// A new list or table as `tyr ref` writes it, and the web editor at its caret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewBlock {
+    /// From the opening tag's line (its `prefix` first) to the closing tag, without a
+    /// line end before or after.
+    pub text: String,
+    /// The offset in `text` of the first child's tag.
+    pub first: Option<usize>,
+}
+
+/// A new `<tyr-list>`, or with `table` (its columns) a `<tyr-table>`, holding the
+/// children `tags` ([`ref_tag`], [`query_tag`]), each line starting with `prefix` and
+/// ending with `nl`. Its references' text and its rows are written by `tyr check --fix`.
+pub fn new_block(tags: &[String], table: Option<&str>, prefix: &str, nl: &str) -> NewBlock {
+    let blank = prefix.trim_end();
+    let mut text = match table {
+        Some(columns) => format!("{prefix}<tyr-table columns=\"{columns}\">"),
+        None => format!("{prefix}<tyr-list>"),
+    };
+    let mut first = None;
+    let mut prev_query = true;
+    for t in tags {
+        let line = child_line(t, prefix, nl, table.is_some(), prev_query);
+        prev_query = t.starts_with("<tyr-query");
+        first.get_or_insert(text.len() + line.len() - t.len());
+        text.push_str(&line);
+    }
+    if table.is_some() {
+        text.push_str(&format!("{nl}{prefix}</tyr-table>"));
+    } else {
+        text.push_str(&format!("{nl}{blank}{nl}{prefix}</tyr-list>"));
+    }
+    NewBlock { text, first }
+}
+
 /// What is wrong with a table's columns, if anything: none given, or one that is neither
 /// a name `tyr list --select` takes nor a field of the model.
 pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option<String> {
+    column_problem_with(columns, |c| {
+        model.items.iter().any(|t| t.field(c).is_some())
+    })
+}
+
+/// [`column_problem`] with `is_field` saying whether a name is a field of the model: the
+/// web UI checks its model JSON by the same rule.
+pub fn column_problem_with(columns: &[String], is_field: impl Fn(&str) -> bool) -> Option<String> {
     if columns.is_empty() {
         return Some(
             "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\""
@@ -1030,10 +1129,7 @@ pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option
     }
     columns
         .iter()
-        .find(|c| {
-            !crate::api::list::TABLE_COLUMNS.contains(&c.as_str())
-                && !model.items.iter().any(|t| t.field(c).is_some())
-        })
+        .find(|c| !crate::api::list::TABLE_COLUMNS.contains(&c.as_str()) && !is_field(c))
         .map(|c| {
             format!(
                 "<tyr-table> has column '{c}', which is no field of the model nor one of {}",
@@ -2451,5 +2547,72 @@ mod tests {
             "\n- \n"
         );
         assert_eq!(without_refs(a), "As  says.");
+    }
+
+    /// <tyr-item id="c6c8487b-e97c-43b7-b484-907e9c80fde7" type="unittest">
+    /// A new list's and table's text, written in one place for `ref` and the web editor:
+    /// references as list items, a query after a blank line, a table's children as plain
+    /// lines, and a comment's prefix and CRLF on every line, as `ref` wrote them before.
+    /// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_blocks_as_ref_writes_them() {
+        let tags = [
+            ref_tag("a1", None, Show::Key),
+            ref_tag("b2", Some("regs"), Show::KeyTitle),
+            query_tag("type == 'x' && a < b", Some("key"), Some(5), None),
+        ];
+        assert_eq!(
+            tags[1],
+            "<tyr-ref target=\"b2\" project=\"regs\" show=\"key-title\"/>"
+        );
+        assert_eq!(
+            tags[2],
+            "<tyr-query q='type == &apos;x&apos; &amp;&amp; a &lt; b' sort=\"key\" limit=\"5\"/>"
+        );
+        let list = new_block(&tags, None, "", "\n");
+        assert_eq!(
+            list.text,
+            concat!(
+                "<tyr-list>\n",
+                "\n",
+                "- <tyr-ref target=\"a1\"/>\n",
+                "- <tyr-ref target=\"b2\" project=\"regs\" show=\"key-title\"/>\n",
+                "\n",
+                "<tyr-query q='type == &apos;x&apos; &amp;&amp; a &lt; b' sort=\"key\" limit=\"5\"/>\n",
+                "\n",
+                "</tyr-list>"
+            )
+        );
+        assert_eq!(list.first, Some("<tyr-list>\n\n- ".len()));
+        let table = new_block(&tags[..1], Some("key, title, status"), "// ", "\r\n");
+        assert_eq!(
+            table.text,
+            concat!(
+                "// <tyr-table columns=\"key, title, status\">\r\n",
+                "// <tyr-ref target=\"a1\"/>\r\n",
+                "// </tyr-table>"
+            )
+        );
+        let commented = new_block(&tags[2..], None, "// ", "\r\n");
+        assert_eq!(
+            commented.text,
+            concat!(
+                "// <tyr-list>\r\n",
+                "//\r\n",
+                "// <tyr-query q='type == &apos;x&apos; &amp;&amp; a &lt; b' sort=\"key\" limit=\"5\"/>\r\n",
+                "//\r\n",
+                "// </tyr-list>"
+            )
+        );
+        assert_eq!(new_block(&[], None, "", "\n").first, None);
+        assert_eq!(
+            column_problem_with(&["key".into(), "asil".into()], |c| c == "asil"),
+            None
+        );
+        assert!(
+            column_problem_with(&["size".into()], |_| false)
+                .is_some_and(|m| m.contains("column 'size'"))
+        );
     }
 }

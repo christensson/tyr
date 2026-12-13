@@ -654,22 +654,8 @@ pub fn add_refs(
                 RefPlace::Table(c) => c,
                 _ => None,
             };
-            // A query stands on its own line, after a blank one in a list (so that it does
-            // not continue the item before it); a reference in a list is a list item; in a
-            // table, children are plain lines.
-            // `first`: right after the list's opening tag or a query, where a blank line makes
-            // what follows read as a list (after a tag line, Markdown reads on as HTML).
             let line_of = |t: &str, prefix: &str, first: bool| -> String {
-                let blank = prefix.trim_end();
-                if table {
-                    format!("{nl}{prefix}{t}")
-                } else if t.starts_with("<tyr-query") {
-                    format!("{nl}{blank}{nl}{prefix}{t}")
-                } else if first {
-                    format!("{nl}{blank}{nl}{prefix}- {t}")
-                } else {
-                    format!("{nl}{prefix}- {t}")
-                }
+                crate::refs::child_line(t, prefix, nl, table, first)
             };
             let last = doc
                 .parsed
@@ -793,26 +779,11 @@ pub fn add_refs(
                         ),
                     };
                     let blank = prefix.trim_end();
-                    let mut add = match new_columns {
-                        _ if table => format!(
-                            "{nl}{blank}{nl}{prefix}<tyr-table columns=\"{}\">",
-                            new_columns.unwrap_or("key, title")
-                        ),
-                        _ => format!("{nl}{blank}{nl}{prefix}<tyr-list>"),
-                    };
-                    let mut first = None;
-                    let mut prev_query = true;
-                    for t in tags {
-                        let line = line_of(t, &prefix, prev_query);
-                        prev_query = t.starts_with("<tyr-query");
-                        first.get_or_insert(add.len() + line.len() - t.len());
-                        add.push_str(&line);
-                    }
-                    if table {
-                        add.push_str(&format!("{nl}{prefix}</tyr-table>"));
-                    } else {
-                        add.push_str(&format!("{nl}{blank}{nl}{prefix}</tyr-list>"));
-                    }
+                    let lead = format!("{nl}{blank}{nl}");
+                    let columns = table.then(|| new_columns.unwrap_or("key, title"));
+                    let block = crate::refs::new_block(tags, columns, &prefix, nl);
+                    let first = block.first.map(|f| lead.len() + f);
+                    let mut add = lead + &block.text;
                     if let Some(at) = placed {
                         // A block of its own at `at`, a blank line around it.
                         let block = add.trim_start_matches(['\r', '\n']);

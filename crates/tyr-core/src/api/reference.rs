@@ -113,33 +113,6 @@ pub struct QueryWritten {
     pub found: usize,
 }
 
-/// The `<tyr-query>` tag for `q`: single-quoted (CEL strings are double-quoted), with `&`,
-/// `<`, `>` and `'` written as entities, which tyr decodes when it reads the attribute.
-fn query_tag(
-    q: &str,
-    sort: Option<&str>,
-    limit: Option<usize>,
-    show: Option<Show>,
-) -> Result<String> {
-    let q = q
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('\'', "&apos;");
-    let mut tag = format!("<tyr-query q='{q}'");
-    if let Some(s) = sort {
-        tag.push_str(&format!(" sort=\"{s}\""));
-    }
-    if let Some(n) = limit {
-        tag.push_str(&format!(" limit=\"{n}\""));
-    }
-    if let Some(s) = show {
-        tag.push_str(&format!(" show=\"{}\"", s.name()));
-    }
-    tag.push_str("/>");
-    Ok(tag)
-}
-
 pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     ws.require_write("write references")?;
     let (host, host_file) = host_of(ws, args)?;
@@ -493,12 +466,12 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),
             };
             let found = args.limit.map_or(found, |n| found.min(n));
-            let tag = query_tag(
+            let tag = crate::refs::query_tag(
                 q,
                 args.sort.as_deref(),
                 args.limit,
                 args.show.as_ref().map(|_| show),
-            )?;
+            );
             Some((
                 tag,
                 QueryWritten {
@@ -529,15 +502,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             let project = (t.project != 0)
                 .then(|| w.member(t.project).and_then(|m| m.project.model.id.clone()))
                 .flatten();
-            let mut tag = format!("<tyr-ref target=\"{}\"", it.id);
-            if let Some(p) = project {
-                tag.push_str(&format!(" project=\"{p}\""));
-            }
-            if show == Show::KeyTitle {
-                tag.push_str(" show=\"key-title\"");
-            }
-            tag.push_str("/>");
-            tag
+            crate::refs::ref_tag(&it.id, project.as_deref(), show)
         })
         .collect();
     if let Some((tag, _)) = &query {
