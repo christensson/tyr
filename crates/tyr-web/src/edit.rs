@@ -1748,11 +1748,11 @@ pub fn text_editor(
                 crate::wysiwyg::rich_editor(
                     text,
                     lb.get_value(),
-                    move |md| {
+                    Callback::new(move |md: String| {
                         pid.with_value(|(p, i)| store_draft(p, i, &base.get_untracked(), &md));
                         text.set(md);
-                    },
-                    move || if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); },
+                    }),
+                    Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
                     // References are written into an item's text, not into a field.
                     fd.with_value(Option::is_none).then(|| StoredValue::new_local(Box::new(move |k| referring.set(Some(k))) as Box<dyn Fn(crate::build::Kind)>)),
                 )

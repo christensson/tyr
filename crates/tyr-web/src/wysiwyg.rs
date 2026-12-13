@@ -881,11 +881,15 @@ pub type Builder = StoredValue<Box<dyn Fn(crate::build::Kind)>, LocalStorage>;
 /// on Ctrl+Enter; `builder` opens the reference builder (`list` or `table`) when the text
 /// has no unsaved changes. Without `builder` (a field's value, ADR 0027) it offers no
 /// references at all: a field holds none.
+///
+/// The handlers are `Callback`s, not generic closures: each caller's closure types would
+/// copy the whole editor into the wasm. They run with `try_run`: a blur may come after
+/// the editor's owner is gone.
 pub fn rich_editor(
     text: RwSignal<String>,
     label_text: String,
-    changed: impl Fn(String) + Copy + Send + Sync + 'static,
-    save: impl Fn() + Copy + Send + Sync + 'static,
+    changed: Callback<String>,
+    save: Callback<()>,
     builder: Option<Builder>,
 ) -> AnyView {
     let s = store();
@@ -922,7 +926,7 @@ pub fn rich_editor(
         let md = rich::assemble(&read_back(&r), &t);
         if md != was {
             shown.set_value(md.clone());
-            changed(md);
+            changed.try_run(md);
         }
     };
     // Show the text; again when it changes from outside (Use theirs, the item followed).
@@ -1065,7 +1069,7 @@ pub fn rich_editor(
         if ctrl && ev.key() == "Enter" {
             ev.prevent_default();
             emit();
-            save();
+            save.try_run(());
             return;
         }
         if in_source {
