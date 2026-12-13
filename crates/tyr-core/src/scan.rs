@@ -651,6 +651,29 @@ pub(crate) fn scan_text_views(
             }
         })
         .collect();
+    // Tags after a region never closed are hidden in it (ADR 0038).
+    if let Some(u) = views.unclosed
+        && let Some(found) = memchr::memmem::find(&text.as_bytes()[u.at..], b"<tyr-item")
+    {
+        let (line, col) = idx.pos(text, u.at);
+        let (tag, _) = idx.pos(text, u.at + found);
+        let (what, fix) = match u.fence {
+            true => ("code fence", "close the fence"),
+            false => ("string literal", "close it"),
+        };
+        diagnostics.push(Diagnostic {
+            item: None,
+            file: rel.to_string(),
+            line,
+            col,
+            severity: Severity::Error,
+            code: Code::UnclosedCode,
+            message: format!(
+                "this {what} is never closed: the `<tyr-item` at line {tag} and any after it \
+                 are not read; {fix}"
+            ),
+        });
+    }
 
     let mut items = Vec::new();
     for raw in &parsed.items {

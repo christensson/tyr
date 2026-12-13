@@ -170,6 +170,63 @@ fn views_of_every_format() {
     }
 }
 
+/// <tyr-item id="7f619ea5-41c0-4ce9-810e-bca7d57e8444" type="unittest">
+/// In every format, a code fence never closed (in a comment, or in Markdown) before an
+/// item is an `unclosed-code` error at the fence naming the item's line, and the item is
+/// not read; with the fence closed, the item is read and nothing is reported.
+/// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
+/// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn unclosed_region_in_every_format() {
+    let d = tempfile::tempdir().unwrap();
+    let m = model(d.path());
+    for (name, f, ext) in &file_types(&m) {
+        let s = sample(f.as_ref(), f.comments());
+        let lines = |close: bool| {
+            let mut lines = vec!["```text", "example"];
+            if close {
+                lines.push("```");
+            }
+            lines.extend([
+                "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"impl\">",
+                "Text.",
+                "</tyr-item>",
+            ]);
+            let body: String = lines.iter().map(|l| (s.comment)(l) + "\n").collect();
+            format!("code\n{body}")
+        };
+        let path = d.path().join(format!("f{ext}"));
+        for close in [false, true] {
+            let text = lines(close);
+            let fs = crate::scan::scan_text(&m, &path, "f", &text).unwrap();
+            let found: Vec<(usize, usize, crate::diagnostic::Code, String)> =
+                (fs.diagnostics.iter())
+                    .map(|d| (d.line, d.col, d.code, d.message.clone()))
+                    .collect();
+            if close {
+                assert_eq!(found, [], "{name}: {text}");
+                assert_eq!(fs.items.len(), 1, "{name}: {text}");
+            } else {
+                let col = text.lines().nth(1).unwrap().find("```").unwrap() + 1;
+                let message = "this code fence is never closed: the `<tyr-item` at line 4 and \
+                               any after it are not read; close the fence";
+                assert_eq!(
+                    found,
+                    [(
+                        2,
+                        col,
+                        crate::diagnostic::Code::UnclosedCode,
+                        message.to_string()
+                    )],
+                    "{name}: {text}"
+                );
+                assert_eq!(fs.items.len(), 0, "{name}");
+            }
+        }
+    }
+}
+
 fn op(dir: &Path, name: &str, args: Value) -> crate::Result<Value> {
     let mut ws = Workspace::open(dir, Access::ReadWrite)?.at_root();
     Ok(find(name)?.run(&mut ws, args)?.to_json())

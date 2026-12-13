@@ -1,0 +1,58 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "unclosed-code",
+        "col": 1,
+        "file": "open.md",
+        "line": 3,
+        "message": "this code fence is never closed: the `<tyr-item` at line 6 and any after it are not read; close the fence",
+        "severity": "error"
+      },
+      {
+        "code": "unclosed-code",
+        "col": 8,
+        "file": "open_test.py",
+        "line": 1,
+        "message": "this string literal is never closed: the `<tyr-item` at line 3 and any after it are not read; close it",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 4,
+    "items": 2,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1,
+        "py": 1
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "files_scanned": 4,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  }
+}

@@ -523,6 +523,7 @@ impl Doc {
             scan: String::new(),
             data: String::new(),
             tag_blocks: self.tag_blocks.clone(),
+            unclosed: None,
         }
     }
 

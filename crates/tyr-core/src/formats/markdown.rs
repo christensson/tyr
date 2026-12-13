@@ -112,6 +112,9 @@ pub(super) struct Masked {
     /// The content of tag blocks (fences with the info string `xml tyr`), between their
     /// fence lines.
     pub tag_blocks: Vec<Range<usize>>,
+    /// Where a fence opens that is never closed, other than a tag block's (whose tags are
+    /// read): it hides the rest of the text.
+    pub unclosed: Option<usize>,
 }
 
 /// Whether a fence's info string marks a tag block: `xml` first, then `tyr` among the
@@ -136,8 +139,8 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
     let bytes = text.as_bytes();
     let mut keep = vec![true; bytes.len()];
     let mut pos = 0;
-    // (char, length, is a tag block, where its content starts)
-    let mut fence: Option<(u8, usize, bool, usize)> = None;
+    // (char, length, is a tag block, where its content starts, where it opens)
+    let mut fence: Option<(u8, usize, bool, usize, usize)> = None;
     let mut delimiters = Vec::new();
     let mut blocks = Vec::new();
     while pos < bytes.len() {
@@ -171,7 +174,7 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                     mask_inline_code(bytes, at, end, &mut keep, &mut delimiters);
                 } else {
                     let tags = tag_blocks && is_tag_block_info(info);
-                    fence = Some((f.0, f.1, tags, (end + 1).min(bytes.len())));
+                    fence = Some((f.0, f.1, tags, (end + 1).min(bytes.len()), at + indent));
                     keep[at..end].iter_mut().for_each(|k| *k = false);
                     if tags {
                         delimiters.push(at..end);
@@ -190,20 +193,24 @@ pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks
                     blocks.push(open.3..pos);
                 }
             }
-            (Some((_, _, true, _)), _) => {}
+            (Some((_, _, true, _, _)), _) => {}
             (Some(_), _) => keep[at..end].iter_mut().for_each(|k| *k = false),
             (None, None) => mask_inline_code(bytes, at, end, &mut keep, &mut delimiters),
         }
         pos = end + 1;
     }
     // An unclosed fence runs to the end of the text.
-    if let Some((_, _, true, start)) = fence {
-        blocks.push(start..bytes.len());
+    let mut unclosed = None;
+    match fence {
+        Some((_, _, true, start, _)) => blocks.push(start..bytes.len()),
+        Some((_, _, false, _, at)) => unclosed = Some(at),
+        None => {}
     }
     Masked {
         scan: apply_mask(text, &keep),
         delimiters,
         tag_blocks: blocks,
+        unclosed,
     }
 }
 

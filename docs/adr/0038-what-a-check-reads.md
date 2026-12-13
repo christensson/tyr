@@ -8,7 +8,8 @@ Status: accepted (2026-12). Amends ADR 0036 (files the scan does not read); keep
 A check that is to stand as evidence (STK-45) must not pass over items it never read. Fault
 seeding found ways it did: a directory the walk could not enter was passed over without a
 word (the walk's error was dropped in the scan, in `--unscanned` and in the long-running
-walk alike), and a file that could not be read, or was not UTF-8 though it held tags, was
+walk alike), a code fence or string literal never closed hid the items after it, and a
+file that could not be read, or was not UTF-8 though it held tags, was
 only a warning at its first line, which `tyr check` without `--strict` passes.
 
 ## Decision
@@ -23,6 +24,13 @@ only a warning at its first line, which `tyr check` without `--strict` passes.
   a Latin-1 `°` in a comment of a file without items must not fail every legacy project.
   It is reported at the first byte that is not UTF-8, and a UTF-16 file (byte-order mark)
   is named as such.
+- **Tags after a region never closed are an error, `unclosed-code`.** An unclosed code
+  fence (in Markdown, or in a comment, where documentation comments hold fences) or a
+  string literal of several lines never terminated runs to the end of the file and hides
+  every tag after it. The views record the first such opener (the lexer tells a literal
+  closed on the last byte from one never closed); the scan reports it, at the opener,
+  only when `<tyr-item` occurs after it, so an unclosed fence without a tag after it stays
+  legal Markdown. Every format passes a conformance row for it.
 - **The long-running walk reports what the one-shot scan reports.** The disk state
   (`disk::DiskState`) keeps what its walk could not read, by project; a rescan adds it as
   the scan does, and a change in it (a directory turned unreadable, or readable again) is

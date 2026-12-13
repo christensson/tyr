@@ -445,7 +445,8 @@ ignored paths are never searched). A file or a directory tyr cannot read is an
 `unreadable` error of `tyr check`, so that no item goes missing without a word; an ignore
 file's line that is not a pattern is a warning. A file that is not UTF-8 is skipped with a
 `not-utf8` warning at its first bad byte, an error when it holds `<tyr-` (its items are not
-read; save it as UTF-8).
+read; save it as UTF-8). A code fence or a string literal of several lines that is never
+closed hides the items after it: an `unclosed-code` error at its opener.
 
 When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
 repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,

@@ -1,0 +1,9 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    files: [markdown]
+  - name: test
+    files: [py]
+links:
+  - {name: verifies, from: test, to: req}

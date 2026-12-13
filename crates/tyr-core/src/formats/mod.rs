@@ -40,6 +40,19 @@ pub struct Views {
     /// tags are real; empty for other formats. In the order of the text and disjoint, so
     /// that the block at an offset is found by bisection.
     pub tag_blocks: Vec<std::ops::Range<usize>>,
+    /// The first region that runs to the end of the text, never closed: a code fence
+    /// (also in a comment), or a string literal of several lines. Tags after its opener
+    /// are hidden in it.
+    pub unclosed: Option<Unclosed>,
+}
+
+/// A region of code that is never closed ([`Views::unclosed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unclosed {
+    /// The byte offset of its opener.
+    pub at: usize,
+    /// A code fence; else a string literal.
+    pub fence: bool,
 }
 
 impl Views {
@@ -352,6 +365,7 @@ pub(crate) fn markdown_views(data: String, max_fence_indent: usize, tag_blocks: 
         scan: m.scan,
         data: apply_mask(&data, &keep),
         tag_blocks: m.tag_blocks,
+        unclosed: m.unclosed.map(|at| Unclosed { at, fence: true }),
     }
 }
 

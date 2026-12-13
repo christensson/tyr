@@ -176,7 +176,15 @@ impl Format for CommentFormat {
     }
 
     fn views(&self, text: &str) -> Views {
-        markdown_views(comments_only(&self.spec, text), usize::MAX, false)
+        let (comments, literal) = comments_only(&self.spec, text);
+        let mut v = markdown_views(comments, usize::MAX, false);
+        // The first region left open: a literal, or a fence in a comment.
+        if let Some(at) = literal
+            && v.unclosed.is_none_or(|u| at < u.at)
+        {
+            v.unclosed = Some(super::Unclosed { at, fence: false });
+        }
+        v
     }
 
     fn comments(&self) -> Option<&CommentSpec> {
@@ -388,10 +396,13 @@ pub(super) fn starts(spec: &CommentSpec) -> [bool; 256] {
     table
 }
 
-fn comments_only(spec: &CommentSpec, text: &str) -> String {
+/// The comment text of `text`, every other byte blanked, and where a string literal starts
+/// that runs to the end of the text, never closed.
+fn comments_only(spec: &CommentSpec, text: &str) -> (String, Option<usize>) {
     let b = text.as_bytes();
     let n = b.len();
     let mut keep = vec![false; n];
+    let mut unclosed = None;
     let starts = starts(spec);
     let mut i = 0;
     'outer: while i < n {
@@ -420,14 +431,17 @@ fn comments_only(spec: &CommentSpec, text: &str) -> String {
             }
         }
         for rule in &spec.strings {
-            if let Some(next) = string(rule, b, i) {
+            if let Some((next, closed)) = string(rule, b, i) {
+                if !closed {
+                    unclosed = Some(i);
+                }
                 i = next;
                 continue 'outer;
             }
         }
         i += 1;
     }
-    apply_mask(text, &keep)
+    (apply_mask(text, &keep), unclosed)
 }
 
 /// The byte ranges of the comments in `text`, markers included (a line comment from its
@@ -468,7 +482,7 @@ pub(crate) fn comment_ranges(
             }
         }
         for rule in &spec.strings {
-            if let Some(next) = string(rule, b, i) {
+            if let Some((next, _)) = string(rule, b, i) {
                 strings.push(i..next);
                 i = next;
                 continue 'outer;
@@ -479,8 +493,10 @@ pub(crate) fn comment_ranges(
     (out, strings)
 }
 
-/// If a string literal of `rule` starts at `i`, the index after it.
-pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
+/// If a string literal of `rule` starts at `i`, the index after it, and whether it is
+/// closed: one running to the end of the text is not, told apart from one closed on the
+/// last byte (an unterminated single-line literal ends with its line, closed).
+pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<(usize, bool)> {
     match *rule {
         StringRule::Quoted {
             quote,
@@ -499,11 +515,11 @@ pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
                     continue;
                 }
                 if b[k..].starts_with(&open) {
-                    return Some(k + 3);
+                    return Some((k + 3, true));
                 }
                 k += 1;
             }
-            Some(b.len())
+            Some((b.len(), false))
         }
         StringRule::Python => py_string(b, i),
         StringRule::Rust => rust_string(b, i),
@@ -512,17 +528,18 @@ pub(super) fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
 }
 
 /// Skip a quoted literal starting after the opening quote; returns the index after the
-/// closing quote (or the end of the line, for an unterminated single-line literal).
-fn quoted(b: &[u8], mut i: usize, q: u8, escapes: bool, multiline: bool) -> usize {
+/// closing quote (or the end of the line, for an unterminated single-line literal) and
+/// whether it is closed.
+fn quoted(b: &[u8], mut i: usize, q: u8, escapes: bool, multiline: bool) -> (usize, bool) {
     while i < b.len() {
         match b[i] {
             b'\\' if escapes => i += 2,
-            c if c == q => return i + 1,
-            b'\n' if !multiline => return i,
+            c if c == q => return (i + 1, true),
+            b'\n' if !multiline => return (i, true),
             _ => i += 1,
         }
     }
-    b.len()
+    (b.len(), !multiline)
 }
 
 /// Handle a block comment at `start`. Returns the index after it.
@@ -577,7 +594,7 @@ fn block_comment(b: &[u8], start: usize, bc: &BlockComment, keep: &mut [bool]) -
     n
 }
 
-fn py_string(b: &[u8], i: usize) -> Option<usize> {
+fn py_string(b: &[u8], i: usize) -> Option<(usize, bool)> {
     // Optional prefix letters (r, b, u, f and combinations), then a quote.
     let mut j = i;
     if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
@@ -603,16 +620,16 @@ fn py_string(b: &[u8], i: usize) -> Option<usize> {
                 continue;
             }
             if b[k..].starts_with(&[q, q, q]) {
-                return Some(k + 3);
+                return Some((k + 3, true));
             }
             k += 1;
         }
-        return Some(b.len());
+        return Some((b.len(), false));
     }
     Some(quoted(b, j + 1, q, true, false))
 }
 
-fn rust_string(b: &[u8], i: usize) -> Option<usize> {
+fn rust_string(b: &[u8], i: usize) -> Option<(usize, bool)> {
     let c = b[i];
     let prev_ident = i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
     // raw strings: r"..", r#".."#, br#".."#, cr".."
@@ -630,11 +647,11 @@ fn rust_string(b: &[u8], i: usize) -> Option<usize> {
                 let mut k = j + hashes + 1;
                 while k < b.len() {
                     if b[k..].starts_with(&close) {
-                        return Some(k + close.len());
+                        return Some((k + close.len(), true));
                     }
                     k += 1;
                 }
-                return Some(b.len());
+                return Some((b.len(), false));
             }
         }
         if (c == b'b' || c == b'c') && b.get(i + 1) == Some(&b'"') {
@@ -662,7 +679,7 @@ fn rust_string(b: &[u8], i: usize) -> Option<usize> {
         let mut chars = rest.chars();
         let ch = chars.next()?;
         if chars.next() == Some('\'') {
-            return Some(i + 1 + ch.len_utf8() + 1);
+            return Some((i + 1 + ch.len_utf8() + 1, true));
         }
         return None; // lifetime
     }
@@ -670,19 +687,19 @@ fn rust_string(b: &[u8], i: usize) -> Option<usize> {
 }
 
 /// Rust and C-style strings may span lines; only the closing quote ends them.
-fn quoted_multiline(b: &[u8], mut i: usize) -> usize {
+fn quoted_multiline(b: &[u8], mut i: usize) -> (usize, bool) {
     while i < b.len() {
         match b[i] {
             b'\\' => i += 2,
-            b'"' => return i + 1,
+            b'"' => return (i + 1, true),
             _ => i += 1,
         }
     }
-    b.len()
+    (b.len(), false)
 }
 
 /// C++11 raw string: R"delim( ... )delim", with optional u8/u/U/L prefix.
-fn cpp_raw_string(b: &[u8], i: usize) -> Option<usize> {
+fn cpp_raw_string(b: &[u8], i: usize) -> Option<(usize, bool)> {
     if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
         return None;
     }
@@ -705,11 +722,11 @@ fn cpp_raw_string(b: &[u8], i: usize) -> Option<usize> {
     let mut k = paren + 1;
     while k < b.len() {
         if b[k..].starts_with(&close) {
-            return Some(k + close.len());
+            return Some((k + close.len(), true));
         }
         k += 1;
     }
-    Some(b.len())
+    Some((b.len(), false))
 }
 
 #[cfg(test)]
@@ -720,6 +737,42 @@ mod tests {
         let v = views(s, t);
         assert_eq!(v.scan.len(), t.len());
         v.scan
+    }
+
+    /// <tyr-item id="a9cd5a51-258a-439e-a153-fcfa63242038" type="unittest">
+    /// A string literal of several lines never closed (a triple-quoted Python string, a
+    /// JavaScript template, a Rust string or raw string, a C++ raw string) is found where
+    /// it opens; one closed on the last byte of the text, or a single-line literal ending
+    /// with its line, is not.
+    /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn unclosed_string_literals() {
+        let at = |s: &str, t: &str| views(s, t).unclosed.map(|u| (u.at, u.fence));
+        for (format, text, want) in [
+            ("py", "x = '''open\n# no\n", Some(4)),
+            ("py", "x = r\"\"\"a\"\"\"", None),
+            ("py", "x = 'line\ny = 1\n", None),
+            ("js", "let x = `open\n// no\n", Some(8)),
+            ("js", "let x = `a`", None),
+            ("rust", "let s = \"open\n// no\n", Some(8)),
+            ("rust", "let s = r#\"open\"\n", Some(8)),
+            ("rust", "let s = r#\"a\"#", None),
+            ("rust", "let s = \"a\\\"", Some(8)),
+            ("rust", "let s = \"a\"", None),
+            ("cpp", "auto s = R\"x(open)\"\n", Some(9)),
+            ("cpp", "auto s = R\"x(a)x\"", None),
+            ("cpp", "auto s = \"line\n", None),
+        ] {
+            assert_eq!(
+                at(format, text),
+                want.map(|a| (a, false)),
+                "{format}: {text:?}"
+            );
+        }
+        // A fence in a comment, never closed, comes first when it opens first.
+        let t = "// ```text\nlet s = \"open\n";
+        assert_eq!(at("rust", t), Some((3, true)));
     }
 
     /// <tyr-item id="52696fb6-7fb0-4709-b8bf-3def929b9658" type="unittest">
