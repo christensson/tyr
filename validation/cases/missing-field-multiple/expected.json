@@ -1,0 +1,56 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-field",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000001",
+        "line": 1,
+        "message": "required field 'tags' (string) is missing",
+        "severity": "error"
+      },
+      {
+        "code": "missing-field",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000002",
+        "line": 5,
+        "message": "required field 'tags' (string) is missing",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "hazard": 3
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

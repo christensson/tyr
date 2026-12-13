@@ -1,0 +1,56 @@
+{
+  "args": [
+    "--unscanned"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "unscanned-tag",
+        "col": 28,
+        "file": "expected.json",
+        "line": 12,
+        "message": "holds `<tyr-item` but no file type reads .json files: add .json to a file type's extensions in the model, or the file to .tyrignore",
+        "severity": "error"
+      },
+      {
+        "code": "unscanned-tag",
+        "col": 1,
+        "file": "notes.txt",
+        "line": 3,
+        "message": "holds `<tyr-item` but no file type reads .txt files: add .txt to a file type's extensions in the model, or the file to .tyrignore",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

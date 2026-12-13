@@ -1,0 +1,60 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "ref-to-obsolete",
+        "col": 7,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 6,
+        "message": "reference to R-1, which is obsolete",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 0,
+    "ok": true,
+    "refs": 2,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 2,
+    "refs": {
+      "dangling": 0,
+      "in_items": 2,
+      "invalid_queries": 0,
+      "items_referred_to": 1,
+      "lists": 0,
+      "outside_items": 0,
+      "queries": 0,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 2
+    }
+  }
+}

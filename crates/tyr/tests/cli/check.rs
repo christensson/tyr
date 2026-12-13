@@ -1174,3 +1174,53 @@ fn check_unscanned_files() {
     assert_eq!(r.code, 1, "{}", r.stdout);
     assert!(!r.stdout.contains("extra.inc"), "{}", r.stdout);
 }
+
+/// <tyr-item id="f9fd8d81-413e-400f-8bf8-308cddfa8029" type="integrationtest">
+/// The binary gives the reports `validation/cases` expects, with exit status 1 where the
+/// check fails: a case for each of `--strict`, `--require-externals` and `--unscanned`.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn validation_cases_through_the_binary() {
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+    for name in ["wording", "external-unavailable-required", "unscanned-tag"] {
+        let t = tempfile::tempdir().unwrap();
+        copy_dir(&cases.join(name), t.path());
+        let root = real_path(t.path());
+        let expected: Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("expected.json")).unwrap())
+                .unwrap();
+        let args: Vec<&str> = (expected["args"].as_array().unwrap().iter())
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        let coverage_args: Vec<&str> = (args.iter().copied())
+            .filter(|a| !matches!(*a, "--strict" | "--unscanned" | "--require-externals"))
+            .collect();
+        let check_args: Vec<&str> = (args.iter().enumerate())
+            .filter(|&(i, a)| {
+                !matches!(*a, "--type" | "--rule")
+                    && !(i > 0 && matches!(args[i - 1], "--type" | "--rule"))
+            })
+            .map(|(_, a)| *a)
+            .collect();
+        let normalised = |r: &Run| {
+            let root = root.to_string_lossy();
+            let text = r.stdout.replace(&*root, "<case>");
+            serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{name}: {e}: {text}"))
+        };
+        let check = tyr(
+            &root,
+            &[&["check", "--format", "json"], &check_args[..]].concat(),
+        );
+        assert_eq!(normalised(&check), expected["check"], "{name}");
+        let failed = expected["check"]["ok"] == json!(false);
+        assert_eq!(check.code, i32::from(failed), "{name}");
+        let coverage = tyr(
+            &root,
+            &[&["coverage", "--format", "json"], &coverage_args[..]].concat(),
+        );
+        assert_eq!(normalised(&coverage), expected["coverage"], "{name}");
+        assert_eq!(coverage.code, 0, "{name}");
+    }
+}

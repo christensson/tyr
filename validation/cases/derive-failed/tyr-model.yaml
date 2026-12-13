@@ -1,0 +1,8 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: n, type: int}
+      - {name: d, type: int}
+      - {name: ratio, derive: "{n / d}"}

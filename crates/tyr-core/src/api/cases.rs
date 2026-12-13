@@ -1,0 +1,384 @@
+//! The decision tables of `validation/cases`: a small project per diagnostic code and per
+//! coverage rule shape, each with the report expected of `check`, `coverage` and `info`.
+//!
+//! A case is a directory holding its own `tyr-model.yaml` (so tyr's own scan skips it as a
+//! nested project) and `expected.json`: `args` (written by hand: `--strict`,
+//! `--unscanned`, `--require-externals`, `--type T`, `--rule R` and paths, each operation
+//! taking those it knows) and the three reports, compared whole. `TYR_BLESS=1 cargo test
+//! -p tyr-core cases` rewrites the reports and keeps `args`. Absolute paths are written
+//! `<case>`, so the files are the same on every system.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::check::CheckArgs;
+use super::coverage::CoverageArgs;
+use super::info::InfoArgs;
+use super::{Access, Workspace};
+use crate::diagnostic::Code;
+
+/// Where the cases are.
+pub(crate) fn cases_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases")
+}
+
+/// The cases, by name.
+pub(crate) fn case_names() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(cases_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().join("expected.json").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The arguments of the three operations from a case's `args`.
+pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs) {
+    let mut check = CheckArgs::default();
+    let mut coverage = CoverageArgs::default();
+    let mut paths = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--strict" => check.strict = true,
+            "--unscanned" => check.unscanned = true,
+            "--require-externals" => check.require_externals = true,
+            "--type" => coverage.types.push(it.next().expect("--type T").clone()),
+            "--rule" => coverage.rules.push(it.next().expect("--rule R").clone()),
+            flag if flag.starts_with('-') => panic!("a case's args do not take {flag}"),
+            path => paths.push(path.to_string()),
+        }
+    }
+    check.paths = paths.clone();
+    coverage.paths = paths.clone();
+    (check, coverage, InfoArgs { paths })
+}
+
+/// Every string in `v` with the case's root, in any of the ways it is written, as
+/// `<case>`, and then its separators as `/`.
+fn normalised(v: &mut Value, roots: &[String]) {
+    match v {
+        Value::String(s) => {
+            if let Some(root) = roots.iter().find(|r| s.contains(r.as_str())) {
+                *s = s.replace(root.as_str(), "<case>").replace('\\', "/");
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| normalised(v, roots)),
+        Value::Object(o) => o.values_mut().for_each(|v| normalised(v, roots)),
+        _ => {}
+    }
+}
+
+/// The ways a message may write the case's directory: as given, and its real path with
+/// and without Windows' `\\?\` prefix; the longest first.
+fn roots(dir: &Path, root: Option<&Path>) -> Vec<String> {
+    let real = crate::store::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let real = real.to_string_lossy().into_owned();
+    let mut all = vec![dir.to_string_lossy().into_owned(), real.clone()];
+    all.extend(real.strip_prefix(r"\\?\").map(str::to_string));
+    all.extend(root.map(|r| r.to_string_lossy().into_owned()));
+    all.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    all.dedup();
+    all
+}
+
+/// What `check`, `coverage` and `info` report on the project at `dir` for `args`.
+pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
+    let (check, coverage, info) = parse_args(args);
+    let mut ws = match Workspace::open(dir, Access::ReadOnly) {
+        Ok(ws) => ws,
+        Err(e) => {
+            let mut v = json!({"open": {"error": e.to_string()}});
+            normalised(&mut v, &roots(dir, None));
+            return v;
+        }
+    };
+    let roots = roots(dir, Some(&ws.project().model.root));
+    let as_value = |r: crate::Result<Value>| r.unwrap_or_else(|e| json!({"error": e.to_string()}));
+    let checked = as_value(super::check::run(&mut ws, &check).map(|r| json!(r)));
+    let covered = as_value(super::coverage::run(&ws, &coverage).map(|r| json!(r)));
+    let mut info = as_value(super::info::run(&ws, &info).map(|r| json!(r)));
+    if let Some(o) = info.as_object_mut() {
+        // The time it took, the root (above) and the coverage (in full beside it) aside.
+        for k in ["timing", "project", "coverage"] {
+            o.remove(k);
+        }
+    }
+    let mut v = json!({"check": checked, "coverage": covered, "info": info});
+    normalised(&mut v, &roots);
+    v
+}
+
+/// The file `expected.json` for `args` and the report.
+pub(crate) fn expected_text(args: &Value, report: Value) -> String {
+    let mut o = serde_json::Map::new();
+    o.insert("args".into(), args.clone());
+    if let Value::Object(r) = report {
+        o.extend(r);
+    }
+    serde_json::to_string_pretty(&Value::Object(o)).unwrap() + "\n"
+}
+
+/// The `args` of a case's `expected.json`.
+pub(crate) fn case_args(expected: &str) -> (Value, Vec<String>) {
+    let v: Value = serde_json::from_str(expected).unwrap_or(json!({}));
+    let args = v.get("args").cloned().unwrap_or(json!([]));
+    let list = (args.as_array().into_iter().flatten())
+        .map(|a| a.as_str().unwrap().to_string())
+        .collect();
+    (args, list)
+}
+
+/// The codes `check --fix` takes away.
+const FIXED: &[Code] = &[
+    Code::MissingId,
+    Code::TagStyle,
+    Code::LongTag,
+    Code::SelfClosingTag,
+    Code::StaleRef,
+    Code::StaleTable,
+    Code::StaleQuery,
+    Code::StaleLinkText,
+    Code::LinkByKey,
+    Code::PlainKey,
+    Code::WrittenDerivedField,
+];
+
+/// Codes only a case built at run time gives (a file the scan cannot read): see
+/// `cases_built_at_run_time`.
+const BUILT_AT_RUN_TIME: &[Code] = &[Code::Unreadable];
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let path = e.path();
+        if path.is_dir() {
+            copy_dir(&path, &to.join(e.file_name()));
+        } else if e.file_name() != "expected.json" {
+            std::fs::copy(&path, to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// The codes `check --fix` was to fix that a check after it still reports, on a copy.
+fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
+    let t = tempfile::tempdir().unwrap();
+    let copy = t.path().join("case");
+    copy_dir(dir, &copy);
+    let (mut check, _, _) = parse_args(args);
+    let mut ws = Workspace::open(&copy, Access::ReadWrite).unwrap();
+    check.fix = true;
+    super::check::run(&mut ws, &check).unwrap();
+    check.fix = false;
+    let mut ws = Workspace::open(&copy, Access::ReadOnly).unwrap();
+    let again = super::check::run(&mut ws, &check).unwrap();
+    (again.diagnostics.unwrap_or_default().into_iter())
+        .filter(|d| FIXED.contains(&d.code))
+        .map(|d| format!("{}:{}: {} {}", d.file, d.line, d.code, d.message))
+        .collect()
+}
+
+/// The result of one case: its name, what went wrong (nothing when it passed) and the
+/// codes its expected report gives.
+fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
+    let dir = cases_dir().join(name);
+    let path = dir.join("expected.json");
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    let (args, list) = case_args(&have);
+    let want = expected_text(&args, report(&dir, &list));
+    let mut wrong = Vec::new();
+    if bless && want != have {
+        std::fs::write(&path, &want).unwrap();
+    } else if want != have {
+        wrong.push(format!(
+            "the report differs from expected.json:\n{}",
+            diff(&have, &want)
+        ));
+    }
+    let v: Value = serde_json::from_str(&want).unwrap();
+    let codes: Vec<String> = (v["check"]["diagnostics"].as_array().into_iter().flatten())
+        .map(|d| d["code"].as_str().unwrap().to_string())
+        .collect();
+    if codes.iter().any(|c| FIXED.iter().any(|f| f.as_str() == c)) {
+        let left = left_after_fix(&dir, &list);
+        if !left.is_empty() {
+            wrong.push(format!("check --fix leaves {left:?}"));
+        }
+    }
+    (name.to_string(), wrong, codes)
+}
+
+/// The lines of `want` that `have` lacks (`+`) and the other way round (`-`), in order.
+fn diff(have: &str, want: &str) -> String {
+    let (h, w): (Vec<&str>, Vec<&str>) = (have.lines().collect(), want.lines().collect());
+    let mut out = String::new();
+    let (mut i, mut j) = (0, 0);
+    while i < h.len() || j < w.len() {
+        if i < h.len() && j < w.len() && h[i] == w[j] {
+            (i, j) = (i + 1, j + 1);
+        } else if j < w.len() && !h[i..].contains(&w[j]) {
+            out += &format!("+ {}\n", w[j]);
+            j += 1;
+        } else if i < h.len() {
+            out += &format!("- {}\n", h[i]);
+            i += 1;
+        } else {
+            out += &format!("+ {}\n", w[j]);
+            j += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cases whose names `keep` accepts, run on eight threads: what went wrong, by case,
+    /// and the codes their reports give.
+    fn run_cases(keep: fn(&str) -> bool) -> (String, std::collections::BTreeSet<String>) {
+        let bless = std::env::var_os("TYR_BLESS").is_some();
+        let names: Vec<String> = case_names().into_iter().filter(|n| keep(n)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let results = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(name) = names.get(i) else { break };
+                        let r = run_case(name, bless);
+                        results.lock().unwrap().push(r);
+                    }
+                });
+            }
+        });
+        let mut results = results.into_inner().unwrap();
+        results.sort();
+        let mut failed = String::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (name, wrong, codes) in results {
+            seen.extend(codes);
+            for w in wrong {
+                failed += &format!("case {name}: {w}\n");
+            }
+        }
+        (failed, seen)
+    }
+
+    fn assert_passed(failed: &str) {
+        assert!(
+            failed.is_empty(),
+            "{failed}(TYR_BLESS=1 cargo test -p tyr-core cases rewrites expected.json)"
+        );
+    }
+
+    /// <tyr-item id="a3a30793-5449-42fb-874e-7d5ae7737a27" type="unittest">
+    /// Every diagnostic case in `validation/cases` gives exactly the report its
+    /// `expected.json` holds (every diagnostic with its code, severity, place, item and
+    /// message; coverage; info), so that the near miss beside each fault is not reported;
+    /// `check --fix` takes away what it fixes; and every diagnostic code has a case.
+    /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
+    /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+    /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"></tyr-link>
+    /// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"></tyr-link>
+    /// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn diagnostic_cases() {
+        let (mut failed, mut seen) = run_cases(|n| !n.starts_with("coverage-"));
+        seen.extend(BUILT_AT_RUN_TIME.iter().map(|c| c.as_str().to_string()));
+        let without: Vec<&str> = (Code::ALL.iter())
+            .map(|c| c.as_str())
+            .filter(|c| !seen.contains(*c))
+            .collect();
+        if !without.is_empty() {
+            failed += &format!("codes without a case in validation/cases: {without:?}\n");
+        }
+        assert_passed(&failed);
+    }
+
+    /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest">
+    /// The cases that cannot be committed, built at run time (Unix): a symbolic link to a
+    /// file is not followed; and, not as root, a file the scan cannot read is an
+    /// `unreadable` warning at its first line, a directory it cannot enter is today passed
+    /// over without a word.
+    /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
+    /// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn cases_built_at_run_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let root = &t.path().join("case");
+        std::fs::create_dir(root).unwrap();
+        std::fs::write(
+            root.join("tyr-model.yaml"),
+            "files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\n",
+        )
+        .unwrap();
+        let item = |id: &str| format!("<tyr-item id=\"{id}\" type=\"req\">\nText.\n</tyr-item>\n");
+        std::fs::write(
+            root.join("a.md"),
+            item("aaaaaaaa-0000-4000-8000-000000000001"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("b.md"),
+            item("aaaaaaaa-0000-4000-8000-000000000002"),
+        )
+        .unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/c.md"),
+            item("aaaaaaaa-0000-4000-8000-000000000003"),
+        )
+        .unwrap();
+        let outside = t.path().join("outside.md");
+        std::fs::write(&outside, item("aaaaaaaa-0000-4000-8000-000000000004")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link.md")).unwrap();
+        let items = |r: &Value| r["check"]["items"].as_u64();
+        assert_eq!(
+            items(&report(root, &[])),
+            Some(3),
+            "a.md, b.md, src/c.md; not link.md"
+        );
+        let mode = |p: &str, m: u32| {
+            std::fs::set_permissions(root.join(p), std::fs::Permissions::from_mode(m)).unwrap()
+        };
+        mode("b.md", 0o000);
+        mode("src", 0o000);
+        if std::fs::read(root.join("b.md")).is_ok() {
+            mode("src", 0o755);
+            eprintln!(
+                "cases_built_at_run_time: unreadable paths skipped, permissions do not deny (root)"
+            );
+            return;
+        }
+        let r = report(root, &[]);
+        mode("src", 0o755);
+        mode("b.md", 0o644);
+        let check = &r["check"];
+        assert_eq!(
+            (check["ok"].as_bool(), check["items"].as_u64()),
+            (Some(true), Some(1))
+        );
+        let found: Vec<(&str, u64, u64, &str, &str)> = (check["diagnostics"].as_array())
+            .into_iter()
+            .flatten()
+            .map(|d| {
+                let s = |k: &str| d[k].as_str().unwrap();
+                let n = |k: &str| d[k].as_u64().unwrap();
+                (s("file"), n("line"), n("col"), s("severity"), s("code"))
+            })
+            .collect();
+        assert_eq!(found, [("b.md", 1, 1, "warning", "unreadable")]);
+        let message = check["diagnostics"][0]["message"].as_str().unwrap();
+        assert!(message.starts_with("cannot read file: "), "{message}");
+    }
+}

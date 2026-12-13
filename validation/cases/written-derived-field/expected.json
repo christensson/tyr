@@ -1,0 +1,47 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "written-derived-field",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000001",
+        "line": 1,
+        "message": "field 'code' is derived (R-{n}): the value written here is ignored; remove it",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

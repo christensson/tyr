@@ -1,0 +1,50 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "link-by-key",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 2,
+        "message": "link 'verifies' names R-1 by key or short id, but a link holds its target's id: aaaaaaaa-0000-4000-8000-000000000001; `tyr check --fix` writes it",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 2,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 2,
+      "test": 1
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0
+  }
+}

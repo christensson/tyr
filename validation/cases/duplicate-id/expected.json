@@ -1,0 +1,87 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "b.md",
+        "item": "R-2",
+        "line": 2,
+        "message": "id aaaaaaaa-0000-4000-8000-000000000001 is also used at a.md:1",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "b.md",
+        "item": "R-2",
+        "line": 2,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 4,
+    "items": 3,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 4,
+            "file": "b.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-2",
+            "line": 2,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "The copy: no link reaches it, so it lacks one too.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 3
+      },
+      "total": 3,
+      "with_items": 3,
+      "without_items": 0
+    },
+    "files_scanned": 4,
+    "items": 3,
+    "items_by_type": {
+      "req": 2,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  }
+}

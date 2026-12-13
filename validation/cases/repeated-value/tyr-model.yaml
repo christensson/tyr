@@ -1,0 +1,6 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: market, type: {type: enum, values: [eu, uk, us]}, multiple: true}

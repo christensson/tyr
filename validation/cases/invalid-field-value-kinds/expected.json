@@ -1,0 +1,92 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1x",
+        "line": 1,
+        "message": "field 'key': 'R-1x' does not match the pattern R-\\d+",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1x",
+        "line": 1,
+        "message": "field 'priority': 6 is outside the range 1..5",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1x",
+        "line": 1,
+        "message": "field 'weight': -1 is outside the range 0..",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1x",
+        "line": 1,
+        "message": "field 'done': 'yes' is not a bool (expected true or false)",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "field 'priority': 'one' is not an integer",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "field 'weight': 'x' is not a number",
+        "severity": "error"
+      }
+    ],
+    "errors": 6,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 6,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 3
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

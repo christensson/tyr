@@ -317,8 +317,14 @@ impl FieldKind {
                 if values.iter().any(|v| v == raw) {
                     Ok(Value::String(raw.to_string()))
                 } else {
+                    // Compared exactly; a value in another letter case is the one meant.
+                    let names: Vec<&str> = values.iter().map(String::as_str).collect();
+                    let hint = match names.iter().find(|v| v.eq_ignore_ascii_case(raw)) {
+                        Some(v) => format!("; did you mean '{v}'?"),
+                        None => crate::diagnostic::suggestion(raw, &names),
+                    };
                     Err(format!(
-                        "'{raw}' is not one of the allowed values: {}",
+                        "'{raw}' is not one of the allowed values: {}{hint}",
                         values.join(", ")
                     ))
                 }
@@ -1585,8 +1591,9 @@ vcs: svn
     }
 
     /// <tyr-item id="0a77d69d-daf8-4794-9d80-1e93f0286c1c" type="unittest">
-    /// Field values are parsed and validated per kind: ranges, enums, patterns, and links
-    /// written as title <url>, [title](url) or the address alone, http and https only.
+    /// Field values are parsed and validated per kind: ranges, enums (exactly, letter case
+    /// included, naming the value meant), patterns, and links written as title <url>,
+    /// [title](url) or the address alone, http and https only.
     /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"></tyr-link>
     /// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"></tyr-link>
     /// </tyr-item>
@@ -1624,6 +1631,11 @@ items:
         assert!(p("b", "yes").is_err());
         assert!(p("e", "y").is_ok());
         assert!(p("e", "z").is_err());
+        // Compared exactly, letter case included; the hint names the value meant.
+        assert_eq!(
+            p("e", "Y").unwrap_err(),
+            "'Y' is not one of the allowed values: x, y; did you mean 'y'?"
+        );
         assert!(p("n2", "2").is_ok());
         assert!(p("n2", "no").is_ok());
 

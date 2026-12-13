@@ -35,7 +35,7 @@ The model shall define file types (with a built-in file type for every built-in 
 
 ### Typed fields
 
-Fields shall have one of the types string, int, float, bool, enum or pattern; int and float may have a range, enum lists its values and pattern is a regex the whole value must match. A field may be required and may be unique across the project.
+Fields shall have one of the types string, int, float, bool, enum or pattern; int and float may have a range, enum lists its values and pattern is a regex the whole value must match. Enum values shall be compared exactly, letter case included, and a value that differs from one only in letter case shall be named in the message. A field may be required and may be unique across the project.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-3</tyr-field>

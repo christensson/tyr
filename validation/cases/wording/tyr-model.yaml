@@ -1,0 +1,11 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    required_words: [shall, must]
+    forbidden_words: [easily, as appropriate]
+    required_paragraphs: ["Acceptance:"]
+    one_requirement: true
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: note

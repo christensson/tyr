@@ -1,0 +1,60 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "dangling-ref",
+        "col": 7,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 2,
+        "message": "reference to aaaaaaaa-0000-4000-8000-0000000000ff (it reads \"R-9\"), which does not exist: point it at the item meant or remove it (`tyr ref R-1 --remove aaaaaaaa-0000-4000-8000-0000000000ff`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "ok": false,
+    "refs": 2,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "refs": {
+      "dangling": 1,
+      "in_items": 2,
+      "invalid_queries": 0,
+      "items_referred_to": 1,
+      "lists": 0,
+      "outside_items": 0,
+      "queries": 0,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 2
+    }
+  }
+}

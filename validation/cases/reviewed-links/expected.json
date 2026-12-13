@@ -1,0 +1,73 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 2,
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-1`)",
+        "severity": "warning"
+      },
+      {
+        "code": "unreviewed-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 4,
+        "message": "'verifies' link to R-3 has not been reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a`)",
+        "severity": "warning"
+      },
+      {
+        "code": "malformed-tag",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 5,
+        "message": "reviewed=\"not-a-fingerprint\" is not a fingerprint (sha256: and hex digits): review the link again (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-4`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "hint": "1 suspect link: items further down may need a look too (`tyr trace aaaaaaaa-0000-4000-8000-00000000000a --down`)",
+    "items": 5,
+    "links": 4,
+    "ok": false,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "req": 4,
+      "test": 1
+    },
+    "links": 4,
+    "links_by_type": {
+      "verifies": 4
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 1,
+      "unreviewed": 1
+    }
+  }
+}

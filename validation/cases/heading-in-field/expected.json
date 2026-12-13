@@ -1,0 +1,47 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "heading-in-field",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000001",
+        "line": 2,
+        "message": "field 'rationale' holds the heading '# Why', which renders as a heading of the document; use bold text",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "ok": true,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

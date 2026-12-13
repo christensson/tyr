@@ -1,0 +1,7 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true, required: true}
+      - {name: level, type: int, required: true}

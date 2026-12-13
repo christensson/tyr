@@ -1,0 +1,10 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: priority, type: {type: int, min: 1, max: 5}}
+      - {name: weight, type: {type: float, min: 0}}
+      - {name: done, type: bool}
+      - {name: key, type: {type: pattern, regex: "R-\\d+"}, unique: true}
+      - {name: link, type: url}

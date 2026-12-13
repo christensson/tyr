@@ -1,0 +1,59 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "stale-link-text",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 2,
+        "message": "'verifies' link to R-1 has the text 'R-9', but its target's key is R-1 (link_text: true; `tyr check --fix` writes it)",
+        "severity": "warning"
+      },
+      {
+        "code": "stale-link-text",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 4,
+        "message": "'verifies' link to R-3 has no text; it is to carry its target's key, R-3 (link_text: true; `tyr check --fix` writes it)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 3,
+    "ok": true,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 3,
+      "test": 1
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0
+  }
+}

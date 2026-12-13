@@ -1,0 +1,46 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "duplicate-id",
+        "col": 1,
+        "file": "b.md",
+        "line": 1,
+        "message": "id aaaaaaaa is also used by the document a.md",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 4,
+    "items": 1,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 3
+      },
+      "total": 3,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 4,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

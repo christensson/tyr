@@ -1,0 +1,6 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: hazard
+    fields:
+      - {name: tags, type: string, multiple: true, required: true}

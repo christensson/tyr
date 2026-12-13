@@ -1,0 +1,51 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "self-closing-tag",
+        "col": 5,
+        "file": "t.rs",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+        "line": 3,
+        "message": "<tyr-link> is self-closing in a documentation comment, which documentation tools such as rustdoc warn about; `tyr check --fix` writes it paired",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 3,
+    "items": 4,
+    "links": 3,
+    "ok": true,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1,
+        "rust": 1
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 4,
+    "items_by_type": {
+      "req": 1,
+      "test": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0
+  }
+}

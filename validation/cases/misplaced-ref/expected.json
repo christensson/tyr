@@ -1,0 +1,60 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "misplaced-ref",
+        "col": 24,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 2,
+        "message": "<tyr-ref> inside a <tyr-field>; it is read as plain text there: move it into the item's text",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "ok": false,
+    "refs": 1,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 1,
+      "invalid_queries": 0,
+      "items_referred_to": 1,
+      "lists": 0,
+      "outside_items": 0,
+      "queries": 0,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 1
+    }
+  }
+}

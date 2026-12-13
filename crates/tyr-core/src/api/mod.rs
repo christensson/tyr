@@ -1650,3 +1650,6 @@ pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
         }
     })
 }
+
+#[cfg(test)]
+mod cases;

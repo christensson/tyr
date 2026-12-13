@@ -1,0 +1,66 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "r.md",
+        "line": 3,
+        "message": "<tyr-query q='type =='>: invalid query: ERROR: <input>:1:8: Syntax error: mismatched input '<EOF>' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}\n| type ==\n| .......^",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "r.md",
+        "line": 9,
+        "message": "<tyr-query q='text.contains(\"<tyr-link\")'> looks for `<tyr-` in `text`, which holds the text without tyr's tags: use `data`, the text as written",
+        "severity": "warning"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 0,
+    "ok": false,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 1,
+      "items_referred_to": 0,
+      "lists": 3,
+      "outside_items": 0,
+      "queries": 3,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 0
+    }
+  }
+}

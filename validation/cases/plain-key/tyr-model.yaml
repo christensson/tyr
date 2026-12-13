@@ -1,0 +1,11 @@
+plain_keys: fix
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: asil, type: {type: enum, values: [QM, A, B, C, D]}}
+  - name: test
+links:
+  - {name: verifies, from: test, to: req}

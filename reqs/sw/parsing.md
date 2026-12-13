@@ -91,7 +91,7 @@ Item data read from comments shall have comment markers, continuation stars and 
 
 ### Project scan
 
-tyr shall scan all files below the root whose extension belongs to a file type of the model, skipping hidden files, paths listed in `.gitignore` and `.tyrignore`, and directories containing their own model.
+tyr shall scan all files below the root whose extension, in any letter case, belongs to a file type of the model, skipping hidden files, paths listed in `.gitignore` and `.tyrignore`, and directories containing their own model. Symbolic links shall not be followed.
 
 ```xml tyr
 <tyr-field name="key">SW-SCAN-1</tyr-field>

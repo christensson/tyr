@@ -1,0 +1,7 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: n, type: int}
+      - {name: code, derive: "R-{n}"}

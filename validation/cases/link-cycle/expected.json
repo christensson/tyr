@@ -1,0 +1,50 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "link-cycle",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 8,
+        "message": "the 'refines' links go round in a cycle: R-1 → R-2 → R-1",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 5,
+    "ok": true,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 3
+    },
+    "links": 5,
+    "links_by_type": {
+      "refines": 3,
+      "relates": 2
+    },
+    "obsolete": 0
+  }
+}

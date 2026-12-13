@@ -1,0 +1,56 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "field 'asil': 'd' is not one of the allowed values: QM, A, B, C, D; did you mean 'D'?",
+        "severity": "error"
+      },
+      {
+        "code": "invalid-field-value",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-3",
+        "line": 9,
+        "message": "field 'asil': 'qm' is not one of the allowed values: QM, A, B, C, D; did you mean 'QM'?",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 3
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

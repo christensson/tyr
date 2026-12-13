@@ -1,0 +1,55 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "misplaced-doc-tag",
+        "col": 1,
+        "file": "a.md",
+        "item": "R-1",
+        "line": 4,
+        "message": "<tyr-doc> inside an item; it belongs to the document, outside every item",
+        "severity": "error"
+      },
+      {
+        "code": "misplaced-doc-tag",
+        "col": 1,
+        "file": "b.md",
+        "line": 2,
+        "message": "a second <tyr-doc> in this document; keep one",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 3,
+    "items": 1,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 2
+      },
+      "total": 2,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

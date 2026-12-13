@@ -1,0 +1,78 @@
+{
+  "args": [
+    "--require-externals"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'up' is not available (<case>/missing does not exist); 1 link into it was not checked (see `tyr projects`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 0,
+        "direction": "outgoing",
+        "item_types": [
+          "req"
+        ],
+        "link": "satisfies",
+        "other_types": [
+          "up:need"
+        ],
+        "rule": "req → satisfies to up:need",
+        "sentence": "Every req needs a satisfies link to up:need",
+        "total": 0,
+        "unavailable": [
+          "up"
+        ],
+        "unchecked": 1
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": false,
+        "id": "up",
+        "links": 1,
+        "problem": "<case>/missing does not exist",
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "satisfies": 1
+    },
+    "obsolete": 0
+  }
+}

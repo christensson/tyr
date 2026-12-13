@@ -6,7 +6,7 @@
 
 ### Validation
 
-`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count.
+`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count. An item without a type shall be reported as such and checked no further; of two items with one id, the later shall be reported, naming the first.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-1</tyr-field>
@@ -120,7 +120,7 @@ The coverage of each rule (`coverage`, `info`) shall also give the rule as a sen
 
 ### Documented diagnostic codes
 
-Every diagnostic shall carry a stable code (such as `dangling-link`) that scripts may match on, and `docs/diagnostics.md` shall list every code with a one-sentence explanation.
+Every diagnostic shall carry a stable code (such as `dangling-link`) that scripts may match on, and `docs/diagnostics.md` shall list every code with a one-sentence explanation; each code shall have a case in `validation/cases` whose expected report gives it with its severity and place, beside a near miss that is not reported.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-5</tyr-field>

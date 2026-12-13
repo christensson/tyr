@@ -1,0 +1,98 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-required-word",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "the text has none of the words shall, must (required_words of req)",
+        "severity": "error"
+      },
+      {
+        "code": "forbidden-word",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "the text uses \"easily\" (forbidden_words of req): say what is meant, measurably",
+        "severity": "error"
+      },
+      {
+        "code": "missing-paragraph",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "no paragraph starts with \"Acceptance:\" (required_paragraphs of req): add one starting so",
+        "severity": "error"
+      },
+      {
+        "code": "forbidden-word",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 7,
+        "message": "the text uses \"as appropriate\" (forbidden_words of req): say what is meant, measurably",
+        "severity": "error"
+      },
+      {
+        "code": "several-requirements",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 7,
+        "message": "2 sentences hold one of the words shall, must (one_requirement of req): \"The valve shall open.\", \"The valve must close as appropriate.\"; split the item, one requirement each",
+        "severity": "error"
+      },
+      {
+        "code": "missing-title",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-000000000004",
+        "line": 23,
+        "message": "item has no title",
+        "severity": "error"
+      }
+    ],
+    "errors": 6,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 0,
+    "notes": [
+      "no wording rules for 'note': --strict checks only that its items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "note": 1,
+      "req": 3
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

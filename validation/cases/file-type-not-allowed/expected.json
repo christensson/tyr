@@ -1,0 +1,48 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "file-type-not-allowed",
+        "col": 3,
+        "file": "t.py",
+        "item": "R-2",
+        "line": 1,
+        "message": "req items may not be in py files (allowed: markdown)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 3,
+    "items": 2,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1,
+        "py": 1
+      },
+      "total": 2,
+      "with_items": 2,
+      "without_items": 0
+    },
+    "files_scanned": 3,
+    "items": 2,
+    "items_by_type": {
+      "req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}
