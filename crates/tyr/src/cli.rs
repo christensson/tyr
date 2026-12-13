@@ -1614,9 +1614,8 @@ const REPORT_HELP: &str = "\
 A finding is the same in both versions when its code, item and message without places are:
 lines may move. A coverage gap is an item without a required link, by rule. An item whose
 text changed in more words than --diff-limit is named with its counts and the `tyr diff`
-command that shows it. CI passes the merge base as --base (GitLab:
-$CI_MERGE_REQUEST_DIFF_BASE_SHA; GitHub: `git merge-base origin/$GITHUB_BASE_REF HEAD`)
-and posts the Markdown itself: tyr calls no host.
+command that shows it. CI passes the branch's merge base as --base (such as
+`git merge-base origin/main HEAD`) and posts the Markdown itself: tyr calls no host.
 
 Examples:
   tyr report > baseline.md                   the baseline as it is
