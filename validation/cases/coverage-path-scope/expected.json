@@ -90,5 +90,120 @@
         "reqs/"
       ]
     }
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "reqs/r.md",
+          "hash": "ee4f1cd00fd19419",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified from outside the path: covered.",
+          "type": "req"
+        },
+        {
+          "file": "reqs/r.md",
+          "hash": "5993c12b176c7c3c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Not covered.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ec0d5f5340975d384a325cf64ec7153a407785432f7450110907de424b90b724"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "reqs/r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "scope": [
+      "reqs/"
+    ],
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Not covered."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": ""
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified from outside the path: covered."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

@@ -58,5 +58,53 @@
         "notes/"
       ]
     }
+  },
+  "report": {
+    "items": {
+      "count": 0
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "dcab68d2774fc469273826b88c8a3bead74da0d2b4d09251253ea399d5b2c9e0"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "no-items",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "no item to check in notes/: no file there holds one; see `tyr info`",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "scope": [
+      "notes/"
+    ],
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": false,
+        "strict": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

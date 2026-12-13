@@ -29,7 +29,8 @@ give the same reports twice; a few seconds on threads. The case files are about 
   in use).
 - **The binary it is, as child processes.** Each case is laid out in a directory of its
   own and given to `std::env::current_exe()` as `check`, `coverage`, `info` and, where the
-  case holds one, `review --list`, with `--format json`: argument parsing, JSON rendering
+  case holds one, `review --list` (and `report`, the baseline report, where it holds one;
+  amended 2026-12, ADR 0041), with `--format json`: argument parsing, JSON rendering
   and exit status are part of what is validated. tyr's and git's environment variables are
   cleared, and the configuration, runtime and state directories are the run's own, so a
   team's settings cannot change a report. A work directory inside a git work tree, a project
@@ -42,7 +43,9 @@ give the same reports twice; a few seconds on threads. The case files are about 
   one line must be found to differ in that line and nothing else, or the run fails: the
   comparison is shown to work on that machine.
 - **Built at run time.** What git cannot keep is built when the self-test runs: paths it
-  cannot read, symbolic links, and 1,000 files 40 directories deep. Each is a case item
+  cannot read, symbolic links, and 1,000 files 40 directories deep; and the history of a
+  change case (`report-change-*`, ADR 0041), committed in a new git repository, not run
+  where git cannot be run (amended 2026-12). Each is a case item
   `run-time/NAME`; one a system cannot build is listed as not run, with the reason, never
   as passed. Each classified requirement keeps a committed case (the test of
   `validation/classified-uses`), so a case not run leaves none of them untested.

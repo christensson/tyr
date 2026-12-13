@@ -46,5 +46,79 @@
       "relates": 2
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "6c3c5051cb8395ca",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Refines R-2.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9e31b6eb4a0b7e08",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 7,
+          "title": "Refines R-1: a cycle.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "af8035e400b9e6ad",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 12,
+          "title": "Refines R-1, no cycle; relates both ways is no cycle either.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ab894265e83f46b4591ac6f951b7d07210a2a520736b375d2c0e9c907851db0e"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "link-cycle",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 8,
+            "message": "the 'refines' links go round in a cycle: R-1 → R-2 → R-1",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

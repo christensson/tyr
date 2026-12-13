@@ -54,5 +54,70 @@
       "satisfies": 2
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "922ff059b1cc10f4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "An unknown project, and a known one.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "6f69f527406aa169af6b0198940a254dd7e6ba4de78509899ab31b687dd666d7"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "62723c437354b29661f504f52c82f52ccb0481f28bd23e80fd971da3edae07f1"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "unknown-project",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 2,
+            "message": "link 'satisfies' names project 'upp', which the model does not list under externals",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

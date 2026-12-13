@@ -83,5 +83,117 @@
       "satisfies": 1
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "d908c5f308992a07",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Satisfies N-1.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "3acbea25273c050fe8568cc318e27c47a0aa7554417c033f624d2663c262bf16"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fdbabef557bc6b2e7d641af74ab66cf95d2bf09dfcfe9a22f24583bcc48d8a2f"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "[up] n.md",
+            "item": "up:N-2",
+            "line": 5,
+            "message": "N-2 of project 'up' needs at least one incoming 'satisfies' link from req of this project",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "up:N-2",
+              "title": "Not satisfied: an external item is a subject of this project's rule."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Satisfies N-1."
+              },
+              "linked": [
+                "up:N-1"
+              ]
+            }
+          ]
+        },
+        "rule": "up:need ← satisfies from req",
+        "sentence": "Every up:need needs a satisfies link from req",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "up:N-1",
+                "title": "Satisfied from down."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

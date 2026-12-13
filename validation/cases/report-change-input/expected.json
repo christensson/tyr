@@ -1,0 +1,483 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "up"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9e9672fb494cee8f85e91cc33d121277b9db5107d6bf3a9242f0bedb66f02998"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 2,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 3,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "N-1",
+            "line": 1,
+            "project": "up",
+            "short_id": "aaaaaaaa",
+            "title": "The car shall stop within 40 m.",
+            "type": "need"
+          },
+          "text": {
+            "added": 4,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The car shall "
+              },
+              {
+                "op": "delete",
+                "text": "stop."
+              },
+              {
+                "op": "insert",
+                "text": "stop within 40 m."
+              }
+            ]
+          }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "N-2"
+            }
+          ],
+          "item": {
+            "end_line": 7,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "N-2",
+            "line": 5,
+            "project": "up",
+            "short_id": "aaaaaaaa",
+            "title": "The car shall hold on a slope.",
+            "type": "need"
+          },
+          "text": {
+            "added": 7,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "The car shall hold on a slope."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "[up] n.md",
+            "item": "up:N-2",
+            "line": 5,
+            "message": "N-2 of project 'up' needs at least one incoming 'satisfies' link from req of this project",
+            "severity": "error"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 2,
+            "message": "'satisfies' link to N-1 is suspect: N-1 changed since the link was reviewed (`tyr review R-1 --to N-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "unchanged": 0
+    },
+    "gaps": [
+      {
+        "after": [
+          1,
+          2
+        ],
+        "before": [
+          1,
+          1
+        ],
+        "closed": {
+          "count": 0
+        },
+        "introduced": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "up:N-2",
+              "title": "The car shall hold on a slope."
+            }
+          ]
+        },
+        "rule": "up:need ← satisfies from req",
+        "sentence": "Every up:need needs a satisfies link from req"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "externals": [
+        {
+          "commit": "<base>",
+          "id": "up"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9e9672fb494cee8f85e91cc33d121277b9db5107d6bf3a9242f0bedb66f02998"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 1,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "The brake shall stop the car."
+            },
+            "link": "satisfies",
+            "via": "up:N-1"
+          }
+        ]
+      },
+      "made_suspect": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "R-1",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "up:N-1",
+            "type": "satisfies"
+          }
+        ]
+      }
+    },
+    "inputs": [
+      {
+        "base": "<base>",
+        "changed": {
+          "count": 2,
+          "rows": [
+            {
+              "answer": [
+                "suspect now: R-1 satisfies up:N-1"
+              ],
+              "change": "modified",
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "up:N-1",
+                "title": "The car shall stop within 40 m."
+              }
+            },
+            {
+              "answer": [
+                "needed now: Every up:need needs a satisfies link from req"
+              ],
+              "change": "added",
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "name": "up:N-2",
+                "title": "The car shall hold on a slope."
+              }
+            }
+          ]
+        },
+        "head": "<base>",
+        "id": "up"
+      }
+    ],
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1ba6bde572b976c005d201e12ac377fd9bf5555f7430e8b24383324b598ff51b"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": true
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9e9672fb494cee8f85e91cc33d121277b9db5107d6bf3a9242f0bedb66f02998"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 2,
+        "gaps_closed": 0,
+        "gaps_introduced": 1,
+        "inputs_changed": true,
+        "made_suspect": 1,
+        "model_changed": false,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9e9672fb494cee8f85e91cc33d121277b9db5107d6bf3a9242f0bedb66f02998"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "c6e5086c615fc5f2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The brake shall stop the car.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1ba6bde572b976c005d201e12ac377fd9bf5555f7430e8b24383324b598ff51b"
+          },
+          "vcs": {
+            "commit": "<base>",
+            "dirty": true
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9e9672fb494cee8f85e91cc33d121277b9db5107d6bf3a9242f0bedb66f02998"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "[up] n.md",
+            "item": "up:N-2",
+            "line": 5,
+            "message": "N-2 of project 'up' needs at least one incoming 'satisfies' link from req of this project",
+            "severity": "error"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 2,
+            "message": "'satisfies' link to N-1 is suspect: N-1 changed since the link was reviewed (`tyr review R-1 --to N-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "R-1",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "up:N-1",
+            "type": "satisfies"
+          }
+        ]
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 1,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "The brake shall stop the car."
+            },
+            "link": "satisfies",
+            "via": "up:N-1"
+          }
+        ]
+      },
+      "changed": {
+        "count": 2,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "N-1",
+              "line": 1,
+              "project": "up",
+              "short_id": "aaaaaaaa",
+              "title": "The car shall stop within 40 m.",
+              "type": "need"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 7,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "key": "N-2",
+              "line": 5,
+              "project": "up",
+              "short_id": "aaaaaaaa",
+              "title": "The car shall hold on a slope.",
+              "type": "need"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "up:N-2",
+              "title": "The car shall hold on a slope."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "The brake shall stop the car."
+              },
+              "linked": [
+                "up:N-1"
+              ]
+            }
+          ]
+        },
+        "rule": "up:need ← satisfies from req",
+        "sentence": "Every up:need needs a satisfies link from req",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "up:N-1",
+                "title": "The car shall stop within 40 m."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  }
+}

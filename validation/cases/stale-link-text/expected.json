@@ -55,5 +55,96 @@
       "verifies": 3
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "4d34cd9ab999445d",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 1,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "1e45a78a37c37a9e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 7,
+          "title": "The link's text is another key.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f11938c7b6d8ddc3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 11,
+          "title": "Current.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "455d99979816664b",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 15,
+          "title": "No text.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ed5743fdc446ed955c485a72c2d5271e21c722285f373949cd3bcf5f9984f240"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "stale-link-text",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 2,
+            "message": "'verifies' link to R-1 has the text 'R-9', but its target's key is R-1 (link_text: true; `tyr check --fix` writes it)",
+            "severity": "warning"
+          },
+          {
+            "code": "stale-link-text",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 4,
+            "message": "'verifies' link to R-3 has no text; it is to carry its target's key, R-3 (link_text: true; `tyr check --fix` writes it)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

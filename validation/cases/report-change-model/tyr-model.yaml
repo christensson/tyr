@@ -1,0 +1,13 @@
+vcs: git
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: sys
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: sw
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: asil, type: string}
+links:
+  - {name: refines, from: sw, to: sys, require_outgoing: warn}

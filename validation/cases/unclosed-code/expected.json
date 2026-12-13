@@ -55,5 +55,83 @@
       "verifies": 2
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "closed.md",
+          "hash": "d47a3dd449944fdf",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "line": 7,
+          "title": "Read.",
+          "type": "req"
+        },
+        {
+          "file": "closed_test.py",
+          "hash": "e1a402d0c6322bec",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "line": 3,
+          "title": "Read.",
+          "type": "test"
+        },
+        {
+          "file": "closed_test.sh",
+          "hash": "90143bc90083bfc4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "line": 5,
+          "title": "Read: the quote is in a here-document.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "74815deaf0894bd23706d148b6ae1b7d5e35be7e04cc6c8737b1fab78c4385ff"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "unclosed-code",
+            "col": 1,
+            "file": "open.md",
+            "line": 3,
+            "message": "this code fence is never closed: the `<tyr-item` at line 6 and any after it are not read; close the fence",
+            "severity": "error"
+          },
+          {
+            "code": "unclosed-code",
+            "col": 8,
+            "file": "open_test.py",
+            "line": 1,
+            "message": "this string literal is never closed: the `<tyr-item` at line 3 and any after it are not read; close it",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

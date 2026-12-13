@@ -58,5 +58,76 @@
     "links": 0,
     "links_by_type": {},
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "ok.md",
+          "hash": "7c874cf1641000ea",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Read: UTF-8.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "eabe31c7feee754d49bb1267d21df59d8a29ab75498782af5f00bd27fa3d9316"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "not-utf8",
+            "col": 27,
+            "file": "latin1-plain.md",
+            "line": 1,
+            "message": "file is not valid UTF-8 and holds no tyr tag; it was skipped",
+            "severity": "warning"
+          },
+          {
+            "code": "not-utf8",
+            "col": 13,
+            "file": "latin1-tag.md",
+            "line": 2,
+            "message": "file is not valid UTF-8 and holds `<tyr-`: its items are not read; save it as UTF-8",
+            "severity": "error"
+          },
+          {
+            "code": "not-utf8",
+            "col": 1,
+            "file": "utf16.md",
+            "line": 1,
+            "message": "file is UTF-16, not UTF-8, and holds `<tyr-`: its items are not read; save it as UTF-8",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

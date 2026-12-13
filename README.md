@@ -1018,18 +1018,21 @@ A team that relies on tyr's reports in a safety-related project validates the to
 it is used: `tyr self-test` runs the binary it is on the validation cases it carries
 (`validation/cases`, each a small project with a fault, a near miss and the reports
 expected of it), in a directory of its own outside any project, in your CI image or on
-your machine. Nothing else is needed: no project, no source, no other program.
+your machine. Nothing else is needed: no project, no source, no other program but git for
+the change cases.
 
-Each case is run as `check`, `coverage`, `info` and, where the case reviews links,
-`review --list`, as separate processes with `--format json` and tyr's environment
+Each case is run as `check`, `coverage`, `info`, `report` and, where the case reviews
+links, `review --list`, as separate processes with `--format json` and tyr's environment
 variables cleared, so that your configuration cannot change a report; the whole JSON and
 the exit status are compared with the case's, and every case runs twice and must give the
 same reports twice. A case that `check --fix` fixes is also fixed on a copy, which must
 leave nothing else changed. First a control case whose expected report is wrong in one
 line must be found to differ in that line, or the run proves nothing and fails. Three
 cases are built when it runs: 1,000 files in a tree 40 directories deep, symbolic links
-(not on Windows) and paths it cannot read (not on Windows, not as root); one a system
-cannot build is listed as not run, with the reason, never as passed.
+(not on Windows) and paths it cannot read (not on Windows, not as root); and each change
+case's history (`report-change-*`: its base committed in a new git repository, the head
+laid over it, then `report --base HEAD` and `--since HEAD`). One a system cannot build
+(without git, the change cases) is listed as not run, with the reason, never as passed.
 
 The report, Markdown (`--format json` for JSON), names tyr's version and build, the
 target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases, the

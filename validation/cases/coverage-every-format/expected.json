@@ -95,5 +95,148 @@
       "verifies": 1
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "a4c6983ccfe67d00",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 2,
+          "title": "In Markdown, verified.",
+          "type": "req"
+        },
+        {
+          "file": "src/a.cpp",
+          "hash": "b1555e339c03ce0c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "title": "In C++, not verified.",
+          "type": "req"
+        },
+        {
+          "file": "src/a.cpp",
+          "hash": "d03c15f49ce810cd",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 6,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "src/b.py",
+          "hash": "bc03ded269682920",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 1,
+          "title": "In Python, not verified.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "49f371aab29ca9c3ca3a36c1a0bac16ba88f635b536d09293ba2594a8677f379"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 4,
+            "file": "src/a.cpp",
+            "item": "R-2",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 3,
+            "file": "src/b.py",
+            "item": "R-3",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "In C++, not verified."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "In Python, not verified."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": ""
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "In Markdown, verified."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

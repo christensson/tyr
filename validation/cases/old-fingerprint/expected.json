@@ -64,6 +64,108 @@
       "unreviewed": 0
     }
   },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "07453a7fbd9668ad",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 1,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "f7d08b20ad5e4399",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 7,
+          "title": "Reviewed in the older form and unchanged: still reviewed, and `tyr check --fix` writes the current form.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "356c89f62e906adf",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 11,
+          "title": "Reviewed in the older form, then changed since: suspect, by the older calculation.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "38a278a8981e9c07",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 15,
+          "title": "The near miss: reviewed in the current form.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "289d7333f4655023ba2de5a1d55db8e63f517ef3a00cf27170f57e0dc5bd7048"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "old-fingerprint",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 2,
+            "message": "'verifies' link to R-1 records its fingerprint in an older form; the link stays reviewed, and `tyr check --fix` writes it in the current form",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 3,
+            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-2`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-2",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  },
   "review": {
     "links": [
       {

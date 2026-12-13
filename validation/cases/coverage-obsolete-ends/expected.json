@@ -74,5 +74,144 @@
       "verifies": 1
     },
     "obsolete": 2
+  },
+  "report": {
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "c6cf292457221296",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified only by an obsolete test: not covered.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b5667e98891ba6d9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "obsolete": true,
+          "title": "Obsolete: not counted.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "66ca0ac741d0672a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Verified by a current test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ea46719770e58da3",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 13,
+          "obsolete": true,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "eb82b534e61698ce",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "line": 17,
+          "title": "",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "ec0d5f5340975d384a325cf64ec7153a407785432f7450110907de424b90b724"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "Verified only by an obsolete test: not covered."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": ""
+              },
+              "linked": [
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "Verified by a current test."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000b"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

@@ -114,5 +114,188 @@
       "verifies": 1
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "9f8d3273b68fe070",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "No test verifies it.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "1062eba28e477771",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Verified.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "00d7a930656c1a17",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 9,
+          "title": "No traces link.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "3a7de67296376f4c",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "line": 14,
+          "title": "Traces.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "e6c469456a89c377f1c45e5f11c26b52db1e0b574d1ff27b875e8f4090aaafba"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 9,
+            "message": "needs at least one outgoing 'traces' link to req (`tyr link aaaaaaaa-0000-4000-8000-00000000000a traces TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "R-1",
+              "title": "No test verifies it."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "No traces link."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Verified."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      },
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "No traces link."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Verified."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000b"
+              ]
+            }
+          ]
+        },
+        "rule": "test → traces to req",
+        "sentence": "Every test needs a traces link to req",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": "Traces."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 2
+      }
+    }
   }
 }

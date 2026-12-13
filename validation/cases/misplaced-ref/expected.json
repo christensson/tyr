@@ -56,5 +56,70 @@
       "stale_queries": 0,
       "total": 1
     }
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "5db983405ed68483",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A reference inside a field does not render.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "3aa15b2189abd082",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 6,
+          "title": "In the text: R-1.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "457709518b369dd712bc6e008bc381222827e17ae523475503c39906a32c1c51"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "misplaced-ref",
+            "col": 24,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 2,
+            "message": "<tyr-ref> inside a <tyr-field>; it is read as plain text there: move it into the item's text",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

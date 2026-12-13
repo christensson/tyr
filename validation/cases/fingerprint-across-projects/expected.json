@@ -70,6 +70,106 @@
       "unreviewed": 0
     }
   },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "dce501e71d576aaa",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Its note changes after the review: this model counts the note, so the link is suspect.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "5fc79dbeb4bc0349",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 5,
+          "title": "Each target changed after the review.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "up",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "721e9a5aba4fbb1d442864cb2d22a80a28eaa212e61fc84f21725da0c4879ab5"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "b999274e64171682fd67ec45c7c21186a7284c7a3f1e813c86366bd1a0b44d0e"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 7,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 9,
+            "message": "'verifies' link to N-2 is suspect: N-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to N-2`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 2,
+        "rows": [
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "up:N-2",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 2,
+      "unreviewed": 0
+    }
+  },
   "review": {
     "elsewhere": [
       {

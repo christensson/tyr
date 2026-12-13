@@ -84,5 +84,162 @@
       "verifies": 1
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "a030db8b84b68516",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "110afe8fb06144b1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Inspected: covered too.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "13b35e2444c36856",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Neither.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d03c15f49ce810cd",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 13,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "eb09adbc1ef0602c",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "line": 17,
+          "title": "",
+          "type": "analysis"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "0d505cca5209131e76d5de12dd54d5b8504a60e6eea385c32d13d3b90d7f0431"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' or 'inspects' link from test or analysis",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "Neither."
+            }
+          ]
+        },
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": ""
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": ""
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies or inspects from test|analysis",
+        "sentence": "Every req needs a verifies or inspects link from test or analysis",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Inspected: covered too."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000b"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

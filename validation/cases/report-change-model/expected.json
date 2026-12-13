@@ -1,0 +1,216 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "45c2e2f25215ddbd2b2ce4ce898f5b6aa8caccdb1267931ec33e0189d14c420f"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 0
+    },
+    "findings": {
+      "closed": {
+        "count": 0
+      },
+      "introduced": {
+        "count": 0
+      },
+      "unchanged": 1
+    },
+    "gaps": [],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "f207e59f0d672189a20fbdde8354b610e7292498d31e3bcdf84c43c15b901b72"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 0
+      },
+      "made_suspect": {
+        "count": 0
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "f207e59f0d672189a20fbdde8354b610e7292498d31e3bcdf84c43c15b901b72"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": true,
+      "lines": [
+        "items[sw].fields[asil].required: true → (none)",
+        "links[refines].require_outgoing: true → warn",
+        "links[refines].review: true → (none)"
+      ],
+      "weakened": [
+        "links[refines].require_outgoing became warn",
+        "links[refines].review was turned off",
+        "items[sw].fields[asil] is no longer required"
+      ]
+    },
+    "reviews": {
+      "count": 0
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 0,
+        "findings_introduced": 0,
+        "gaps_closed": 0,
+        "gaps_introduced": 0,
+        "inputs_changed": false,
+        "made_suspect": 0,
+        "model_changed": true,
+        "reviews_done": 0
+      },
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "45c2e2f25215ddbd2b2ce4ce898f5b6aa8caccdb1267931ec33e0189d14c420f"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "16cba55ba6033bb8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "S-1",
+          "line": 1,
+          "title": "The system shall brake.",
+          "type": "sys"
+        },
+        {
+          "file": "r.md",
+          "hash": "a27719ed81076315",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "W-1",
+          "line": 5,
+          "title": "The software shall command the brake.",
+          "type": "sw"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "f207e59f0d672189a20fbdde8354b610e7292498d31e3bcdf84c43c15b901b72"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "W-1",
+            "line": 5,
+            "message": "needs at least one outgoing 'refines' link to sys (`tyr link W-1 refines TARGET`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 0
+      },
+      "changed": {
+        "count": 0
+      },
+      "model": {
+        "changed": true,
+        "lines": [
+          "items[sw].fields[asil].required: true → (none)",
+          "links[refines].require_outgoing: true → warn",
+          "links[refines].review: true → (none)"
+        ],
+        "weakened": [
+          "links[refines].require_outgoing became warn",
+          "links[refines].review was turned off",
+          "items[sw].fields[asil] is no longer required"
+        ]
+      }
+    },
+    "trace": [
+      {
+        "covered": 0,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "W-1",
+              "title": "The software shall command the brake."
+            }
+          ]
+        },
+        "others": {
+          "count": 0
+        },
+        "rule": "sw → refines to sys",
+        "sentence": "Every sw needs a refines link to sys",
+        "severity": "warning",
+        "subjects": {
+          "count": 0
+        },
+        "total": 1
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

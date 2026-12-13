@@ -49,8 +49,8 @@ impl Built {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let root = (self.build)(dir)?;
-        let (got, codes) =
-            super::reports(env, &root, &[], super::Review::No).map_err(|e| format!("{e:#}"))?;
+        let (got, codes) = super::reports(env, &root, &[], super::Review::No, false)
+            .map_err(|e| format!("{e:#}"))?;
         let wrong = (self.check)(&got, &codes);
         Ok((wrong, json!({"reports": got, "codes": codes})))
     }

@@ -52,5 +52,88 @@
     "links": 0,
     "links_by_type": {},
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "1acc9d9224ba1727",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Lower case: enum values are compared exactly.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "6a5f0fd9a0c23cf9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "As the model writes it.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b9824853845be339",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Lower case again.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "f86484b650a932b07190f355861865387279c93e18cbc37b6988af0fabf5a06b"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "invalid-field-value",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-1",
+            "line": 1,
+            "message": "field 'asil': 'd' is not one of the allowed values: QM, A, B, C, D; did you mean 'D'?",
+            "severity": "error"
+          },
+          {
+            "code": "invalid-field-value",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "field 'asil': 'qm' is not one of the allowed values: QM, A, B, C, D; did you mean 'QM'?",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

@@ -42,6 +42,142 @@
       "unreviewed": 0
     }
   },
+  "report": {
+    "items": {
+      "count": 11,
+      "rows": [
+        {
+          "file": "moved/r10.md",
+          "hash": "f67cb52937b0349b",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "R-10",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r01.md",
+          "hash": "8e93e3def6cc3f13",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r02.md",
+          "hash": "1ff28afda73954cb",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r03.md",
+          "hash": "5b8b1e1c0bda45dc",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r04.md",
+          "hash": "c784dabce63c8691",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r05.md",
+          "hash": "fe31b7ca6bad3537",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r06.md",
+          "hash": "f6bb40e4a8e38e0f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r07.md",
+          "hash": "538a97f19245084f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r08.md",
+          "hash": "cf8803f62d6d6007",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "R-8",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r09.md",
+          "hash": "a1bbdba5f8b032d5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "key": "R-9",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "b0ea0c529afc8b3c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "c387bf8b1a872e7b2b108b4d875f88d000ebdf3e7d4bc606abdf807ddb187648"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 0,
+      "unreviewed": 0
+    }
+  },
   "review": {
     "links": [],
     "reviewed": false

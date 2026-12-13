@@ -44,5 +44,70 @@
     "links": 0,
     "links_by_type": {},
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "a359072deee644a7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "In Markdown.",
+          "type": "req"
+        },
+        {
+          "file": "t.py",
+          "hash": "5644a144d5b78959",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "title": "Not in Python.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "a21265dd9f7795adfe164c52fc5c881498ef6bb770cff7bbc0cf4036b9a6a58a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "file-type-not-allowed",
+            "col": 3,
+            "file": "t.py",
+            "item": "R-2",
+            "line": 1,
+            "message": "req items may not be in py files (allowed: markdown)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

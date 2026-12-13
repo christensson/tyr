@@ -46,5 +46,78 @@
       "verifies": 3
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "84f7f1124fe96d8d",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 1,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "f1abbd4fcb366911",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 7,
+          "title": "Linked twice by one item.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9e0d6e6075d40b25",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 11,
+          "title": "Linked once.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "eabe31c7feee754d49bb1267d21df59d8a29ab75498782af5f00bd27fa3d9316"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "duplicate-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 3,
+            "message": "link 'verifies' to aaaaaaaa is given more than once",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

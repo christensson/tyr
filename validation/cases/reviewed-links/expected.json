@@ -74,6 +74,136 @@
       "unreviewed": 1
     }
   },
+  "report": {
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "5083812094441266",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 1,
+          "title": "",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "100e60fddea1b64b",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 8,
+          "title": "Changed since it was reviewed: suspect.",
+          "type": "req"
+        },
+        {
+          "fields": {
+            "status": "draft"
+          },
+          "file": "r.md",
+          "hash": "f4191d9eec2d8d04",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 12,
+          "title": "Reviewed and unchanged: current.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "2b489a5c74596a2f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 16,
+          "title": "Never reviewed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "46bef9a7958582a6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 20,
+          "title": "A malformed fingerprint.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "289d7333f4655023ba2de5a1d55db8e63f517ef3a00cf27170f57e0dc5bd7048"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 3,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 2,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-1`)",
+            "severity": "warning"
+          },
+          {
+            "code": "unreviewed-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 4,
+            "message": "'verifies' link to R-3 has not been reviewed (`tyr review aaaaaaaa-0000-4000-8000-00000000000a`)",
+            "severity": "warning"
+          },
+          {
+            "code": "malformed-tag",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "line": 5,
+            "message": "reviewed=\"not-a-fingerprint\" is not a fingerprint (v2:sha256: and hex digits): review the link again (`tyr review aaaaaaaa-0000-4000-8000-00000000000a --to R-4`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 2,
+        "rows": [
+          {
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-00000000000a",
+            "reason": "never reviewed",
+            "state": "unreviewed",
+            "target": "R-3",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 1,
+      "unreviewed": 1
+    }
+  },
   "review": {
     "links": [
       {

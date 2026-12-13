@@ -124,8 +124,129 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         };
         v["review"] = as_value(super::review::run(&mut ws, &list).map(|r| json!(r)));
     }
+    v["report"] = baseline_report(&ws, args);
     normalised(&mut v, &roots);
     v
+}
+
+/// The report's arguments from a case's `args`: `--strict` and the paths; the others are
+/// `check`'s and `coverage`'s alone.
+pub(crate) fn report_args(args: &[String]) -> super::report::ReportArgs {
+    let (check, _, _) = parse_args(args);
+    super::report::ReportArgs {
+        strict: check.strict,
+        paths: check.paths,
+        ..Default::default()
+    }
+}
+
+/// `report` as a case pins it: tyr's version and build left out of the manifest, which
+/// change with every release.
+fn pinned_report(r: crate::Result<super::report::ReportResult>) -> Value {
+    let mut v = r.map_or_else(|e| json!({"error": e.to_string()}), |r| json!(r));
+    if let Some(m) = v.get_mut("manifest").and_then(Value::as_object_mut) {
+        m.remove("tyr");
+        m.remove("build");
+    }
+    v
+}
+
+fn baseline_report(ws: &Workspace, args: &[String]) -> Value {
+    pinned_report(super::report::report(ws, &report_args(args)))
+}
+
+/// The cases of a change report: `report-change-NAME`, the base version in `base/` and
+/// the head beside it.
+pub(crate) const CHANGE_PREFIX: &str = "report-change-";
+
+/// Run git in `dir` as the cases build their history: no configuration of the user's,
+/// the same author and dates every time.
+fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
+    let o = crate::vcs::command_outside_repository("git")
+        .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    match o.status.success() {
+        true => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+        false => Err(format!(
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        )),
+    }
+}
+
+/// The reports of the change case at `dir`: its `base/` committed in a new repository at
+/// `work`, then the head laid over it, reported with `--base HEAD` (`report`) and
+/// `--since HEAD` (`since`); the base's commit written `<base>`.
+pub(crate) fn change_report(
+    dir: &Path,
+    work: &Path,
+    args: &[String],
+) -> std::result::Result<Value, String> {
+    copy_dir(&dir.join("base"), work);
+    git(work, &["init", "-q"])?;
+    git(work, &["add", "-A"])?;
+    git(work, &["commit", "-qm", "base"])?;
+    let commit = git(work, &["rev-parse", "HEAD"])?;
+    for e in std::fs::read_dir(work).unwrap() {
+        let e = e.unwrap();
+        if e.file_name() != ".git" {
+            let p = e.path();
+            if p.is_dir() {
+                std::fs::remove_dir_all(p).unwrap();
+            } else {
+                std::fs::remove_file(p).unwrap();
+            }
+        }
+    }
+    copy_head(dir, work);
+    let ws = Workspace::open(work, Access::ReadOnly).map_err(|e| e.to_string())?;
+    let (mut change, mut since) = (report_args(args), report_args(args));
+    change.base = Some("HEAD".into());
+    since.since = Some("HEAD".into());
+    let mut v = json!({
+        "report": pinned_report(super::report::report(&ws, &change)),
+        "since": pinned_report(super::report::report(&ws, &since)),
+    });
+    normalised(&mut v, &roots(work, Some(&ws.project().model.root)));
+    with_commit(&mut v, &commit);
+    Ok(v)
+}
+
+/// The head of a change case: its files but `base/` and `expected.json`.
+fn copy_head(dir: &Path, to: &Path) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name();
+        if name == "base" || name == "expected.json" {
+            continue;
+        }
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &to.join(&name));
+        } else {
+            std::fs::copy(e.path(), to.join(&name)).unwrap();
+        }
+    }
+}
+
+/// Every string in `v` with `commit`, whole or as its first 12 characters, written
+/// `<base>`.
+fn with_commit(v: &mut Value, commit: &str) {
+    match v {
+        Value::String(s) if s.contains(&commit[..12]) => {
+            *s = s.replace(commit, "<base>").replace(&commit[..12], "<base>");
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| with_commit(v, commit)),
+        Value::Object(o) => o.values_mut().for_each(|v| with_commit(v, commit)),
+        _ => {}
+    }
 }
 
 /// The file `expected.json` for `args` and the report.
@@ -237,7 +358,22 @@ fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
     let path = dir.join("expected.json");
     let have = std::fs::read_to_string(&path).unwrap();
     let (args, list, pins) = case_args(name, &have);
-    let want = expected_text(&args, pins.as_ref(), report(&dir, &list));
+    let got = match name.starts_with(CHANGE_PREFIX) {
+        true => {
+            let t = tempfile::tempdir().unwrap();
+            let work = t.path().join("case");
+            match change_report(&dir, &work, &list) {
+                Ok(r) => r,
+                Err(e) if e.starts_with("git: ") => {
+                    eprintln!("case {name}: git is not installed: skipped");
+                    return (name.to_string(), Vec::new(), Vec::new());
+                }
+                Err(e) => panic!("case {name}: {e}"),
+            }
+        }
+        false => report(&dir, &list),
+    };
+    let want = expected_text(&args, pins.as_ref(), got);
     let mut wrong = Vec::new();
     if bless && want != have {
         // Written whole, then renamed: another test may read the case meanwhile.
@@ -549,7 +685,8 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn diagnostic_cases() {
-        let (mut failed, mut seen) = run_cases(|n| !n.starts_with("coverage-"), |_| true);
+        let diagnostic = |n: &str| !n.starts_with("coverage-") && !n.starts_with(CHANGE_PREFIX);
+        let (mut failed, mut seen) = run_cases(diagnostic, |_| true);
         seen.extend(BUILT_AT_RUN_TIME.iter().map(|c| c.as_str().to_string()));
         let without: Vec<&str> = (Code::ALL.iter())
             .map(|c| c.as_str())
@@ -581,6 +718,22 @@ mod tests {
             n.starts_with("coverage-") || ["link-not-allowed", "external-unavailable"].contains(&n)
         };
         assert_passed(&run_cases(shape, |n| n.starts_with("coverage-")).0);
+    }
+
+    /// <tyr-item id="6b542cda-5198-4bef-97f1-6e1d6a92716f" type="unittest">
+    /// Every change case in `validation/cases` (`report-change-*`: a base version in
+    /// `base/`, committed in a new repository at run time, and the head laid over it)
+    /// gives the `report --base HEAD` its `expected.json` holds: findings and coverage
+    /// gaps introduced and closed, links made suspect, a review done, a rule made weaker, a
+    /// base whose model does not load, and an input project's new item.
+    /// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn report_change_cases() {
+        let change = |n: &str| n.starts_with(CHANGE_PREFIX);
+        assert_passed(&run_cases(change, change).0);
     }
 
     /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest">

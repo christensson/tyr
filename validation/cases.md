@@ -1,6 +1,6 @@
 # Validation cases
 
-Each case of `validation/cases` is a small project with a fault, usually beside a near miss that must not be reported, and the reports `check`, `coverage`, `info` and, for a model that reviews links, `review --list` must give on it (`expected.json`). Each item below describes one case: its fault, its near miss, what is expected and the malfunction of tyr it would reveal, and it verifies the requirements the case pins. The requirements of the classified uses (field `uses`: U2 structure and fields, U3 coverage, U4 suspect links, U5 reports) each have at least one case; `validation/index.json` lists them by use, for the binary to carry (`tyr self-test`).
+Each case of `validation/cases` is a small project with a fault, usually beside a near miss that must not be reported, and the reports `check`, `coverage`, `info`, `report` and, for a model that reviews links, `review --list` must give on it (`expected.json`). Each item below describes one case: its fault, its near miss, what is expected and the malfunction of tyr it would reveal, and it verifies the requirements the case pins. The requirements of the classified uses (field `uses`: U2 structure and fields, U3 coverage, U4 suspect links, U5 reports) each have at least one case; `validation/index.json` lists them by use, for the binary to carry (`tyr self-test`).
 
 ```xml tyr
 <tyr-item id="dd461d98-f900-4257-8646-ed618482dfcd" type="case">
@@ -8,7 +8,7 @@ Each case of `validation/cases` is a small project with a fault, usually beside 
 
 ### What is checked over every case
 
-Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
+Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info` and `report` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
 
 Malfunction it reveals: a report that differs between systems, a path written with `\`, or a field of the JSON lost, renamed or added without a case saying so.
 
@@ -19,6 +19,9 @@ Malfunction it reveals: a report that differs between systems, a path written wi
 <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"/>
 <tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"/>
 <tyr-link type="verifies" target="eea2e843-2d28-4208-836c-5250d4fcc6df"/>
+<tyr-link type="verifies" target="14f064d0-edc7-499f-8e5d-2731fce958be"/>
+<tyr-link type="verifies" target="c45c2b5b-ca82-4af9-b793-141727e33326"/>
+<tyr-link type="verifies" target="cdc32f90-0cbd-441f-b1aa-9d216a04b619"/>
 </tyr-item>
 ```
 
@@ -1400,6 +1403,90 @@ Malfunction it reveals: A duplicate silently merged without a finding, or distin
 <tyr-field name="case">repeated-value</tyr-field>
 <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
 <tyr-link type="verifies" target="cc795d23-362b-4ae5-963b-8ad5aa21415e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="52275c55-5eb1-4f77-8b72-c1af29f425b3" type="case">
+```
+
+### A change's findings, gaps, suspect links and reviews
+
+Fault: Between the base (in `base/`, committed at run time) and the head, `R-1`'s text changes under a reviewed link from `T-1`, `R-3` is added without a test, `R-2` gets its test `T-2`, and the link of `T-4` to `R-4`, unreviewed at the base, is reviewed.
+
+Near miss: `T-4`, whose only change is the review, is not among the changed items; the findings that stay are not listed as introduced or closed.
+
+Expected: `report --base HEAD` gives the three changed items with their word diffs, `T-1` affected and its link made suspect, the findings on `R-3` and `T-1` introduced and those on `R-2` and `T-4` closed, the rule's gap on `R-3` introduced and on `R-2` closed (2 of 3 before, 3 of 4 after), and two reviews done; `report --since HEAD` lists the four items changed and `T-1` affected.
+
+Malfunction it reveals: A finding of the base taken for one of the head (or the other way round), a review counted as a change of the text, or a gap compared across rules.
+
+```xml tyr
+<tyr-field name="case">report-change-findings</tyr-field>
+<tyr-link type="verifies" target="81da46cc-e983-49fd-8f26-e4d2d36b19f1"/>
+<tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"/>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e6ee6673-6ca9-4cce-9827-9b0694bec941" type="case">
+```
+
+### A model made weaker by a change
+
+Fault: At the head the rule `refines` is set from `require_outgoing: true` to `warn`, its review is turned off, and the field `asil` is no longer required.
+
+Near miss: The finding on `W-1`, an error at the base and a warning at the head, is the same finding: neither introduced nor closed.
+
+Expected: `report --base HEAD` says the model changed, with its three changed lines, and names the three rules made weaker for the tool owner.
+
+Malfunction it reveals: A weakened gate that a change report does not flag, or a finding counted again because its severity changed.
+
+```xml tyr
+<tyr-field name="case">report-change-model</tyr-field>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b4ad3a6a-ead5-41d4-ba8b-18637ccc3d05" type="case">
+```
+
+### A base whose model does not load
+
+Fault: The base's `tyr-model.yaml` is not valid YAML; the head's is.
+
+Near miss: The head is reported as usual: its check, coverage and changed item.
+
+Expected: `report --base HEAD` says that findings and gaps were not compared, with the base model's error in a note, and that the model changed.
+
+Malfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced, or the report failing as a whole.
+
+```xml tyr
+<tyr-field name="case">report-change-base-model</tyr-field>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b5714be9-00a0-47a3-8b29-565ae6c60ed7" type="case">
+```
+
+### An input project's changes and what they ask here
+
+Fault: The external project `up`, in the same repository, rewords `N-1`, which `R-1` satisfies through a reviewed link, and adds `N-2`, which a rule requires a `satisfies` link to.
+
+Near miss: The project's own items do not change.
+
+Expected: `report --base HEAD` lists `up` under the inputs with `N-1` modified (`suspect now: R-1 satisfies up:N-1`) and `N-2` added (`needed now:` the rule), names `up` at the base's commit, and gives the finding and the gap on `N-2` and the suspect link as introduced.
+
+Malfunction it reveals: An external project read as it is now when the base is meant, or an input's change that the project must answer left out of the report.
+
+```xml tyr
+<tyr-field name="case">report-change-input</tyr-field>
+<tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"/>
+<tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"/>
 </tyr-item>
 ```
 

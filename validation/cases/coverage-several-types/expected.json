@@ -77,5 +77,133 @@
       "verifies": 1
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "7fa5290cae90c8d4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Covered.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f9920ab939d19847",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "S-1",
+          "line": 5,
+          "title": "Not covered.",
+          "type": "sys"
+        },
+        {
+          "file": "r.md",
+          "hash": "88cceca71fe1079d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "line": 9,
+          "title": "No rule for notes.",
+          "type": "note"
+        },
+        {
+          "file": "r.md",
+          "hash": "d03c15f49ce810cd",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 13,
+          "title": "",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8406fb2b9385bdee11971276fb0f59eaae336543028aec699cbfcf127eccf1c9"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "S-1",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "S-1",
+              "title": "Not covered."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": ""
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req|sys ← verifies from test",
+        "sentence": "Every req and every sys needs a verifies link from test",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Covered."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

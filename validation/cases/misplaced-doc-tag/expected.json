@@ -51,5 +51,69 @@
     "links": 0,
     "links_by_type": {},
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "a.md",
+          "hash": "5912d7a6d47924e9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 3,
+          "title": "<tyr-doc tyr-layout=\"spec\"/>",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "99828536fd2824ac172765005509b814dc018e0915364d4cee271e8a2aadf81a"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "misplaced-doc-tag",
+            "col": 1,
+            "file": "a.md",
+            "item": "R-1",
+            "line": 4,
+            "message": "<tyr-doc> inside an item; it belongs to the document, outside every item",
+            "severity": "error"
+          },
+          {
+            "code": "misplaced-doc-tag",
+            "col": 1,
+            "file": "b.md",
+            "line": 2,
+            "message": "a second <tyr-doc> in this document; keep one",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

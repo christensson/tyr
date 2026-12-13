@@ -188,6 +188,456 @@
       "unreviewed": 0
     }
   },
+  "report": {
+    "items": {
+      "count": 17,
+      "rows": [
+        {
+          "file": "r01.md",
+          "hash": "87b6bbe652ace9ee",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r02.md",
+          "hash": "df0f21334ebe8a65",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "title": "Pump halt",
+          "type": "req"
+        },
+        {
+          "file": "r03.md",
+          "hash": "82f9426afd806df9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r04.md",
+          "hash": "ec95a27604d412ad",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r05.md",
+          "hash": "300a50ab5af16dd9",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r06.md",
+          "hash": "48b479c23c3259b3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r07.md",
+          "hash": "2f3a92866f13de4e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r08.md",
+          "hash": "8dd83faa01a1f3ff",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "R-8",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r09.md",
+          "hash": "fd9fa1a675ba8d93",
+          "id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "key": "R-9",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r10.md",
+          "hash": "9ead420d3efe9a7c",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "R-10",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r11.md",
+          "hash": "cd86959623d3a492",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "R-99",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r12.md",
+          "hash": "c4fbb1198597d6c2",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "R-12",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r13.md",
+          "hash": "09390e7aa3aca013",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "key": "R-13",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r14.md",
+          "hash": "f23a68d651e7fd30",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+          "key": "R-14",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r15.md",
+          "hash": "36246b07db93ed2e",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000f",
+          "key": "R-15",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "req"
+        },
+        {
+          "file": "r16.md",
+          "hash": "882d3d3dfb4d17c3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000010",
+          "key": "R-16",
+          "line": 1,
+          "title": "Pump stop",
+          "type": "info"
+        },
+        {
+          "file": "t.md",
+          "hash": "95b5141bb449b7ed",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "c387bf8b1a872e7b2b108b4d875f88d000ebdf3e7d4bc606abdf807ddb187648"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 16,
+        "rows": [
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 19,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 20,
+            "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-2`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 21,
+            "message": "'verifies' link to R-3 is suspect: R-3 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-3`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 22,
+            "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-4`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 23,
+            "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-5`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 24,
+            "message": "'verifies' link to R-6 is suspect: R-6 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-6`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 25,
+            "message": "'verifies' link to R-7 is suspect: R-7 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-7`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 26,
+            "message": "'verifies' link to R-8 is suspect: R-8 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-8`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 27,
+            "message": "'verifies' link to R-9 is suspect: R-9 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-9`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 28,
+            "message": "'verifies' link to R-10 is suspect: R-10 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-10`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 29,
+            "message": "'verifies' link to R-99 is suspect: R-99 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-99`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 30,
+            "message": "'verifies' link to R-12 is suspect: R-12 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-12`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 31,
+            "message": "'verifies' link to R-13 is suspect: R-13 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-13`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 32,
+            "message": "'verifies' link to R-14 is suspect: R-14 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-14`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 33,
+            "message": "'verifies' link to R-15 is suspect: R-15 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-15`)",
+            "severity": "warning"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "line": 34,
+            "message": "'verifies' link to R-16 is suspect: R-16 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-16`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 16,
+        "rows": [
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-10",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-12",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-13",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-14",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-15",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-16",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-2",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-3",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-4",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-5",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-6",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-7",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-8",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-9",
+            "type": "verifies"
+          },
+          {
+            "item": "aaaaaaaa-0000-4000-8000-0000000001",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-99",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 16
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "suspect": 16,
+      "unreviewed": 0
+    }
+  },
   "review": {
     "links": [
       {

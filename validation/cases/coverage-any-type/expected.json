@@ -72,5 +72,145 @@
       "owned_by": 2
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "169de7c48871645c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Covered.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "5993c12b176c7c3c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 6,
+          "title": "Not covered.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "68c629afd40bfde5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "line": 10,
+          "title": "A note is a subject too: any type.",
+          "type": "note"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "7f4b88d0ec1221904c41c87c0284fedd3214aabab8efd2debe6a7a9739aae7d6"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 6,
+            "message": "needs at least one outgoing 'owned_by' link (`tyr link R-2 owned_by TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Not covered."
+            }
+          ]
+        },
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Covered."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-000000000003"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "aaaaaaaa-0000-4000-8000-000000000003",
+                "title": "A note is a subject too: any type."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "any → owned_by",
+        "sentence": "Every item needs an owned_by link to any item",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Covered."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-000000000003"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "aaaaaaaa-0000-4000-8000-000000000003",
+                "title": "A note is a subject too: any type."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }

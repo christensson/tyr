@@ -1,0 +1,623 @@
+{
+  "args": [],
+  "report": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d95a3638afb059dd63d3b43dfdab799b99aea57ca45680352c86f34fe96b73f0"
+      },
+      "rev": "HEAD"
+    },
+    "changed": {
+      "count": 3,
+      "rows": [
+        {
+          "change": "modified",
+          "item": {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "The brake shall hold the vehicle on a slope.",
+            "type": "req"
+          },
+          "text": {
+            "added": 6,
+            "removed": 1,
+            "words": [
+              {
+                "op": "equal",
+                "text": "The brake shall "
+              },
+              {
+                "op": "delete",
+                "text": "hold."
+              },
+              {
+                "op": "insert",
+                "text": "hold the vehicle on a slope."
+              }
+            ]
+          }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "R-3"
+            }
+          ],
+          "item": {
+            "end_line": 15,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 13,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "The wipers shall start in rain.",
+            "type": "req"
+          },
+          "text": {
+            "added": 6,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "The wipers shall start in rain."
+              }
+            ]
+          }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "T-2"
+            }
+          ],
+          "item": {
+            "end_line": 14,
+            "file": "t.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000012",
+            "key": "T-2",
+            "line": 11,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+            "title": "Lights up.",
+            "type": "test"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 7,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "key": "R-2",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "title": "The light shall switch on.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000002",
+              "type": "verifies"
+            }
+          ],
+          "text": {
+            "added": 2,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "Lights up."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "findings": {
+      "closed": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "unreviewed-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-4",
+            "line": 7,
+            "message": "'verifies' link to R-4 has not been reviewed (`tyr review T-4`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "introduced": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 13,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-1",
+            "line": 2,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review T-1 --to R-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "unchanged": 0
+    },
+    "gaps": [
+      {
+        "after": [
+          3,
+          4
+        ],
+        "before": [
+          2,
+          3
+        ],
+        "closed": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "The light shall switch on."
+            }
+          ]
+        },
+        "introduced": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "The wipers shall start in rain."
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test"
+      }
+    ],
+    "head": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d95a3638afb059dd63d3b43dfdab799b99aea57ca45680352c86f34fe96b73f0"
+      },
+      "rev": "working tree"
+    },
+    "impact": {
+      "affected": {
+        "count": 1,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "name": "T-1",
+              "title": "Holds on a slope."
+            },
+            "link": "verifies",
+            "via": "R-1"
+          }
+        ]
+      },
+      "made_suspect": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "T-1",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "inputs": [],
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d95a3638afb059dd63d3b43dfdab799b99aea57ca45680352c86f34fe96b73f0"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "change",
+    "model": {
+      "changed": false
+    },
+    "reviews": {
+      "count": 2,
+      "rows": [
+        {
+          "item": "T-2",
+          "target": "R-2",
+          "type": "verifies",
+          "was": "new"
+        },
+        {
+          "item": "T-4",
+          "target": "R-4",
+          "type": "verifies",
+          "was": "unreviewed"
+        }
+      ]
+    },
+    "verdict": {
+      "change": {
+        "compared": true,
+        "findings_closed": 2,
+        "findings_introduced": 2,
+        "gaps_closed": 1,
+        "gaps_introduced": 1,
+        "inputs_changed": false,
+        "made_suspect": 1,
+        "model_changed": false,
+        "reviews_done": 2
+      },
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  },
+  "since": {
+    "base": {
+      "commit": "<base>",
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d95a3638afb059dd63d3b43dfdab799b99aea57ca45680352c86f34fe96b73f0"
+      },
+      "rev": "HEAD"
+    },
+    "items": {
+      "count": 7,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "8d119bedf1db4332",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The brake shall hold the vehicle on a slope.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "13423f3d86be7b65",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "The light shall switch on.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "31b0175dea7e44e8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 9,
+          "title": "The horn shall sound.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d5e4bdb2c86e5c13",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 13,
+          "title": "The wipers shall start in rain.",
+          "type": "req"
+        },
+        {
+          "file": "t.md",
+          "hash": "f01aef24991fc7e0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 1,
+          "title": "Holds on a slope.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "b096a95505d10d12",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-4",
+          "line": 6,
+          "title": "Sounds once.",
+          "type": "test"
+        },
+        {
+          "file": "t.md",
+          "hash": "f4648ff93deb98d8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 11,
+          "title": "Lights up.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "d95a3638afb059dd63d3b43dfdab799b99aea57ca45680352c86f34fe96b73f0"
+      },
+      "vcs": {
+        "commit": "<base>",
+        "dirty": true
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 13,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "suspect-link",
+            "col": 1,
+            "file": "t.md",
+            "item": "T-1",
+            "line": 2,
+            "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review T-1 --to R-1`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 1,
+        "rows": [
+          {
+            "item": "T-1",
+            "reason": "its target changed since the review",
+            "state": "suspect",
+            "target": "R-1",
+            "type": "verifies"
+          }
+        ]
+      }
+    },
+    "since": {
+      "affected": {
+        "count": 1,
+        "rows": [
+          {
+            "distance": 1,
+            "item": {
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "name": "T-1",
+              "title": "Holds on a slope."
+            },
+            "link": "verifies",
+            "via": "R-1"
+          }
+        ]
+      },
+      "changed": {
+        "count": 4,
+        "rows": [
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 3,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "key": "R-1",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "title": "The brake shall hold the vehicle on a slope.",
+              "type": "req"
+            },
+            "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 15,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "key": "R-3",
+              "line": 13,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "title": "The wipers shall start in rain.",
+              "type": "req"
+            },
+            "parts": [
+              "fields",
+              "text"
+            ]
+          },
+          {
+            "change": "modified",
+            "item": {
+              "end_line": 9,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "key": "T-4",
+              "line": 6,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+              "title": "Sounds once.",
+              "type": "test"
+            },
+            "parts": [
+              "links"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 14,
+              "file": "t.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 11,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Lights up.",
+              "type": "test"
+            },
+            "parts": [
+              "fields",
+              "links",
+              "text"
+            ]
+          }
+        ]
+      },
+      "model": {
+        "changed": false
+      }
+    },
+    "trace": [
+      {
+        "covered": 3,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "The wipers shall start in rain."
+            }
+          ]
+        },
+        "others": {
+          "count": 3,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "name": "T-1",
+                "title": "Holds on a slope."
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "name": "T-2",
+                "title": "Lights up."
+              },
+              "linked": [
+                "R-2"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "name": "T-4",
+                "title": "Sounds once."
+              },
+              "linked": [
+                "R-4"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 3,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "The brake shall hold the vehicle on a slope."
+              },
+              "linked": [
+                "T-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "The light shall switch on."
+              },
+              "linked": [
+                "T-2"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "name": "R-4",
+                "title": "The horn shall sound."
+              },
+              "linked": [
+                "T-4"
+              ]
+            }
+          ]
+        },
+        "total": 4
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      },
+      "suspect": 1,
+      "unreviewed": 0
+    }
+  }
+}

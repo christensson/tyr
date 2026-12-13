@@ -4,7 +4,8 @@
 //!
 //! Each case of `validation/cases` (embedded by `build.rs`) is laid out in a directory of
 //! its own and given to this binary as separate processes, `check`, `coverage`, `info`
-//! and, where the case has them, the links to review, with `--format json`, tyr's
+//! and, where the case has them, the links to review and the baseline `report`, with
+//! `--format json`, tyr's
 //! environment variables cleared; the reports are compared whole with the case's
 //! `expected.json`, and the exit status too, twice. A control case whose expected report
 //! is wrong on purpose must be found to differ first, or nothing the run says counts.
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod built;
+mod change;
 mod report;
 
 /// The files of the cases, embedded by `build.rs`.
@@ -215,7 +217,9 @@ struct Case {
 }
 
 /// The keys of `expected.json` that hold reports, not what is written by hand.
-const REPORTS: &[&str] = &["check", "coverage", "info", "review", "open"];
+const REPORTS: &[&str] = &[
+    "check", "coverage", "info", "review", "report", "since", "open",
+];
 
 impl Case {
     /// A case of `files`; one of tyr's has an `expected.json`, a team's may not yet.
@@ -314,6 +318,31 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     Ok(all)
 }
 
+/// `report` with the arguments of a case's `args` it takes: `--strict` and the paths.
+fn report_command(args: &[String]) -> Vec<String> {
+    let mut report = vec!["report".to_string()];
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--strict" => report.push(a.clone()),
+            "--type" | "--rule" => {
+                it.next();
+            }
+            flag if flag.starts_with('-') => {}
+            path => report.push(path.to_string()),
+        }
+    }
+    report
+}
+
+/// A `report` as a case pins it: tyr's version and build left out of the manifest.
+fn pinned(v: &mut Value) {
+    if let Some(m) = v.get_mut("manifest").and_then(Value::as_object_mut) {
+        m.remove("tyr");
+        m.remove("build");
+    }
+}
+
 /// The settings of the run that every child process gets.
 struct Env {
     exe: PathBuf,
@@ -402,8 +431,14 @@ fn normalised(v: &mut Value, roots: &[String]) {
 }
 
 /// The reports a case's commands gave in `dir`, normalised and shaped as `expected.json`
-/// holds them, with each command's exit status.
-fn reports(env: &Env, dir: &Path, args: &[String], review: Review) -> Result<(Value, Vec<i32>)> {
+/// holds them, with each command's exit status; with `report`, the baseline report last.
+fn reports(
+    env: &Env,
+    dir: &Path,
+    args: &[String],
+    review: Review,
+    report: bool,
+) -> Result<(Value, Vec<i32>)> {
     let roots = roots(dir);
     let mut got = serde_json::Map::new();
     let mut codes = Vec::new();
@@ -424,6 +459,13 @@ fn reports(env: &Env, dir: &Path, args: &[String], review: Review) -> Result<(Va
     if review == Review::IfReviewed && codes.get(3) == Some(&2) {
         got.remove("review");
         codes.truncate(3);
+    }
+    if report {
+        let mut out = env.run(dir, &report_command(args))?;
+        pinned(&mut out.value);
+        normalised(&mut out.value, &roots);
+        got.insert("report".to_string(), out.value);
+        codes.push(out.code);
     }
     // A project that does not open: each command gives the same error, and so does `info`
     // without the case's arguments (an error of a path given is not one of opening).
@@ -447,6 +489,9 @@ fn wanted_codes(want: &Value, review: bool) -> Vec<i32> {
     let mut names = vec!["check", "coverage", "info"];
     if review {
         names.push("review");
+    }
+    if want.get("report").is_some() {
+        names.push("report");
     }
     (names.iter())
         .map(|n| {
@@ -530,23 +575,30 @@ fn line_diff(want: &str, got: &str) -> String {
 /// statuses, and the reports as given (compared with those of the other run).
 fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    if case.name.starts_with(change::PREFIX) {
+        return change::run(env, case, dir);
+    }
     case.lay_out(dir)?;
     let want = case.wanted();
     if !case.has_report() {
         // A team's new case: its reports as given, for `--bless`, with the links to review
         // where its model reviews a link type (else `review --list` refuses).
-        let (got, codes) = reports(env, dir, &case.args(), Review::IfReviewed)?;
+        let (got, codes) = reports(env, dir, &case.args(), Review::IfReviewed, true)?;
         return Ok((Vec::new(), json!({"reports": got, "codes": codes})));
     }
     let review = want.get("review").is_some();
+    let report = want.get("report").is_some();
     let asked = if review { Review::Yes } else { Review::No };
-    let (got, codes) = reports(env, dir, &case.args(), asked)?;
+    let (got, codes) = reports(env, dir, &case.args(), asked, report)?;
     let mut wrong = differences(&want, &got);
     let wanted = wanted_codes(&want, review);
-    for (((name, _), have), want) in (commands(&case.args(), review)?.iter())
-        .zip(&codes)
-        .zip(&wanted)
-    {
+    let mut names: Vec<&str> = (commands(&case.args(), review)?.iter())
+        .map(|c| c.0)
+        .collect();
+    if report {
+        names.push("report");
+    }
+    for ((name, have), want) in names.iter().zip(&codes).zip(&wanted) {
         if have != want {
             wrong.push(format!("{name}: exit status {have}, expected {want}"));
         }

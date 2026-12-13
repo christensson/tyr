@@ -43,5 +43,68 @@
     "links": 0,
     "links_by_type": {},
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "fb02da563ed301f1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "line": 1,
+          "title": "A division by zero.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "97ce88a95381dc32",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "line": 5,
+          "title": "Two.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "46bb1e0d7361b74d2f038245fd6168c8746da4a76dfc8db83c6bcbee73200525"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "derive-failed",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-000000000001",
+            "line": 1,
+            "message": "derived field 'ratio' cannot be computed: division by zero",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
   }
 }

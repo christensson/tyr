@@ -3,14 +3,17 @@
   "cases": [
     {
       "case": "*",
-      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
+      "text": "Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info` and `report` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.\n\nMalfunction it reveals: a report that differs between systems, a path written with `\\`, or a field of the JSON lost, renamed or added without a case saying so.",
       "title": "What is checked over every case",
       "verifies": [
         "SW-CLI-1",
         "SW-ARCH-6",
         "SW-SCAN-4",
         "SW-PLAT-2",
-        "SW-CHECK-13"
+        "SW-CHECK-13",
+        "SW-REP-1",
+        "SW-REP-2",
+        "SW-REP-7"
       ]
     },
     {
@@ -614,6 +617,42 @@
       "verifies": [
         "SW-CHECK-11",
         "SW-MODEL-13"
+      ]
+    },
+    {
+      "case": "report-change-base-model",
+      "text": "Fault: The base's `tyr-model.yaml` is not valid YAML; the head's is.\n\nNear miss: The head is reported as usual: its check, coverage and changed item.\n\nExpected: `report --base HEAD` says that findings and gaps were not compared, with the base model's error in a note, and that the model changed.\n\nMalfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced, or the report failing as a whole.",
+      "title": "A base whose model does not load",
+      "verifies": [
+        "SW-REP-5"
+      ]
+    },
+    {
+      "case": "report-change-findings",
+      "text": "Fault: Between the base (in `base/`, committed at run time) and the head, `R-1`'s text changes under a reviewed link from `T-1`, `R-3` is added without a test, `R-2` gets its test `T-2`, and the link of `T-4` to `R-4`, unreviewed at the base, is reviewed.\n\nNear miss: `T-4`, whose only change is the review, is not among the changed items; the findings that stay are not listed as introduced or closed.\n\nExpected: `report --base HEAD` gives the three changed items with their word diffs, `T-1` affected and its link made suspect, the findings on `R-3` and `T-1` introduced and those on `R-2` and `T-4` closed, the rule's gap on `R-3` introduced and on `R-2` closed (2 of 3 before, 3 of 4 after), and two reviews done; `report --since HEAD` lists the four items changed and `T-1` affected.\n\nMalfunction it reveals: A finding of the base taken for one of the head (or the other way round), a review counted as a change of the text, or a gap compared across rules.",
+      "title": "A change's findings, gaps, suspect links and reviews",
+      "verifies": [
+        "SW-REP-3",
+        "SW-REP-4",
+        "SW-REP-5"
+      ]
+    },
+    {
+      "case": "report-change-input",
+      "text": "Fault: The external project `up`, in the same repository, rewords `N-1`, which `R-1` satisfies through a reviewed link, and adds `N-2`, which a rule requires a `satisfies` link to.\n\nNear miss: The project's own items do not change.\n\nExpected: `report --base HEAD` lists `up` under the inputs with `N-1` modified (`suspect now: R-1 satisfies up:N-1`) and `N-2` added (`needed now:` the rule), names `up` at the base's commit, and gives the finding and the gap on `N-2` and the suspect link as introduced.\n\nMalfunction it reveals: An external project read as it is now when the base is meant, or an input's change that the project must answer left out of the report.",
+      "title": "An input project's changes and what they ask here",
+      "verifies": [
+        "SW-REP-5",
+        "SW-REP-6"
+      ]
+    },
+    {
+      "case": "report-change-model",
+      "text": "Fault: At the head the rule `refines` is set from `require_outgoing: true` to `warn`, its review is turned off, and the field `asil` is no longer required.\n\nNear miss: The finding on `W-1`, an error at the base and a warning at the head, is the same finding: neither introduced nor closed.\n\nExpected: `report --base HEAD` says the model changed, with its three changed lines, and names the three rules made weaker for the tool owner.\n\nMalfunction it reveals: A weakened gate that a change report does not flag, or a finding counted again because its severity changed.",
+      "title": "A model made weaker by a change",
+      "verifies": [
+        "SW-REP-5",
+        "SW-REP-6"
       ]
     },
     {
@@ -1646,6 +1685,94 @@
       "uses": [
         "U2"
       ]
+    },
+    {
+      "cases": [
+        "*"
+      ],
+      "id": "14f064d0-edc7-499f-8e5d-2731fce958be",
+      "key": "SW-REP-1",
+      "text": "`tyr report` shall give the manifest (the stamp of `--stamp`), a verdict per gate (the check, as `check` or with `--strict` as `check --strict` judges it; the coverage rules met and the items missing a required link; with a reviewed link type, the suspect and unreviewed links), every item in its paths with its id, key, type, title, `status` or the fields `--field` names, obsolete flag, file, line and hash (what `impact` and `expected` compare), and every open check finding and suspect or unreviewed link with its reason, saying `none open` when there is none. It shall exit 0 whatever it reports.",
+      "title": "Baseline report",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "*"
+      ],
+      "id": "c45c2b5b-ca82-4af9-b793-141727e33326",
+      "key": "SW-REP-2",
+      "text": "For each coverage rule, in the model's order, the report shall give the items the rule applies to with the items whose links cover them, and the items at the other end with the items they cover, both sorted by name, and list the rule's uncovered items and those whose link goes into a project that is not available before them.",
+      "title": "Trace matrices",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-findings"
+      ],
+      "id": "81da46cc-e983-49fd-8f26-e4d2d36b19f1",
+      "key": "SW-REP-3",
+      "text": "With `--since REV`, the report shall list the items added, changed (with the parts that changed), retired and removed since that version, the items affected downstream as `impact` finds them, and the model's changes with the rules made weaker; without `vcs: git` it shall fail as `impact` does.",
+      "title": "Changes since a baseline",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-findings"
+      ],
+      "id": "2d5adbd2-4568-4b17-805c-c9b30f69d99a",
+      "key": "SW-REP-4",
+      "text": "With `--base REV` (the version compared with, as in `impact`) and the working tree or `--head REV`, the report shall give the base and head versions with their commits and model hashes, each changed item with its field and link changes and its text as a word diff, marked `<del>`/`<ins>` or, with `--diff-marks markdown`, `~~old~~ **new**`, and for an item whose text changed in more words than `--diff-limit` (300 by default) the counts and the `tyr diff` command instead; the items affected downstream as `impact` finds them; the links suspect at the head and not at the base; and the links whose review the change wrote, with their state at the base. An item whose only change is a review is under the reviews, not the changed items.",
+      "title": "Change report",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-base-model",
+        "report-change-findings",
+        "report-change-input",
+        "report-change-model"
+      ],
+      "id": "c109c155-f76f-40c4-abea-c8192dbf0b78",
+      "key": "SW-REP-5",
+      "text": "With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after; a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are. When the base's model does not load, the report shall say that findings and gaps were not compared.",
+      "title": "Findings and gaps a change opens and closes",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "report-change-input",
+        "report-change-model"
+      ],
+      "id": "41d164e3-aa3d-4a5c-bd36-920a6cae2de0",
+      "key": "SW-REP-6",
+      "text": "With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the rules made weaker (a required link no longer required or set to warn, a review turned off, a required field no longer required or removed, a link type with rules removed), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.",
+      "title": "Model and input changes",
+      "uses": [
+        "U5"
+      ]
+    },
+    {
+      "cases": [
+        "*"
+      ],
+      "id": "cdc32f90-0cbd-441f-b1aa-9d216a04b619",
+      "key": "SW-REP-7",
+      "text": "The report shall be Markdown made to be posted, its first line `<!-- tyr-report -->` and each section folded (`<details>`) with its counts in its summary, or JSON with the same content; the same files and versions shall give the same bytes (no date, no timing, sorted lists). `--summary` shall keep the manifest, the verdict and the counts, `--limit N` at most N rows per list with how many more there are, `--section` only the sections named; tyr shall call no host and read no token for it. The command and the MCP tool `tyr_report` shall take the same arguments.",
+      "title": "Report output",
+      "uses": [
+        "U5"
+      ]
     }
   ],
   "uses": [
@@ -1728,7 +1855,14 @@
         "SW-CHECK-13",
         "SW-CLI-1",
         "SW-SCAN-4",
-        "SW-PLAT-2"
+        "SW-PLAT-2",
+        "SW-REP-1",
+        "SW-REP-2",
+        "SW-REP-3",
+        "SW-REP-4",
+        "SW-REP-5",
+        "SW-REP-6",
+        "SW-REP-7"
       ],
       "use": "U5"
     }

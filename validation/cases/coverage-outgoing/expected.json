@@ -73,5 +73,124 @@
       "verifies": 1
     },
     "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "4068b154916a7c70",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A target needs nothing.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "0750f449aa4048ee",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 5,
+          "title": "Covered.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "9722fd14400a8c98",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "line": 10,
+          "title": "Not covered.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fb4c8467d7e35ad5f0e2a234c687dc445e3c8a795cab3ceca66d35df8977ec64"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "aaaaaaaa-0000-4000-8000-00000000000b",
+            "line": 10,
+            "message": "needs at least one outgoing 'verifies' link to req (`tyr link aaaaaaaa-0000-4000-8000-00000000000b verifies TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "name": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "title": "Not covered."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "A target needs nothing."
+              },
+              "linked": [
+                "aaaaaaaa-0000-4000-8000-00000000000a"
+              ]
+            }
+          ]
+        },
+        "rule": "test → verifies to req",
+        "sentence": "Every test needs a verifies link to req",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "Covered."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
   }
 }
