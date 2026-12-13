@@ -1038,7 +1038,7 @@ mod tests {
         edit(
             p,
             sys,
-            "<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\" reviewed=\"sha256:febfa99abded34fd\"/>\n",
+            "<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\" reviewed=\"v2:sha256:32a23fb8ddf780a0\"/>\n",
             "",
         );
         let text = std::fs::read_to_string(p.join(sys)).unwrap();
@@ -1069,7 +1069,7 @@ mod tests {
             p,
             sys,
             "<tyr-field name=\"key\">SYS-BRK-1</tyr-field>\n",
-            "<tyr-field name=\"key\">SYS-BRK-1</tyr-field>\n<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\" reviewed=\"sha256:febfa99abded34fd\"/>\n",
+            "<tyr-field name=\"key\">SYS-BRK-1</tyr-field>\n<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\" reviewed=\"v2:sha256:32a23fb8ddf780a0\"/>\n",
         );
         edit(
             p,

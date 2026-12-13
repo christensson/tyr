@@ -3382,7 +3382,7 @@ fn review_perspective() {
     // A link never reviewed: in a group of its own, its target shown with why.
     let sw = d.path().join("requirements/software/brake-sw.md");
     let text = std::fs::read_to_string(&sw).unwrap();
-    let attr = r#" reviewed="sha256:296df5deee0445fc""#;
+    let attr = r#" reviewed="v2:sha256:4f43cdaae277598c""#;
     assert!(text.contains(attr));
     std::fs::write(&sw, text.replacen(attr, "", 1)).unwrap();
     press(&mut app, KeyCode::Char('r'));
@@ -3548,7 +3548,7 @@ fn review_perspective() {
     assert!(
         !std::fs::read_to_string(&sw)
             .unwrap()
-            .contains("sha256:2ffd28f07a1355b7")
+            .contains("v2:sha256:ddcaac33df16733a")
     );
     press(&mut app, KeyCode::Char('R'));
     assert_eq!(app.status, "nothing to review");

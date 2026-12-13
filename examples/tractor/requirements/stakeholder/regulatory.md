@@ -38,8 +38,8 @@ Acceptance: type-approval certificates covering every catalogued EU variant; ins
 ```xml tyr
 <tyr-field name="key">STK-AUT-2</tyr-field>
 <tyr-field name="rationale">Without EU type-approval no tractor can be sold or registered in the first target market; the certificate of conformity is what lets the dealer register it (see STK-DLR-3).</tyr-field>
-<tyr-link type="complies_with" target="ab3b3135-dedc-4a9c-a79d-196687a22151" project="tyr/tractor-regulations" reviewed="sha256:4438f0d8cc0ac57d"/>
-<tyr-link type="complies_with" target="af94e446-e727-4ef1-9d98-a0a1711b59a3" project="tyr/tractor-regulations" reviewed="sha256:5e34f3bb76986408"/>
+<tyr-link type="complies_with" target="ab3b3135-dedc-4a9c-a79d-196687a22151" project="tyr/tractor-regulations" reviewed="v2:sha256:653ce1409c6d39f6"/>
+<tyr-link type="complies_with" target="af94e446-e727-4ef1-9d98-a0a1711b59a3" project="tyr/tractor-regulations" reviewed="v2:sha256:47b51f56cb174faa"/>
 </tyr-item>
 ```
 
@@ -60,9 +60,9 @@ Acceptance: approval test reports for every variant of brakes, axles, tyres and 
 ```xml tyr
 <tyr-field name="key">STK-AUT-1</tyr-field>
 <tyr-field name="rationale">A condition of type-approval. Braking is also what the operator asks for first (STK-OPR-1); the legal performance is the floor under that need, not its measure.</tyr-field>
-<tyr-link type="complies_with" target="7499f52c-ec3c-46d3-b1a4-e563e10736ed" project="tyr/tractor-regulations" reviewed="sha256:508496b076fc1470"/>
-<tyr-link type="complies_with" target="394aa836-5d2b-4fdc-848f-c7c62dc570b4" project="tyr/tractor-regulations" reviewed="sha256:74ac8b7abae85573"/>
-<tyr-link type="complies_with" target="aa1b2203-1831-4d50-b6d3-284b1ade4dac" project="tyr/tractor-regulations" reviewed="sha256:9fcdcae36424a79b"/>
+<tyr-link type="complies_with" target="7499f52c-ec3c-46d3-b1a4-e563e10736ed" project="tyr/tractor-regulations" reviewed="v2:sha256:d3538ee26f5d8a94"/>
+<tyr-link type="complies_with" target="394aa836-5d2b-4fdc-848f-c7c62dc570b4" project="tyr/tractor-regulations" reviewed="v2:sha256:4bb5ef936d686036"/>
+<tyr-link type="complies_with" target="aa1b2203-1831-4d50-b6d3-284b1ade4dac" project="tyr/tractor-regulations" reviewed="v2:sha256:2d7677569d42241e"/>
 </tyr-item>
 ```
 
@@ -83,8 +83,8 @@ Acceptance: approval test reports for every cab and protective structure variant
 ```xml tyr
 <tyr-field name="key">STK-AUT-3</tyr-field>
 <tyr-field name="rationale">Overturning is the most frequent cause of death on tractors; a protective structure and a worn seat belt together make it survivable. A condition of type-approval.</tyr-field>
-<tyr-link type="complies_with" target="d893afe6-fa26-455e-a06b-7ab3819facc3" project="tyr/tractor-regulations" reviewed="sha256:9d188de638136d74"/>
-<tyr-link type="complies_with" target="7b899bfe-65bd-463d-91ba-3575808b4691" project="tyr/tractor-regulations" reviewed="sha256:854fc912e8d8baa6"/>
+<tyr-link type="complies_with" target="d893afe6-fa26-455e-a06b-7ab3819facc3" project="tyr/tractor-regulations" reviewed="v2:sha256:18b6d2b71294a121"/>
+<tyr-link type="complies_with" target="7b899bfe-65bd-463d-91ba-3575808b4691" project="tyr/tractor-regulations" reviewed="v2:sha256:b97c29e88d5e0b73"/>
 </tyr-item>
 ```
 
@@ -105,8 +105,8 @@ Acceptance: approval test reports for every variant of cab, engine and exhaust s
 ```xml tyr
 <tyr-field name="key">STK-AUT-4</tyr-field>
 <tyr-field name="rationale">Conditions of type-approval. The limit at the operator's ear is a legal floor only; what operators expect is far lower and is stated in STK-OPR-2.</tyr-field>
-<tyr-link type="complies_with" target="9338d87d-1922-4b1f-89a7-5a101359f78c" project="tyr/tractor-regulations" reviewed="sha256:7b01b14b39f7aacc"/>
-<tyr-link type="complies_with" target="b7e56a56-b252-42ad-90f9-4dda6938b560" project="tyr/tractor-regulations" reviewed="sha256:9d10cdf44ebc57d8"/>
+<tyr-link type="complies_with" target="9338d87d-1922-4b1f-89a7-5a101359f78c" project="tyr/tractor-regulations" reviewed="v2:sha256:3b2812ac81e5e7d8"/>
+<tyr-link type="complies_with" target="b7e56a56-b252-42ad-90f9-4dda6938b560" project="tyr/tractor-regulations" reviewed="v2:sha256:daac1fd319600607"/>
 </tyr-item>
 ```
 
@@ -127,7 +127,7 @@ Acceptance: approval test report and inspection for every power take-off variant
 ```xml tyr
 <tyr-field name="key">STK-AUT-5</tyr-field>
 <tyr-field name="rationale">Entanglement in a turning power take-off shaft kills and maims; the guard on the tractor is the fixed half of the protection, the guard on the implement's shaft the other. A condition of type-approval.</tyr-field>
-<tyr-link type="complies_with" target="1724586d-5e9d-48c4-8b17-46e18f7311ab" project="tyr/tractor-regulations" reviewed="sha256:2fbe4dda9822b2a9"/>
+<tyr-link type="complies_with" target="1724586d-5e9d-48c4-8b17-46e18f7311ab" project="tyr/tractor-regulations" reviewed="v2:sha256:3b8bea70b41637cd"/>
 </tyr-item>
 ```
 
@@ -148,7 +148,7 @@ Acceptance: review of the manual against the prescribed content list, in each la
 ```xml tyr
 <tyr-field name="key">STK-AUT-6</tyr-field>
 <tyr-field name="rationale">The manual is part of the approved vehicle: residual risks that the tractor itself does not remove are handled by informing the operator. It is also the first thing a court reads after an accident.</tyr-field>
-<tyr-link type="complies_with" target="f7526979-1066-4ef9-b0e5-ce43444e938a" project="tyr/tractor-regulations" reviewed="sha256:3d67f72648f2ad24"/>
+<tyr-link type="complies_with" target="f7526979-1066-4ef9-b0e5-ce43444e938a" project="tyr/tractor-regulations" reviewed="v2:sha256:930c326e27c8be66"/>
 </tyr-item>
 ```
 
@@ -169,8 +169,8 @@ Acceptance: approval test reports and the declared masses and dimensions for eve
 ```xml tyr
 <tyr-field name="key">STK-AUT-7</tyr-field>
 <tyr-field name="rationale">A tractor spends a large share of its hours on public roads among faster traffic, often with wide or long loads. Conditions of type-approval; the declared masses also decide what the customer may carry and tow.</tyr-field>
-<tyr-link type="complies_with" target="4b3e0f51-0321-4357-a258-13e7a3342281" project="tyr/tractor-regulations" reviewed="sha256:612d8862a4dd0b70"/>
-<tyr-link type="complies_with" target="e2439c70-9cf7-4d84-b1be-5dbd8bfc9d51" project="tyr/tractor-regulations" reviewed="sha256:396be9c98d5a4341"/>
+<tyr-link type="complies_with" target="4b3e0f51-0321-4357-a258-13e7a3342281" project="tyr/tractor-regulations" reviewed="v2:sha256:77bcdb0046b2abcd"/>
+<tyr-link type="complies_with" target="e2439c70-9cf7-4d84-b1be-5dbd8bfc9d51" project="tyr/tractor-regulations" reviewed="v2:sha256:78a110635904625a"/>
 </tyr-item>
 ```
 
@@ -191,7 +191,7 @@ Acceptance: approval test reports for the vehicle in its worst-case electrical c
 ```xml tyr
 <tyr-field name="key">STK-AUT-8</tyr-field>
 <tyr-field name="rationale">A condition of type-approval. Electronics now control steering, brakes and transmission, and the tractor works beside radio transmitters, power lines and its own implements' electronics.</tyr-field>
-<tyr-link type="complies_with" target="78f34256-cb2c-4beb-9986-47b90879db39" project="tyr/tractor-regulations" reviewed="sha256:b64995a34f0914bc"/>
+<tyr-link type="complies_with" target="78f34256-cb2c-4beb-9986-47b90879db39" project="tyr/tractor-regulations" reviewed="v2:sha256:549012462ae001b2"/>
 </tyr-item>
 ```
 
@@ -212,9 +212,9 @@ Acceptance: engine type-approval certificates, the engine manufacturer's written
 ```xml tyr
 <tyr-field name="key">STK-AUT-9</tyr-field>
 <tyr-field name="rationale">A tractor whose engine is not approved to the emission stage in force cannot be type-approved. The power band of the range (STK-BUS-4) decides which limits apply, and the way the engine is installed decides whether its approval stays valid.</tyr-field>
-<tyr-link type="complies_with" target="6c9ee197-3b8a-4340-8812-b09a57f2a143" project="tyr/tractor-regulations" reviewed="sha256:97ed30400ffcf592"/>
-<tyr-link type="complies_with" target="45f7caa7-0933-43d5-85c4-bcfd79491882" project="tyr/tractor-regulations" reviewed="sha256:fc46fa75bdde804c"/>
-<tyr-link type="complies_with" target="63223492-8ecf-4dc0-b637-92846869be8b" project="tyr/tractor-regulations" reviewed="sha256:81a31d6670a9eb2b"/>
+<tyr-link type="complies_with" target="6c9ee197-3b8a-4340-8812-b09a57f2a143" project="tyr/tractor-regulations" reviewed="v2:sha256:5d3a6cbcf3cf9054"/>
+<tyr-link type="complies_with" target="45f7caa7-0933-43d5-85c4-bcfd79491882" project="tyr/tractor-regulations" reviewed="v2:sha256:af2ab6b06233a11f"/>
+<tyr-link type="complies_with" target="63223492-8ecf-4dc0-b637-92846869be8b" project="tyr/tractor-regulations" reviewed="v2:sha256:a72a015ba7895cf6"/>
 </tyr-item>
 ```
 
@@ -235,7 +235,7 @@ Acceptance: conformity-of-production arrangements accepted by the approval autho
 ```xml tyr
 <tyr-field name="key">STK-AUT-10</tyr-field>
 <tyr-field name="rationale">The approval covers a type, not each tractor. The authority grants it only when it trusts the production to repeat the type, and can withdraw it when production drifts; this binds production as much as development (see STK-PRD-3).</tyr-field>
-<tyr-link type="complies_with" target="91fa41bf-b87f-4fa2-b672-ba27e68e7a6f" project="tyr/tractor-regulations" reviewed="sha256:efb80f99668e6bf6"/>
+<tyr-link type="complies_with" target="91fa41bf-b87f-4fa2-b672-ba27e68e7a6f" project="tyr/tractor-regulations" reviewed="v2:sha256:19b157581a518901"/>
 </tyr-item>
 ```
 
@@ -256,7 +256,7 @@ Acceptance: at start of sales an independent repairer obtains through the public
 ```xml tyr
 <tyr-field name="key">STK-AUT-11</tyr-field>
 <tyr-field name="rationale">The law protects the owner's free choice of repairer. It decides what our service information and diagnostic equipment must be able to give to people outside our dealer network (see STK-SVC-4).</tyr-field>
-<tyr-link type="complies_with" target="ee4af054-69bd-4b3d-a2cd-81252aa767ac" project="tyr/tractor-regulations" reviewed="sha256:de9865b0cf661cdd"/>
+<tyr-link type="complies_with" target="ee4af054-69bd-4b3d-a2cd-81252aa767ac" project="tyr/tractor-regulations" reviewed="v2:sha256:cff69a89fedd861b"/>
 </tyr-item>
 ```
 
@@ -279,7 +279,7 @@ Acceptance: a list, agreed with the homologation function, of the risks and moun
 ```xml tyr
 <tyr-field name="key">STK-AUT-12</tyr-field>
 <tyr-field name="rationale">Type-approval does not cover every risk of a tractor, and not the machinery we mount on it. For what is left the machinery law applies, with its own risk assessment and file. Which risks those are is not yet settled (see REG-EU20231230) and has to be settled early, because it decides who signs what.</tyr-field>
-<tyr-link type="complies_with" target="811aea49-569c-4c68-8743-1813d666029b" project="tyr/tractor-regulations" reviewed="sha256:1afda5b8d3cfdfd8"/>
+<tyr-link type="complies_with" target="811aea49-569c-4c68-8743-1813d666029b" project="tyr/tractor-regulations" reviewed="v2:sha256:e9a1d7b13be1669a"/>
 </tyr-item>
 ```
 
@@ -300,9 +300,9 @@ Acceptance: conformity assessment under the act completed before start of sales;
 ```xml tyr
 <tyr-field name="key">STK-AUT-15</tyr-field>
 <tyr-field name="rationale">A connected tractor can be reached from outside, and its data and its functions are worth attacking. The act applies in full before the planned start of sales (STK-BUS-2); its duties last for years after each sale and need an organisation as well as a product.</tyr-field>
-<tyr-link type="complies_with" target="fd36a58c-5116-4ec6-8eee-f21bb0df754f" project="tyr/tractor-regulations" reviewed="sha256:81353f68cece458d"/>
-<tyr-link type="complies_with" target="9f4cd109-971c-4942-a27d-3e07d2a57c2c" project="tyr/tractor-regulations" reviewed="sha256:a0480dccf242674c"/>
-<tyr-link type="complies_with" target="65a88247-07fa-405c-afbb-9628bb64fac9" project="tyr/tractor-regulations" reviewed="sha256:fa976b7106fd511f"/>
+<tyr-link type="complies_with" target="fd36a58c-5116-4ec6-8eee-f21bb0df754f" project="tyr/tractor-regulations" reviewed="v2:sha256:a25f82d48fe4e1b6"/>
+<tyr-link type="complies_with" target="9f4cd109-971c-4942-a27d-3e07d2a57c2c" project="tyr/tractor-regulations" reviewed="v2:sha256:b3dba6edb4c5d2fc"/>
+<tyr-link type="complies_with" target="65a88247-07fa-405c-afbb-9628bb64fac9" project="tyr/tractor-regulations" reviewed="v2:sha256:2c9df9dc00cf502a"/>
 </tyr-item>
 ```
 
@@ -325,8 +325,8 @@ Acceptance: a hazard analysis and risk assessment covering all functions of the 
 ```xml tyr
 <tyr-field name="key">STK-AUT-13</tyr-field>
 <tyr-field name="rationale">Electronics and software stand between the operator and the brakes, steering, transmission, hitch and power take-off. ISO 25119 is the accepted state of the art for them in agriculture: it is the measure applied after an accident, and where the type-approval rules refer to it, the proof they ask for.</tyr-field>
-<tyr-link type="complies_with" target="2af332e4-5e18-493a-8de6-52a1c0f2da80" project="tyr/tractor-regulations" reviewed="sha256:3f0210eb1c12ba1a"/>
-<tyr-link type="complies_with" target="30541eb6-51b7-4f7b-8161-b37f483f3d26" project="tyr/tractor-regulations" reviewed="sha256:d2137f4d28990322"/>
+<tyr-link type="complies_with" target="2af332e4-5e18-493a-8de6-52a1c0f2da80" project="tyr/tractor-regulations" reviewed="v2:sha256:1ce4c2741ba56131"/>
+<tyr-link type="complies_with" target="30541eb6-51b7-4f7b-8161-b37f483f3d26" project="tyr/tractor-regulations" reviewed="v2:sha256:aff4e96d0ce0b3a2"/>
 </tyr-item>
 ```
 
@@ -347,7 +347,7 @@ Acceptance: conformance test certificate (AEF) for each declared function, on re
 ```xml tyr
 <tyr-field name="key">STK-AUT-14</tyr-field>
 <tyr-field name="rationale">No authority demands ISOBUS; farmers and implement makers do. It is the agreed way in which a tractor works with electronically controlled implements of other makes (see STK-FRM-3), and buyers look for the independent certificate.</tyr-field>
-<tyr-link type="complies_with" target="6eacdc54-6d19-4ed5-911d-32b0a6ae9422" project="tyr/tractor-regulations" reviewed="sha256:040b9e6411b208a0"/>
-<tyr-link type="complies_with" target="81890dc6-c2a5-4f10-b6fb-9a44248b0397" project="tyr/tractor-regulations" reviewed="sha256:f4f212fd4442e97f"/>
+<tyr-link type="complies_with" target="6eacdc54-6d19-4ed5-911d-32b0a6ae9422" project="tyr/tractor-regulations" reviewed="v2:sha256:4d513be3a2f80d62"/>
+<tyr-link type="complies_with" target="81890dc6-c2a5-4f10-b6fb-9a44248b0397" project="tyr/tractor-regulations" reviewed="v2:sha256:f92593fbb11caeeb"/>
 </tyr-item>
 ```

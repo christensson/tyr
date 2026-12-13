@@ -34,7 +34,7 @@ Links are reviewed: `satisfies`, `refines` and `verifies` have `review: true` in
 model, so each link records the fingerprint of its target as it was reviewed:
 
 ```xml
-<tyr-link type="refines" target="7712bd70-…" reviewed="sha256:2ffd28f07a1355b7"/>
+<tyr-link type="refines" target="7712bd70-…" reviewed="v2:sha256:ddcaac33df16733a"/>
 ```
 
 Change the text of `SYS-BRK-1` and the links to it turn suspect (`status` has

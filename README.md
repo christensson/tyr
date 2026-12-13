@@ -757,7 +757,7 @@ it nothing is checked, shown or written. A link of a reviewed type records its t
 reviewed, with a fingerprint of the target's text and fields:
 
 ```xml
-<tyr-link type="refines" target="7712bd70-…" reviewed="sha256:2ffd28f07a1355b7"/>
+<tyr-link type="refines" target="7712bd70-…" reviewed="v2:sha256:ddcaac33df16733a"/>
 ```
 
 Reformatting does not change the fingerprint, and a field with `suspect: false` (a
