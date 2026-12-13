@@ -136,29 +136,56 @@ pub fn drawing(file: &str, parts: &[Value]) {
     DRAWN.with(|x| *x.borrow_mut() = d);
 }
 
-/// A prose part's HTML, block by block: each choosable block's first element carries
-/// `data-b` and, before its text, the handle that chooses it.
-pub fn prose_html(line: u64, text: &str) -> String {
+/// A prose part's HTML, one string per choosable block (`k`): each block's first element
+/// carries `data-b` and, before its text, the handle that chooses it. Front matter is
+/// drawn with the block after it. `read` renders a block's Markdown.
+fn prose_blocks(line: u64, text: &str, read: &dyn Fn(&str) -> String) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
-    let mut out = String::new();
-    let mut k = 0;
-    let mut at = 0;
+    let mut out = Vec::new();
+    let mut front = String::new();
     for b in tyr_core::markdown::blocks(text) {
         // What lies between blocks is blank: the renderer drops it.
         let chunk = lines[b.lines.clone()].join("\n");
-        at = b.lines.end;
         if b.kind == BlockKind::FrontMatter {
-            if let Some((front, _)) = crate::md::front_matter(&chunk) {
-                out.push_str(&front);
+            if let Some((f, _)) = crate::md::front_matter(&chunk) {
+                front.push_str(&f);
             }
             continue;
         }
-        let html = markdown_read(&chunk, false, Read::Prose);
-        out.push_str(&marked(&html, line, k));
-        k += 1;
+        let block = marked(&read(&chunk), line, out.len());
+        out.push(std::mem::take(&mut front) + &block);
     }
-    let _ = at;
+    if !front.is_empty() {
+        out.push(front);
+    }
     out
+}
+
+/// A prose part that text may be chosen in: its blocks, and the form right after the
+/// last block chosen while it is open there, the blocks after that one below the form.
+pub fn part(line: u64, text: &str) -> AnyView {
+    let blocks = prose_blocks(line, text, &|t| markdown_read(t, false, Read::Prose));
+    let state = st();
+    // The block the form follows: changes only as the form opens, closes or moves.
+    let after = crate::effects::memo(move || {
+        let open = state.form.get();
+        state.choice.with(|c| match c {
+            Some(c) if open && c.line == line => Some(*c.range().end()),
+            _ => None,
+        })
+    });
+    view! {
+        {move || {
+            let n = blocks.len();
+            let cut = after.get().map_or(n, |e| (e + 1).min(n));
+            // New nodes: the chosen blocks are marked again.
+            request_animation_frame(show_chosen);
+            let md = |html: String| view! { <div class="md" data-part=line.to_string() inner_html=html></div> };
+            let rest = (cut < n).then(|| md(blocks[cut..].concat()));
+            view! { {md(blocks[..cut].concat())} {form(line)} {rest} }
+        }}
+    }
+    .into_any()
 }
 
 /// `html` with `data-b="k"` on its first element and the handle in it (before a table or a
@@ -661,7 +688,7 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
 
 /// The form under the chosen text: how to split it, the type, a title, the required
 /// fields and links, the items it makes and the command; Make writes them in one `create`.
-pub fn form(line: u64) -> AnyView {
+fn form(line: u64) -> AnyView {
     let state = st();
     view! {
         {move || {
@@ -996,7 +1023,7 @@ fn form_body() -> AnyView {
         });
     };
     let close = move || st().form.set(false);
-    // Opened under the prose, which may be long: brought into view, its first control
+    // Opened after the chosen text, which may be long: brought into view, its first control
     // focused (what still needs a choice first).
     request_animation_frame(|| {
         let Some(d) = doc() else { return };
@@ -1274,6 +1301,31 @@ mod tests {
         );
         let h = marked("<hr>", 1, 2);
         assert!(h.ends_with("<hr data-b=\"2\">"), "{h}");
+    }
+
+    /// <tyr-item id="95607de8-0e7d-486d-93e4-d1c79d1b40fa" type="unittest">
+    /// A prose part is drawn as one string per block, the k-th marked `data-b="k"`, front
+    /// matter with the block after it: the form can stand between any two blocks.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn blocks_are_drawn_one_by_one() {
+        let read = |t: &str| format!("<p>{}</p>", escape(t));
+        let b = prose_blocks(7, "One.\n\n## Two\n\n- three\n- four\n", &read);
+        assert_eq!(b.len(), 3, "{b:?}");
+        for (k, h) in b.iter().enumerate() {
+            assert!(h.contains(&format!("data-b=\"{k}\"")), "{k}: {h}");
+            assert!(h.contains("data-part=\"7\""), "{h}");
+        }
+        assert!(b[0].contains("One.") && b[1].contains("Two") && b[2].contains("four"));
+        let f = prose_blocks(1, "---\ntitle: x\n---\n\nText.\n", &read);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(
+            f[0].contains("title") && f[0].contains("data-b=\"0\""),
+            "{f:?}"
+        );
+        assert!(f[0].find("title") < f[0].find("Text."));
+        assert_eq!(prose_blocks(1, "---\ntitle: x\n---\n", &read).len(), 1);
     }
 
     /// <tyr-item id="ceac7045-af18-440b-bf3b-bdd3604e4662" type="unittest">

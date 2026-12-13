@@ -963,8 +963,8 @@ fn doc_body(
                     {parts.into_iter().map(|p| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
-                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else if editable { crate::itemize::prose_html(line, t) } else { prose_read(t) };
                             if !editable {
+                                let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { prose_read(t) };
                                 return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
                             }
                             let (f, t, hash) = (file.clone(), t.to_string(), p["hash"].as_str().map(str::to_string));
@@ -973,12 +973,11 @@ fn doc_body(
                                     {move || if editing.get() == Some(line) {
                                         crate::build::prose_editor(f.clone(), line, hash.clone(), t.clone(), draft, move || editing.set(None))
                                     } else {
-                                        let (html, t) = (html.clone(), t.clone());
+                                        let (t, part) = (t.clone(), crate::itemize::part(line, &t));
                                         view! {
                                             <button class="sm ghost edit-prose" title="Edit this text (tyr doc FILE --replace)"
                                                 on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
-                                            <div class="md" data-part=line.to_string() inner_html=html></div>
-                                            {crate::itemize::form(line)}
+                                            {part}
                                         }.into_any()
                                     }}
                                 </div>
