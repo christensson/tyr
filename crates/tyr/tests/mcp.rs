@@ -559,8 +559,10 @@ fn create_many_in_one_call() {
 
 /// <tyr-item id="bbf88729-275e-4481-8338-a98834339c40" type="integrationtest">
 /// One `tyr_create` call with `items` that each have `prose` makes items of a document's
-/// text in one write, keys counting down the document, the wording unchanged.
+/// text in one write, keys counting down the document, the wording unchanged; one
+/// `tyr_delete` with `keep_text` gives the document back as it was.
 /// <tyr-link type="verifies" target="f7e0d976-16ef-4dda-9327-eac251e976d3"></tyr-link>
+/// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
 /// </tyr-item>
 #[test]
 fn items_of_a_documents_text_over_mcp() {
@@ -598,6 +600,18 @@ fn items_of_a_documents_text_over_mcp() {
         json!(["R-1", "One"]),
         "{r}"
     );
+    // Turned back into text, the document is as it was.
+    let r = c.call(
+        "tyr_delete",
+        json!({"items": ["R-1", "R-2"], "keep_text": true}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        r["structuredContent"]["kept"][1]["heading"], "## Two",
+        "{r}"
+    );
+    let text = std::fs::read_to_string(d.path().join("spec.md")).unwrap();
+    assert_eq!(text, legacy);
 }
 
 /// <tyr-item id="e2b8f05a-6c1d-4a37-9f42-7d3c0b5e8a16" type="integrationtest">

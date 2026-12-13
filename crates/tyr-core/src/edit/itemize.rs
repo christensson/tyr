@@ -475,3 +475,234 @@ pub fn unwrap_item(
     doc.save_checked(&out, model, check)?;
     Ok(Some((line, end_line, heading)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Markdown files of a copy of every example, with the model each is read with.
+    fn examples() -> (tempfile::TempDir, Vec<(Model, PathBuf)>) {
+        let d = tempfile::tempdir().unwrap();
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(&from).unwrap().flatten() {
+            let to = d.path().join(e.file_name());
+            let mut dirs = vec![(e.path(), to.clone())];
+            while let Some((a, b)) = dirs.pop() {
+                std::fs::create_dir_all(&b).unwrap();
+                for f in std::fs::read_dir(&a).unwrap().flatten() {
+                    if f.path().is_dir() {
+                        dirs.push((f.path(), b.join(f.file_name())));
+                    } else {
+                        std::fs::copy(f.path(), b.join(f.file_name())).unwrap();
+                    }
+                }
+            }
+            let model = crate::scan::Project::load(&to).unwrap().model;
+            let mut files = vec![to];
+            while let Some(p) = files.pop() {
+                if p.is_dir() {
+                    files.extend(std::fs::read_dir(&p).unwrap().flatten().map(|f| f.path()));
+                } else if p.extension().is_some_and(|x| x == "md") {
+                    out.push((model.clone(), p));
+                }
+            }
+        }
+        (d, out)
+    }
+
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    /// <tyr-item id="869b0fa3-a303-4fde-9425-41bb99b42e5d" type="unittest">
+    /// Over every example: each Markdown item turned back into text and made again of that
+    /// text, with its type, fields and links, reads with the same title and text; and each
+    /// top-level block of their documents' text made an item and turned back gives the file
+    /// byte for byte.
+    /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
+    /// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn itemize_round_trips_the_examples() {
+        let (_d, files) = examples();
+        let (mut items, mut again, mut blocks_made) = (0, 0, 0);
+        for (model, path) in &files {
+            // (1) Every item: back into text, then made again.
+            let ids: Vec<String> = Doc::load(model, path)
+                .unwrap()
+                .parsed
+                .items
+                .iter()
+                .map(|it| it.id.clone())
+                .collect();
+            for id in ids {
+                let doc = Doc::load(model, path).unwrap();
+                let i = doc.parsed.items.iter().position(|it| it.id == id).unwrap();
+                let (old, raw) = (&doc.parsed.items[i], &doc.parsed.raw[i]);
+                items += 1;
+                let Ok(Some((line, end_line, _))) = unwrap_item(model, path, &id) else {
+                    continue;
+                };
+                let text = read(path);
+                let quote: Vec<&str> = text
+                    .lines()
+                    .skip(line - 1)
+                    .take(end_line - line + 1)
+                    .collect();
+                let quote = quote.join("\n");
+                let Ok((file, spots)) = find_prose(model, path, &[(quote.clone(), Some(line))])
+                else {
+                    // A heading inside the text (such an item is made per section), or a
+                    // list or table of items, which a text made an item may not hold.
+                    let list = ["<tyr-list", "<tyr-table"]
+                        .iter()
+                        .any(|t| quote.contains(t));
+                    assert!(
+                        crate::markdown::headings(&quote).len() > 1 || list,
+                        "{path:?} {quote}"
+                    );
+                    std::fs::write(path, &doc.text).unwrap();
+                    continue;
+                };
+                let field = |r: &crate::parse::RawField| {
+                    (r.name.clone().unwrap_or_default(), r.value.clone())
+                };
+                let item = NewItem {
+                    id: id.clone(),
+                    item_type: old.item_type.as_str(),
+                    body: String::new(),
+                    attr_fields: (raw.attrs.iter())
+                        .filter(|(k, _)| k != "id" && k != "type")
+                        .cloned()
+                        .collect(),
+                    node_fields: raw.fields.iter().map(field).collect(),
+                    links: (raw.links.iter())
+                        .map(|l| NewLink {
+                            link_type: l.link_type.clone().unwrap_or_default(),
+                            target: l.target.clone().unwrap_or_default(),
+                            project: l.project.clone(),
+                            reviewed: l.reviewed.clone(),
+                            text: None,
+                        })
+                        .collect(),
+                };
+                let at = spots[0].range.clone();
+                prose_to_items(
+                    model,
+                    path,
+                    &file,
+                    &[ProseItem {
+                        at,
+                        item,
+                        heading: None,
+                    }],
+                )
+                .unwrap();
+                let now = Doc::load(model, path).unwrap();
+                let new = now.parsed.items.iter().find(|it| it.id == id).unwrap();
+                assert_eq!((&new.title, &new.data), (&old.title, &old.data), "{path:?}");
+                again += 1;
+                std::fs::write(path, &doc.text).unwrap();
+            }
+            // (2) Every block of the text: made an item and turned back.
+            let text = read(path);
+            let doc = Doc::load(model, path).unwrap();
+            let masked = prose_only(&doc);
+            let lines: Vec<&str> = text.lines().collect();
+            for b in crate::markdown::blocks(&masked) {
+                let quote = lines[b.lines.clone()].join("\n");
+                let Ok((file, spots)) =
+                    find_prose(model, path, &[(quote.clone(), Some(b.lines.start + 1))])
+                else {
+                    assert_eq!(
+                        b.kind,
+                        crate::markdown::BlockKind::FrontMatter,
+                        "{path:?}: {quote}"
+                    );
+                    continue;
+                };
+                let id = new_id();
+                let item = NewItem {
+                    id: id.clone(),
+                    item_type: "x",
+                    body: String::new(),
+                    attr_fields: vec![("status".into(), "draft".into())],
+                    node_fields: vec![("key".into(), "X-1".into())],
+                    links: Vec::new(),
+                };
+                let at = spots[0].range.clone();
+                let made = prose_to_items(
+                    model,
+                    path,
+                    &file,
+                    &[ProseItem {
+                        at,
+                        item,
+                        heading: None,
+                    }],
+                );
+                made.unwrap_or_else(|e| panic!("{path:?}: {quote}: {e:?}"));
+                assert_ne!(read(path), text);
+                unwrap_item(model, path, &id).unwrap().unwrap();
+                assert_eq!(read(path), text, "{path:?}: {quote}");
+                blocks_made += 1;
+            }
+        }
+        assert!(items > 60 && again * 10 > items * 8, "{again} of {items}");
+        assert!(blocks_made >= 90, "{blocks_made}");
+    }
+
+    /// <tyr-item id="e64c4c5e-f01c-4745-a4d5-652213e417ae" type="unittest">
+    /// An item turned back into text loses its tags, fields and links and keeps its text
+    /// byte for byte, also with CRLF and plain tags; an item without text goes whole, and
+    /// one whose text shares a line with a tag, or has a tag between its lines, is refused
+    /// saying what to move.
+    /// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn keep_text_keeps_the_text() {
+        let d = tempfile::tempdir().unwrap();
+        let model = Model::from_str(
+            "items:\n  - name: req\n",
+            d.path(),
+            &d.path().join("tyr-model.yaml"),
+        )
+        .unwrap();
+        let path = d.path().join("a.md");
+        let id = "11111111-1111-4111-8111-111111111111";
+        for (text, want) in [
+            (
+                "# T\r\n\r\n```xml tyr\r\n<tyr-item id=\"ID\" type=\"req\">\r\n```\r\n\r\nIt shall.\r\n\r\n- a\r\n\r\n```xml tyr\r\n<tyr-field name=\"k\">v</tyr-field>\r\n</tyr-item>\r\n```\r\n\r\nEnd.\r\n",
+                "# T\r\n\r\nIt shall.\r\n\r\n- a\r\n\r\nEnd.\r\n",
+            ),
+            (
+                "<tyr-item id=\"ID\" type=\"req\">\n\n### Title\n\nIt shall.\n\n<tyr-link type=\"x\" target=\"y\"/>\n</tyr-item>\n",
+                "### Title\n\nIt shall.\n",
+            ),
+            (
+                "Before.\n\n<tyr-item id=\"ID\" type=\"req\">\n</tyr-item>\n\nAfter.\n",
+                "Before.\n\nAfter.\n",
+            ),
+        ] {
+            std::fs::write(&path, text.replace("ID", id)).unwrap();
+            unwrap_item(&model, &path, id).unwrap();
+            assert_eq!(read(&path), want);
+        }
+        for (text, says) in [
+            (
+                "<tyr-item id=\"ID\" type=\"req\">It shall.\n</tyr-item>\n",
+                "has text on a line with its tags (line 1)",
+            ),
+            (
+                "<tyr-item id=\"ID\" type=\"req\">\n\nIt shall.\n<tyr-field name=\"k\">v</tyr-field>\nMore.\n</tyr-item>\n",
+                "has tags between lines of its text (line 5)",
+            ),
+        ] {
+            std::fs::write(&path, text.replace("ID", id)).unwrap();
+            let e = unwrap_item(&model, &path, id).unwrap_err();
+            assert!(e.message.contains(says), "{}", e.message);
+            assert_eq!(read(&path), text.replace("ID", id));
+        }
+    }
+}

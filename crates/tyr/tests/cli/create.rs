@@ -740,3 +740,65 @@ fn create_items_of_a_documents_text() {
     );
     assert_eq!(more.matches("<tyr-item").count(), 2, "{more}");
 }
+
+/// <tyr-item id="5b94db32-8144-4997-8805-b706a444821f" type="integrationtest">
+/// `delete --keep-text` turns an item made with `--prose` back into text: the file is as
+/// it was; with `--title` the heading stays and the answer names it; a linked item is
+/// refused as `delete` refuses it.
+/// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+/// </tyr-item>
+#[test]
+fn turn_an_item_back_into_text() {
+    let d = example();
+    let p = d.path();
+    let file = "requirements/system/legacy.md";
+    let legacy = "# Legacy\n\n## Brakes\n\nThe brake shall engage.\n\nThe brake shall release.\n";
+    write_file(p, file, legacy);
+    let make = |prose: &str, more: &[&str]| {
+        let mut args = vec![
+            "create",
+            "sys_req",
+            file,
+            "--prose",
+            prose,
+            "-f",
+            "key=SYS-BRK-#",
+            "-f",
+            "asil=QM",
+            "--format",
+            "json",
+        ];
+        args.extend(more);
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        v["key"].as_str().unwrap().to_string()
+    };
+    let one = make("The brake shall engage.", &[]);
+    let two = make("The brake shall release.", &["--title", "Release"]);
+    assert_ne!(read(p, file), legacy);
+    let r = tyr(p, &["delete", &one, "--keep-text"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains(&format!("turned {one} back into text: {file}:5-5")),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["delete", &two, "--keep-text"]);
+    assert!(
+        r.stdout.contains("its heading stays: ### Release"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(
+        read(p, file),
+        legacy.replace(
+            "The brake shall release.",
+            "### Release\n\nThe brake shall release."
+        )
+    );
+    let r = tyr(p, &["delete", "SYS-BRK-1", "--keep-text"]);
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("is linked from"), "{}", r.stderr);
+}

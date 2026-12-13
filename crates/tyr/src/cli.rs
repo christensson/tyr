@@ -1032,6 +1032,11 @@ pub struct DeleteCli {
     /// (`dangling-ref` in the answer). Links still refuse.
     #[arg(long)]
     pub force: bool,
+    /// Keep each item's text in its place as the document's prose: only its tags, fields
+    /// and links go. Turns an item made with `tyr create TYPE FILE --prose TEXT` back into
+    /// text; a heading --title added stays. Markdown items only.
+    #[arg(long)]
+    pub keep_text: bool,
 }
 
 #[derive(Args, Debug)]

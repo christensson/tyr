@@ -3,7 +3,21 @@ use super::*;
 impl Text for DeleteResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
-        for d in &self.deleted {
+        // With `keep_text`, the items whose text stays; one without text went whole.
+        for k in &self.kept {
+            out.push_str(&format!(
+                "turned {} back into text: {}:{}-{}\n",
+                k.item, k.file, k.line, k.end_line
+            ));
+            if let Some(h) = &k.heading {
+                out.push_str(&format!("  its heading stays: {h}\n"));
+            }
+        }
+        let kept = |d: &&tyr_core::api::ItemSummary| {
+            let name = d.key.as_ref().unwrap_or(&d.short_id);
+            self.kept.iter().any(|k| &k.item == name)
+        };
+        for d in self.deleted.iter().filter(|d| !kept(d)) {
             out.push_str(&format!("deleted: {}\n", d.one_line(s)));
         }
         for f in &self.files_removed {

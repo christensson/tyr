@@ -337,7 +337,7 @@ The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TE
 
 ### Delete items
 
-The `delete` operation and `tyr delete ITEM…` shall remove one or several items from their Markdown files, the tags and text of each with one blank line, for items that were never released, and remove a file when nothing else is left in it. Several items shall be deleted all or nothing, in any order. It shall be refused, naming the linking items, while any item of a loaded project that is not deleted in the same call links to one of them, so that no link is left leading nowhere; and, naming the places (`file:line`) with the `tyr ref FROM --remove ITEM` that removes each, while a reference, list or table of the project outside the items deleted names one, unless `force` (`--force`), which deletes them and answers the `dangling-ref` findings. An item in a source file shall be refused before these checks, as editing its comment deletes it. Retiring with `obsolete` stays the way for released items.
+The `delete` operation and `tyr delete ITEM…` shall remove one or several items from their Markdown files, the tags and text of each with one blank line, for items that were never released, and remove a file when nothing else is left in it. Several items shall be deleted all or nothing, in any order. It shall be refused, naming the linking items, while any item of a loaded project that is not deleted in the same call links to one of them, so that no link is left leading nowhere; and, naming the places (`file:line`) with the `tyr ref FROM --remove ITEM` that removes each, while a reference, list or table of the project outside the items deleted names one, unless `force` (`--force`), which deletes them and answers the `dangling-ref` findings. An item in a source file shall be refused before these checks, as editing its comment deletes it. Retiring with `obsolete` stays the way for released items, and `keep_text` (SW-EDIT-19) the way to keep an item's text as prose.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-9</tyr-field>
@@ -414,5 +414,20 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 ```xml tyr
 <tyr-field name="key">SW-EDIT-18</tyr-field>
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="73a18650-9ee5-48ca-b049-c1dbdf2340ab" type="sw-req" status="implemented">
+```
+
+### Turn an item back into text
+
+`delete` with `keep_text` (`tyr delete ITEM… --keep-text`) shall remove each Markdown item's tags, fields and links and keep its text in its place as the document's prose, byte for byte, refused as `delete` is (linked, named by a reference, in a source file); an item made with `create --prose` without `title` and turned back shall give the file as it was, and a heading the text starts with (a title's too) shall stay and be named in the answer. A line holding both text and a tag, or a tag between lines of the text, shall be refused, saying what to move.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-19</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```

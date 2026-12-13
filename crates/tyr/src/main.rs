@@ -1859,6 +1859,7 @@ fn run_project(
             item,
             expected,
             force,
+            keep_text,
         }) => {
             let r = api::delete::run(
                 ws,
@@ -1866,6 +1867,7 @@ fn run_project(
                     items: item,
                     expected,
                     force,
+                    keep_text,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

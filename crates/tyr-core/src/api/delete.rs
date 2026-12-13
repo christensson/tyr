@@ -28,6 +28,24 @@ pub struct DeleteArgs {
     /// refuse.
     #[serde(default)]
     pub force: bool,
+    /// Keep each item's text in place as prose; only tags, fields and links go (undoes
+    /// `create` with `prose`).
+    #[serde(default)]
+    pub keep_text: bool,
+}
+
+/// With `keep_text`: where an item's text now stands as the document's prose.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct KeptText {
+    /// The item it was: key, else short id.
+    pub item: String,
+    pub file: String,
+    pub line: usize,
+    pub end_line: usize,
+    /// The heading the text starts with, which stays as the document's heading (a title
+    /// `create` added with `prose` and `title` too).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -37,6 +55,9 @@ pub struct DeleteResult {
     /// Files that held nothing else and were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
+    /// With `keep_text`: each item's text, where it stays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<KeptText>,
     /// What the write changed in the check about the items and documents around the
     /// deleted ones (linked to them, or naming them in a reference), one line each as
     /// `check` prints it without the place: a `dangling-ref` with `force`, a coverage gap.
@@ -189,8 +210,28 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     }
     let model = ws.project().model.clone();
     let mut files_removed = Vec::new();
-    for (path, id, file) in &targets {
-        match crate::edit::delete_item(&model, path, id) {
+    let mut kept = Vec::new();
+    // Top down in each file, so that each kept text's lines are where it ends up.
+    let mut order: Vec<usize> = (0..targets.len()).collect();
+    order.sort_by_key(|&k| (targets[k].2.clone(), deleted[k].line));
+    for ((path, id, file), s) in order.iter().map(|&k| (&targets[k], &deleted[k])) {
+        let done = if args.keep_text {
+            crate::edit::unwrap_item(&model, path, id).map(|k| {
+                if let Some((line, end_line, heading)) = k {
+                    kept.push(KeptText {
+                        item: name(s.clone()),
+                        file: file.clone(),
+                        line,
+                        end_line,
+                        heading,
+                    });
+                }
+                false
+            })
+        } else {
+            crate::edit::delete_item(&model, path, id)
+        };
+        match done {
             Ok(true) => files_removed.push(file.clone()),
             Ok(false) => {}
             Err(e) => {
@@ -212,6 +253,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     Ok(DeleteResult {
         deleted,
         files_removed,
+        kept,
         findings,
     })
 }
