@@ -225,6 +225,15 @@ pub fn find_prose(
                 b.lines.start + 1
             );
         }
+        if let [b] = held.as_slice()
+            && matches!(b.kind, BlockKind::Heading(_))
+        {
+            bail!(
+                InvalidInput,
+                "the text is a heading alone (line {}): an item needs text under its title; give the heading with the text under it, or the text alone and `title`",
+                b.lines.start + 1
+            );
+        }
         let heading = match held.first().map(|b| b.kind) {
             Some(BlockKind::Heading(level)) => heads
                 .iter()
@@ -549,7 +558,7 @@ mod tests {
     /// Over every example: each Markdown item turned back into text and made again of that
     /// text, with its type, fields and links, reads with the same title and text; and each
     /// top-level block of their documents' text made an item and turned back gives the file
-    /// byte for byte.
+    /// byte for byte (a heading alone is refused).
     /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
     /// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
     /// </tyr-item>
@@ -645,9 +654,13 @@ mod tests {
                 let Ok((file, spots)) =
                     find_prose(model, path, &[(quote.clone(), Some(b.lines.start + 1))])
                 else {
-                    assert_eq!(
-                        b.kind,
-                        crate::markdown::BlockKind::FrontMatter,
+                    // Front matter is no prose, and a heading alone is no item's text.
+                    assert!(
+                        matches!(
+                            b.kind,
+                            crate::markdown::BlockKind::FrontMatter
+                                | crate::markdown::BlockKind::Heading(_)
+                        ),
                         "{path:?}: {quote}"
                     );
                     continue;
@@ -680,7 +693,7 @@ mod tests {
             }
         }
         assert!(items > 60 && again * 10 > items * 8, "{again} of {items}");
-        assert!(blocks_made >= 90, "{blocks_made}");
+        assert!(blocks_made >= 60, "{blocks_made}");
     }
 
     /// <tyr-item id="a4dd7c3e-5c15-4e6a-be11-55c15adbf4d8" type="unittest">

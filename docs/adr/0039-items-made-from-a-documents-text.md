@@ -33,7 +33,8 @@ had been removed gave back the original items exactly, and a diff of only added 
   heading of the document's text above (`###` without one, at most `######`): the only
   text tyr adds. A heading after the first line is refused: headings above the deepest
   level stay the document's structure, and a section becomes an item with its heading
-  first. Tags other than `<tyr-ref>` are refused.
+  first. A heading alone is refused too: an item needs text under its title. Tags other
+  than `<tyr-ref>` are refused.
 - **One write.** Fields, next free keys, required fields and links are checked as for any
   new item before anything is written. With `items`, every text of one file is found in
   the file as read, refused if two overlap, the keys counted down the document whatever

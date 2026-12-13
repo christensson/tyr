@@ -592,8 +592,8 @@ mod tests {
     /// A paragraph of a document becomes an item where it stands: every other byte is kept,
     /// in fenced and hidden tag style and with CRLF line ends; its first line is its title,
     /// a leading heading is the title, and `title` adds a heading one level below the
-    /// section's (`###` without one); a text starting or ending inside a block, holding a
-    /// heading after its first line or tags, standing twice without `line`, given twice a
+    /// section's (`###` without one); a text starting or ending inside a block, a heading
+    /// alone, holding a heading after its first line or tags, standing twice without `line`, given twice a
     /// title or one of two lines, changed since `expected`, or with `text` is refused, saying what to give.
     /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
     /// </tyr-item>
@@ -738,6 +738,13 @@ mod tests {
             "{}",
             e.message
         );
+        let e = refused(&mut ws, serde_json::json!({"prose": "## Braking"}));
+        assert!(
+            e.message.contains("the text is a heading alone (line 3)")
+                && e.message.contains("`title`"),
+            "{}",
+            e.message
+        );
         let e = refused(&mut ws, serde_json::json!({"prose": "Same."}));
         assert_eq!(e.kind, ErrorKind::Ambiguous);
         assert!(e.message.contains("(`line`)"), "{}", e.message);
@@ -747,9 +754,10 @@ mod tests {
             "{}",
             e.message
         );
+        let (_d2, mut fresh) = project(MODEL, LEGACY);
         let e = refused(
-            &mut ws,
-            serde_json::json!({"prose": "# Spec", "title": "T"}),
+            &mut fresh,
+            serde_json::json!({"prose": "### Parking\n\nThe parking brake shall hold\non a slope.", "title": "T"}),
         );
         assert!(
             e.message.contains("the title is given twice"),

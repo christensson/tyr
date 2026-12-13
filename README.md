@@ -264,10 +264,10 @@ tyr create sys_req specs/legacy.md --prose "The brake shall engage within 100 ms
 
 `--prose` takes whole blocks of the text outside every item (paragraphs, headings, lists,
 tables, code, quotes), as `tyr doc FILE --outline` shows them: a text starting or ending
-inside a paragraph is refused, and so is one with a heading after its first line (headings
-stay the document's structure: make one item per section, its heading first). The item's
-text is that text byte for byte, without the type's template; the tags go around it, so a
-diff shows only added lines. A heading it starts with is the title, else its first line;
+inside a paragraph is refused, and so is a heading alone or one with a heading after its
+first line (headings stay the document's structure: make one item per section, its heading
+first). The item's text is that text byte for byte, without the type's template; the tags
+go around it, so a diff shows only added lines. A heading it starts with is the title, else its first line;
 `--title` adds a heading one level below the section's. `--line N` picks the place on or
 after line N where the text stands twice, `--expected HASH` refuses a text changed since it
 was read. `--from FILE` makes several items of one file's text in one write, all or

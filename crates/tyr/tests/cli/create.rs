@@ -607,7 +607,8 @@ fn create_title_from_heading_and_placeholders() {
 /// `create --prose` makes an item of a document's text in its place, the text given or
 /// read from standard input, its place chosen by `--line` when it stands twice; a stale
 /// `--expected` is refused; `--from` makes several in one write; a text that starts inside
-/// a paragraph is refused, saying to give whole paragraphs.
+/// a paragraph is refused, saying to give whole paragraphs, and a heading alone, saying to
+/// give the text under it.
 /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
 /// <tyr-link type="verifies" target="f7e0d976-16ef-4dda-9327-eac251e976d3"></tyr-link>
 /// </tyr-item>
@@ -704,6 +705,15 @@ fn create_items_of_a_documents_text() {
         r.stderr
     );
     assert!(r.stderr.contains("give whole paragraphs"), "{}", r.stderr);
+    let mut args = vec!["create", "sys_req", file, "--prose", "# Legacy"];
+    args.extend(fields);
+    let r = tyr(p, &args);
+    assert!(
+        r.stderr.contains("the text is a heading alone (line 1)")
+            && r.stderr.contains("give the heading with the text under it"),
+        "{}",
+        r.stderr
+    );
     assert_eq!(read(p, file), before);
     // Several from a JSON list, in one write, keys down the document.
     write_file(
