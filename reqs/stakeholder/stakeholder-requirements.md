@@ -334,7 +334,7 @@ As an engineer, I need an item to point to a document on the web, such as the st
 
 ### Learn tyr quickly
 
-As a new user, I need the tool to tell me what it can do and how, in its help, its examples and its documentation, and I need that documentation to match the tool, so that I can start without asking someone.
+As a new user, I need the tool to tell me what it can do and how, in its help, its examples and its documentation, which starts from one page that says what tyr is and does and leads to every other document, and I need that documentation to match the tool, so that I can start without asking someone.
 
 ```xml tyr
 <tyr-field name="key">STK-26</tyr-field>

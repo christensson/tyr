@@ -27,3 +27,17 @@ The README's row for each command shall name every flag the command has, apart f
 <tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="faed23c0-f1d3-4930-a789-edc328865630" type="sw-req" status="implemented">
+```
+
+### Documentation whose links resolve
+
+Every relative link in README, the changelog, `AGENTS.md`, `skills/` and `docs/` shall lead to a file of the repository and, with an anchor, to a heading of that file.
+
+```xml tyr
+<tyr-field name="key">SW-DOC-3</tyr-field>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
+</tyr-item>
+```

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 mod check;
 mod create;
 mod doc;
+mod docs;
 mod externals;
 mod fields;
 mod help;
