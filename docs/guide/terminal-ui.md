@@ -1,5 +1,8 @@
 # Terminal UI
 
+`tyr tui`: the terminal UI's perspectives, what its rows and marks say, editing, and
+every key.
+
 `tyr tui` shows the focused item between its upstream and downstream items, with its text in
 a pane below (or beside it: press `s`). Upstream and downstream follow each link type's
 `direction`. Every row shows the item's key and title, with its status at the right edge. In
@@ -37,7 +40,7 @@ same in every project; a perspective the project cannot use leaves its number un
   it. An item's pane names its document, with the document's fields.
 - **`2` Document:** the focused item's file read as a document: its headings and text, and
   each item marked with a bar in the margin, the fields of the document's
-  [layout](model.md) beside it, and no tyr tag; the document's own fields
+  [layout](model.md#layouts) beside it, and no tyr tag; the document's own fields
   are in its title. The left pane outlines the
   files and the open one's headings and items; a pane beside the document (below it under
   100 columns; `s` switches) shows the selected item's fields and its upstream and
@@ -70,7 +73,7 @@ like items; a file with only references is in the outline with their count,
   it lies in an external project that is not available), and the items without it below; `z c` again shows the problems. With paths, Check and Review show only
   what the paths hold.
 - **`5` Review** (only with `review: true` on a link type, see
-  [Reviewed links](model.md)): the links to review, one decision at a time.
+  [Reviewed links](review-and-history.md#reviewed-links)): the links to review, one decision at a time.
   The left pane groups the suspect links under the target that changed, the unreviewed ones
   last; top right is the item the selected link is written in; below it, what changed in
   the target since the link was reviewed (with `vcs:`; else the target as it is now, with a
@@ -155,9 +158,9 @@ until you open it (`Enter` focuses its first item), look at its items, or mark a
 agent's write from any other: everything not done in the TUI counts as on disk.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
-ticked in a checklist for a multiple field; a field of [several lines](model.md)
+ticked in a checklist for a multiple field; a field of [several lines](model.md#several-lines)
 in your editor, in a file of its own, `.md` for Markdown, which an emptied file removes; a
-[derived field](model.md) is not set, and choosing one says what to set
+[derived field](model.md#derived-fields) is not set, and choosing one says what to set
 instead), read its fields of several lines whole (`space` `v`),
 add or remove a link, new child or sibling, mark obsolete or bring back, move it before or
 after another item (as `tyr move` does), refer to an item
@@ -165,7 +168,7 @@ its text mentions, list one in it, list the items a query finds or add a table o
 `tyr ref` does), in Document take an item out of the list or table that names it, or,
 after asking, remove the list or table whose query finds it (`space` `d`, as
 `tyr ref --remove` does), review its links
-(see [Reviewed links](model.md)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
+(see [Reviewed links](review-and-history.md#reviewed-links)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
 The item pane shows a derived value as `ref = BRK-CHS-007` and a value of several lines by
 its first 4 lines, then how many more there are; Document shows one the layout places before

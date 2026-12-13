@@ -98,9 +98,12 @@ case. A changed expected report is a changed decision: it is reviewed as a diff,
 the changelog (below).
 
 Some cases cannot be kept in git and are built when they run: 1,000 files in a tree 40
-directories deep, symbolic links, paths that cannot be read, and the git history of the
-change cases (`report-change-*`). Each is a `case` item named `run-time/NAME` or by its
-directory.
+directories deep, symbolic links (not on Windows), paths that cannot be read (not on
+Windows, not as root), and the git history of the change cases (`report-change-*`: the
+base committed in a new git repository, the head laid over it, then `report --base HEAD`
+and `--since HEAD`). Each is a `case` item named `run-time/NAME` or by its directory. A
+case a system cannot build (the change cases without git) is listed as not run, with the
+reason, never as passed.
 
 Every classified requirement has at least one committed case that runs on every system, so a
 case that cannot run on a system (symbolic links on Windows, unreadable paths as root, the
@@ -108,12 +111,14 @@ change cases without git) leaves no requirement without one.
 
 ## Running the self-test
 
-`tyr self-test` needs nothing but the binary (and git for the change cases). Run it with the
-binary you install, in the environment you use it in: your CI image, your workstation.
+`tyr self-test` needs nothing but the binary (and git for the change cases): no project and
+no source. Run it with the binary you install, in the environment you use it in: your CI
+image, your workstation. It works in a directory of its own, outside any project.
 
 ```sh
 tyr self-test --out reports
-# reports/tyr-self-test-VERSION-TARGET.md and .json; exit status 0 when it passed
+# reports/tyr-self-test-0.2.0-x86_64-unknown-linux-musl.md and .json;
+# exit status 0 when it passed, 1 when it did not
 ```
 
 It runs every case it carries through the binary it is, as separate processes (`check`,
@@ -129,9 +134,11 @@ and fails.
 
 The report names tyr's version and build commit, the target, the binary and its SHA-256,
 the system, the date, the SHA-256 of the cases and of the index, the control's difference,
-each classified use with its requirements, their cases and a verdict, the known issues of
-the version as known when it was built, and every case with its title and verdict; the
-cases' descriptions are their items in `validation/cases.md`.
+each classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports)
+with its requirements, their cases and a verdict, the known issues of the version as known
+when it was built ([known-issues.md](known-issues.md) holds the current list), and every
+case with its title, the requirements it verifies and its verdict; the cases' descriptions
+are their items in `validation/cases.md`.
 Its `results_sha256` is taken over the results only (no date, duration, path or system): two
 runs of one binary where the same cases run give the same value, so you can compare one value
 with the one published for the release (below) instead of reading the report. A case not
@@ -155,11 +162,14 @@ tyr self-test --cases acceptance --out reports
 ```
 
 Each directory of `acceptance` is a case: your model, a few files with the faults you care
-about, and an `expected.json` with at least `args` (`{"args": ["--strict"]}`). `--bless`
-writes the reports of a case that has none, from the run, and never changes one that has
-them; that run does not pass. Read what it wrote before committing it: it is what the case
-will hold tyr to. Your cases are reported apart, as team cases, and one that fails fails the
-run.
+about, and an `expected.json` with at least `args` (`{"args": ["--strict"]}`), written by
+hand: `--strict`, `--unscanned` and `--require-externals` for `check`, `--type T` and
+`--rule R` for `coverage`, and paths; an `args` entry no command of the case takes fails
+the case. It may name `codes`, the diagnostic codes its check must give. `--bless` writes
+the reports of a case that has none, from the run, and never changes one that has them;
+that run does not pass. Read what it wrote before committing it: it is what the case will
+hold tyr to; then run without `--bless`. Your cases are reported apart, as team cases, and
+one that fails fails the run.
 
 ## Evidence of a baseline and of a change
 
@@ -203,7 +213,8 @@ To check a download: `sha256sum -c SHA256SUMS --ignore-missing`; `gh attestation
 `git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag vX.Y.Z` for the
 tag. Then run `tyr self-test` and compare its
 `results_sha256` with the target's line in `RESULTS`. The binaries are not code-signed
-(no Apple notarization, no Windows Authenticode): see README "Releases".
+(no Apple notarization, no Windows Authenticode): see [Releases](../README.md#releases) in
+README for opening them on macOS and Windows.
 
 ### What a version promises
 

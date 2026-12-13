@@ -19,18 +19,27 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
 - **Requirements next to the code:** items in Markdown and in the comments of
   [16 languages and any you declare](docs/guide/items.md), checked against
   [your model](docs/guide/model.md).
-- **Traceability:** [`trace`](docs/guide/commands.md), coverage of the links your rules require
-  (`check`, `info`, `coverage`), [queries](docs/guide/commands.md#queries), the next free key for new items.
-- **Change impact and history** (with git): [`impact`, `log -p` and `diff`](docs/guide/review-and-history.md#version-control),
-  by field, link and word.
-- **A terminal UI:** [Browse, Document, Search, Check, Review, Impact and Log](docs/guide/terminal-ui.md) perspectives, an actions menu,
-  links that open in your browser, mouse and keyboard.
-- **Several projects:** [link into another tyr project](docs/guide/several-projects.md), in the same
-  repository or another one, with git worktrees and several agents at once.
+- **Traceability:** [`trace`](docs/guide/commands.md), coverage of the links your rules
+  require (`check`, `info`, `coverage`), [queries](docs/guide/commands.md#queries), the
+  next free key for new items.
+- **Change impact and history** (with git):
+  [`impact`, `log -p` and `diff`](docs/guide/review-and-history.md#version-control), by
+  field, link and word; [reviewed links](docs/guide/review-and-history.md#reviewed-links)
+  that turn suspect when what they point to changes.
+- **A terminal UI and a web UI:** [Browse, Document, Search, Check, Review, Impact and
+  Log](docs/guide/terminal-ui.md) perspectives in the terminal, the same
+  [in your browser](docs/guide/web-ui.md), with mouse and keyboard.
+- **Several projects:** [link into another tyr project](docs/guide/several-projects.md),
+  in the same repository or another one, with git worktrees and several agents at once.
 - **Scriptable:** JSON from every command, described by `tyr schema`; an
-  [MCP server](docs/guide/mcp-server.md) for AI assistants; [tab completion](#tab-completion).
+  [MCP server](docs/guide/mcp-server.md) for AI assistants;
+  [tab completion](#tab-completion).
 - **Careful edits:** a change rewrites only what it changes, and checks it
   ([Editing behaviour](docs/guide/configuration.md#editing-behaviour)).
+- **Evidence for safety work:** `tyr report` gives a baseline's or a change's evidence in
+  one report, `--stamp` names the tyr, model and commit behind a report, and
+  `tyr self-test` validates the installed binary
+  ([Using tyr in a safety- or security-relevant project](docs/compliance-guide.md)).
 
 (Týr is the Norse god of law, justice and oaths.)
 
@@ -46,6 +55,91 @@ Downstream
 └─ verifies ← 1cb97a70 test  Measures the time from a simulated pedal press …
 ```
 
+## What it enables
+
+tyr is for teams whose requirements must be traced to the design, the code and the tests,
+in safety-related work or wherever a customer asks for the trace, and who would rather
+keep them beside the code than in a separate database.
+
+- **Requirements reviewed with the code.** A change to a requirement is a change to a
+  file, in the same merge request as the code and tests it affects; `tyr impact --base
+  main` lists what it touches downstream, and the diff reads word by word.
+- **Gates in CI.** `tyr check --strict` fails on a missing link, a suspect link or a
+  requirement worded against your rules, and `tyr coverage --strict` on a coverage rule
+  not met in full, so a gap never reaches the main branch unnoticed.
+- **An assistant that writes, a person who decides.** An AI assistant writes items and
+  links through the MCP server while you watch in the terminal or web UI, review what it
+  wrote, and answer the places it points you to.
+- **Several teams, no server.** A customer's requirements, a library of regulations and
+  each team's own project link into one another by id, each in its own repository and
+  with its own model.
+- **A baseline's evidence from the files.** The report of a baseline or a change comes
+  from the files and their history, names the tool and model that made it, and comes out
+  the same when made again.
+
+## How it works
+
+An item is a tag around text, in a Markdown file or in a comment of the code:
+
+````markdown
+```xml tyr
+<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D">
+```
+
+### Pedal to actuator latency
+
+When the pedal sensor reports a press, the brake software shall command the actuator
+within 10 ms.
+
+```xml tyr
+<tyr-field name="key">SW-BRK-1</tyr-field>
+<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>
+</tyr-item>
+```
+````
+
+```cpp
+// <tyr-item id="1cb97a70-cc5a-4ccf-91ee-d78f779ec5da" type="test">
+// Measures the time from a simulated pedal press to the actuator command.
+// <tyr-link type="verifies" target="8b8e724f-75cb-4fca-b665-e6c6a4643fa8"/>
+// </tyr-item>
+void test_pedal_latency() { … }
+```
+
+`tyr-model.yaml` at the project's root says which items, fields and links there may be,
+and which links every item needs:
+
+```yaml
+items:
+  - name: sys_req
+    files: [markdown]
+  - name: sw_req
+    files: [markdown]
+    fields:
+      - {name: key, type: {type: pattern, regex: 'SW-[A-Z]+-\d+'}, required: true, unique: true}
+      - {name: asil, type: {type: enum, values: [QM, A, B, C, D]}}
+  - name: test
+    files: [cpp, py, rust]
+links:
+  - {name: refines, from: sw_req, to: sys_req, require_outgoing: true}
+  - {name: verifies, from: test, to: [sw_req, sys_req], require_incoming: true}
+```
+
+`tyr check` reads every file of the project and reports what breaks the model: an unknown
+field, a link the model does not allow or that leads nowhere, a requirement without the
+test that should verify it. `tyr coverage` counts each rule, `tyr trace` follows the links
+up and down, and with git `tyr impact` names what a change may affect. Every write
+(`tyr create`, `set`, `link`, …) changes only its own lines and checks the result.
+
+One core does all of this, and every front end goes through it with the same words:
+
+| Front end | Start with | For | Guide |
+|---|---|---|---|
+| Command line | `tyr --help` | scripts, CI, a quick look | [Commands](docs/guide/commands.md) |
+| Terminal UI | `tyr tui` | browsing, editing and reviewing in a terminal | [Terminal UI](docs/guide/terminal-ui.md) |
+| Web UI | `tyr webui` | the same in your browser, with a text editor | [Web UI](docs/guide/web-ui.md) |
+| MCP server | `tyr mcp` | AI assistants, over stdio or HTTP | [MCP server](docs/guide/mcp-server.md) |
+
 ## Install
 
 With a [Rust toolchain](https://rustup.rs), 1.93 or newer:
@@ -54,7 +148,7 @@ With a [Rust toolchain](https://rustup.rs), 1.93 or newer:
 cargo install --path crates/tyr
 ```
 
-Then enable tab completion (see [Tab completion](#tab-completion)). The history commands
+Then enable tab completion (below). The history commands
 also need `git` on `PATH`. `cargo install --path crates/tyr --no-default-features` builds
 the command line alone, without the terminal UI, the MCP server (over stdio and HTTP) and
 the web UI.
@@ -69,7 +163,7 @@ and their digests (`RESULTS`), the validation bundle and a build provenance atte
 its notes are its section of [CHANGELOG.md](CHANGELOG.md). Check a download with
 `sha256sum -c SHA256SUMS --ignore-missing` (macOS: `shasum -a 256 -c`) and
 `gh attestation verify FILE --repo christensson/tyr`, then run `tyr self-test` with it (see
-[Validating tyr](#validating-tyr)). The binaries are not code-signed: see below for opening
+[Validating tyr](docs/validation.md)). The binaries are not code-signed: see below for opening
 them on macOS and Windows.
 
 ### Development builds
@@ -90,98 +184,7 @@ The binaries are not signed:
 - Windows SmartScreen may warn when `tyr.exe` starts: choose "More info" → "Run anyway",
   or before unpacking open the zip's Properties and tick "Unblock".
 
-## Quick start
-
-```sh
-tyr init                     # writes a commented tyr-model.yaml; edit it
-                             # (tyr init --index reqs: the project in reqs/, opened from here)
-tyr create sys_req requirements/system.md --title "Brake on pedal press" -f key=REQ-SYS-1
-tyr create sw_req requirements/software.md --title "Pedal latency" -f key=REQ-SW-1 -l REQ-SYS-1
-tyr check                    # reports that REQ-SW-1 has no test verifying it yet
-tyr tui
-```
-
-`examples/brake` is a small complete project to try the commands on, and
-`examples/markdown` a specification of how tyr shows Markdown, each requirement written in
-the syntax it describes. `examples/tractor` is the top of a larger requirements set, a model
-and 47 stakeholder requirements that an AI assistant wrote through `tyr mcp`, linking into a
-regulations library, `examples/tractor-regulations`.
-
-tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
-root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software
-requirements in [reqs/sw](reqs/sw/), and a `unittest` or `integrationtest` item in a `///`
-comment above every test. Run `tyr info`, `tyr coverage` or `tyr trace STK-4 --down` in a checkout.
-
-## User guide
-
-The manual is in [docs/guide](docs/guide/):
-
-- [Items](docs/guide/items.md)
-- [The model: `tyr-model.yaml`](docs/guide/model.md)
-- [Commands](docs/guide/commands.md)
-- [Review and history](docs/guide/review-and-history.md)
-- [Several projects](docs/guide/several-projects.md)
-- [Terminal UI](docs/guide/terminal-ui.md)
-- [Web UI](docs/guide/web-ui.md)
-- [MCP server](docs/guide/mcp-server.md)
-- [Your configuration, pins and environment](docs/guide/configuration.md)
-
-## Self-test of the installed binary
-
-A team that relies on tyr's reports in a safety-related project validates the tool where
-it is used: `tyr self-test` runs the binary it is on the validation cases it carries
-(`validation/cases`, each a small project with a fault, a near miss and the reports
-expected of it), in a directory of its own outside any project, in your CI image or on
-your machine. Nothing else is needed: no project, no source, no other program but git for
-the change cases.
-
-Each case is run as `check`, `coverage`, `info`, and `report` and `review --list` where
-the case expects them, as separate processes with `--format json` and tyr's environment
-variables cleared, so that your configuration cannot change a report (a case's `--strict`
-goes to `check`, `coverage` and `review --list`, the gates, and to `report` for its
-verdict); the whole JSON and
-the exit status are compared with the case's, and every case runs twice and must give the
-same reports twice. A case that `check --fix` fixes is also fixed on a copy, which must
-leave nothing else changed. First a control case whose expected report is wrong in one
-line must be found to differ in that line, or the run proves nothing and fails. Three
-cases are built when it runs: 1,000 files in a tree 40 directories deep, symbolic links
-(not on Windows) and paths it cannot read (not on Windows, not as root); and each change
-case's history (`report-change-*`: its base committed in a new git repository, the head
-laid over it, then `report --base HEAD` and `--since HEAD`). One a system cannot build
-(without git, the change cases) is listed as not run, with the reason, never as passed.
-Run it as an ordinary user, as the release's results were made: as root, permissions
-deny nothing, so the case of paths it cannot read is not run, and `results_sha256` then
-differs from the release's.
-
-The report, Markdown (`--format json` for JSON), names tyr's version and build, the
-target, the binary and its SHA-256, the system, the date, the SHA-256 of the cases, the
-control's difference, each classified use (U2 structure and fields, U3 coverage, U4
-suspect links, U5 reports) with its requirements, their cases and a verdict, and every
-case with its title, the requirements it verifies and its verdict (the descriptions are in
-`validation/cases.md`), and the known issues of its version as known when it was built
-(from [docs/known-issues.md](docs/known-issues.md), which holds the current list). Its
-`results_sha256` leaves out the date, duration, paths and system: two runs of one binary
-give the same value. The exit status is 0 when it passed,
-1 when it did not.
-
-Your own acceptance cases, for the way your model uses tyr, run the same way with
-`--cases DIR`: each directory in DIR is a case, a project (its `tyr-model.yaml` and
-files) with its `expected.json`, reported apart as team cases; one that fails fails the
-run. `expected.json` holds `args`, written by hand (`--strict`, `--unscanned` and
-`--require-externals` for `check`, `--type T` and `--rule R` for `coverage`, and paths),
-optionally `codes` (diagnostic codes its check must give), and the reports. Write a new
-case's project and, if it needs them, `{"args": [...]}`; `--bless` then writes its
-reports from the run, and the run does not pass: read them before committing (they are
-what the case will hold tyr to), then run without `--bless`. A case that already holds
-reports is never changed; an `args` entry no command of a case takes fails the case.
-
-```sh
-tyr self-test --out reports     # reports/tyr-self-test-0.2.0-x86_64-unknown-linux-musl.md, .json
-tyr self-test --cases acceptance --bless
-```
-
-
-## Tab completion
+### Tab completion
 
 Completion is dynamic: item types, link types (only those FROM may use), field names and
 enum values, and item keys and ids come from the project you are in. For a multiple field it
@@ -196,17 +199,72 @@ those it has.
 | PowerShell | `$PROFILE` | `tyr completions powershell \| Out-String \| Invoke-Expression` |
 | elvish | `~/.config/elvish/rc.elv` | `eval (tyr completions elvish \| slurp)` |
 
-## Validating tyr
+## Quick start
 
-A team that relies on tyr's reports in a safety-related project validates the tool in its own
-environment: [docs/validation.md](docs/validation.md) says which uses of tyr can be
-classified (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports), what tyr
-provides for each (the requirements marked with the use, the cases that verify them,
-`tyr self-test`, `--stamp` and `tyr report`), how to run it and what is left to the team.
-[docs/development-process.md](docs/development-process.md) describes how tyr is developed
-and checked, and what that process lacks; [docs/known-issues.md](docs/known-issues.md) lists
-the known malfunctions and limits per version, and [CHANGELOG.md](CHANGELOG.md) what changed
-in each classified use, version by version.
+```sh
+tyr init                     # writes a commented tyr-model.yaml; edit it
+                             # (tyr init --index reqs: the project in reqs/, opened from here)
+tyr create sys_req requirements/system.md --title "Brake on pedal press" -f key=REQ-SYS-1
+tyr create sw_req requirements/software.md --title "Pedal latency" -f key=REQ-SW-1 -l REQ-SYS-1
+tyr check                    # reports that REQ-SW-1 has no test verifying it yet
+tyr coverage                 # each coverage rule and the items that miss it
+tyr tui                      # or tyr webui, in your browser
+```
+
+`examples/brake` is a small complete project to try the commands on, and
+`examples/markdown` a specification of how tyr shows Markdown, each requirement written in
+the syntax it describes. `examples/tractor` is the top of a larger requirements set, a model
+and 47 stakeholder requirements that an AI assistant wrote through `tyr mcp`, linking into a
+regulations library, `examples/tractor-regulations`.
+
+tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
+root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software
+requirements in [reqs/sw](reqs/sw/), and a `unittest` or `integrationtest` item in a `///`
+comment above every test. Run `tyr info`, `tyr coverage` or `tyr trace STK-4 --down` in a checkout.
+
+Next: the [user guide](docs/guide/README.md).
+
+## Documentation
+
+**User guide** ([docs/guide](docs/guide/README.md)), for everyone using tyr:
+
+- [Items](docs/guide/items.md): requirements and tests as items in Markdown and source
+  comments, an existing document turned into items, references, lists and tables.
+- [The model](docs/guide/model.md): `tyr-model.yaml`: item types, fields, links, coverage
+  rules, layouts, documents, autolinks and templates.
+- [Commands](docs/guide/commands.md): every command and flag, paths, global options, JSON
+  and the query language.
+- [Review and history](docs/guide/review-and-history.md): reviewed and suspect links,
+  impact, log and diff, reports that name their source.
+- [Several projects](docs/guide/several-projects.md): linking into other tyr projects,
+  in the same repository or another, with worktrees and several agents.
+- [Terminal UI](docs/guide/terminal-ui.md) and [Web UI](docs/guide/web-ui.md): the
+  perspectives, the keys, editing and reviewing.
+- [MCP server](docs/guide/mcp-server.md): tyr for AI assistants, over stdio or HTTP;
+  the [guide for assistants](skills/tyr-requirements/SKILL.md) (`tyr guide`).
+- [Your configuration, pins and environment](docs/guide/configuration.md): your editor
+  and settings, pinned items, how tyr writes beside other writers, environment variables.
+
+**Reference:** [diagnostic codes](docs/diagnostics.md) (every code `tyr check` reports),
+[known issues](docs/known-issues.md), [changelog](CHANGELOG.md); `tyr --help`,
+`tyr schema`, `tyr model --schema`.
+
+**For teams in safety- and security-relevant projects:**
+
+- [Using tyr in a safety- or security-relevant project](docs/compliance-guide.md): which
+  part of the setup carries which evidence, assumptions of use, what tyr does not do.
+- [CI checks for tyr](docs/ci-check-setup.md): GitLab and GitHub pipelines for those gates.
+- [Validating tyr](docs/validation.md): the classified uses (U2 structure and fields, U3
+  coverage, U4 suspect links, U5 reports), the cases behind each, `tyr self-test` on the
+  installed binary, releases, and what is left to the team.
+- [How tyr is developed](docs/development-process.md): the process, for an assessor,
+  with what it lacks.
+
+**For contributors:** [architecture](docs/architecture.md), the
+[decisions (ADRs)](docs/adr/README.md), [AGENTS.md](AGENTS.md) (notes for coding agents),
+[ideas not started](docs/ideas.md), the [web UI's plan](docs/plans/web-ui.md) (built; kept
+as the record) and the [agent trials](docs/agent-trials/README.md) (how assistants fare
+with tyr's MCP server and guide).
 
 ## Development
 
@@ -214,13 +272,7 @@ The workspace has three crates: `crates/tyr-core`, the library with all of tyr's
 its API; `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends; and
 `crates/tyr-server`, the web UI's server, also serving MCP over HTTP. The browser app
 `crates/tyr-web` and the build tasks `xtask` are workspaces of their own. The binary's
-default cargo features are `tui`, `mcp`, `mcp-http` (`tyr mcp --port`) and `webui`. See
-[docs/architecture.md](docs/architecture.md) for the design, how to add an operation, a
-frontend or a file format, and [docs/adr/](docs/adr/) for the decisions behind it.
-Diagnostic codes are listed in [docs/diagnostics.md](docs/diagnostics.md).
-Notes for coding agents are in [AGENTS.md](AGENTS.md), with skills in `.claude/skills/`;
-`skills/tyr-requirements` is the skill shipped to users (also `tyr guide`), and
-`docs/agent-trials/` measures how agents fare with it.
+default cargo features are `tui`, `mcp`, `mcp-http` (`tyr mcp --port`) and `webui`.
 
 ```sh
 cargo xtask verify                          # fmt, clippy, test, check --strict, coverage
@@ -234,18 +286,15 @@ parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` 
 `TYR_VERIFY_JOBS`) caps its parallel build jobs, by default at 70 % of the cores, while
 each lane's tests run on 8 threads, or its jobs if more (`TYR_TEST_THREADS` to change
 it). `--web` adds the browser app's checks and quick build; `--full` adds CI's feature
-matrix, tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for Windows and
-macOS when those targets are installed (with `--web`, the app's clippy on that Rust, its
-release build on that Rust and its size budgets). CI runs clippy, the tests and the build without
-frontends, with `--locked`, on Linux, macOS and Windows on Rust 1.93.1, and on Linux also
-fmt, `tyr check --strict --unscanned` and `tyr coverage` on the repository, the tests
-without frontends, the feature matrix, tyr-core for wasm32 and its dependency rule; a job checks
-the web app's fmt and clippy, builds it with `wasm-opt` and checks its size budgets, and a
-non-blocking job runs clippy and the tests on the latest stable Rust; `cargo deny`
-checks the dependencies' licences, sources and advisories (`deny.toml`). A signed tag
-`vX.Y.Z` makes a release (`.github/workflows/release.yml`; `cargo xtask release-check
-vX.Y.Z` first, or `--dry-run` for the version not tagged yet). tyr's own
-requirements are tyr items under `reqs/`, and every test is an item that verifies one:
-`tyr check` and `tyr coverage` must stay at 100 % coverage. A change to a classified use goes
-into the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md) under "Classified uses",
-naming every case whose `expected.json` it changes.
+matrix, tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust.
+What CI runs is in [How tyr is developed](docs/development-process.md#verification). A
+signed tag `vX.Y.Z` makes a release (`.github/workflows/release.yml`; `cargo xtask
+release-check vX.Y.Z` first). tyr's own requirements are tyr items under `reqs/`, and
+every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at
+100 % coverage. A change to a classified use goes into the `[Unreleased]` section of
+[CHANGELOG.md](CHANGELOG.md) under "Classified uses", naming every case whose
+`expected.json` it changes.
+
+## License
+
+MIT: see [LICENSE](LICENSE).

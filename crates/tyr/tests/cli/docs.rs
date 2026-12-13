@@ -156,3 +156,105 @@ fn documentation_links_resolve() {
     assert!(count > 100, "only {count} relative links found");
     assert!(broken.is_empty(), "broken links:\n{}", broken.join("\n"));
 }
+
+/// The repository-relative files the links of `section` of the Markdown file `doc` lead to.
+fn linked_from(doc: &str, section: &str) -> std::collections::BTreeSet<String> {
+    (links(section).into_iter())
+        .filter_map(|(_, url)| link_target(doc, &url).map(|(file, _)| file))
+        .collect()
+}
+
+/// <tyr-item id="a8ea62a4-779a-4f69-9ec3-1796bab24d5f" type="integrationtest">
+/// README's Documentation section links every document in `docs/`, `docs/guide/` and
+/// `docs/plans/`, the index of the decisions and the agent trials' README; the user guide's
+/// index links every chapter.
+/// <tyr-link type="verifies" target="faed23c0-f1d3-4930-a789-edc328865630"></tyr-link>
+/// </tyr-item>
+#[test]
+fn readme_links_every_document() {
+    let root = repo();
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let start = readme
+        .find("\n## Documentation\n")
+        .expect("README: ## Documentation");
+    let section = &readme[start + 1..];
+    let section = &section[..section.find("\n## ").unwrap_or(section.len())];
+    let linked = linked_from("README.md", section);
+    let in_dir = |dir: &str| -> Vec<String> {
+        (markdown_under(dir).into_iter())
+            .filter(|f| f[dir.len() + 1..].matches('/').count() == 0)
+            .collect()
+    };
+    let mut wanted = in_dir("docs");
+    wanted.extend(in_dir("docs/guide"));
+    wanted.extend(in_dir("docs/plans"));
+    wanted.extend(["docs/adr/README.md", "docs/agent-trials/README.md"].map(String::from));
+    let missing: Vec<&String> = wanted.iter().filter(|f| !linked.contains(*f)).collect();
+    assert!(
+        missing.is_empty(),
+        "README's Documentation section links no {missing:?}: add a line for each"
+    );
+    let index = std::fs::read_to_string(root.join("docs/guide/README.md")).unwrap();
+    let linked = linked_from("docs/guide/README.md", &index);
+    let missing: Vec<String> = (in_dir("docs/guide").into_iter())
+        .filter(|f| f != "docs/guide/README.md" && !linked.contains(f))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "docs/guide/README.md links no {missing:?}: add a line for each chapter"
+    );
+}
+
+/// The markers around the generated list of `docs/adr/README.md`.
+const ADR_START: &str =
+    "<!-- The list is generated: `TYR_BLESS=1 cargo test -p tyr --test cli adr_index` -->\n";
+const ADR_END: &str = "<!-- End of the generated list -->\n";
+
+/// <tyr-item id="9ab31a25-2e5b-464b-a9b8-5d0cdc729719" type="integrationtest">
+/// The index of the decisions, `docs/adr/README.md`, lists every decision in `docs/adr/` by
+/// number and title, as its first line gives them, in order, and nothing else between its
+/// markers (`TYR_BLESS=1` writes the list again).
+/// <tyr-link type="verifies" target="faed23c0-f1d3-4930-a789-edc328865630"></tyr-link>
+/// </tyr-item>
+#[test]
+fn adr_index_lists_every_adr() {
+    let root = repo();
+    let mut list = String::new();
+    for file in markdown_under("docs/adr") {
+        let name = &file["docs/adr/".len()..];
+        if !name.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(root.join(&file)).unwrap();
+        let first = text.lines().next().unwrap_or_default();
+        let (number, title) = (first.strip_prefix("# ADR "))
+            .and_then(|r| r.split_once(": "))
+            .unwrap_or_else(|| panic!("{file}: the first line is not `# ADR NNNN: Title`"));
+        list.push_str(&format!("- [{number}: {title}]({name})\n"));
+    }
+    let path = root.join("docs/adr/README.md");
+    let index = std::fs::read_to_string(&path).unwrap();
+    let start = index
+        .find(ADR_START)
+        .expect("docs/adr/README.md: the list's start")
+        + ADR_START.len();
+    let end = start
+        + index[start..]
+            .find(ADR_END)
+            .expect("docs/adr/README.md: the list's end");
+    let written = format!("\n{list}\n");
+    if std::env::var_os("TYR_BLESS").is_some() {
+        std::fs::write(
+            &path,
+            format!("{}{written}{}", &index[..start], &index[end..]),
+        )
+        .unwrap();
+        return;
+    }
+    assert_eq!(
+        &index[start..end],
+        written,
+        "docs/adr/README.md lists other decisions than docs/adr/ holds: \
+         TYR_BLESS=1 cargo test -p tyr --test cli adr_index writes the list again"
+    );
+}

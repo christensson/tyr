@@ -47,6 +47,11 @@ pre-release and builds from source.
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.
 
+### Changed
+
+- README is an overview of tyr; the user guide is in `docs/guide/`, and the release
+  archives carry it.
+
 ### Fixed
 
 - The copy of a duplicate id was also reported as missing its links, and counted by

@@ -126,8 +126,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   one line on purpose); `run-time/NAME` items are the cases it builds when it runs.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `docs/guide/`: the user guide, a chapter per README section of old (`commands.md`,
-  `terminal-ui.md`, `web-ui.md` checked against the help; `crates/tyr/tests/cli/docs.rs`
-  checks the links of README and `docs/`).
+  `terminal-ui.md`, `web-ui.md` checked against the help); `docs/adr/README.md` the ADR
+  index (generated, `TYR_BLESS=1`); README's Documentation links every document in
+  `docs/`, and `crates/tyr/tests/cli/docs.rs` checks all three and every relative link.
 - For teams that qualify tyr: `docs/validation.md` (uses, package, self-test),
   `docs/development-process.md` (the process, with what it lacks), `docs/known-issues.md`,
   `CHANGELOG.md` (`[Unreleased]` first; each section starts with "Classified uses").

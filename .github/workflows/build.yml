@@ -135,7 +135,12 @@ jobs:
             *windows*) cp "target/$TARGETS/release/tyr.exe" "dist/$dir/" ;;
             *) cp "target/$TARGETS/release/tyr" "dist/$dir/" ;;
           esac
-          cp LICENSE README.md "dist/$dir/"
+          cp LICENSE README.md CHANGELOG.md "dist/$dir/"
+          # The documents README links, so that its links work in the unpacked archive
+          # (not docs/plans and docs/agent-trials, records of the repository's work).
+          mkdir -p "dist/$dir/docs" "dist/$dir/skills"
+          cp -r docs/guide docs/adr docs/*.md docs/*.svg "dist/$dir/docs/"
+          cp -r skills/tyr-requirements "dist/$dir/skills/"
           # The licences of what the web UI embeds: Lucide icons, IBM Plex and Source Serif.
           cp crates/tyr-web/static/LICENSE-lucide.txt \
             crates/tyr-web/static/fonts/LICENSE-IBM-Plex.txt \

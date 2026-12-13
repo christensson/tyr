@@ -1,5 +1,8 @@
 # Review and history
 
+How tyr keeps trace links honest when what they point to changes, what it reads from
+version control (impact, log and diff), and how a report kept as evidence names its source.
+
 ## Reviewed links
 
 Safety standards want a trace link reviewed again when the item it

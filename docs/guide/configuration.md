@@ -1,5 +1,8 @@
 # Your configuration, pins and environment
 
+What belongs to you rather than to a project: your settings and editor, your pinned
+items, how tyr writes beside other writers, and the environment variables it reads.
+
 ## Your configuration: `tyr-config.yml`
 
 Settings that belong to you rather than to a project live in `tyr-config.yml`: the editor

@@ -1,5 +1,9 @@
 # The model: `tyr-model.yaml`
 
+`tyr-model.yaml` at the project root says what a project holds: its item types, fields,
+links and coverage rules, its file types, layouts and documents. This chapter is its
+reference; `tyr model --schema` gives the same as a JSON Schema.
+
 tyr walks up from the current directory to the first `tyr-model.yaml` (or
 `.tyr-model.yaml`, or a `tyr-index.yaml` naming one below, see below). The model's
 directory is the project root: everything below it is scanned, except hidden files, paths
@@ -172,13 +176,17 @@ layouts:                   # optional: how the Document perspective (2) shows it
         after: [priority]  # a line below it
 ```
 
-**Coverage.** Several rules may share a link name, and a `require_*` requirement counts a
+## Coverage
+
+Several rules may share a link name, and a `require_*` requirement counts a
 link of its name under any of them; it applies to the items of its own rule (`to` for
 `require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
 count too (ADR 0012). An item type may not be called `any`: coverage says `any` for a
 rule over every type.
 
-**Several values.** A field with `multiple: true` holds several values of its type, written
+## Several values
+
+A field with `multiple: true` holds several values of its type, written
 separated by commas: `market="eu, uk"`. Only `enum`, `pattern` and `string` fields can be
 multiple, and not a `unique` one (ADR 0014). Values are kept without duplicates in one order
 (the enum's, otherwise sorted), so reordering them changes nothing, not even a review
@@ -189,7 +197,9 @@ In JSON the value is a list (`["eu", "uk"]`), and so it is in [queries](commands
 hold both; `--group-by market` counts an item once for each of its values. In the TUI a
 multiple enum field is set with a checklist: space ticks a value, enter sets them.
 
-**Derived fields.** A field with `derive:` is computed from the item's other fields and
+## Derived fields
+
+A field with `derive:` is computed from the item's other fields and
 its document's, never written in a file (ADR 0026). Its template is text with `{…}` holes,
 each a [query](commands.md#queries) expression: `{sequence}` reads a field, `{doc.domain}` one of the
 document's fields (or `name`, `key`, `dir`, `title`), `{pad(sequence, 3)}` adds zeros on
@@ -218,7 +228,9 @@ instead, and `tyr check` reports one written in a file (`written-derived-field`;
 zero). They are not part of review fingerprints: a change to a document's `domain` changes
 every key derived from it, but makes no link suspect.
 
-**Several lines.** A field of type `text` holds plain text of several lines, one of type
+## Several lines
+
+A field of type `text` holds plain text of several lines, one of type
 `markdown` formatted text, such as a rationale with a list (ADR 0027). Neither can be
 `unique`, `multiple`, a document's field, or placed `left` or `right` in a layout. `tyr set
 ITEM rationale=@why.md` reads the value from a file, `rationale=@-` from standard input; over
@@ -247,7 +259,9 @@ warns about it (`heading-in-field`): use bold text instead. `tyr show` prints th
 a block under its name, as the Document perspective does under the item's text when a
 layout places it `before` or `after`; a table cell holds its first 80 characters.
 
-**Links.** A field of type `url` points to a web page, such as the standard an item follows.
+## Links
+
+A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address
 alone:
 
@@ -261,13 +275,17 @@ Only `http://` and `https://` addresses are accepted. `tyr show` prints `title <
 when there is no title) and opens the address in your browser with `u` or a click: `$TYR_BROWSER` or `$BROWSER` when set, else `xdg-open`
 (Linux), `open` (macOS) or the system's URL handler (Windows).
 
-**Titles.** `title:` on an item type or a file type takes titles from a regex over the
+## Titles
+
+`title:` on an item type or a file type takes titles from a regex over the
 item's text (multi-line mode; group `title`, else the first group) or, on item types, from
 a field: `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's
 setting wins; when it finds nothing, the first heading is used, else the first line (in a
 comment, the first sentence, which may wrap over lines).
 
-**Layouts.** The document view (the Document perspective of the terminal and web UIs, and
+## Layouts
+
+The document view (the Document perspective of the terminal and web UIs, and
 `tyr show --use-layout`) shows a file as a document, each item with its own heading and with
 the fields beside it that its layout names, and no others: the item type only where a
 layout names `type` (`right: [type, status]` puts it at the right edge, clear of the
@@ -286,7 +304,9 @@ its short id), `id`, `type`, `file` and `line`. Without a tag, the first layout 
 in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
 model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
 
-**Documents.** Every document (a file with items, references, lists or a `<tyr-doc>` tag) is
+## Documents
+
+Every document (a file with items, references, lists or a `<tyr-doc>` tag) is
 an item of the built-in type `tyr-doc`: its `key` is its path in the project, `name` its file
 name and `dir` its directory. The model gives documents fields of their own under
 `documents:`, declared as an item type's are; `paths` limits the documents whose required
@@ -318,6 +338,14 @@ query of items sees each item's document as `doc` (`tyr list -q 'doc.owner == "a
 `tyr show` names the document with its fields, and `tyr doc` shows them. Documents are not
 link targets, and coverage does not count them. Item types, link types and fields may not
 be named `tyr-…`, and `doc`, `parent` and `children` are reserved field names.
+
+## Reviewed links
+
+A link type with `review: true` records, on each link, its target as reviewed, so that a
+change of the target makes the link suspect: see
+[Reviewed links](review-and-history.md#reviewed-links).
+
+## Reserved names
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
 reserved, and a field name cannot end in `-` (`NAME-=VALUE` removes a value). A field named

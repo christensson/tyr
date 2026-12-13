@@ -32,9 +32,9 @@ The row for each command in `docs/guide/commands.md` shall name every flag the c
 <tyr-item id="faed23c0-f1d3-4930-a789-edc328865630" type="sw-req" status="implemented">
 ```
 
-### Documentation whose links resolve
+### Documentation from one page
 
-Every relative link in README, the changelog, `AGENTS.md`, `skills/` and `docs/` shall lead to a file of the repository and, with an anchor, to a heading of that file.
+README shall say what tyr is, what it does and what it enables, give an overview of its parts and front ends, how to install it and a short start, and link every document under `docs/` (the decisions through their index, `docs/adr/README.md`, which lists every decision by number and title), each with a line on whom it is for. Every relative link in README, the changelog, `AGENTS.md`, `skills/` and `docs/` shall lead to a file of the repository and, with an anchor, to a heading of that file.
 
 ```xml tyr
 <tyr-field name="key">SW-DOC-3</tyr-field>

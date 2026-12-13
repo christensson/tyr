@@ -1,5 +1,8 @@
 # MCP server
 
+tyr for AI assistants: the MCP server over stdio and HTTP, its tools, its file mode and
+how to add it to Claude Code.
+
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants. The read tools
 are `tyr_model`, `tyr_check`, `tyr_info`, `tyr_coverage`, `tyr_projects`, `tyr_list`,
 `tyr_show`, `tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_report`, `tyr_log`, `tyr_diff` and

@@ -1,5 +1,9 @@
 # Several projects
 
+Linking into another tyr project, such as a customer's requirements or a library of
+regulations, in the same repository or another one, with git worktrees and several agents
+at once.
+
 A project can name other tyr projects, each with its own model, by id:
 
 ```yaml

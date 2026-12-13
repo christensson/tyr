@@ -1,5 +1,10 @@
 # Items
 
+How requirements, tests and other items are written: as `<tyr-item>` tags in Markdown
+and in source-code comments, made from a document that exists already, and referred to
+from text as references, lists, queries and tables. The model that says which items,
+fields and links are allowed is in [The model](model.md).
+
 ````markdown
 ```xml tyr
 <tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">

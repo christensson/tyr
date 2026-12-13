@@ -1,5 +1,8 @@
 # Web UI
 
+`tyr webui`: the web UI's perspectives, Search and its query builder, editing and the text
+editor, reviewing, an assistant's requests, and every key.
+
 `tyr webui` serves the project on `127.0.0.1` and opens your browser on it, logged in by a
 one-time address it prints (`--no-open` only prints it; opened again in a browser still
 logged in, it goes straight to the page). It shows the project as the
@@ -103,7 +106,7 @@ below the matches edits its text in place too, and its fields of several lines a
 there as well.
 
 The Document perspective shows each item as the terminal UI does, by its document's
-[layout](model.md): its heading at its level among the document's other
+[layout](model.md#layouts): its heading at its level among the document's other
 headings, the layout's values in the margin, at the right edge and on lines before and after
 the text; the key's tooltip names the item's type. Its outline lists the document's headings
 (underlined ones too); a click scrolls the document to the heading, just below the document
@@ -181,9 +184,9 @@ as it is, as a block whose Markdown you edit with **Edit source**, a block you l
 alone keeps its bytes, and a paragraph you edit keeps its line breaks. When an agent changed the item while you edited, **Compare** shows
 word by word what it changed and what you changed from the text you both started from.
 
-In the item pane a [derived field](model.md) carries a Σ, its template as
+In the item pane a [derived field](model.md#derived-fields) carries a Σ, its template as
 the tooltip; it is not in the field form, and without a value it says which field it needs
-(`— needs sequence`). A field of [several lines](model.md) is shown below
+(`— needs sequence`). A field of [several lines](model.md#several-lines) is shown below
 its name, Markdown as the text is drawn, cut to 8 lines with **Show all**; the field form
 gives it a box of several lines, and a Markdown field's **Edit** opens the editor above for
 it (in place in Document, else in Browse), with the same drafts, **Compare**, **Keep
