@@ -111,7 +111,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `validation/cases/<code or shape>/`: a tiny project per diagnostic code and coverage
   rule shape, its fault beside a near miss, and `expected.json` (`args` and `codes` by
   hand, the `check`/`coverage`/`info` reports compared whole, `review` for a reviewing
-  model); run by `tyr-core`'s `api/cases.rs`.
+  model); run by `tyr-core`'s `api/cases.rs`. Each case is a `case` item in
+  `validation/cases.md` (fault, near miss, expected, the malfunction it reveals) that
+  `verifies` what it pins; every sw-req with `uses` (U2–U5, the classified uses) needs
+  one, and `validation/index.json` lists them by use (blessed with the cases).
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `.github/workflows/`: `ci.yml` (on Linux also most of what `xtask verify --web --full`
   runs, `tyr check --strict` and coverage included); `dev-release.yml` builds the binaries
@@ -195,8 +198,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Splitting one file's changes over two commits: stage an intermediate version with
   `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`;
-  `TYR_BLESS=1 cargo test -p tyr-core cases` the reports in `validation/cases` (read the
-  diff: a changed report is a changed decision). A new diagnostic code needs a case.
+  `TYR_BLESS=1 cargo test -p tyr-core cases` the reports in `validation/cases` and
+  `validation/index.json` (read the diff: a changed report is a changed decision). A new
+  diagnostic code needs a case, a new case its `case` item.
 - Bumping `cel` (pinned `=` in the workspace `Cargo.toml`): `query::check_syntax`, the
   web UI's syntax check while typing, uses cel's `#[doc(hidden)]`, unfinished
   `PrattParser` (feature `parser_pratt`), which a release may change or remove. Run

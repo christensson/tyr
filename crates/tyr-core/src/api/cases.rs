@@ -367,23 +367,150 @@ mod tests {
         .collect()
     }
 
-    /// <tyr-item id="f57b1b4f-81c3-4481-8129-05bbc458f795" type="unittest">
-    /// Each classified use, U2 to U5, is named by the field `uses` of some of tyr's own
-    /// software requirements, and by no item of another type.
+    /// The case items of tyr's own requirements, by the case they describe.
+    fn case_items(ws: &Workspace) -> std::collections::BTreeMap<String, &crate::scan::Item> {
+        let mut items = std::collections::BTreeMap::new();
+        for item in (ws.project().items.iter()).filter(|i| i.item_type == "case") {
+            let name = item.fields["case"].as_str().unwrap().to_string();
+            assert!(
+                items.insert(name.clone(), item).is_none(),
+                "two case items describe {name}"
+            );
+        }
+        items
+    }
+
+    /// An item's text as a reader sees it, without its title.
+    fn text(item: &crate::scan::Item) -> String {
+        crate::template::body_without_title(&crate::refs::as_read(&item.data), &item.title)
+    }
+
+    /// <tyr-item id="a97d04a7-ca12-4623-9958-39407c379f1c" type="unittest">
+    /// Every case directory of `validation/cases` is described by exactly one `case` item
+    /// of tyr's own requirements, named by its `case` field, and every `case` item names a
+    /// directory, or `*` for what is checked over every case.
     /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
     /// </tyr-item>
     #[test]
-    fn every_use_has_requirements() {
+    fn every_case_is_an_item() {
         let ws = repository();
-        let mut marked = std::collections::BTreeMap::<&str, usize>::new();
-        for item in &ws.project().items {
-            for u in values(item, "uses") {
-                assert_eq!(item.item_type, "sw-req", "{} marks {u}", item.id);
-                *marked.entry(u).or_default() += 1;
+        let items: Vec<String> = case_items(&ws).into_keys().collect();
+        let mut dirs = case_names();
+        dirs.push("*".to_string());
+        dirs.sort();
+        let missing: Vec<&String> = dirs.iter().filter(|d| !items.contains(d)).collect();
+        let extra: Vec<&String> = items.iter().filter(|i| !dirs.contains(i)).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "cases without an item in validation/cases.md: {missing:?}; \
+             items without a case directory: {extra:?}"
+        );
+    }
+
+    /// <tyr-item id="f57b1b4f-81c3-4481-8129-05bbc458f795" type="unittest">
+    /// Each classified use, U2 to U5, is named by the field `uses` of some of tyr's own
+    /// software requirements and by no item of another type; every requirement so marked
+    /// is verified by at least one case of a committed directory (or `*`), and
+    /// `validation/index.json` lists the uses with their requirements and cases as the
+    /// items say (`TYR_BLESS=1` rewrites it).
+    /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn classified_requirements_have_cases() {
+        let ws = repository();
+        let project = ws.project();
+        let cases = case_items(&ws);
+        let dirs = case_names();
+        let by_id: std::collections::HashMap<&str, &crate::scan::Item> =
+            (project.items.iter()).map(|i| (i.id.as_str(), i)).collect();
+        let key = |i: &crate::scan::Item| i.fields["key"].as_str().unwrap().to_string();
+        // What each case verifies, by the requirement's id.
+        let mut verified_by = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+        for (name, item) in &cases {
+            for l in (item.links.iter()).filter(|l| l.link_type == "verifies") {
+                verified_by.entry(l.target.as_str()).or_default().push(name);
             }
         }
-        let uses: Vec<&str> = marked.keys().copied().collect();
-        assert_eq!(uses, ["U2", "U3", "U4", "U5"], "{marked:?}");
+        let field = (project.model.item_type("sw-req"))
+            .and_then(|t| t.field("uses"))
+            .unwrap();
+        let uses: Vec<&String> = match &field.kind {
+            crate::model::FieldKind::Enum(values) => values.iter().collect(),
+            other => panic!("uses is {other:?}"),
+        };
+        let mut without = Vec::new();
+        let mut requirements = Vec::new();
+        let mut by_use = std::collections::BTreeMap::<&str, Vec<String>>::new();
+        for item in &project.items {
+            let marked = values(item, "uses");
+            if marked.is_empty() {
+                continue;
+            }
+            assert_eq!(item.item_type, "sw-req", "{} marks {marked:?}", item.id);
+            let mut names: Vec<&str> = (verified_by.get(item.id.as_str()).into_iter().flatten())
+                .copied()
+                .collect();
+            names.sort();
+            if !names
+                .iter()
+                .any(|n| *n == "*" || dirs.iter().any(|d| d == n))
+            {
+                without.push(key(item));
+            }
+            for u in &marked {
+                by_use.entry(u).or_default().push(key(item));
+            }
+            requirements.push(json!({
+                "key": key(item), "id": item.id, "title": item.title, "text": text(item),
+                "uses": marked, "cases": names,
+            }));
+        }
+        assert!(
+            without.is_empty(),
+            "classified requirements that no case in validation/cases.md verifies: {without:?}"
+        );
+        let uses: Vec<Value> = (uses.iter())
+            .map(|u| {
+                let reqs = by_use.remove(u.as_str()).unwrap_or_default();
+                assert!(!reqs.is_empty(), "no requirement marks {u}");
+                let name = field.labels.get(*u).unwrap_or(u);
+                json!({"use": u, "name": name, "requirements": reqs})
+            })
+            .collect();
+        assert!(
+            by_use.is_empty(),
+            "uses the model does not list: {by_use:?}"
+        );
+        let cases: Vec<Value> = (cases.iter())
+            .map(|(name, item)| {
+                let verifies: Vec<String> = (item.links.iter())
+                    .filter(|l| l.link_type == "verifies")
+                    .filter_map(|l| by_id.get(l.target.as_str()).map(|t| key(t)))
+                    .collect();
+                json!({"case": name, "title": item.title, "text": text(item), "verifies": verifies})
+            })
+            .collect();
+        let index = json!({
+            "about": "The classified uses of tyr, the requirements each relies on and the \
+                cases that verify them, from validation/cases.md and reqs/; written by \
+                `TYR_BLESS=1 cargo test -p tyr-core cases`.",
+            "uses": uses, "requirements": requirements, "cases": cases,
+        });
+        let want = serde_json::to_string_pretty(&index).unwrap() + "\n";
+        let path = cases_dir().join("../index.json");
+        let have = std::fs::read_to_string(&path).unwrap_or_default();
+        if std::env::var_os("TYR_BLESS").is_some() {
+            if want != have {
+                std::fs::write(&path, &want).unwrap();
+            }
+        } else {
+            assert!(
+                want == have,
+                "validation/index.json is stale:\n{}(TYR_BLESS=1 cargo test -p tyr-core cases \
+                 rewrites it)",
+                diff(&have, &want)
+            );
+        }
     }
 
     fn assert_passed(failed: &str) {

@@ -1,0 +1,1878 @@
+# Validation cases
+
+Each case of `validation/cases` is a small project with a fault, usually beside a near miss that must not be reported, and the reports `check`, `coverage`, `info` and, for a model that reviews links, `review --list` must give on it (`expected.json`). Each item below describes one case: its fault, its near miss, what is expected and the malfunction of tyr it would reveal, and it verifies the requirements the case pins. The requirements of the classified uses (field `uses`: U2 structure and fields, U3 coverage, U4 suspect links, U5 reports) each have at least one case; `validation/index.json` lists them by use, for the binary to carry (`tyr self-test`).
+
+```xml tyr
+<tyr-item id="dd461d98-f900-4257-8646-ed618482dfcd" type="case">
+```
+
+### What is checked over every case
+
+Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage` and `info` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, and what `info` counts. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`.
+
+Malfunction it reveals: a report that differs between systems, a path written with `\`, or a field of the JSON lost, renamed or added without a case saying so.
+
+```xml tyr
+<tyr-field name="case">*</tyr-field>
+<tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"/>
+<tyr-link type="verifies" target="282b3a55-8604-4b5d-ac10-b637776107a7"/>
+<tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"/>
+<tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"/>
+<tyr-link type="verifies" target="eea2e843-2d28-4208-836c-5250d4fcc6df"/>
+<tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bb1135d3-65fc-4a9e-b48f-b2c8c81e7e86" type="case">
+```
+
+### Blank values of a unique field are no duplicates
+
+Fault: none; the case holds only near misses.
+
+Near miss: Three items of a type with a unique `key`: one has `key=""`, one `key=" "`, one no key at all.
+
+Expected: `check` reports nothing; `coverage` has no rules.
+
+Malfunction it reveals: An empty or blank value compared for uniqueness, so that `duplicate-unique-value` is reported between items that have no key.
+
+```xml tyr
+<tyr-field name="case">blank-unique-values</tyr-field>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="cd4e7d7c-769f-476d-80ca-2c283a44ede6" type="case">
+```
+
+### An empty or blank required field is missing, not invalid
+
+Fault: A required string `owner` is `""` in one item and `" "` in another; a required int `level` is `""` in a third.
+
+Near miss: A fourth item has every required field and an empty `size`, an int field that is not required.
+
+Expected: Three `missing-field` errors (`required field ... is empty`), one per faulty item, and nothing for the fourth.
+
+Malfunction it reveals: A blank value taken as given, or an empty int checked as a number (`invalid-field-value`), or an empty optional field reported.
+
+```xml tyr
+<tyr-field name="case">blank-values</tyr-field>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3ff3b754-a56c-4585-ae13-12e0d3bb842d" type="case">
+```
+
+### A link of an alternative name covers the rule
+
+Fault: A requirement has no link of the rule's name or of its `any_of` alternative.
+
+Near miss: One requirement is verified by a test, one inspected by an analysis, the alternative.
+
+Expected: Both count as covered; the third, `R-3`, is reported missing by `coverage` (2 of 3) and by `check` (`missing-incoming-link`, an error), also with `--rule inspects`.
+
+Malfunction it reveals: Alternatives ignored, so that a covered item is reported missing or an uncovered one passes; or `--rule` failing to keep a rule whose `any_of` names the link.
+
+```xml tyr
+<tyr-field name="case">coverage-any-of</tyr-field>
+<tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0eccae6d-567c-4193-9948-3b8ed7692ad1" type="case">
+```
+
+### A rule naming no type applies to items of every type
+
+Fault: The link `owned_by` has no `from` or `to` and `require_outgoing: true`; requirement `R-2` has no such link.
+
+Near miss: `R-1` and a `note` each have an `owned_by` link, so the note, of another type, is a covered subject too.
+
+Expected: One `missing-outgoing-link` error on `R-2`; `coverage` counts 2 of 3, for `any`, with no other types.
+
+Malfunction it reveals: A typeless rule applied to no items or only to some types, giving a wrong total or missing `R-2`.
+
+```xml tyr
+<tyr-field name="case">coverage-any-type</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="788cf976-5938-439f-8c1e-e3028c83ddb3" type="case">
+```
+
+### Coverage counts items in every file format alike
+
+Fault: Requirement `R-2` sits in a C++ comment and `R-3` in a Python comment; no test verifies them.
+
+Near miss: `R-1` is in Markdown `xml tyr` blocks and is verified by a test written in a C++ block comment.
+
+Expected: Two `missing-incoming-link` errors, on `src/a.cpp` and `src/b.py` at their comment columns; `coverage` counts 1 of 3.
+
+Malfunction it reveals: Items or links in source comments left out of coverage, or a link from a comment not counted, giving a wrong count or a missed fault.
+
+```xml tyr
+<tyr-field name="case">coverage-every-format</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
+<tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+<tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b6f3b479-fdbe-406e-9884-12978ab146e8" type="case">
+```
+
+### Items of an external project are subjects of a rule on their type
+
+Fault: A `require_incoming` rule names the external type `up:need`; need `N-2` in project `up` has no `satisfies` link from this project.
+
+Near miss: `N-1` is satisfied by `R-1`; `N-3` is obsolete and not counted.
+
+Expected: One `missing-incoming-link` error on `up:N-2`, in `[up] n.md`; `coverage` counts 1 of 2.
+
+Malfunction it reveals: External items not counted for the rule, so `N-2` passes, or the obsolete external item counted.
+
+```xml tyr
+<tyr-field name="case">coverage-external-subject</tyr-field>
+<tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9a015637-caae-43c6-9d7f-ad618db92d07" type="case">
+```
+
+### A link into an external project covers, unless its target is obsolete
+
+Fault: `R-2` links only to an obsolete external need; `R-3` has no link at all.
+
+Near miss: `R-1` links to a current need in project `up` and is covered.
+
+Expected: `missing-outgoing-link` errors on `R-2` (naming the obsolete link that does not count) and `R-3`, plus a `link-to-obsolete` warning on `R-2`'s link; `coverage` counts 1 of 3.
+
+Malfunction it reveals: A link into another project not counted, or a link to an obsolete external item counted as cover.
+
+```xml tyr
+<tyr-field name="case">coverage-external-target</tyr-field>
+<tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="77b4dd04-c460-47a7-bfb4-774170e4254a" type="case">
+```
+
+### A required incoming link is missing on an unverified item
+
+Fault: Requirement `R-2` has no `verifies` link from a test.
+
+Near miss: `R-1` is verified by a test.
+
+Expected: One `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2 (50 %).
+
+Malfunction it reveals: The basic incoming rule not applied, or a covered item reported.
+
+```xml tyr
+<tyr-field name="case">coverage-incoming</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ef06909a-08b6-4e1c-93d9-aeb57ea1eb72" type="case">
+```
+
+### A link written by key gives no coverage until fixed
+
+Fault: A test links to `R-1` by its key (`target="R-1"`) rather than its id.
+
+Near miss: The same test links to `R-2` by id, which covers it.
+
+Expected: One `link-by-key` error naming the id that `tyr check --fix` writes; `coverage` lists `R-1` as uncovered (1 of 2), with no `missing-incoming-link` for it.
+
+Malfunction it reveals: A link by key counted as cover, or reported twice (also as a missing link), or not reported at all.
+
+```xml tyr
+<tyr-field name="case">coverage-link-by-key</tyr-field>
+<tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4d81e62b-827a-418b-9100-682e5dbcdf87" type="case">
+```
+
+### Links in a cycle still cover their items
+
+Fault: `R-1` and `R-2` refine each other, `R-3` refines itself, and `R-4` refines nothing.
+
+Near miss: The items in cycles each have an outgoing `refines` link, so they are covered.
+
+Expected: Two `link-cycle` warnings (`R-1 → R-2 → R-1` on `R-2`, `R-3 → R-3` on `R-3`) and one `missing-outgoing-link` error on `R-4`; `coverage` counts 3 of 4.
+
+Malfunction it reveals: A cycle missed or reported twice, a self-link not seen as a cycle, or items in a cycle treated as uncovered.
+
+```xml tyr
+<tyr-field name="case">coverage-link-cycle</tyr-field>
+<tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a5ec297f-9d00-4521-8e40-33bea284e176" type="case">
+```
+
+### A rule over no items is not called met
+
+Fault: The model has a `require_incoming` rule, but the project holds no item.
+
+Expected: `check` gives a `no-items` warning on `tyr-model.yaml`; `coverage` gives the rule a total of 0 and no `percent`.
+
+Malfunction it reveals: A rule over nothing reported as 100 % covered, or an empty project passing without a warning.
+
+```xml tyr
+<tyr-field name="case">coverage-none-written</tyr-field>
+<tyr-link type="verifies" target="28009434-ea4b-4c9c-891f-dc8ee79e9fb0"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d6865715-c7c7-4d2e-acfc-219d2d8a8b28" type="case">
+```
+
+### Obsolete items neither need nor give coverage
+
+Fault: `R-1` is verified only by an obsolete test.
+
+Near miss: `R-2` is obsolete and has no link: not counted. `R-3` is verified by a current test.
+
+Expected: One `missing-incoming-link` error on `R-1`; `coverage` counts 1 of 2, leaving `R-2` out.
+
+Malfunction it reveals: An obsolete test counted as cover, or an obsolete requirement counted as a subject and reported.
+
+```xml tyr
+<tyr-field name="case">coverage-obsolete-ends</tyr-field>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="91b689fa-56cd-4c73-bc54-73653a0de845" type="case">
+```
+
+### A link only to an obsolete item does not cover
+
+Fault: `R-1` refines only `S-1`, which is obsolete.
+
+Near miss: `R-2` refines the current `S-2` and is covered.
+
+Expected: A `missing-outgoing-link` error on `R-1` that names the link to `S-1` as not counting, and a `link-to-obsolete` warning on that link; `coverage` counts 1 of 2.
+
+Malfunction it reveals: A link to an obsolete target counted as cover, or the message not saying why the link does not count.
+
+```xml tyr
+<tyr-field name="case">coverage-obsolete-target</tyr-field>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="186a04cd-3205-49fd-bb77-f5cc3f6fb9e3" type="case">
+```
+
+### A required outgoing link is checked on the source, not the target
+
+Fault: A test has no `verifies` link, under a `require_outgoing` rule.
+
+Near miss: Requirement `R-1`, the target, needs nothing; the other test links to it.
+
+Expected: One `missing-outgoing-link` error on the unlinked test, named by its id; `coverage` counts 1 of 2 tests.
+
+Malfunction it reveals: The rule applied in the wrong direction, so the requirement is reported or the test passes.
+
+```xml tyr
+<tyr-field name="case">coverage-outgoing</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2605fe86-66cb-4de8-a37b-f43a3e91e306" type="case">
+```
+
+### Paths limit the subjects but links from outside still count
+
+Fault: `check` and `coverage` are run with the path `reqs`; `R-2` in `reqs/r.md` is not verified.
+
+Near miss: `R-1` in `reqs/` is verified by a test in `tests/`, outside the path; `R-3` in `other/` is unverified but out of scope.
+
+Expected: One `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2 and names the scope (`reqs/`, 2 of 4 items).
+
+Malfunction it reveals: A link from outside the path ignored, so `R-1` is reported, or an item outside the path counted.
+
+```xml tyr
+<tyr-field name="case">coverage-path-scope</tyr-field>
+<tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fe25d689-28b7-4ca1-b109-1365bcc2046b" type="case">
+```
+
+### A rule over several types counts each of them
+
+Fault: The rule `verifies` goes to `[req, sys]`; `S-1`, a `sys`, is not verified.
+
+Near miss: `R-1` is verified; a `note` has no link but no rule applies to it.
+
+Expected: One `missing-incoming-link` error on `S-1`; `coverage` counts 1 of 2 for `req|sys`, saying `Every req and every sys needs ...`.
+
+Malfunction it reveals: Only the first listed type counted, or a type with no rule counted.
+
+```xml tyr
+<tyr-field name="case">coverage-several-types</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ae4f742c-48f8-4022-a54e-f83b131fa797" type="case">
+```
+
+### A link counts under any rule of the same name
+
+Fault: Two link rules are named `verifies` (from `test` and from `review`), only the first required; `R-2` has neither.
+
+Near miss: `R-1` is verified only by a review, under the rule that is not required: still covered.
+
+Expected: One `missing-incoming-link` error on `R-2`, naming `test or review`; `coverage` counts 2 of 3.
+
+Malfunction it reveals: A link counted only under the rule it matches, so `R-1` is reported missing.
+
+```xml tyr
+<tyr-field name="case">coverage-two-rules-one-name</tyr-field>
+<tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="cb81eef6-c151-4d92-8f4c-2bcd23946f30" type="case">
+```
+
+### `--type` limits coverage, not check
+
+Fault: Requirement `R-1` is neither verified nor refines anything; `S-1` is not checked by a test.
+
+Near miss: With `--type req` the rule on `sys` is left out of `coverage`.
+
+Expected: `coverage` keeps the two rules on `req`, each 0 of 1, and is `narrowed`; `check` still reports all three missing links (two `missing-incoming-link`, one `missing-outgoing-link`).
+
+Malfunction it reveals: `--type` keeping the wrong rules, or an item under two rules counted once.
+
+```xml tyr
+<tyr-field name="case">coverage-type</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fc447ffe-9c10-47a6-ae4f-44df84be84a4" type="case">
+```
+
+### A rule set to warn reports a missing link as a warning
+
+Fault: Requirement `R-2` has no `verifies` link, under `require_incoming: warn`.
+
+Near miss: `R-1` is verified.
+
+Expected: One `missing-incoming-link` warning (not an error) on `R-2`; `coverage` counts 1 of 2 and gives the rule `severity: warning`.
+
+Malfunction it reveals: A `warn` rule reported as an error, or not reported at all.
+
+```xml tyr
+<tyr-field name="case">coverage-warn</tyr-field>
+<tyr-link type="verifies" target="a8fc3bda-3070-4e27-aadd-4c12ba1e0073"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4be6f291-f3c7-4ddb-91f6-42ba97a58a36" type="case">
+```
+
+### Files with CRLF line ends or a byte-order mark are read
+
+Fault: none; the case holds only near misses.
+
+Near miss: `crlf.md` has CRLF line ends; `bom.md` starts with a UTF-8 byte-order mark before its tag.
+
+Expected: `check` reports nothing and counts 2 items in 3 files scanned.
+
+Malfunction it reveals: A tag after a BOM not read, or CRLF breaking tag parsing, so that items go missing or a structural error appears.
+
+```xml tyr
+<tyr-field name="case">crlf-and-bom</tyr-field>
+<tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"/>
+<tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b61204cd-5dbc-4d98-ad71-a658fb4331f0" type="case">
+```
+
+### A link to an id that does not exist is an error
+
+Fault: A test links to an id no item has.
+
+Near miss: Its second link goes to an existing requirement.
+
+Expected: One `dangling-link` error on the test's first link, giving the `tyr unlink` command.
+
+Malfunction it reveals: A link to nothing accepted, or a valid link reported.
+
+```xml tyr
+<tyr-field name="case">dangling-link</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8419dc2f-7f90-4f6e-8e3c-4375ad911e9f" type="case">
+```
+
+### A reference to a missing item is an error
+
+Fault: `R-1` holds a `<tyr-ref>` whose target id no item has.
+
+Near miss: `R-2` refers to `R-1`, which exists.
+
+Expected: One `dangling-ref` error on `R-1` at the reference's column, quoting its text and giving the `tyr ref --remove` command.
+
+Malfunction it reveals: A reference to nothing accepted, or a valid reference reported.
+
+```xml tyr
+<tyr-field name="case">dangling-ref</tyr-field>
+<tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bd5d2aad-67ec-4384-a428-41730eaf1799" type="case">
+```
+
+### Items in a comment format the model declares are read
+
+Fault: `src/pump.vhd`, of a file type the model declares with `--` line comments and `"` strings, holds `R-2`, which no test verifies.
+
+Near miss: `R-1` in the same file is verified from `t.md`; a string literal there holds the start of an item tag, which is not an item.
+
+Expected: one `missing-incoming-link` error on `R-2` at `src/pump.vhd:7:4`; `coverage` gives 1 of 2, `R-2` uncovered with its title read without the comment marker; 3 items.
+
+Malfunction it reveals: items in a declared comment format not read, so that their missing links go unreported; or a tag in a string taken as an item.
+
+```xml tyr
+<tyr-field name="case">declared-comments</tyr-field>
+<tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
+<tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+<tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c199f309-4aee-49da-9d53-658abf18550a" type="case">
+```
+
+### A derived value that cannot be computed is a warning
+
+Fault: The derived field `ratio` is `{n / d}` and one item has `d="0"`.
+
+Near miss: The other item has `d="2"` and computes.
+
+Expected: One `derive-failed` warning (division by zero) on the first item; `check` stays ok.
+
+Malfunction it reveals: A failed derivation silently dropped, made an error, or reported for an item that computes.
+
+```xml tyr
+<tyr-field name="case">derive-failed</tyr-field>
+<tyr-link type="verifies" target="4c852b31-a71e-4147-b69e-87542e0c14ba"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0891c12a-ff38-496a-bfc4-a238fc96b776" type="case">
+```
+
+### A field given both as attribute and as child is an error
+
+Fault: `R-1` gives `asil` as an attribute and again in a `<tyr-field>`.
+
+Near miss: `R-2` gives `asil` once, in a `<tyr-field>`.
+
+Expected: One `duplicate-field` error on `R-1`, at the `<tyr-field>` line.
+
+Malfunction it reveals: One of the two values silently kept, or a single `<tyr-field>` reported.
+
+```xml tyr
+<tyr-field name="case">duplicate-field</tyr-field>
+<tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fe633c63-13bc-49d4-853e-85fc0ae827c9" type="case">
+```
+
+### The later of two items with one id is reported
+
+Fault: `a.md` and `b.md` each hold an item with the same id.
+
+Near miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it.
+
+Expected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, and a `missing-incoming-link` error on `R-2`; `coverage` counts 1 of 2.
+
+Malfunction it reveals: The first item reported instead of the later, or the copy taking the link meant for the first.
+
+```xml tyr
+<tyr-field name="case">duplicate-id</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d4fcd8b9-103e-4159-ab03-cac1d915c63d" type="case">
+```
+
+### A document that reuses another document's id is a duplicate
+
+Fault: `a.md` and `b.md` both carry a `<tyr-doc>` with the same `id`.
+
+Near miss: `c.md` has a document id of its own, and the item `R-1` in `a.md` has an id no document uses.
+
+Expected: One `duplicate-id` error at `b.md:1`, the later document, naming `a.md` as the one that has the id first.
+
+Malfunction it reveals: Document ids not compared with each other, both documents reported, or a unique document id reported.
+
+```xml tyr
+<tyr-field name="case">duplicate-id-documents</tyr-field>
+<tyr-link type="verifies" target="07c34bad-d990-4338-913a-ce915300d82f"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7643c672-1d8d-4106-8917-32c1b90b28d6" type="case">
+```
+
+### A link given twice by one item is a warning
+
+Fault: A `test` item gives the same `verifies` link to `R-1` twice.
+
+Near miss: The same item links `R-2` once.
+
+Expected: One `duplicate-link` warning on the second link (`r.md:3`); the check still passes (`ok` true).
+
+Malfunction it reveals: A repeated link missed or made an error, or the single link to `R-2` reported.
+
+```xml tyr
+<tyr-field name="case">duplicate-link</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c8e72dca-643c-4257-97be-67b13bd5c021" type="case">
+```
+
+### A unique key used by two items names the first and the next free
+
+Fault: Two `req` items share `key="R-1"`, a field the model marks `unique`.
+
+Near miss: `R-3` has a key of its own.
+
+Expected: One `duplicate-unique-value` error on the second item, named by short id, pointing at the first (`r.md:1`) and giving `tyr set` with the next free key `R-4`.
+
+Malfunction it reveals: A duplicate missed, the first item reported instead of the later, a wrong next free value, or the unique `R-3` reported.
+
+```xml tyr
+<tyr-field name="case">duplicate-unique-value</tyr-field>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c6e85e27-a3ac-4c99-8e9f-3714c9f80b25" type="case">
+```
+
+### A missing external project is one warning, its links unchecked
+
+Fault: The model lists an external project `up` at a `path` that does not exist, and `R-1` has a `satisfies` link into it that a `require_outgoing` rule asks for.
+
+Expected: One `external-unavailable` warning at `tyr-model.yaml:1` counting 1 link not checked; the check passes. `coverage` names `up` as unavailable and leaves the item out: 0 of 0, 1 `unchecked`.
+
+Malfunction it reveals: The run failing on an absent external, the link reported as dangling or missing, or coverage counting an unchecked link as covered.
+
+```xml tyr
+<tyr-field name="case">external-unavailable</tyr-field>
+<tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+<tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"/>
+<tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"/>
+<tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c4ea55bd-c592-405d-8eff-4a598e9c4842" type="case">
+```
+
+### With `--require-externals` a missing external project is an error
+
+Fault: The same project as `external-unavailable`: external `up` at a missing path, with one `satisfies` link into it.
+
+Expected: With `--require-externals`, one `external-unavailable` error at `tyr-model.yaml:1` and `ok` false. `coverage` is as without the flag: `up` unavailable, 1 item `unchecked`.
+
+Malfunction it reveals: The flag ignored so the check passes, or the flag changing coverage.
+
+```xml tyr
+<tyr-field name="case">external-unavailable-required</tyr-field>
+<tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+<tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a94cd50a-3771-4aa4-8258-47be2b6fea09" type="case">
+```
+
+### An item type is refused in a file type its model does not allow
+
+Fault: The model allows `req` only in `markdown`, but `t.py` holds `R-2` in a Python comment.
+
+Near miss: `R-1` is a `req` in `r.md`.
+
+Expected: One `file-type-not-allowed` error at `t.py:1:3` on `R-2`, naming the allowed file types.
+
+Malfunction it reveals: The `files` list of an item type not applied, or applied to the allowed Markdown file.
+
+```xml tyr
+<tyr-field name="case">file-type-not-allowed</tyr-field>
+<tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6b4810bc-fd61-417d-b590-2f5fa83a8d2d" type="case">
+```
+
+### The target's own model decides what its fingerprint counts
+
+Fault: after the review, the note of `R-1` here and a word of `N-2` in the external project `up` changed; and `up` holds a link of its own into this project that was never reviewed.
+
+Near miss: the note of `N-1` in `up` changed too, but `up`'s model marks the note `suspect: false`, while this model counts the note of its own `R-1`.
+
+Expected: `suspect-link` warnings for `R-1` and `N-2` only; `review --list` lists those two and counts the link from `up` apart, as waiting for review there, with the `tyr --project up review --list` command.
+
+Malfunction it reveals: a target's fingerprint taken by the wrong model, which makes a link suspect for a field its owner left out or misses a change; or another project's links listed or counted as this project's.
+
+```xml tyr
+<tyr-field name="case">fingerprint-across-projects</tyr-field>
+<tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"/>
+<tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
+<tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+<tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="77c85db0-73f6-446d-b106-d68dc2d06eec" type="case">
+```
+
+### A reviewed link turns suspect with every change that counts
+
+Fault: a test's 16 `verifies` links were reviewed, then each target was changed in one way that counts: a word, the title, letter case, a list item, a list marker, the heading level, a paragraph wrapped again, two spaces, an HTML comment, a no-break space, the key, a field changed, added or removed, a value of a multiple field added, and the item type.
+
+Expected: `check` gives 16 `suspect-link` warnings, one per link, and a hint with the `tyr trace` command; `review --list` lists the 16 links as `suspect`.
+
+Malfunction it reveals: a change to a reviewed target that leaves its link reviewed, so that a test is never looked at again after the requirement it verifies changed.
+
+```xml tyr
+<tyr-field name="case">fingerprint-differs</tyr-field>
+<tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
+<tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+<tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+<tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3263b967-1ad5-408c-bb89-9d450286788e" type="case">
+```
+
+### A reviewed link stays reviewed when only the layout changes
+
+Near miss: a test's 10 `verifies` links were reviewed, then each target was changed in one way that does not count: trailing spaces, blank lines, line endings, a byte-order mark, the order of attributes, a field written as a tag of its own, the order of a multiple field's values, a field marked `suspect: false`, the target's own links, and the file it is in.
+
+Expected: `check` reports nothing; `review --list` lists no link.
+
+Malfunction it reveals: links made suspect by changes no reader sees, which teaches a team to confirm suspect links without reading them.
+
+```xml tyr
+<tyr-field name="case">fingerprint-same</tyr-field>
+<tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
+<tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+<tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+<tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="182b7fe1-ce28-4ac7-bbc8-198793e51f2d" type="case">
+```
+
+### A heading inside a Markdown field is a warning
+
+Fault: A `markdown` field `rationale` starts with the heading `# Why`.
+
+Near miss: Another item's `rationale` uses bold text `**Why**` instead.
+
+Expected: One `heading-in-field` warning on the first item (`r.md:2`), saying to use bold text; the check passes.
+
+Malfunction it reveals: A heading in a field missed, or bold text taken for a heading.
+
+```xml tyr
+<tyr-field name="case">heading-in-field</tyr-field>
+<tyr-link type="verifies" target="9f34370f-20fb-4bce-9466-6effe82bd3b6"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="34a49188-4b8f-4a6b-94d4-c4e2a6eb34a2" type="case">
+```
+
+### Enum values are compared with their letter case
+
+Fault: `R-1` has `asil="d"` and `R-3` `asil="qm"`, where the enum lists `D` and `QM`.
+
+Near miss: `R-2` has `asil="D"` as the model writes it.
+
+Expected: Two `invalid-field-value` errors, on `R-1` and `R-3`, each listing the allowed values and asking `did you mean` the value in its case.
+
+Malfunction it reveals: Enum values compared without case, the hint missing, or the exact value `D` refused.
+
+```xml tyr
+<tyr-field name="case">invalid-field-value</tyr-field>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a1ac420b-3d7b-4190-a9ea-ab1abb4985f0" type="case">
+```
+
+### Int, float, bool and pattern values are checked against their type
+
+Fault: `R-1x` has a key off its pattern, `priority` 6 over the range 1..5, `weight` -1 under 0 and `done="yes"`; `R-2` has `priority="one"` and `weight="x"`.
+
+Near miss: `R-3` has each value at its bound (`priority` 5, `weight` 0, `done` false), and `R-2`'s key and `done` are valid.
+
+Expected: Six `invalid-field-value` errors: four on `R-1x` (pattern, range, range, bool) and two on `R-2` (not an integer, not a number).
+
+Malfunction it reveals: A range bound treated as outside, a type not checked, or a wrong message for a kind.
+
+```xml tyr
+<tyr-field name="case">invalid-field-value-kinds</tyr-field>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8b768190-7719-493f-bff0-a5078c44f325" type="case">
+```
+
+### An id that is not a UUID is an error
+
+Fault: An item has `id="R-1"`, which is not a UUID.
+
+Near miss: `R-2` has a UUID.
+
+Expected: One `invalid-id` error at `r.md:1` on `R-1`.
+
+Malfunction it reveals: Ids not checked for shape, or a valid UUID refused.
+
+```xml tyr
+<tyr-field name="case">invalid-id</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e22e5bf9-76f0-4a51-a6cf-fbc498402adf" type="case">
+```
+
+### A model that is not valid is refused, with what is wrong
+
+Fault: the model gives the field `colour` the type `shade`, which it does not define.
+
+Expected: the project does not open: every report is the error `invalid model …: items 'req' field 'colour': unknown type 'shade'`, and no item is read.
+
+Malfunction it reveals: a model with a mistake loaded anyway, so that a check passes on rules that were never what the team wrote.
+
+```xml tyr
+<tyr-field name="case">invalid-model</tyr-field>
+<tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="834bf2a8-8542-40b9-97fd-6ff41b2b3822" type="case">
+```
+
+### An obsolete attribute other than true or false is an error
+
+Fault: `R-1` has `obsolete="yes"`.
+
+Near miss: `R-2` has `obsolete="true"`.
+
+Expected: One `invalid-obsolete` error on `R-1` saying the value must be `true` or `false`.
+
+Malfunction it reveals: Any value read as obsolete without a report, or the valid `true` reported.
+
+```xml tyr
+<tyr-field name="case">invalid-obsolete</tyr-field>
+<tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9f6e9c57-77e8-4b14-8450-d5fcddc8fda4" type="case">
+```
+
+### A query that fails is an error, a tag sought in text a warning
+
+Fault: One `<tyr-query>` has `type ==`, which does not compile; another looks for `<tyr-link` in `text`.
+
+Near miss: A third query `type == "req"` holds the one item it finds, as tyr writes it.
+
+Expected: An `invalid-query` error at `r.md:3` with the syntax error, and an `invalid-query` warning at `r.md:9` saying to use `data`; the valid query gets no `stale-query`.
+
+Malfunction it reveals: A broken query passed, a query on `text` for tags not flagged, or a correct query reported stale.
+
+```xml tyr
+<tyr-field name="case">invalid-query</tyr-field>
+<tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+<tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="22c61b0d-c886-46b8-9b36-a6450600004b" type="case">
+```
+
+### A link whose target is a key is an error that `--fix` repairs
+
+Fault: A `test` item links `R-1` with `target="R-1"`, the key, not the id.
+
+Near miss: Its second link names `R-2` by id.
+
+Expected: One `link-by-key` error at `r.md:2` naming the id to write and that `tyr check --fix` writes it; no `dangling-link`.
+
+Malfunction it reveals: A key target reported as dangling or taken silently, or the link by id reported.
+
+```xml tyr
+<tyr-field name="case">link-by-key</tyr-field>
+<tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="747c27cd-f5f9-449a-83ff-62f8736debc5" type="case">
+```
+
+### A cycle of typed links is warned once, untyped links not at all
+
+Fault: `R-1` refines `R-2` and `R-2` refines `R-1`.
+
+Near miss: `R-3` refines `R-1` without closing a cycle, and `R-1` and `R-3` relate to each other with `relates`, which names no types.
+
+Expected: One `link-cycle` warning on `R-2` (`r.md:8`), the link that closes it, naming the path `R-1 → R-2 → R-1`; the check passes.
+
+Malfunction it reveals: A cycle missed or reported twice, a chain without a cycle reported, or `relates` checked for cycles.
+
+```xml tyr
+<tyr-field name="case">link-cycle</tyr-field>
+<tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="40fc2abd-ad9b-4b9f-84ea-d5cdccd9075b" type="case">
+```
+
+### A link from a type the rule does not allow neither passes nor covers
+
+Fault: A `note` item links `R-1` with `verifies`, a link the model allows only from `test`.
+
+Near miss: A `test` item verifies `R-2`.
+
+Expected: A `link-not-allowed` error on the note and a `missing-incoming-link` error on `R-1`, since the refused link does not count. `coverage` gives 1 of 2 (50 %), `R-1` uncovered.
+
+Malfunction it reveals: A link from the wrong type allowed, or counted toward coverage.
+
+```xml tyr
+<tyr-field name="case">link-not-allowed</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="548a0a87-8f94-4e5b-9b32-9e9bbf3a88b0" type="case">
+```
+
+### An active item linking an obsolete one is warned
+
+Fault: An active `test` verifies `R-1`, which is obsolete.
+
+Near miss: An obsolete `test` also verifies `R-1`, and the active test verifies the current `R-2`.
+
+Expected: One `link-to-obsolete` warning at `r.md:10` with the `tyr unlink` command; the check passes. `coverage` counts only `R-2`: 1 of 1, as the obsolete `R-1` needs no link.
+
+Malfunction it reveals: A link to an obsolete item not warned, an obsolete source warned, or an obsolete item counted as uncovered.
+
+```xml tyr
+<tyr-field name="case">link-to-obsolete</tyr-field>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f55507d2-6070-44fe-a5b5-99a79e5b5351" type="case">
+```
+
+### An opening tag longer than the line width is a warning
+
+Fault: With `line_width: 60`, `R-1`'s opening tag is on one line past 60 characters.
+
+Near miss: `R-2` has the same attributes wrapped, one per line.
+
+Expected: One `long-tag` warning on `R-1` saying `tyr check --fix` puts each attribute on a line of its own; the check passes.
+
+Malfunction it reveals: The width not applied, or a wrapped tag measured as one line.
+
+```xml tyr
+<tyr-field name="case">long-tag</tyr-field>
+<tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d159b90e-0159-486b-b562-d11f690d58be" type="case">
+```
+
+### An unquoted attribute is malformed and its item is not read
+
+Fault: `R-1`'s opening tag has `key=R-1` without quotes.
+
+Near miss: `R-2` is well formed.
+
+Expected: A `malformed-tag` error at `r.md:1` and a `stray-close` error at `r.md:3`, as the item's close has no open; 1 item read.
+
+Malfunction it reveals: A malformed tag read as an item, or the scan stopping before `R-2`.
+
+```xml tyr
+<tyr-field name="case">malformed-tag</tyr-field>
+<tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="de7ab8d5-2430-4312-9682-2d4fa643e3ad" type="case">
+```
+
+### A document tag inside an item or written twice is misplaced
+
+Fault: `a.md` has a `<tyr-doc>` inside `R-1`; `b.md` has two `<tyr-doc>` tags.
+
+Near miss: The first `<tyr-doc>` of each file, outside every item.
+
+Expected: Two `misplaced-doc-tag` errors: on `R-1` at `a.md:4` and at `b.md:2`, the second tag.
+
+Malfunction it reveals: A document tag inside an item or a second one taken silently, or the first, valid tag reported.
+
+```xml tyr
+<tyr-field name="case">misplaced-doc-tag</tyr-field>
+<tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2dc6bedf-281a-434e-b9c0-e76cf539f464" type="case">
+```
+
+### A reference inside a field is misplaced
+
+Fault: `R-1`'s `note` field holds a `<tyr-ref>`, which is read as plain text there.
+
+Near miss: `R-2` has a `<tyr-ref>` in its text.
+
+Expected: One `misplaced-ref` error at `r.md:2:24` on `R-1`, saying to move it into the item's text; `refs` counts 1.
+
+Malfunction it reveals: A reference in a field counted or missed, or the reference in the text reported.
+
+```xml tyr
+<tyr-field name="case">misplaced-ref</tyr-field>
+<tyr-link type="verifies" target="859d7fd0-797e-46b2-ba96-ea0868558036"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d5ada4db-3021-4ad0-ad1e-feb2e58e23ca" type="case">
+```
+
+### A required field that is absent is an error
+
+Fault: The model makes `key` required, and the first `req` has none.
+
+Near miss: `R-2` has its key.
+
+Expected: One `missing-field` error on the first item, by short id, naming the field and its type.
+
+Malfunction it reveals: A required field not enforced, or an item with the field reported.
+
+```xml tyr
+<tyr-field name="case">missing-field</tyr-field>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ff973780-ba83-4e6f-bbac-1b90853d66d7" type="case">
+```
+
+### A required multiple field with only separators is empty
+
+Fault: A required `multiple` field `tags` is `""` on one item and `" , "` on another.
+
+Near miss: A third item has `tags="x"`: one value is enough.
+
+Expected: Two `missing-field` errors saying `tags` is empty, at `r.md:1` and `r.md:5`.
+
+Malfunction it reveals: Separators taken for values, an empty value checked as a value, or one value refused.
+
+```xml tyr
+<tyr-field name="case">missing-field-multiple</tyr-field>
+<tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+<tyr-link type="verifies" target="cc795d23-362b-4ae5-963b-8ad5aa21415e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="bef7056a-0578-4dfc-b4f5-b30b3b5599f5" type="case">
+```
+
+### An item without an id is an error that `--fix` repairs
+
+Fault: The `req` with `key="R-1"` has no `id`.
+
+Near miss: `R-2` has an id.
+
+Expected: One `missing-id` error on `R-1`, named by key, saying `tyr check --fix` assigns one.
+
+Malfunction it reveals: An item without an id skipped or not named.
+
+```xml tyr
+<tyr-field name="case">missing-id</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b2a80bf1-5854-4fd8-8778-393b40fa7ecd" type="case">
+```
+
+### A required incoming or outgoing link that is missing is an error
+
+Fault: `R-1` has no `verifies` link from a test (`require_incoming`); one `test` has no `traces` link (`require_outgoing`).
+
+Near miss: `R-2` is verified, and the other test traces `R-2`.
+
+Expected: A `missing-incoming-link` error on `R-1` and a `missing-outgoing-link` error on the first test with the `tyr link` command. `coverage` gives each rule 1 of 2 (50 %) with that item uncovered.
+
+Malfunction it reveals: A missing link in either direction not found, the satisfied items reported, or a wrong coverage share.
+
+```xml tyr
+<tyr-field name="case">missing-links</tyr-field>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
+<tyr-link type="verifies" target="8d5a5016-424c-4389-884a-a12fa95eed7e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8fbecf55-baed-46ca-8f2a-b5f7629110c1" type="case">
+```
+
+### An item without a type is reported and checked no further
+
+Fault: One item has no `type` (and an `asil` not in the enum); another has `type=""`.
+
+Near miss: `R-3` has a type.
+
+Expected: Two `missing-type` errors, at `r.md:1` and `r.md:5`; the bad `asil` of the first is not reported.
+
+Malfunction it reveals: An empty type taken as a type, or an untyped item checked against a type's fields.
+
+```xml tyr
+<tyr-field name="case">missing-type</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="996ead1b-e123-4b81-bd2a-9a461bce75f5" type="case">
+```
+
+### An item missing its close gives one nested-item error
+
+Fault: `R-1` has no `</tyr-item>`, so `R-2` starts inside it.
+
+Near miss: `R-3` stands on its own after them.
+
+Expected: One `nested-item` error on `R-1` at `r.md:4`, naming the item read as part of it by short id and asking whether `</tyr-item>` is missing; 2 items read.
+
+Malfunction it reveals: Several errors for one cause, the inner item counted twice, or `R-3` swallowed too.
+
+```xml tyr
+<tyr-field name="case">nested-item</tyr-field>
+<tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+<tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ad3c0045-c108-4342-bd80-e687d23a6465" type="case">
+```
+
+### A check over paths that hold no item warns and fails when strict
+
+Fault: `check --strict notes` names a directory whose one file holds no item.
+
+Near miss: `r.md` holds an item, outside the paths given.
+
+Expected: With `--strict notes`, one `no-items` warning naming `notes/`, and `ok` false. `coverage` gives 0 items in scope of 1 in total.
+
+Malfunction it reveals: A check over nothing passing, or items outside the paths counted in scope.
+
+```xml tyr
+<tyr-field name="case">no-items</tyr-field>
+<tyr-link type="verifies" target="28009434-ea4b-4c9c-891f-dc8ee79e9fb0"/>
+<tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+<tyr-link type="verifies" target="42212ede-3b50-45c3-9f68-a364464a6708"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="82078d17-4e70-48bf-b21e-f3c467d6c330" type="case">
+```
+
+### A file not in UTF-8 is an error when it holds a tag, else a warning
+
+Fault: `latin1-tag.md` is Latin-1 and holds an item; `utf16.md` is UTF-16 and holds an item; `latin1-plain.md` is Latin-1 without a tag.
+
+Near miss: `ok.md` is UTF-8 and is read.
+
+Expected: `not-utf8` errors for `latin1-tag.md` (at the first bad byte) and `utf16.md`, a `not-utf8` warning for `latin1-plain.md`; 1 item read.
+
+Malfunction it reveals: A file not in UTF-8 skipped without a word, a UTF-16 tag not seen, or a file without tags made an error.
+
+```xml tyr
+<tyr-field name="case">not-utf8</tyr-field>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7ec1d126-ce83-41a9-a7ab-25891ab70440" type="case">
+```
+
+### A fingerprint in the older form stays reviewed while it matches
+
+Fault: Three `verifies` links of a reviewed type record fingerprints. The link to `R-1` records an older-form `sha256:` fingerprint that still matches; the link to `R-2` records an older-form one that no longer matches.
+
+Near miss: The link to `R-3` records a current `v2:sha256:` fingerprint that matches: nothing is reported for it.
+
+Expected: `check` gives an `old-fingerprint` warning on the link to `R-1`, saying it stays reviewed and `tyr check --fix` writes the current form, and a `suspect-link` warning on the link to `R-2`.
+
+Malfunction it reveals: Links reviewed before the fingerprint changed form turning suspect all at once, an older-form fingerprint that no longer matches passing as reviewed, or a current one reported.
+
+```xml tyr
+<tyr-field name="case">old-fingerprint</tyr-field>
+<tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
+<tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+<tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="75a2c9f9-6c99-47a1-9d14-26c028d3c0a9" type="case">
+```
+
+### Other markup beside items is text
+
+Near miss: a Markdown file holds HTML (a heading with `<small>`, a `<div>` with `<br>` and an anchor, `<b>` and `<em>` inside an item, an HTML comment) and comparisons such as `p < 2 bar`; a C++ file holds `#include <vector>`, templates and `a < b` in and beside an item's comment.
+
+Expected: `check` reports nothing and counts 2 items.
+
+Malfunction it reveals: markup that is not tyr's read as a tag, which gives false errors or cuts an item's text.
+
+```xml tyr
+<tyr-field name="case">other-markup</tyr-field>
+<tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
+<tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+<tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ec0e7a17-8cd7-4294-9edb-8ba58544b34a" type="case">
+```
+
+### A link outside any item is a structural error
+
+Fault: A `<tyr-link>` stands at the top of `r.md`, before any `<tyr-item>`.
+
+Near miss: Item `R-1` below holds a `<tyr-field>` inside it: that one is read and not reported.
+
+Expected: `check` gives one `outside-item` error at line 1 of `r.md`.
+
+Malfunction it reveals: A stray link silently dropped or attached to the next item, or a field inside an item reported as outside.
+
+```xml tyr
+<tyr-field name="case">outside-item</tyr-field>
+<tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+<tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="89353d3b-f7d8-4951-8a22-07e7137f1398" type="case">
+```
+
+### An item outside its type's paths is reported
+
+Fault: The `req` type allows only `reqs/**`, but item `R-2` is in `other/r.md`.
+
+Near miss: Item `R-1` in `reqs/r.md` lies within the allowed paths and is not reported.
+
+Expected: `check` gives one `path-not-allowed` error on `R-2`, naming the file and the allowed glob `reqs/**`.
+
+Malfunction it reveals: Path globs of an item type not applied, or applied so that an item inside them is refused.
+
+```xml tyr
+<tyr-field name="case">path-not-allowed</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b3b12753-b58a-4621-8bca-47679bcbbd09" type="case">
+```
+
+### A title still holding the template placeholder is reported
+
+Fault: Item `R-1` still has the template's `TODO: title` heading and `TODO: describe the requirement.` text.
+
+Near miss: Item `R-2` has a real title and text and is not reported.
+
+Expected: `check` gives one `placeholder` warning on `R-1`, naming `tyr set R-1 --title TITLE`.
+
+Malfunction it reveals: An item left as `create` wrote it passing unnoticed, or a written item taken for a placeholder.
+
+```xml tyr
+<tyr-field name="case">placeholder</tyr-field>
+<tyr-link type="verifies" target="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a61f1728-c608-4de9-b95b-18fff6687b3e" type="case">
+```
+
+### A key typed as plain text is offered as a reference
+
+Fault: With `plain_keys: fix` in the model, the text of `R-1` names `R-2` as plain text.
+
+Near miss: `R-2` names its own key in its text, and `R-1` in a code span: neither is reported.
+
+Expected: `check` gives one `plain-key` warning in `R-1` at line 2, column 9, saying `tyr check --fix` writes it as a reference.
+
+Malfunction it reveals: A plain key missed, or an item's own key or a key in code reported.
+
+```xml tyr
+<tyr-field name="case">plain-key</tyr-field>
+<tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="06c1fcfc-3b0d-4384-a607-e99e3d0633c5" type="case">
+```
+
+### A reference to an obsolete item warns only from an active item
+
+Fault: Active item `R-2` holds a `<tyr-ref>` to `R-1`, which is obsolete.
+
+Near miss: Obsolete item `R-3` holds the same reference to `R-1`: not reported.
+
+Expected: `check` gives one `ref-to-obsolete` warning in `R-2` at line 6.
+
+Malfunction it reveals: A reference to a retired item going unnoticed, or a retired item warned about its own references.
+
+```xml tyr
+<tyr-field name="case">ref-to-obsolete</tyr-field>
+<tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
+<tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7f3aec23-3104-42b6-bd36-50ab355b12a4" type="case">
+```
+
+### A value given twice in a multiple field warns
+
+Fault: Item `...0001` gives the multiple enum field `market` as `eu, uk, eu`, with `eu` twice.
+
+Near miss: Item `...0002` gives `us, eu`, each value once: not reported.
+
+Expected: `check` gives one `repeated-value` warning on the first item, naming field `market` and value `eu`.
+
+Malfunction it reveals: A duplicate silently merged without a finding, or distinct values taken for repeats.
+
+```xml tyr
+<tyr-field name="case">repeated-value</tyr-field>
+<tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
+<tyr-link type="verifies" target="cc795d23-362b-4ae5-963b-8ad5aa21415e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="78bb9822-b982-4a3f-8940-fd415784e9e3" type="case">
+```
+
+### A reviewed link is suspect, unreviewed or malformed by its fingerprint
+
+Fault: Links of the reviewed type `verifies` record a fingerprint that no longer matches `R-1`, no fingerprint for `R-3`, and `not-a-fingerprint` for `R-4`.
+
+Near miss: The link to `R-2` records its current `v2:sha256:` fingerprint; `R-2`'s `status` field is `suspect: false` and left out of it. Not reported.
+
+Expected: `check` gives a `suspect-link` warning (link to `R-1`), an `unreviewed-link` warning (link to `R-3`) and a `malformed-tag` error (link to `R-4`), each naming the `tyr review` command.
+
+Malfunction it reveals: A changed target not making the link suspect, a missing or malformed fingerprint passing, or a field marked `suspect: false` counted in the fingerprint.
+
+```xml tyr
+<tyr-field name="case">reviewed-links</tyr-field>
+<tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+<tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
+<tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9f935466-1851-421b-abef-135b87f26ca0" type="case">
+```
+
+### A self-closing tag warns only in a documentation comment
+
+Fault: In `t.rs`, a `///` documentation comment holds a self-closing `<tyr-link .../>`.
+
+Near miss: A paired `<tyr-link></tyr-link>` in a `///` comment, and a self-closing link in a plain `//` comment: neither is reported.
+
+Expected: `check` gives one `self-closing-tag` warning at `t.rs` line 3, saying `tyr check --fix` writes it paired.
+
+Malfunction it reveals: A tag rustdoc warns about going unnoticed, or plain comments and paired tags reported.
+
+```xml tyr
+<tyr-field name="case">self-closing-tag</tyr-field>
+<tyr-link type="verifies" target="574e53ed-e40e-4856-9f02-9eca58442892"/>
+<tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="04018d4c-b419-4405-8849-c6b9d3f3506c" type="case">
+```
+
+### A link's text must carry its target's key with link_text
+
+Fault: With `link_text: true`, a link to `R-1` reads `R-9`, and a link to `R-3` has no text.
+
+Near miss: The link to `R-2` reads `R-2`, its target's key: not reported.
+
+Expected: `check` gives two `stale-link-text` warnings, on lines 2 and 4 of `r.md`, saying `tyr check --fix` writes the key.
+
+Malfunction it reveals: A link text naming the wrong key or none passing, or current text reported.
+
+```xml tyr
+<tyr-field name="case">stale-link-text</tyr-field>
+<tyr-link type="verifies" target="ff2d1630-6d2f-447a-a646-442353f3ffac"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="539e5045-7f7d-4a52-b2ed-704a3fab360c" type="case">
+```
+
+### A query whose written result is out of date warns
+
+Fault: A `<tyr-query>` in a `<tyr-list>` lists `- R-9`, but the query now gives `R-1`.
+
+Expected: `check` gives one `stale-query` warning at line 3, quoting the line written and the line the query gives, and saying `tyr check --fix` rewrites it.
+
+Malfunction it reveals: A list that no longer matches its query passing as current.
+
+```xml tyr
+<tyr-field name="case">stale-query</tyr-field>
+<tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="041119ff-db38-4879-860f-065aedd52b70" type="case">
+```
+
+### A reference with old text or a key target is stale
+
+Fault: In `R-1`, a `<tyr-ref>` to `R-2` reads `R-9`, an old key, and a second `<tyr-ref>` names its target by key (`target="R-2"`).
+
+Expected: `check` gives two `stale-ref` warnings in `R-1` on line 2: one saying the text is out of date, one that the target is named by key and `--fix` writes its id.
+
+Malfunction it reveals: Outdated reference text passing, or a reference by key accepted without asking for the id.
+
+```xml tyr
+<tyr-field name="case">stale-ref</tyr-field>
+<tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="09b34dcb-244e-47d4-92af-cc9ccd372293" type="case">
+```
+
+### A table without its rows written warns
+
+Fault: A `<tyr-table>` with a query that matches `R-1` has no text written.
+
+Expected: `check` gives one `stale-table` warning at line 1, saying `tyr check --fix` writes its 1 row.
+
+Malfunction it reveals: A table whose rows were never written passing as current.
+
+```xml tyr
+<tyr-field name="case">stale-table</tyr-field>
+<tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="73cf8872-b0e2-448b-9cb5-142b8da49a76" type="case">
+```
+
+### A closing item tag without an opening one is an error
+
+Fault: `r.md` closes item `R-1` and then has a second `</tyr-item>`.
+
+Near miss: The first `</tyr-item>` closes `R-1` as it should: `R-1` is read and not reported.
+
+Expected: `check` gives one `stray-close` error at line 4 of `r.md`.
+
+Malfunction it reveals: An extra close ignored silently, or the matching close taken as the stray one.
+
+```xml tyr
+<tyr-field name="case">stray-close</tyr-field>
+<tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ec4856eb-2f10-48eb-872b-219c0df25b9d" type="case">
+```
+
+### Plain tags warn where the model wants them fenced
+
+Fault: The model leaves the markdown file type at its default `tags: fenced`, but item `R-1` is written with plain tags.
+
+Near miss: Item `R-2` is written in ```` ```xml tyr ```` blocks: not reported.
+
+Expected: `check` gives one `tag-style` warning on `R-1`, saying `tyr check --fix` rewrites the tags.
+
+Malfunction it reveals: Plain tags passing where fenced ones are asked for, or fenced tags reported.
+
+```xml tyr
+<tyr-field name="case">tag-style</tyr-field>
+<tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+<tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9545288d-1549-456e-9639-114c5424af32" type="case">
+```
+
+### Text inside an xml tyr block warns
+
+Fault: Item `R-1`'s ```` ```xml tyr ```` block holds the line `Text inside the block.` after its open tag.
+
+Near miss: Item `R-2` keeps its text outside the blocks: not reported.
+
+Expected: `check` gives one `text-in-tag-block` warning in `R-1` at line 5.
+
+Malfunction it reveals: Text hidden as code in rendered Markdown going unnoticed, or text outside the block reported.
+
+```xml tyr
+<tyr-field name="case">text-in-tag-block</tyr-field>
+<tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+<tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4a3c4863-d64b-4d6c-8fbe-46ff25b3fa67" type="case">
+```
+
+### A fence or string never closed hides the items after it
+
+Fault: In `open.md` a ```` ```text ```` fence is never closed, so the item after it is not read; in `open_test.py` a `"""` string is never closed, so the item in the comment after it is not read.
+
+Near miss: `closed.md` and `closed_test.py` close their fence and string, and `closed_test.sh` has a quote inside a here-document: their items are read and not reported.
+
+Expected: `check` gives two `unclosed-code` errors: `open.md` line 3 and `open_test.py` line 1, each naming the line of the first `<tyr-item` not read. Three items are read.
+
+Malfunction it reveals: Items lost silently behind an open fence or string, or a here-document's quote taken as an open string.
+
+```xml tyr
+<tyr-field name="case">unclosed-code</tyr-field>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+<tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+<tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8e51223e-0c0a-4aec-9f6b-739f0583729f" type="case">
+```
+
+### A misspelt link attribute warns and suggests the right one
+
+Fault: A `<tyr-link>` in a test item carries `reviewd="x"`, which no link takes.
+
+Near miss: A second test item's link carries only `type` and `target`: not reported.
+
+Expected: `check` gives one `unknown-attribute` warning at line 2, naming the attributes a link takes and asking `did you mean 'reviewed'?`.
+
+Malfunction it reveals: A typo in an attribute ignored silently, or no suggestion for a near name.
+
+```xml tyr
+<tyr-field name="case">unknown-attribute</tyr-field>
+<tyr-link type="verifies" target="ce13f460-8685-474f-a122-23b32e2f33be"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="cb110e51-f61b-4a49-a467-4878c271f706" type="case">
+```
+
+### A field the model does not declare is an error
+
+Fault: Item `R-1` carries `asl="B"`, a field the `req` type does not have.
+
+Near miss: Item `R-2` carries the declared field `asil="B"`: not reported.
+
+Expected: `check` gives one `unknown-field` error on `R-1`, naming the known fields and asking `did you mean 'asil'?`.
+
+Malfunction it reveals: A misspelt field read as data without a finding, or a declared field refused.
+
+```xml tyr
+<tyr-field name="case">unknown-field</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+<tyr-link type="verifies" target="ce13f460-8685-474f-a122-23b32e2f33be"/>
+<tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d9788c1a-947f-4f47-b01d-4c13bd122a09" type="case">
+```
+
+### An item of a type the model lacks is an error
+
+Fault: An item is written with `type="reqq"`, which the model does not define.
+
+Near miss: Item `R-2` has the defined type `req`: not reported.
+
+Expected: `check` gives one `unknown-item-type` error on the first item, naming the types the model defines (`req`, `test`).
+
+Malfunction it reveals: An item of a misspelt type accepted or skipped without a finding.
+
+```xml tyr
+<tyr-field name="case">unknown-item-type</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="61eb4de2-3573-4212-a0b6-589da372e273" type="case">
+```
+
+### A document naming an undefined layout is an error
+
+Fault: `a.md` has `<tyr-doc tyr-layout="nope"/>`, a layout the model does not define.
+
+Near miss: `b.md` names the defined layout `spec`: not reported.
+
+Expected: `check` gives one `unknown-layout` error at `a.md` line 1, naming the layouts the model has.
+
+Malfunction it reveals: A misspelt layout ignored silently, or a defined one refused.
+
+```xml tyr
+<tyr-field name="case">unknown-layout</tyr-field>
+<tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b8f6f59d-0995-4764-a362-d46d2e0a8991" type="case">
+```
+
+### A link of a type the model lacks is an error
+
+Fault: A test item has a link of type `verfies`, which the model does not define.
+
+Near miss: The same item's second link, of type `verifies`, is not reported.
+
+Expected: `check` gives one `unknown-link-type` error at line 2, naming the link types the model defines.
+
+Malfunction it reveals: A misspelt link type accepted, or counted, without a finding.
+
+```xml tyr
+<tyr-field name="case">unknown-link-type</tyr-field>
+<tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2089a140-d465-4045-bbb6-f3bbe29e8ebf" type="case">
+```
+
+### A link to a project not listed under externals is an error
+
+Fault: Item `R-1` has a `satisfies` link with `project="upp"`, which the model does not list under `externals`.
+
+Near miss: A second link names `project="up"`, a listed and available external with the target: not reported.
+
+Expected: `check` gives one `unknown-project` error at line 2, naming `upp`.
+
+Malfunction it reveals: A link into an unlisted project accepted or reported as dangling, or a link into a listed one refused.
+
+```xml tyr
+<tyr-field name="case">unknown-project</tyr-field>
+<tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+<tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="757d7707-1ae1-46f5-b225-8135f58aae7c" type="case">
+```
+
+### A broken ignore line is not applied and warns
+
+Fault: `notes/.gitignore` has the line `[z-a]`, which is not a valid pattern.
+
+Near miss: The comment line above it is no finding, and the item in `notes/a.md` is still read.
+
+Expected: `check` gives one `unreadable` warning at `notes/.gitignore` line 2, naming the glob error. One item is read.
+
+Malfunction it reveals: A broken ignore file failing the scan, hiding files, or going unreported.
+
+```xml tyr
+<tyr-field name="case">unreadable-ignore-line</tyr-field>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+<tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="52c423fb-d440-4271-975f-661ddc21ea7d" type="case">
+```
+
+### With --unscanned, a tag in a file no type reads is an error
+
+Fault: `notes.txt` holds a `<tyr-item`, but no file type reads `.txt`.
+
+Near miss: `plain.txt` has no tag, and `.hidden/n.txt` is in a hidden directory, never searched: neither is reported. `r.md` is read as usual.
+
+Expected: With `args` `--unscanned`, `check` gives one `unscanned-tag` error at `notes.txt` line 3, saying to add the extension or ignore the file.
+
+Malfunction it reveals: Items in unread files going unnoticed, or files without tags or in hidden directories reported.
+
+```xml tyr
+<tyr-field name="case">unscanned-tag</tyr-field>
+<tyr-link type="verifies" target="e378f115-c475-48ea-b222-bc802a148028"/>
+<tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ce50c94f-b849-49a5-9edd-ddbeafa88dc3" type="case">
+```
+
+### An item never closed is an error
+
+Fault: Item `R-2` in `b.md` is never closed with `</tyr-item>`.
+
+Near miss: Item `R-1` in `a.md` is closed: not reported.
+
+Expected: `check` gives one `unterminated-item` error on `R-2` at `b.md` line 1.
+
+Malfunction it reveals: An open item read on silently to the end of the file, or the error spilling into another file.
+
+```xml tyr
+<tyr-field name="case">unterminated-item</tyr-field>
+<tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0f4b3ec6-fd3b-4291-b08b-35cb8bd7cd90" type="case">
+```
+
+### A link neither self-closing nor closed is an error
+
+Fault: A `<tyr-link>` in a test item ends in `>` and has no `</tyr-link>`.
+
+Near miss: A second test item's link is self-closing: not reported.
+
+Expected: `check` gives one `unterminated-node` error at line 2, saying to write it self-closing or close it.
+
+Malfunction it reveals: An open link swallowing the item's text without a finding, or a well-formed link reported.
+
+```xml tyr
+<tyr-field name="case">unterminated-node</tyr-field>
+<tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+<tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4ed81185-6ccb-420a-87ca-9cbab7ec0a5d" type="case">
+```
+
+### Files with upper-case extensions are read
+
+Fault: None: `doc/R.MD` and `src/T.CPP` carry their extensions in upper case.
+
+Expected: `check` reports nothing; both items are read (two documents, `markdown` and `cpp`).
+
+Malfunction it reveals: Files skipped because the extension's letter case differs from the file type's.
+
+```xml tyr
+<tyr-field name="case">upper-case-extension</tyr-field>
+<tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+<tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="336e6c3e-ba9c-4abc-958e-f5bd3ed20904" type="case">
+```
+
+### Strict wording rules are applied per item type
+
+Fault: `req` sets `required_words`, `forbidden_words`, `required_paragraphs` and `one_requirement`. `R-1` has no `shall` or `must`, says `easily` and has no `Acceptance:` paragraph; `R-2` says `as appropriate` and holds two requirement sentences; a `note` item is empty.
+
+Near miss: `R-3` has one `shall` sentence and an `Acceptance:` paragraph: not reported.
+
+Expected: With `args` `--strict`, `check` gives errors: `missing-required-word`, `forbidden-word` and `missing-paragraph` on `R-1`; `forbidden-word` and `several-requirements` on `R-2`; `missing-title` on the note.
+
+Malfunction it reveals: A wording rule not applied, applied to a type that does not set it, or a compliant item reported.
+
+```xml tyr
+<tyr-field name="case">wording</tyr-field>
+<tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"/>
+<tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
+<tyr-link type="verifies" target="42212ede-3b50-45c3-9f68-a364464a6708"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b00880d3-cbc1-4133-8356-da9f66e6be8c" type="case">
+```
+
+### A value written for a derived field is an error
+
+Fault: Item `...0001` writes `code="R-9"`, but `code` is derived from `R-{n}`.
+
+Near miss: Item `...0002` writes only `n` and lets `code` be computed: not reported.
+
+Expected: `check` gives one `written-derived-field` error on the first item, saying the written value is ignored.
+
+Malfunction it reveals: A written value overriding the derived one, or passing unnoticed.
+
+```xml tyr
+<tyr-field name="case">written-derived-field</tyr-field>
+<tyr-link type="verifies" target="4c852b31-a71e-4147-b69e-87542e0c14ba"/>
+<tyr-link type="verifies" target="9286a9e8-96a3-4909-a4e0-a84845168d3f"/>
+</tyr-item>
+```

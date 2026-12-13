@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: items 'req' field 'colour': unknown type 'shade'"
+  }
+}

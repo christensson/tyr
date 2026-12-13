@@ -1,0 +1,5 @@
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: colour, type: shade}

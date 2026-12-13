@@ -59,6 +59,13 @@ items:
   - name: integrationtest
     files: [rust]
     paths: [crates/*/tests/**]
+  # A case of validation/cases: its fault, its expected report and the malfunction it
+  # reveals, named by its directory (`*` for what is checked over every case).
+  - name: case
+    files: [markdown]
+    paths: [validation/*.md]
+    fields:
+      - {name: case, type: string, required: true, unique: true, show: true}
 
 links:
   # A software requirement refines a stakeholder requirement or a parent software
@@ -73,9 +80,10 @@ links:
     to: stakeholder-req
     direction: up
     require_incoming: true
-  # Tests verify software requirements: every sw-req is verified, every test verifies one.
+  # Tests and cases verify software requirements: every sw-req is verified, every test
+  # and every case verifies one.
   - name: verifies
-    from: [unittest, integrationtest]
+    from: [unittest, integrationtest, case]
     to: sw-req
     direction: up
     require_incoming: true
