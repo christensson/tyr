@@ -100,6 +100,21 @@
 ```
 
 ```xml tyr
+<tyr-item id="20c9ed42-c82a-457d-b345-d3a8c8bf99b3" type="sw-req">
+```
+
+### Create an item from a document's text
+
+`create` with `prose` (`tyr create TYPE FILE --prose TEXT`) shall make the item of that text of the Markdown document FILE in its place. The text shall be whole blocks (paragraphs, headings, lists, tables, code, quotes; `markdown::blocks` decides, for every front end) outside every item, standing there once or, with `line`, the first on or after that line, and unchanged since `expected` when given. The item's text shall be that text byte for byte, without the type's template; a heading it starts with is the title, and `title` adds a heading one level below the section's (`###` without one). Fields, next free keys, required fields and links shall be as for any new item; the text and the item shall be written in one write. A text starting or ending inside a block, holding a heading after its first line, front matter, an item's or document's tags, a list or table of items, or in a file that is not Markdown shall be refused, saying what to give instead; `text`, `after`, `before`, `heading`, `doc_title` and `intro` with it too.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-8</tyr-field>
+<tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
+<tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

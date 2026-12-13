@@ -587,3 +587,16 @@ As a safety engineer who qualifies the tool for a safety standard (ISO 26262-8 c
 <tyr-field name="key">STK-45</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4f1d8fb8-dcda-4450-aa4b-1702baf51d16" type="stakeholder-req" priority="should">
+```
+
+### Turn an existing document into items
+
+As a requirements engineer bringing an existing specification into tyr (a customer's document converted to Markdown, a design document), I need to turn chosen paragraphs of it into items where they stand, one or many at a time, with their wording unchanged, in the terminal UI, the web UI and through an assistant, and to turn an item made by mistake back into text, so that the document becomes traceable requirements without retyping or reordering it and a reviewer can see that no word changed.
+
+```xml tyr
+<tyr-field name="key">STK-46</tyr-field>
+</tyr-item>
+```

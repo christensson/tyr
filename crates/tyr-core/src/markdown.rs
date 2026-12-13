@@ -185,6 +185,291 @@ pub fn paragraph_text(line: &str) -> bool {
     !(bullet || numbered || rule)
 }
 
+/// What a top-level block of Markdown text is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockKind {
+    /// An ATX or setext heading, with its level.
+    Heading(usize),
+    Paragraph,
+    /// A bullet or numbered list, with its items' paragraphs and nested lists.
+    List,
+    Table,
+    /// A fenced or indented code block.
+    Code,
+    Quote,
+    /// An HTML block (a comment, a tag starting the line).
+    Html,
+    /// A thematic break (`---`).
+    Rule,
+    /// YAML front matter between `---` lines at the start of the text.
+    FrontMatter,
+}
+
+/// A top-level block of Markdown text: its kind and its lines (0-based, the end exclusive),
+/// from its first line to its last non-blank one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    pub kind: BlockKind,
+    pub lines: std::ops::Range<usize>,
+}
+
+impl BlockKind {
+    /// The block's name in words, plural with `n` ≠ 1: "paragraph", "2 lists".
+    pub fn noun(self) -> &'static str {
+        match self {
+            BlockKind::Heading(_) => "heading",
+            BlockKind::Paragraph | BlockKind::Html => "paragraph",
+            BlockKind::List => "list",
+            BlockKind::Table => "table",
+            BlockKind::Code => "code block",
+            BlockKind::Quote => "quote",
+            BlockKind::Rule => "rule",
+            BlockKind::FrontMatter => "front matter",
+        }
+    }
+}
+
+/// A list item's marker at the start of `line` (indented at most 3): its width with the
+/// space after it, for a bullet (`-`, `*`, `+`) or a number (`1.`, `2)`).
+fn list_marker(line: &str) -> Option<usize> {
+    let t = line.trim_start();
+    let indent = line.len() - t.len();
+    if indent > 3 {
+        return None;
+    }
+    let after = |n: usize| {
+        let rest = &t[n..];
+        (rest.is_empty() || rest.starts_with([' ', '\t'])).then_some(indent + n + 1)
+    };
+    if t.starts_with(['-', '*', '+']) {
+        return after(1);
+    }
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+    if (1..=9).contains(&digits) && t[digits..].starts_with(['.', ')']) {
+        return after(digits + 1);
+    }
+    None
+}
+
+/// What kind of list a marker starts: its bullet, or the delimiter after its number.
+fn marker_kind(line: &str) -> Option<char> {
+    let t = line.trim_start();
+    let c = t.chars().next()?;
+    if matches!(c, '-' | '*' | '+') {
+        return Some(c);
+    }
+    t.chars().find(|c| !c.is_ascii_digit())
+}
+
+/// A thematic break: three or more `-`, `*` or `_`, spaces between allowed.
+fn rule(line: &str) -> bool {
+    let t = line.trim();
+    if line.len() - line.trim_start().len() > 3 {
+        return false;
+    }
+    let compact: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.len() >= 3
+        && ["-", "*", "_"]
+            .iter()
+            .any(|c| compact.chars().all(|x| x.to_string() == *c))
+}
+
+/// A table's delimiter row: `|---|:--:|`, or `--- | ---`.
+fn table_delimiter(line: &str) -> bool {
+    let t = line.trim();
+    t.contains('-')
+        && t.contains(['|', ':'])
+        && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+/// The top-level blocks of Markdown `text`, in order: paragraphs, headings (ATX, and setext
+/// with their underline), lists (loose ones with their blank lines and indented
+/// continuations), tables, fenced and indented code, quotes, HTML blocks, rules and front
+/// matter. Blank lines are in no block; every other line is in one. Making an item of a
+/// document's text takes whole blocks, and both UIs choose them by this rule.
+pub fn blocks(text: &str) -> Vec<Block> {
+    let lines: Vec<&str> = text.lines().collect();
+    let blank = |k: usize| lines.get(k).is_none_or(|l| l.trim().is_empty());
+    let indented = |l: &str| {
+        let t = l.trim_start_matches(' ');
+        l.len() - t.len() >= 4 || l.starts_with('\t')
+    };
+    let mut out = Vec::new();
+    let mut k = 0;
+    // Front matter: `---` on the first line, closed by `---` or `...`.
+    if lines.first().is_some_and(|l| l.trim_end() == "---")
+        && let Some(end) = (1..lines.len()).find(|&j| matches!(lines[j].trim_end(), "---" | "..."))
+    {
+        out.push(Block {
+            kind: BlockKind::FrontMatter,
+            lines: 0..end + 1,
+        });
+        k = end + 1;
+    }
+    // Where a block that runs to a blank line (or to a line starting another block) ends.
+    let starts_block = |l: &str| {
+        heading(l).is_some()
+            || fence(l).is_some()
+            || l.trim_start().starts_with('>')
+            || rule(l)
+            || (list_marker(l).is_some()
+                && !l.trim().chars().all(|c| "-*+0123456789.)".contains(c)))
+    };
+    while k < lines.len() {
+        let line = lines[k];
+        if line.trim().is_empty() {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        let kind;
+        if let Some((c, n, _)) = fence(line) {
+            k += 1;
+            while k < lines.len() {
+                let closes = fence(lines[k])
+                    .is_some_and(|(c2, n2, rest)| c2 == c && n2 >= n && rest.is_empty());
+                k += 1;
+                if closes {
+                    break;
+                }
+            }
+            kind = BlockKind::Code;
+        } else if indented(line) {
+            k += 1;
+            while k < lines.len() && (indented(lines[k]) || blank(k)) {
+                k += 1;
+            }
+            kind = BlockKind::Code;
+        } else if let Some((level, _)) = heading(line) {
+            k += 1;
+            kind = BlockKind::Heading(level);
+        } else if line.trim_start().starts_with('>') {
+            k += 1;
+            while k < lines.len()
+                && !blank(k)
+                && !(starts_block(lines[k]) && !lines[k].trim_start().starts_with('>'))
+            {
+                k += 1;
+            }
+            kind = BlockKind::Quote;
+        } else if rule(line) {
+            k += 1;
+            kind = BlockKind::Rule;
+        } else if let Some(width) = list_marker(line) {
+            // Another kind of marker at the list's indent starts another list.
+            let marker = marker_kind(line);
+            let other = |l: &str| {
+                l.len() - l.trim_start().len() < 2
+                    && list_marker(l).is_some()
+                    && marker_kind(l) != marker
+            };
+            // A list runs over its items, their continuations (indented, or lazy lines of a
+            // paragraph), and blank lines followed by either; fences inside are skipped whole.
+            let mut inner = width.min(4);
+            let mut fence_open: Option<(char, usize)> = None;
+            k += 1;
+            while k < lines.len() {
+                let l = lines[k];
+                if let Some((c, n)) = fence_open {
+                    if fence(l).is_some_and(|(c2, n2, rest)| c2 == c && n2 >= n && rest.is_empty())
+                    {
+                        fence_open = None;
+                    }
+                    k += 1;
+                    continue;
+                }
+                if l.trim().is_empty() {
+                    // Blank lines: the list goes on when what follows them is in it.
+                    let mut j = k;
+                    while j < lines.len() && lines[j].trim().is_empty() {
+                        j += 1;
+                    }
+                    let next = lines.get(j).copied().unwrap_or("");
+                    let lead = next.len() - next.trim_start().len();
+                    if j < lines.len()
+                        && !other(next)
+                        && (lead >= inner.min(2) || list_marker(next).is_some() && !rule(next))
+                    {
+                        k = j;
+                        continue;
+                    }
+                    break;
+                }
+                let lead = l.len() - l.trim_start().len();
+                if other(l) {
+                    break;
+                }
+                if let Some(w) = list_marker(l).filter(|_| !rule(l)) {
+                    inner = w.min(lead + 4);
+                } else if lead < 2 && (starts_block(l) || blank(k - 1)) {
+                    // Not indented after a blank line, or another block: the list ends.
+                    break;
+                }
+                if let Some((c, n, _)) = fence(l.trim_start()).filter(|_| lead >= 2) {
+                    fence_open = Some((c, n));
+                }
+                k += 1;
+            }
+            kind = BlockKind::List;
+        } else if line.trim_start().starts_with("<!--") {
+            while k < lines.len() && !lines[k].contains("-->") {
+                k += 1;
+            }
+            k = (k + 1).min(lines.len());
+            while k < lines.len() && !blank(k) {
+                k += 1;
+            }
+            kind = BlockKind::Html;
+        } else if line.trim_start().starts_with('|')
+            || lines
+                .get(k + 1)
+                .is_some_and(|n| table_delimiter(n) && line.contains('|'))
+        {
+            k += 1;
+            while k < lines.len() && !blank(k) && !starts_block(lines[k]) {
+                k += 1;
+            }
+            kind = BlockKind::Table;
+        } else {
+            // A paragraph: up to a blank line, a line starting another block, or a setext
+            // underline, which makes it a heading.
+            let html =
+                line.trim_start().starts_with('<') && !line.trim_start().starts_with("<tyr-ref");
+            k += 1;
+            let mut setext = None;
+            while k < lines.len() && !blank(k) {
+                let l = lines[k];
+                if !html && let Some(level) = setext_underline(l) {
+                    setext = Some(level);
+                    k += 1;
+                    break;
+                }
+                // A numbered list interrupts a paragraph only when it starts at 1.
+                let numbered = l.trim_start().starts_with(|c: char| c.is_ascii_digit());
+                if starts_block(l) && !(numbered && !l.trim_start().starts_with("1")) {
+                    break;
+                }
+                k += 1;
+            }
+            kind = match setext {
+                Some(level) => BlockKind::Heading(level),
+                None if html => BlockKind::Html,
+                None => BlockKind::Paragraph,
+            };
+        }
+        // Trailing blank lines (an open fence at the end, an indented block) stay out.
+        let mut end = k;
+        while end > start + 1 && blank(end - 1) {
+            end -= 1;
+        }
+        out.push(Block {
+            kind,
+            lines: start..end,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,5 +545,126 @@ mod tests {
             (8, 1, "First line second line"),
         ];
         assert_eq!(got, want.map(|(k, l, t)| (k, l, t.to_string())).to_vec());
+    }
+    /// <tyr-item id="5a0d8f53-3c1e-4f0b-9a57-61d2b7c90e14" type="unittest">
+    /// The top-level blocks of Markdown text are its paragraphs, headings (ATX and setext),
+    /// lists (tight, loose, with fences inside), tables, code (fenced with blank lines,
+    /// indented), quotes, HTML comments, rules and front matter; and every non-blank line
+    /// of every Markdown file of the repository and its examples is in exactly one block.
+    /// <tyr-link type="verifies" target="20c9ed42-c82a-457d-b345-d3a8c8bf99b3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn blocks_are_top_level() {
+        use BlockKind::*;
+        let text = concat!(
+            "---\n",
+            "title: x\n",
+            "---\n",
+            "# Title\n",
+            "Intro line one\n",
+            "line two.\n",
+            "\n",
+            "Setext\n",
+            "------\n",
+            "\n",
+            "- tight\n",
+            "- list\n",
+            "\n",
+            "1. loose\n",
+            "\n",
+            "   continued\n",
+            "\n",
+            "   ```\n",
+            "   code\n",
+            "\n",
+            "   more\n",
+            "   ```\n",
+            "2. second\n",
+            "\n",
+            "| a | b |\n",
+            "|---|---|\n",
+            "| 1 | 2 |\n",
+            "\n",
+            "```rust\n",
+            "fn x() {}\n",
+            "\n",
+            "fn y() {}\n",
+            "```\n",
+            "\n",
+            "    indented\n",
+            "\n",
+            "    code\n",
+            "\n",
+            "> quote\n",
+            "> more\n",
+            "\n",
+            "<!-- a\n",
+            "comment -->\n",
+            "\n",
+            "***\n",
+            "Last paragraph.\n",
+        );
+        let got: Vec<(BlockKind, usize, usize)> = blocks(text)
+            .into_iter()
+            .map(|b| (b.kind, b.lines.start, b.lines.end))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (FrontMatter, 0, 3),
+                (Heading(1), 3, 4),
+                (Paragraph, 4, 6),
+                (Heading(2), 7, 9),
+                (List, 10, 12),
+                (List, 13, 23),
+                (Table, 24, 27),
+                (Code, 28, 33),
+                (Code, 34, 37),
+                (Quote, 38, 40),
+                (Html, 41, 43),
+                (Rule, 44, 45),
+                (Paragraph, 45, 46),
+            ]
+        );
+
+        // Every Markdown file of the repository: each non-blank line in one block, in order.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = Vec::new();
+        let mut dirs = vec![root.join("docs"), root.join("examples"), root.join("reqs")];
+        files.push(root.join("README.md"));
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "md") {
+                    files.push(p);
+                }
+            }
+        }
+        assert!(files.len() > 40, "{}", files.len());
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            let mut seen = vec![false; lines.len()];
+            let mut last = 0;
+            for b in blocks(&text) {
+                assert!(
+                    b.lines.start >= last && b.lines.start < b.lines.end,
+                    "{f:?} {b:?}"
+                );
+                last = b.lines.end;
+                for k in b.lines.clone() {
+                    seen[k] = true;
+                }
+            }
+            for (k, l) in lines.iter().enumerate() {
+                assert!(
+                    seen[k] || l.trim().is_empty(),
+                    "{f:?}:{} in no block",
+                    k + 1
+                );
+            }
+        }
     }
 }
