@@ -69,6 +69,13 @@
     "ok": false,
     "warnings": 0
   },
+  "codes": [
+    "missing-required-word",
+    "forbidden-word",
+    "missing-paragraph",
+    "several-requirements",
+    "missing-title"
+  ],
   "coverage": {
     "rules": []
   },

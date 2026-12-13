@@ -109,8 +109,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (webui: servers started as the user starts them), with `tests/common` (`example()`, `tyr()`).
   `examples/`: brake (+ brake-customer-reqs), tractor (+ tractor-regulations), markdown.
   `validation/cases/<code or shape>/`: a tiny project per diagnostic code and coverage
-  rule shape, its fault beside a near miss, and `expected.json` (`args` by hand, the
-  `check`/`coverage`/`info` reports compared whole); run by `tyr-core`'s `api/cases.rs`.
+  rule shape, its fault beside a near miss, and `expected.json` (`args` and `codes` by
+  hand, the `check`/`coverage`/`info` reports compared whole); run by `tyr-core`'s
+  `api/cases.rs`.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 - `.github/workflows/`: `ci.yml` (on Linux also most of what `xtask verify --web --full`
   runs, `tyr check --strict` and coverage included); `dev-release.yml` builds the binaries

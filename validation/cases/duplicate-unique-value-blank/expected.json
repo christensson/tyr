@@ -10,18 +10,9 @@
         "line": 5,
         "message": "field 'key' must be unique, but '' is also used by aaaaaaaa-0000-4000-8000-000000000001 at r.md:1; give one of them another value (`tyr set aaaaaaaa-0000-4000-8000-000000000002 --field key=VALUE`)",
         "severity": "error"
-      },
-      {
-        "code": "invalid-field-value",
-        "col": 1,
-        "file": "r.md",
-        "item": "R-3",
-        "line": 9,
-        "message": "field 'level': '' is not an integer",
-        "severity": "error"
       }
     ],
-    "errors": 2,
+    "errors": 1,
     "files_scanned": 2,
     "items": 3,
     "links": 0,
@@ -33,7 +24,7 @@
   },
   "info": {
     "check": {
-      "errors": 2,
+      "errors": 1,
       "warnings": 0
     },
     "documents": {

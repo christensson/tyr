@@ -6,14 +6,6 @@
     "diagnostics": [
       {
         "code": "unscanned-tag",
-        "col": 28,
-        "file": "expected.json",
-        "line": 12,
-        "message": "holds `<tyr-item` but no file type reads .json files: add .json to a file type's extensions in the model, or the file to .tyrignore",
-        "severity": "error"
-      },
-      {
-        "code": "unscanned-tag",
         "col": 1,
         "file": "notes.txt",
         "line": 3,
@@ -21,7 +13,7 @@
         "severity": "error"
       }
     ],
-    "errors": 2,
+    "errors": 1,
     "files_scanned": 2,
     "items": 1,
     "links": 0,

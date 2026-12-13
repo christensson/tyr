@@ -28,6 +28,10 @@
     "ok": false,
     "warnings": 0
   },
+  "codes": [
+    "missing-incoming-link",
+    "missing-outgoing-link"
+  ],
   "coverage": {
     "rules": [
       {

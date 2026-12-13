@@ -113,23 +113,30 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
 }
 
 /// The file `expected.json` for `args` and the report.
-pub(crate) fn expected_text(args: &Value, report: Value) -> String {
+pub(crate) fn expected_text(args: &Value, codes: Option<&Value>, report: Value) -> String {
     let mut o = serde_json::Map::new();
     o.insert("args".into(), args.clone());
+    if let Some(codes) = codes {
+        o.insert("codes".into(), codes.clone());
+    }
     if let Value::Object(r) = report {
         o.extend(r);
     }
     serde_json::to_string_pretty(&Value::Object(o)).unwrap() + "\n"
 }
 
-/// The `args` of a case's `expected.json`.
-pub(crate) fn case_args(expected: &str) -> (Value, Vec<String>) {
-    let v: Value = serde_json::from_str(expected).unwrap_or(json!({}));
+/// The hand-written parts of a case's `expected.json`: its `args` (also as a list) and
+/// `codes`, the codes it pins besides the one it is named after. A file that is not JSON
+/// is refused, so that a bless never drops what was written by hand.
+pub(crate) fn case_args(name: &str, expected: &str) -> (Value, Vec<String>, Option<Value>) {
+    let v: Value = serde_json::from_str(expected)
+        .unwrap_or_else(|e| panic!("validation/cases/{name}/expected.json: {e}"));
     let args = v.get("args").cloned().unwrap_or(json!([]));
+    let codes = v.get("codes").cloned();
     let list = (args.as_array().into_iter().flatten())
         .map(|a| a.as_str().unwrap().to_string())
         .collect();
-    (args, list)
+    (args, list, codes)
 }
 
 /// The codes `check --fix` takes away.
@@ -164,22 +171,59 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The codes `check --fix` was to fix that a check after it still reports, on a copy.
+/// What `check --fix` got wrong, on a copy: a code it was to fix still reported, a
+/// diagnostic of another code added or taken away, or a second `--fix` changing more.
 fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
     let t = tempfile::tempdir().unwrap();
     let copy = t.path().join("case");
     copy_dir(dir, &copy);
-    let (mut check, _, _) = parse_args(args);
-    let mut ws = Workspace::open(&copy, Access::ReadWrite).unwrap();
-    check.fix = true;
-    super::check::run(&mut ws, &check).unwrap();
-    check.fix = false;
-    let mut ws = Workspace::open(&copy, Access::ReadOnly).unwrap();
-    let again = super::check::run(&mut ws, &check).unwrap();
-    (again.diagnostics.unwrap_or_default().into_iter())
-        .filter(|d| FIXED.contains(&d.code))
-        .map(|d| format!("{}:{}: {} {}", d.file, d.line, d.code, d.message))
-        .collect()
+    let (check, _, _) = parse_args(args);
+    let others = |fix: bool| {
+        let mut check = check.clone();
+        check.fix = fix;
+        let access = if fix {
+            Access::ReadWrite
+        } else {
+            Access::ReadOnly
+        };
+        let mut ws = Workspace::open(&copy, access).unwrap();
+        let r = super::check::run(&mut ws, &check).unwrap();
+        let list = (r.diagnostics.unwrap_or_default().into_iter())
+            .map(|d| format!("{}:{}: {} {}", d.file, d.line, d.code, d.message));
+        (list.collect::<Vec<_>>(), r.fixed.len())
+    };
+    let before = others(false).0;
+    others(true);
+    let (after, _) = others(false);
+    let fixed = |l: &String| {
+        FIXED
+            .iter()
+            .any(|c| l.contains(&format!(" {} ", c.as_str())))
+    };
+    let mut wrong: Vec<String> = after.iter().filter(|l| fixed(l)).cloned().collect();
+    let kept = |v: &[String]| -> Vec<String> {
+        // Lines move when a fix rewrites a tag: compare code and message only.
+        let mut v: Vec<String> = (v.iter().filter(|l| !fixed(l)))
+            .map(|l| {
+                l.split_once(": ")
+                    .map_or(l.clone(), |(_, rest)| rest.to_string())
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    if kept(&before) != kept(&after) {
+        wrong.push(format!(
+            "other diagnostics changed: {:?} → {:?}",
+            kept(&before),
+            kept(&after)
+        ));
+    }
+    let (_, again) = others(true);
+    if again > 0 {
+        wrong.push(format!("a second --fix changed {again} more files"));
+    }
+    wrong
 }
 
 /// The result of one case: its name, what went wrong (nothing when it passed) and the
@@ -187,12 +231,15 @@ fn left_after_fix(dir: &Path, args: &[String]) -> Vec<String> {
 fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
     let dir = cases_dir().join(name);
     let path = dir.join("expected.json");
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
-    let (args, list) = case_args(&have);
-    let want = expected_text(&args, report(&dir, &list));
+    let have = std::fs::read_to_string(&path).unwrap();
+    let (args, list, pins) = case_args(name, &have);
+    let want = expected_text(&args, pins.as_ref(), report(&dir, &list));
     let mut wrong = Vec::new();
     if bless && want != have {
-        std::fs::write(&path, &want).unwrap();
+        // Written whole, then renamed: another test may read the case meanwhile.
+        let tmp = dir.join("expected.json.new");
+        std::fs::write(&tmp, &want).unwrap();
+        std::fs::rename(&tmp, &path).unwrap();
     } else if want != have {
         wrong.push(format!(
             "the report differs from expected.json:\n{}",
@@ -200,10 +247,27 @@ fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
         ));
     }
     let v: Value = serde_json::from_str(&want).unwrap();
-    let codes: Vec<String> = (v["check"]["diagnostics"].as_array().into_iter().flatten())
+    let reported: Vec<String> = (v["check"]["diagnostics"].as_array().into_iter().flatten())
         .map(|d| d["code"].as_str().unwrap().to_string())
         .collect();
-    if codes.iter().any(|c| FIXED.iter().any(|f| f.as_str() == c)) {
+    // The codes the case pins: the one it is named after (`code` or `code-variant`) and
+    // those its `codes` lists, each of which its report has to give.
+    let mut codes: Vec<String> = (Code::ALL.iter())
+        .map(|c| c.as_str().to_string())
+        .filter(|c| name == c || name.starts_with(&format!("{c}-")))
+        .collect();
+    for c in (pins.iter().filter_map(|p| p.as_array()).flatten()).filter_map(|c| c.as_str()) {
+        codes.push(c.to_string());
+    }
+    for c in &codes {
+        if !reported.contains(c) {
+            wrong.push(format!("pins {c}, which its report does not give"));
+        }
+    }
+    if reported
+        .iter()
+        .any(|c| FIXED.iter().any(|f| f.as_str() == c))
+    {
         let left = left_after_fix(&dir, &list);
         if !left.is_empty() {
             wrong.push(format!("check --fix leaves {left:?}"));
@@ -240,7 +304,12 @@ mod tests {
 
     /// The cases whose names `keep` accepts, run on eight threads: what went wrong, by case,
     /// and the codes their reports give.
-    fn run_cases(keep: fn(&str) -> bool) -> (String, std::collections::BTreeSet<String>) {
+    /// `blessed` says which of them this test rewrites under `TYR_BLESS` (a case that two
+    /// tests run is rewritten by one).
+    fn run_cases(
+        keep: fn(&str) -> bool,
+        blessed: fn(&str) -> bool,
+    ) -> (String, std::collections::BTreeSet<String>) {
         let bless = std::env::var_os("TYR_BLESS").is_some();
         let names: Vec<String> = case_names().into_iter().filter(|n| keep(n)).collect();
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -251,7 +320,7 @@ mod tests {
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(name) = names.get(i) else { break };
-                        let r = run_case(name, bless);
+                        let r = run_case(name, bless && blessed(name));
                         results.lock().unwrap().push(r);
                     }
                 });
@@ -281,16 +350,19 @@ mod tests {
     /// Every diagnostic case in `validation/cases` gives exactly the report its
     /// `expected.json` holds (every diagnostic with its code, severity, place, item and
     /// message; coverage; info), so that the near miss beside each fault is not reported;
-    /// `check --fix` takes away what it fixes; and every diagnostic code has a case.
+    /// `check --fix` takes away what it fixes and nothing else, a second time nothing more;
+    /// and every diagnostic code has a case named after it, or listed in its `codes`,
+    /// whose report gives it. CI runs it on Linux, macOS and Windows: one report per case.
     /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
     /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
     /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"></tyr-link>
     /// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"></tyr-link>
     /// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
+    /// <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diagnostic_cases() {
-        let (mut failed, mut seen) = run_cases(|n| !n.starts_with("coverage-"));
+        let (mut failed, mut seen) = run_cases(|n| !n.starts_with("coverage-"), |_| true);
         seen.extend(BUILT_AT_RUN_TIME.iter().map(|c| c.as_str().to_string()));
         let without: Vec<&str> = (Code::ALL.iter())
             .map(|c| c.as_str())
@@ -321,7 +393,7 @@ mod tests {
         let shape = |n: &str| {
             n.starts_with("coverage-") || ["link-not-allowed", "external-unavailable"].contains(&n)
         };
-        assert_passed(&run_cases(shape).0);
+        assert_passed(&run_cases(shape, |n| n.starts_with("coverage-")).0);
     }
 
     /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest">

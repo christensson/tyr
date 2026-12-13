@@ -1212,10 +1212,23 @@ fn validation_cases_through_the_binary() {
             })
             .map(|(_, a)| *a)
             .collect();
+        // Each string with the copy's root as `<case>` and `/` after it, as the cases'
+        // harness writes them (a Windows path in JSON is escaped: parse first).
+        fn under(v: &mut Value, root: &str) {
+            match v {
+                Value::String(s) if s.contains(root) => {
+                    *s = s.replace(root, "<case>").replace('\\', "/")
+                }
+                Value::Array(a) => a.iter_mut().for_each(|v| under(v, root)),
+                Value::Object(o) => o.values_mut().for_each(|v| under(v, root)),
+                _ => {}
+            }
+        }
         let normalised = |r: &Run| {
-            let root = root.to_string_lossy();
-            let text = r.stdout.replace(&*root, "<case>");
-            serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{name}: {e}: {text}"))
+            let mut v: Value = serde_json::from_str(&r.stdout)
+                .unwrap_or_else(|e| panic!("{name}: {e}: {}", r.stdout));
+            under(&mut v, &root.to_string_lossy());
+            v
         };
         let check = tyr(
             &root,

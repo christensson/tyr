@@ -337,7 +337,7 @@ links:
         /// The text of the base item: a title, a paragraph with a reference, a list.
         const TEXT: &str = "### Pump stop
 
-The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222222222222\">[R-2](b.md)</tyr-ref> asks.
+The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222222222222\">R-2</tyr-ref> asks.
 
 - at a leak
 - at a fault";
@@ -353,7 +353,7 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         fn comment(open: &str, mark: &str, close: &str, attrs: &str) -> String {
             let mut s =
                 format!("int x;\n{open}<tyr-item id=\"{ID}\" type=\"req\" key=\"R-1\"{attrs}>\n");
-            for l in TEXT.replace("[R-2](b.md)", "R-2").lines() {
+            for l in TEXT.lines() {
                 s += &format!("{}{l}\n", if l.is_empty() { mark.trim_end() } else { mark });
             }
             s + &format!("{mark}</tyr-item>{close}\n")
@@ -399,12 +399,13 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
         /// <tyr-item id="3dbd8794-9caa-4400-b720-ec305b357d47" type="unittest">
         /// A table of changes to a link's target, each marked as changing its fingerprint
         /// (the link turns suspect) or not: its words, title, letter case, list, heading
-        /// level, wrapping, spaces inside a line, HTML comments, key, counted fields and their
-        /// values, and its references' targets change it; trailing spaces, blank lines,
-        /// indentation, CRLF, a byte-order mark, the tag style, comment markers, another file,
-        /// attribute order or form, the order of several values, fields marked
-        /// `suspect: false`, derived fields, the item's type, its own links and obsolete do
-        /// not. Three fingerprints are pinned by value.
+        /// level, wrapping, spaces inside a line (also a no-break space), HTML comments, key,
+        /// counted fields and their values (a blank one counting, as today), and its
+        /// references' targets change it; trailing spaces, blank lines, indentation, CRLF, a
+        /// byte-order mark, the tag style, comment markers, another file, attribute order or
+        /// form, the order of several values, fields marked `suspect: false`, derived
+        /// fields, a reference's text, its own links, obsolete and (today) the item's type
+        /// do not. Three fingerprints are pinned by value.
         /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
         /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
         /// </tyr-item>
@@ -421,10 +422,6 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
             let bom = [b"\xef\xbb\xbf".as_slice(), &base_with("", TEXT)].concat();
             let plain = format!(
                 "<tyr-item id=\"{ID}\" type=\"req\" key=\"R-1\" asil=\"B\">\n\n{TEXT}\n\n</tyr-item>\n"
-            );
-            let attrs_then_fields = md(
-                " asil=\"B\"",
-                &format!("<tyr-field name=\"status\">x</tyr-field>\n{TEXT}"),
             );
             let as_field = md(
                 "",
@@ -519,7 +516,7 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     vec![("a.md", md("", TEXT).into_bytes())],
                 ),
                 (
-                    "a counted field blank (today: counted, F2)",
+                    "a counted field blank",
                     Differs,
                     vec![("a.md", md(" asil=\"\"", TEXT).into_bytes())],
                 ),
@@ -580,14 +577,14 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                 ),
                 // What a reviewer does not review.
                 (
-                    "a suspect: false field added",
+                    "a suspect: false field added, and its derived field",
                     Same,
-                    vec![("a.md", attrs_then_fields.into_bytes())],
+                    vec![("a.md", base_with(" status=\"x\"", TEXT))],
                 ),
                 (
-                    "a suspect: false field changed, its derived field too",
+                    "the reference's text",
                     Same,
-                    vec![("a.md", base_with(" status=\"done\"", TEXT))],
+                    vec![("a.md", text("R-2</tyr-ref>", "[R-2](b.md)</tyr-ref>"))],
                 ),
                 ("the item's own links", Same, vec![("a.md", linked)]),
                 (
@@ -595,7 +592,7 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     Same,
                     vec![("a.md", base_with(" obsolete=\"true\"", TEXT))],
                 ),
-                // F3: branch check/scan-completeness adds the type: this row turns Differs.
+                // Not part of the fingerprint today.
                 ("the type", Same, vec![("a.md", info.into_bytes())]),
             ];
             let mut wrong = Vec::new();
@@ -615,7 +612,13 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                     base_with(" market=\"eu, uk\"", TEXT),
                     base_with(" market=\"uk, eu\"", TEXT),
                 ),
-                // F2: branch check/scan-completeness makes a blank value no value: Same.
+                (
+                    "a suspect: false field changed, its derived field too",
+                    Same,
+                    base_with(" status=\"x\"", TEXT),
+                    base_with(" status=\"done\"", TEXT),
+                ),
+                // A blank value counts as a value today.
                 (
                     "a blank counted field against none",
                     Differs,
@@ -624,6 +627,7 @@ The pump shall stop within 2 s, as <tyr-ref target=\"22222222-2222-4222-8222-222
                 ),
             ];
             for (name, want, a, b) in &pairs {
+                let (a, b) = (a.as_slice(), b.as_slice());
                 let have = if print(&[("a.md", a)]) == print(&[("a.md", b)]) {
                     Same
                 } else {

@@ -38,6 +38,10 @@
     "ok": false,
     "warnings": 2
   },
+  "codes": [
+    "suspect-link",
+    "unreviewed-link"
+  ],
   "coverage": {
     "rules": []
   },
