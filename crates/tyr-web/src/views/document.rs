@@ -224,6 +224,14 @@ impl Laid {
 
 /// A value at an item's right edge: a status as its pill, a web link as its title, anything
 /// else as text; a fixed value as the model shows it (ADR 0037).
+/// A prose part for reading: its front matter as written, the rest rendered.
+fn prose_read(t: &str) -> String {
+    match crate::md::front_matter(t) {
+        Some((front, rest)) => front + &markdown_read(rest, false, Read::Prose),
+        None => markdown_read(t, false, Read::Prose),
+    }
+}
+
 fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
     match v.as_str() {
         Some(st) if name == "status" => crate::words::status_pill(ty, st),
@@ -889,7 +897,7 @@ fn doc_body(
                     {parts.into_iter().map(|p| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
-                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else if editable { crate::itemize::prose_html(line, t) } else { markdown_read(t, false, Read::Prose) };
+                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else if editable { crate::itemize::prose_html(line, t) } else { prose_read(t) };
                             if !editable {
                                 return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
                             }

@@ -95,6 +95,23 @@ pub fn render(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
     out
 }
 
+/// A document's front matter (`---` … `---` at the start of `text`) as written and
+/// dimmed, never a rule and a heading, and the text after it; `None` without one.
+pub fn front_matter(text: &str) -> Option<(String, &str)> {
+    let n = tyr_core::markdown::front_matter_lines(text);
+    if n == 0 {
+        return None;
+    }
+    let end: usize = text.split_inclusive('\n').take(n).map(str::len).sum();
+    Some((
+        format!(
+            "<pre class=\"front\">{}</pre>",
+            escape(text[..end].trim_end())
+        ),
+        &text[end..],
+    ))
+}
+
 /// A block as the renderer reads it, its inlines already HTML.
 pub enum Block<'a> {
     /// A paragraph; `tight`: a list item's text drawn without one.
@@ -933,6 +950,16 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
                 continue;
             }
         }
+        if c == b'!'
+            && s[i + 1..].starts_with('[')
+            && let Some((html, len)) = image(&s[i..])
+        {
+            push_text(&mut out, text_start, i);
+            out.push_str(&html);
+            i += len;
+            text_start = i;
+            continue;
+        }
         if c == b'[' {
             if s[i..].starts_with("[^")
                 && let Some(end) = s[i..].find(']')
@@ -1063,6 +1090,35 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
         ),
         len,
     ))
+}
+
+/// An image `![alt](url)` as a chip naming it, never an `<img>`: nothing of the project is
+/// served, and a remote image is not loaded on reading (ADR 0020); a web address opens in
+/// a new tab.
+fn image(s: &str) -> Option<(String, usize)> {
+    let close = s.find("](")?;
+    let alt = &s[2..close];
+    if alt.contains(['[', ']']) {
+        return None;
+    }
+    let end = close + 2 + s[close + 2..].find(')')?;
+    let url = s[close + 2..end].split_whitespace().next().unwrap_or("");
+    let label = match alt.trim() {
+        "" => "image".to_string(),
+        a => format!("image: {}", escape(a)),
+    };
+    let html = if url.starts_with("http://") || url.starts_with("https://") {
+        format!(
+            "<a class=\"img\" href=\"{0}\" title=\"{0}\" target=\"_blank\" rel=\"noreferrer\">{label}</a>",
+            escape(url)
+        )
+    } else {
+        format!(
+            "<span class=\"img\" title=\"{}\">{label}</span>",
+            escape(url)
+        )
+    };
+    Some((html, end + 1))
 }
 
 fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
@@ -1248,6 +1304,41 @@ mod tests {
     /// attribute cannot break out of the markup.
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
+    /// <tyr-item id="8d2f5b14-6e3a-4c97-b0d8-1a7e9c4f2b63" type="unittest">
+    /// An image is a chip naming it, its address in the title and never an `<img>` (a web
+    /// address a link that opens in a new tab); a document's front matter is shown as
+    /// written, apart from the text rendered after it.
+    /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn images_named_front_matter_as_written() {
+        let html = render(
+            "See ![a \"plan\"](img/plan.png) and ![](https://x.org/a.png).",
+            &(),
+            false,
+        );
+        assert!(!html.contains("<img"), "{html}");
+        assert!(
+            html.contains(
+                "<span class=\"img\" title=\"img/plan.png\">image: a &quot;plan&quot;</span>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("<a class=\"img\" href=\"https://x.org/a.png\""),
+            "{html}"
+        );
+        assert!(html.contains(">image</a>"), "{html}");
+        assert!(!html.contains('!'), "{html}");
+        let (front, rest) = front_matter("---\ntitle: <X>\n---\n\n# Notes\n").unwrap();
+        assert_eq!(
+            front,
+            "<pre class=\"front\">---\ntitle: &lt;X&gt;\n---</pre>"
+        );
+        assert_eq!(rest, "\n# Notes\n");
+        assert!(front_matter("# Notes\n\n---\n").is_none());
+    }
+
     #[test]
     fn escapes_and_renders() {
         let html = render(

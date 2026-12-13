@@ -616,6 +616,10 @@ shows its error and a link to the Source.
   Editors (rich text, prose, forms) and agents' messages render with `markdown`, which
   never adds one: saving unchanged text writes the same bytes. The Model perspective
   lists the rules.
+- **Nothing of the project is served as a file.** An image (`![alt](x)`) is a muted chip,
+  `image: alt`, its address as the tip (a web address opens in a new tab), never an
+  `<img>`; a document's front matter is a muted `pre.front`, as written (`md::image`,
+  `md::front_matter`).
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

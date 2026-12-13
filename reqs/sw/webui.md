@@ -404,11 +404,12 @@ A link to an item of another project shall go there in the web UI, in Browse's l
 
 ### Documents in the web UI
 
-The tree by files and the list of documents shall show every document of the project, also one without items (a file row without items has nothing to fold), unless a filter is on. The Document view shall show the document's id and `tyr-layout` when its tag writes them and, when the model declares fields for documents, its fields with an Edit button that sets them through `set` (no title: it is the file's). The item pane shall name the item's document with the document's fields, when it has any.
+The tree by files and the list of documents shall show every document of the project, also one without items (a file row without items has nothing to fold), unless a filter is on. The Document view shall show the document's id and `tyr-layout` when its tag writes them and, when the model declares fields for documents, its fields with an Edit button that sets them through `set` (no title: it is the file's). The item pane shall name the item's document with the document's fields, when it has any. A document's front matter shall be shown as written and dimmed, never as a rule and a heading, and an image as a chip naming it (`image: ALT`, its address as the tip), never loaded: nothing of the project is served as a file, and a remote image is not fetched on reading.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-24</tyr-field>
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
 

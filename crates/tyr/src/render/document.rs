@@ -125,11 +125,26 @@ pub fn prose_text(
     if let Some(f) = &r.file {
         out.push_str(&format!("{}\n\n", s.bold(f)));
     }
-    for t in r.parts.iter().filter_map(|p| p.text.as_deref()) {
+    for p in &r.parts {
+        let Some(t) = p.text.as_deref() else {
+            continue;
+        };
         match mode {
             #[cfg(feature = "tui")]
             TextMode::Rendered { width } => {
-                for l in rendered_markdown(&shown(t), width.max(20), s) {
+                // Front matter, dim and as written, as the TUI's Document shows it.
+                let front = tyr_core::markdown::front_matter_lines(t);
+                let mut rest = t;
+                if front > 0 {
+                    let end = t.split_inclusive('\n').take(front).map(str::len).sum();
+                    for l in t[..end].lines() {
+                        out.push_str(&s.dim(l.trim_end()));
+                        out.push('\n');
+                    }
+                    out.push('\n');
+                    rest = t[end..].trim_start_matches(['\r', '\n']);
+                }
+                for l in rendered_markdown(&shown(rest), width.max(20), s) {
                     out.push_str(l.trim_end());
                     out.push('\n');
                 }

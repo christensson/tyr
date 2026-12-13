@@ -105,7 +105,9 @@ pub(crate) fn heading_lines(text: &str) -> Vec<(usize, usize, std::borrow::Cow<'
     let mut in_fence: Option<(char, usize)> = None;
     // The first line of the paragraph of plain text open above, if any.
     let mut para: Option<usize> = None;
-    for (k, line) in lines.iter().enumerate() {
+    // Front matter holds no heading (its closing `---` is no underline).
+    let front = front_matter_lines(text);
+    for (k, line) in lines.iter().enumerate().skip(front) {
         if let Some((c, n)) = in_fence {
             if let Some((c2, n2, rest)) = fence(line)
                 && c2 == c
@@ -282,6 +284,19 @@ fn table_delimiter(line: &str) -> bool {
         && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
 }
 
+/// The lines of the YAML front matter `text` starts with: `---` on the first line, closed
+/// by `---` or `...` (both counted); 0 when there is none. Every front end shows it apart,
+/// as written, never as a rule and a heading.
+pub fn front_matter_lines(text: &str) -> usize {
+    let mut lines = text.lines();
+    if lines.next().is_none_or(|l| l.trim_end() != "---") {
+        return 0;
+    }
+    lines
+        .position(|l| matches!(l.trim_end(), "---" | "..."))
+        .map_or(0, |end| end + 2)
+}
+
 /// The top-level blocks of Markdown `text`, in order: paragraphs, headings (ATX, and setext
 /// with their underline), lists (loose ones with their blank lines and indented
 /// continuations), tables, fenced and indented code, quotes, HTML blocks, rules and front
@@ -296,15 +311,13 @@ pub fn blocks(text: &str) -> Vec<Block> {
     };
     let mut out = Vec::new();
     let mut k = 0;
-    // Front matter: `---` on the first line, closed by `---` or `...`.
-    if lines.first().is_some_and(|l| l.trim_end() == "---")
-        && let Some(end) = (1..lines.len()).find(|&j| matches!(lines[j].trim_end(), "---" | "..."))
-    {
+    let front = front_matter_lines(text);
+    if front > 0 {
         out.push(Block {
             kind: BlockKind::FrontMatter,
-            lines: 0..end + 1,
+            lines: 0..front,
         });
-        k = end + 1;
+        k = front;
     }
     // Where a block that runs to a blank line (or to a line starting another block) ends.
     let starts_block = |l: &str| {
@@ -504,7 +517,7 @@ mod tests {
     /// <tyr-item id="f3efeb70-92f8-482e-91e9-3afb3d29bf86" type="unittest">
     /// Headings are read outside code blocks, ATX and underlined; an underlined heading
     /// is a paragraph's plain text, named by its first line with its lines joined, never a
-    /// quote, a table row, a tag or a list item above a rule.
+    /// quote, a table row, a tag or a list item above a rule; front matter holds none.
     /// <tyr-link type="verifies" target="635e3fac-950b-43cd-a262-d4fc7b324ecf"></tyr-link>
     /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
     /// </tyr-item>
@@ -545,6 +558,9 @@ mod tests {
             (8, 1, "First line second line"),
         ];
         assert_eq!(got, want.map(|(k, l, t)| (k, l, t.to_string())).to_vec());
+        // Front matter holds none.
+        let got = headings("---\ntitle: Notes\n---\n\n# Notes\n");
+        assert_eq!(got, [(4, 1, "Notes".to_string())]);
     }
     /// <tyr-item id="5a0d8f53-3c1e-4f0b-9a57-61d2b7c90e14" type="unittest">
     /// The top-level blocks of Markdown text are its paragraphs, headings (ATX and setext),

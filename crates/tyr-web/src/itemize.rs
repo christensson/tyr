@@ -145,12 +145,15 @@ pub fn prose_html(line: u64, text: &str) -> String {
     let mut at = 0;
     for b in tyr_core::markdown::blocks(text) {
         // What lies between blocks is blank: the renderer drops it.
-        let html = markdown_read(&lines[b.lines.clone()].join("\n"), false, Read::Prose);
+        let chunk = lines[b.lines.clone()].join("\n");
         at = b.lines.end;
         if b.kind == BlockKind::FrontMatter {
-            out.push_str(&html);
+            if let Some((front, _)) = crate::md::front_matter(&chunk) {
+                out.push_str(&front);
+            }
             continue;
         }
+        let html = markdown_read(&chunk, false, Read::Prose);
         out.push_str(&marked(&html, line, k));
         k += 1;
     }

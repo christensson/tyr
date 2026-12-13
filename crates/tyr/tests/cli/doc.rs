@@ -1018,7 +1018,8 @@ fn doc_lists_files_without_items() {
 
 /// <tyr-item id="3e9a4c71-5b28-4d0f-a6e3-8f1b2c7d4a96" type="integrationtest">
 /// `tyr doc FILE` of a Markdown file without items shows its prose rendered with
-/// `--rendered` (headings without `#`, a table as a grid, a plain key as written), as
+/// `--rendered` (headings without `#`, a table as a grid, a plain key as written, front
+/// matter as written, an image as `[image: ALT]`), as
 /// written with `--plain` and when piped, without line numbers; a text file without items
 /// is refused saying only a Markdown file's text is shown, and a `.markdown` file the
 /// model does not read as Markdown names how to add the extension.
@@ -1049,6 +1050,19 @@ fn doc_renders_a_markdown_file_without_items() {
         plain.stderr
     );
     assert_eq!(tyr(p, &["doc", "notes.md"]).stdout, plain.stdout);
+    // Front matter as written, an image named.
+    write_file(
+        p,
+        "front.md",
+        "---\ntitle: Plan\n---\n\n# Plan\n\n![the plan](img/plan.png)\n",
+    );
+    let r = tyr(p, &["doc", "front.md", "--rendered"]);
+    assert!(
+        r.stdout
+            .starts_with("front.md\n\n---\ntitle: Plan\n---\n\nPlan\n\n[image: the plan]\n"),
+        "{}",
+        r.stdout
+    );
 
     write_file(p, "notes.txt", "Text.\n");
     let r = tyr(p, &["doc", "notes.txt"]);
