@@ -2640,6 +2640,43 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="062d8f67-7ae6-4565-a5b3-96b8fb9227cd" type="unittest">
+    /// `CHANGELOG.md` has a section for the version in `Cargo.toml`, or `[Unreleased]`
+    /// before it is released, and that section starts with `### Classified uses`, which is
+    /// not empty.
+    /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn changelog_has_this_version() {
+        let log =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../CHANGELOG.md"))
+                .unwrap();
+        let version = env!("CARGO_PKG_VERSION");
+        let section = [format!("## [{version}]"), "## [Unreleased]".to_string()]
+            .into_iter()
+            .find_map(|h| {
+                let at = log.lines().position(|l| l.starts_with(&h))?;
+                let rest: Vec<&str> = log.lines().skip(at + 1).collect();
+                let end = (rest.iter())
+                    .position(|l| l.starts_with("## "))
+                    .unwrap_or(rest.len());
+                Some(rest[..end].join("\n"))
+            })
+            .unwrap_or_else(|| panic!("CHANGELOG.md has no section [{version}] or [Unreleased]"));
+        let mut parts = section.trim_start().splitn(2, '\n');
+        assert_eq!(
+            parts.next(),
+            Some("### Classified uses"),
+            "the section of {version} starts with its classified uses"
+        );
+        let uses = parts.next().unwrap_or_default();
+        let uses = &uses[..uses.find("\n### ").unwrap_or(uses.len())];
+        assert!(
+            !uses.trim().is_empty(),
+            "the classified uses of {version} say what changed, or that nothing did"
+        );
+    }
+
     /// <tyr-item id="97dae88b-5a66-417b-b5d9-6ed807e78056" type="unittest">
     /// README's row for each command names every flag the command has (long or short, its
     /// subcommands' too), apart from listed exceptions with their reason, and its synopsis

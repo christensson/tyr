@@ -124,6 +124,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `tyr self-test` runs them through the binary, after `validation/control` (wrong in
   one line on purpose); `run-time/NAME` items are the cases it builds when it runs.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
+- For teams that qualify tyr: `docs/validation.md` (uses, package, self-test),
+  `docs/development-process.md` (the process, with what it lacks), `docs/known-issues.md`,
+  `CHANGELOG.md` (`[Unreleased]` first; each section starts with "Classified uses").
 - `.github/workflows/`: `ci.yml` (on Linux also most of what `xtask verify --web --full`
   runs, `tyr check --strict` and coverage included); `dev-release.yml` builds the binaries
   after CI passes on main (or by hand) and replaces the `dev` pre-release (README
@@ -137,6 +140,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   sw-reqs that `refines` it, then tests carrying a
   `/// <tyr-item type="unittest|integrationtest">` comment that `verifies` the sw-req.
   Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr coverage`).
+- A change to a classified decision (any re-blessed `expected.json`, a new or fixed known
+  issue) gets its line in `CHANGELOG.md` `[Unreleased]` under "Classified uses", naming
+  the cases: a release is refused otherwise (`cargo xtask release-check`).
 - README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
   Tests hold README to the help: every flag in its command's row
   (`readme_names_every_flag`), the keys tables to `ui::HELP` and `shell::KEYS`

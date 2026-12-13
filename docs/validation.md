@@ -1,0 +1,211 @@
+# Validating tyr for a safety-related project
+
+This document is for a team that relies on tyr's reports in a project developed under a
+functional-safety standard, and that has to show why it trusts the tool. It says which uses
+of tyr can be classified, what tyr provides to validate those uses in the team's own
+environment, how to run it, and what is left to the team. How tyr itself is developed is in
+[development-process.md](development-process.md); its known malfunctions and limits are in
+[known-issues.md](known-issues.md); what changed in each version is in
+[CHANGELOG.md](../CHANGELOG.md).
+
+The wording follows ISO 26262-8:2018 clause 11 (confidence in the use of software tools):
+a team classifies each use of a tool by its tool impact and the detection of its errors into
+a tool confidence level (TCL), and qualifies a tool used at TCL2 or TCL3 by one or more
+methods, among them the evaluation of the tool development process and the validation of the
+software tool. tyr offers material for both; it was not developed to ISO 26262 and makes no
+claim of compliance. Check the text of the standard, and of any other standard you work to,
+before citing it: this document does not replace it.
+
+## The uses of tyr
+
+| Use | What a team relies on | Commands | Marked |
+|---|---|---|---|
+| U1 writes | items, links and fields written as asked | `create`, `set`, `link`, `edit`, the UIs | no |
+| U2 structure and fields | every item read, its type, fields and links checked against the model | `check` | yes |
+| U3 coverage | every item that needs a link found without one | `coverage`, `check`'s missing-link diagnostics | yes |
+| U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
+| U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
+| U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui`, `webui`, `mcp` | no |
+
+U1 is not marked: what tyr writes is a change to text files that the team's change review
+reads as a diff, so an error is detected where it is made. U6 produces no work product that
+a safety argument relies on. Evidence comes from the command line in CI, never from a
+long-running front end; the terminal UI and the web UI are left out for that reason too.
+
+Each software requirement that a marked use relies on names it in its field `uses`
+(`reqs/sw/*.md`), for example:
+
+```sh
+tyr list -t sw-req -f uses=U3        # the requirements of U3
+tyr trace SW-CHECK-3 --down          # the tests and cases that verify one
+```
+
+`validation/index.json` lists the same: each use with its requirements, each requirement with
+its cases, and the known issues. It is written from the items by
+`TYR_BLESS=1 cargo test -p tyr-core cases`, and a test fails when it is stale or when a
+classified requirement has no case.
+
+Deliberately not classified, with the reason:
+
+- `impact`, `diff`, `log` (SW-VCS-*): they read the version history and serve the change
+  review as an independent way to see what changed; an error there lowers the review's
+  detection, it does not hide an error on its own. Their cases would need git histories
+  built at run time.
+- Writes (SW-EDIT-*, SW-CREATE-*): U1, detected by the reviewed diff.
+- How items are written: ids assigned, tag style and long tags, template placeholders, link
+  text (SW-CHECK-2, -4, -8, -14, -17): `check --fix` rewrites, or text for people, not
+  whether the items and links are right. The cases pin their diagnostics all the same.
+- The terminal UI, the web UI and MCP (SW-TUI-*, SW-WEB-*, SW-MCP-*): U6.
+
+## What tyr provides
+
+| Part | Where | What it is |
+|---|---|---|
+| Classified requirements | `reqs/sw/*.md`, field `uses` | the behaviour each use relies on, in plain words |
+| Cases | `validation/cases/` | one small project per decision: a fault beside a near miss, and the reports expected of it (`expected.json`, compared whole) |
+| Case descriptions | `validation/cases.md` | one `case` item per case: its fault, near miss, expected report and the malfunction it would reveal, linked to the requirements it verifies |
+| Index | `validation/index.json` | uses → requirements → cases, and the known issues |
+| Control | `validation/control/` | a case whose expected report is wrong in one line on purpose |
+| Self-test | `tyr self-test` | the binary run on every case it carries, in your environment |
+| Stamp and report | `--stamp`, `tyr report` | reports that name the tyr, model and commit that made them |
+| Known issues | [known-issues.md](known-issues.md) | malfunctions and limits per use, with the versions they affect |
+| Changelog | [CHANGELOG.md](../CHANGELOG.md) | per version, what changed in each classified use first |
+| Process | [development-process.md](development-process.md) | how tyr is developed and checked, with what is missing |
+
+### The cases
+
+Each case is a project of its own (`tyr-model.yaml` and a few files) holding one fault, and
+usually a near miss beside it that must not be reported. Its `expected.json` holds the
+arguments (`args`, written by hand), the diagnostic codes its check must give (`codes`, by
+hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, and of
+`review --list` where its model reviews links. The reports are compared whole: a diagnostic
+added, lost, moved or reworded, a count changed, a field of the JSON renamed, each fails the
+case. A changed expected report is a changed decision: it is reviewed as a diff, and named in
+the changelog (below).
+
+Some cases cannot be kept in git and are built when they run: 1,000 files in a tree 40
+directories deep, symbolic links, paths that cannot be read, and the git history of the
+change cases (`report-change-*`). Each is a `case` item named `run-time/NAME` or by its
+directory.
+
+Every classified requirement has at least one committed case that runs on every system, so a
+case that cannot run on a system (symbolic links on Windows, unreadable paths as root, the
+change cases without git) leaves no requirement without one.
+
+## Running the self-test
+
+`tyr self-test` needs nothing but the binary (and git for the change cases). Run it with the
+binary you install, in the environment you use it in: your CI image, your workstation.
+
+```sh
+tyr self-test --out reports
+# reports/tyr-self-test-VERSION-TARGET.md and .json; exit status 0 when it passed
+```
+
+It runs every case it carries through the binary it is, as separate processes (`check`,
+`coverage`, `info`, `report` and, where the case reviews links, `review --list`, with
+`--format json`), with tyr's and git's environment variables cleared and a configuration,
+runtime and state directory of its own, so that your settings cannot change a report. It
+compares each report and exit status with the expected ones, runs every case twice and
+requires the same reports both times, and fixes a copy of each case whose findings
+`check --fix` fixes, which must change nothing else. Before all of that, the control case
+must be found to differ in its one wrong line and nothing else, or the run proves nothing
+and fails.
+
+The report names tyr's version and build commit, the target, the binary and its SHA-256,
+the system, the date, the SHA-256 of the cases and of the index, the control's difference,
+each classified use with its requirements, their cases and a verdict, the known issues of
+the version as known when it was built, and every case with its description and verdict.
+Its `results_sha256` is taken over the results only (no date, duration, path or system): two
+runs of one binary where the same cases run give the same value, so you can compare one value
+with the one published for the release (below) instead of reading the report.
+
+Archive the report with the baseline it supports, and run it again whenever tyr, the system
+image or the way you call tyr changes.
+
+### Your own cases
+
+tyr's cases pin tyr's decisions on small models. Your model and the way your pipeline calls
+tyr are yours to validate: write cases of the same shape for them and run them with the
+same runner.
+
+```sh
+tyr self-test --cases acceptance --bless   # write the expected reports of new cases
+tyr self-test --cases acceptance --out reports
+```
+
+Each directory of `acceptance` is a case: your model, a few files with the faults you care
+about, and an `expected.json` with at least `args` (`{"args": ["--strict"]}`). `--bless`
+writes the reports of a case that has none, from the run, and never changes one that has
+them; that run does not pass. Read what it wrote before committing it: it is what the case
+will hold tyr to. Your cases are reported apart, as team cases, and one that fails fails the
+run.
+
+## Evidence of a baseline and of a change
+
+`--stamp` on `check`, `coverage`, `info` and `review --list` adds which tyr (version and
+build commit), which model (its file and SHA-256) and which commit (and whether the files
+differ from it) made a report, for the project and each external project. `tyr report` gives
+the evidence of a baseline in one report: its manifest (the same stamp), a verdict per gate,
+every item with its content hash, a trace matrix per coverage rule both ways with the gaps
+first, every open finding, and with `--since REV` what changed since an earlier baseline.
+With `--base REV` it gives what a change does instead: the changed items as word diffs, the
+items affected, links made suspect, findings and coverage gaps introduced and closed, reviews
+done, and the model's changes with the rules made weaker, for the tool owner. Both are U5;
+their cases are among those the self-test runs. See README "Reports that name their source"
+and the `tyr report` row of "Commands".
+
+## Releases
+
+Releases are prepared but none is published yet: until the first, use a development build or
+build from source, and run `tyr self-test` on it like on any other. A release is made from a
+signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
+`.github/workflows/release.yml`, which:
+
+1. refuses the release unless the tag equals the version in `Cargo.toml`, `CHANGELOG.md` has
+   a section for it that starts with "Classified uses", and every case whose expected report
+   changed since the previous release is named in that section (`cargo xtask
+   release-check`);
+2. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS
+   (universal), with the commit built into `tyr --version`;
+3. runs `tyr self-test` on each target on a system of that kind (both slices of the macOS
+   binary); a failure stops the release;
+4. publishes the archives, `SHA256SUMS`, the self-test reports of every target, `RESULTS`
+   (each target's `results_sha256`), `tyr-validation-VERSION.tar.gz` (the cases, their
+   descriptions and index, `reqs/`, this document, the process, the known issues and the
+   changelog) and a build provenance attestation; the release notes are the changelog's
+   section.
+
+To check a download: `sha256sum -c SHA256SUMS --ignore-missing`; `gh attestation verify FILE
+--repo christensson/tyr` for its provenance; `git verify-tag vX.Y.Z` with the key in
+`.github/allowed_signers` for the tag. Then run `tyr self-test` and compare its
+`results_sha256` with the target's line in `RESULTS`. The binaries are not code-signed
+(no Apple notarization, no Windows Authenticode): see README "Releases".
+
+### What a version promises
+
+Before 1.0, a minor version (0.3 → 0.4) may change behaviour; a patch version fixes without
+changing a decision a case pins, except to fix a known issue. Within a minor version the file
+format is kept (items written by one patch version are read the same by the next), the
+fingerprint's version is kept, and JSON reports only gain fields. Every case whose expected
+report changed is named in the changelog's "Classified uses", with the reason: read that
+section before you move to a new version, and rerun your own cases.
+
+## What remains the team's
+
+- **Classifying the uses:** which of U1–U6 you use, with what impact and detection, and so
+  which tool confidence level and which qualification methods apply. This document does not
+  decide that for you.
+- **Running the self-test** with the binary and in the environment you use, and archiving the
+  report with each baseline; comparing its digest with the release's.
+- **Your model and your use of it:** model-specific cases (`--cases`), the review of model
+  changes (the model decides what `check` and `coverage` report; `tyr report --base` names
+  the rules made weaker), and the arguments your pipeline passes (`--strict`, `--unscanned`).
+- **Watching the known issues:** the report lists those known when the binary was built;
+  issues found later are added to [known-issues.md](known-issues.md) on the main branch.
+  Read it, and each new version's "Classified uses", before relying on a version.
+- **Reporting problems** you find in the [issue tracker](https://github.com/christensson/tyr/issues),
+  saying which use it affects. There is no promised response time (see the process).
+- **What the self-test does not show:** the uses not classified (U1, U6), the commands not
+  classified (above), the behaviour on models or inputs unlike any case, and tyr's tests
+  other than the cases, which run in tyr's CI (their logs are kept for 90 days).

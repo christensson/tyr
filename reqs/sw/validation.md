@@ -59,6 +59,20 @@ The known issues of tyr shall be items of type `known-issue` in `docs/known-issu
 ```
 
 ```xml tyr
+<tyr-item id="55cdd4c8-7a0d-4a55-81d0-b181f917783b" type="sw-req" status="implemented">
+```
+
+### Changes per use
+
+`CHANGELOG.md` shall have a section for each released version and one, `[Unreleased]`, for the changes not released yet; each shall start with `### Classified uses`, saying for each classified use what changed in a decision, which cases of `validation/cases` had their expected report changed and why, and the known issues found and fixed, or that nothing changed. The section of the version in `Cargo.toml`, or `[Unreleased]`, shall exist. A release shall be refused (`cargo xtask release-check vX.Y.Z`) unless the tag names the version in `Cargo.toml`, the changelog has a section for it whose "Classified uses" is not empty, and that section names every case whose `expected.json` changed since the previous release tag.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-5</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="d7b345ac-99cc-4215-bab1-57a0b50e973b" type="sw-req" status="implemented">
 ```
 

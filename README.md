@@ -59,6 +59,19 @@ also need `git` on `PATH`. `cargo install --path crates/tyr --no-default-feature
 the command line alone, without the terminal UI, the MCP server (over stdio and HTTP) and
 the web UI.
 
+### Releases
+
+Releases are prepared, but none is published yet; until the first, install from source as
+above or use a development build (below). A release `vX.Y.Z` will be on the
+[releases page](https://github.com/christensson/tyr/releases) with archives for the same
+systems as the development builds, `SHA256SUMS`, the `tyr self-test` report of each target
+and their digests (`RESULTS`), the validation bundle and a build provenance attestation;
+its notes are its section of [CHANGELOG.md](CHANGELOG.md). Check a download with
+`sha256sum -c SHA256SUMS --ignore-missing` (macOS: `shasum -a 256 -c`) and
+`gh attestation verify FILE --repo christensson/tyr`, then run `tyr self-test` with it (see
+[Validating tyr](#validating-tyr)). The binaries are not code-signed: see below for opening
+them on macOS and Windows.
+
 ### Development builds
 
 Ready-made binaries of the latest commit on main are on the
@@ -2120,6 +2133,18 @@ the project as its lock file does; the phases of a write with their milliseconds
 waited for the server to read a change first; and `queue N`, the writes a server has
 waiting for one another. `cargo xtask bench locks` reads it.
 
+## Validating tyr
+
+A team that relies on tyr's reports in a safety-related project validates the tool in its own
+environment: [docs/validation.md](docs/validation.md) says which uses of tyr can be
+classified (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports), what tyr
+provides for each (the requirements marked with the use, the cases that verify them,
+`tyr self-test`, `--stamp` and `tyr report`), how to run it and what is left to the team.
+[docs/development-process.md](docs/development-process.md) describes how tyr is developed
+and checked, and what that process lacks; [docs/known-issues.md](docs/known-issues.md) lists
+the known malfunctions and limits per version, and [CHANGELOG.md](CHANGELOG.md) what changed
+in each classified use, version by version.
+
 ## Development
 
 The workspace has three crates: `crates/tyr-core`, the library with all of tyr's logic and
@@ -2155,4 +2180,6 @@ frontends, the feature matrix, tyr-core for wasm32 and its dependency rule; a jo
 the web app's fmt and clippy, builds it with `wasm-opt` and checks its size budgets, and a
 non-blocking job runs clippy and the tests on the latest stable Rust. tyr's own
 requirements are tyr items under `reqs/`, and every test is an item that verifies one:
-`tyr check` and `tyr coverage` must stay at 100 % coverage.
+`tyr check` and `tyr coverage` must stay at 100 % coverage. A change to a classified use goes
+into the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md) under "Classified uses",
+naming every case whose `expected.json` it changes.
