@@ -609,7 +609,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "report",
             title: "Report",
-            description: "Evidence in one report. Baseline: stamp, verdicts, items with hashes, trace matrices, open findings (`since`: changes since). Change (`base`): word diffs, affected items, links made suspect, findings and gaps opened and closed, reviews done, model and input changes. Try `summary` first.",
+            description: "Evidence in one report. Baseline: stamp, verdicts, items with hashes, trace matrices, open findings (`since`: changes since). Change (`base`): word diffs, affected items, links made suspect, findings and gaps opened and closed, reviews, model and input changes. Try `summary` first.",
             kind: Kind::Read,
             args_schema: schema::<super::report::ReportArgs>,
             result_schema: schema::<super::report::ReportResult>,
@@ -632,7 +632,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item; without, every changed item. Needs `vcs: git`.",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's); without, every changed item. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,

@@ -5,3 +5,8 @@ items:
   - name: req
     fields:
       - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req, review: true}

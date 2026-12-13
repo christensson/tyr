@@ -141,7 +141,7 @@ pub(super) fn change(
     });
     if base_ws.is_none() {
         r.notes.push(format!(
-            "findings and gaps are not compared: the model at {base_rev} does not load ({})",
+            "findings, gaps, suspect links and reviews are not compared: the model at {base_rev} does not load ({})",
             base_at.model.as_ref().err().cloned().unwrap_or_default()
         ));
     }
@@ -239,13 +239,19 @@ pub(super) fn change(
             .collect()
     };
     let base_open = open_at(base.as_ref());
+    // Without the base (its model does not load), nothing is compared: no link is called
+    // made suspect and no review done.
     let made_suspect: Vec<OpenLink> = (head.links.iter().flatten())
+        .filter(|_| base.is_some())
         .filter(|(id, l)| {
             l.state == "suspect" && base_open.get(id).map(String::as_str) != Some("suspect")
         })
         .map(|(_, l)| l.clone())
         .collect();
-    let reviews = reviews_done(&head_ws, base_ws.as_ref(), &base_open, scope);
+    let reviews = match &base_ws {
+        Some(_) => reviews_done(&head_ws, base_ws.as_ref(), &base_open, scope),
+        None => Vec::new(),
+    };
 
     // Findings and gaps.
     let (introduced, closed, unchanged) = match (&base, &base_ws) {
@@ -260,15 +266,13 @@ pub(super) fn change(
 
     // The model.
     let base_model = model_at(&*vcs, &ws.project().model, base_rev)?;
-    let head_model = head_ws.project().model.clone();
-    let model_changes = ModelChanges {
-        changed: !d.model.is_empty(),
-        lines: d.model.clone(),
-        weakened: match &base_model {
-            Ok(m) => weakened(m, &head_model),
-            Err(_) => Vec::new(),
-        },
-    };
+    let model_changes = model_changes(
+        &*vcs,
+        &ws.project().model,
+        base_rev,
+        args.head.as_deref(),
+        &base_model,
+    )?;
 
     // Inputs: the externals whose version moved.
     let inputs = inputs(&head_ws, base_ws.as_ref(), r, &needed, &made_suspect, size);
@@ -464,7 +468,18 @@ fn reviews_done(
             };
             let name = |t: &str| -> String {
                 match &l.project {
-                    Some(p) => format!("{p}:{}", crate::scan::short_id(t)),
+                    // By its key there, when its project is loaded.
+                    Some(p) => {
+                        let snap = head.snapshot();
+                        let key = (snap.external(p).and_then(|e| e.loaded())).and_then(|e| {
+                            let i = e.graph.resolve(&e.project.items, t).ok()?;
+                            Some(crate::graph::key_or_short(&e.project, &e.project.items[i]))
+                        });
+                        format!(
+                            "{p}:{}",
+                            key.unwrap_or_else(|| crate::scan::short_id(t).to_string())
+                        )
+                    }
                     None => match head.resolve(t) {
                         Ok(k) => crate::graph::key_or_short(project, head.item(k)),
                         Err(_) => crate::scan::short_id(t).to_string(),

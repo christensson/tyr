@@ -195,7 +195,7 @@ fn report_markdown_folds_and_marks() {
 /// <tyr-item id="9ea929cf-726d-47f9-ad29-153d523bb6bb" type="integrationtest">
 /// Report names model and input changes: with the brake example and its customer's
 /// project in one repository, a rule set to `warn` is named as
-/// weaker for the tool owner, and the customer's new requirement is listed under the
+/// weaker for the tool owner, also in a report limited to paths, and the customer's new requirement is listed under the
 /// inputs with what here must answer it, as a coverage gap introduced.
 /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
 /// </tyr-item>
@@ -243,6 +243,25 @@ fn report_names_model_and_input_changes() {
     );
     assert!(row["answer"].to_string().contains("satisfies"), "{row}");
     assert_eq!(v["verdict"]["change"]["gaps_introduced"], 1, "{v}");
+
+    // Limited to paths, the model's change is still named.
+    let scoped = tyr(
+        p,
+        &[
+            "report",
+            "--base",
+            "HEAD",
+            "--format",
+            "json",
+            "requirements/software",
+        ],
+    );
+    assert_eq!(
+        scoped.json()["verdict"]["change"]["model_changed"],
+        true,
+        "{}",
+        scoped.stdout
+    );
 
     let md = tyr(
         p,

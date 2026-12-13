@@ -40,8 +40,8 @@ pub struct ListArgs {
     /// List this external project's items instead (read-only; its types and fields).
     #[serde(default)]
     pub project: Option<String>,
-    /// Only these properties, as `rows`: `key`, `title`, `file`, `text`, `links`, field
-    /// names… (the guide lists all).
+    /// Only these properties, as `rows`: `key`, `type`, `title`, `file`, `text`, `links`,
+    /// `linked_from`, field names… (the guide lists all).
     #[serde(default)]
     pub select: Vec<String>,
     /// Only how many items match.

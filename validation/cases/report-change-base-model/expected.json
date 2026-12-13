@@ -6,7 +6,7 @@
       "rev": "HEAD"
     },
     "changed": {
-      "count": 1,
+      "count": 2,
       "rows": [
         {
           "change": "modified",
@@ -16,7 +16,7 @@
             "id": "aaaaaaaa-0000-4000-8000-000000000001",
             "key": "R-1",
             "line": 1,
-            "short_id": "aaaaaaaa",
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
             "title": "The brake shall hold on a slope.",
             "type": "req"
           },
@@ -38,6 +38,52 @@
               }
             ]
           }
+        },
+        {
+          "change": "added",
+          "fields": [
+            {
+              "name": "key",
+              "new": "T-1"
+            }
+          ],
+          "item": {
+            "end_line": 8,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000011",
+            "key": "T-1",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+            "title": "Holds on a slope.",
+            "type": "test"
+          },
+          "links": [
+            {
+              "change": "added",
+              "item": {
+                "end_line": 3,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "key": "R-1",
+                "line": 1,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                "title": "The brake shall hold on a slope.",
+                "type": "req"
+              },
+              "target": "aaaaaaaa-0000-4000-8000-000000000001",
+              "type": "verifies"
+            }
+          ],
+          "text": {
+            "added": 4,
+            "removed": 0,
+            "words": [
+              {
+                "op": "insert",
+                "text": "Holds on a slope."
+              }
+            ]
+          }
         }
       ]
     },
@@ -55,7 +101,7 @@
       "commit": "<base>",
       "model": {
         "file": "tyr-model.yaml",
-        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
       },
       "rev": "working tree"
     },
@@ -71,7 +117,7 @@
     "manifest": {
       "model": {
         "file": "tyr-model.yaml",
-        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
       },
       "vcs": {
         "commit": "<base>",
@@ -86,7 +132,7 @@
       ]
     },
     "notes": [
-      "findings and gaps are not compared: the model at HEAD does not load (error: line 3 column 13: unclosed bracket '['\n --> <input>:3:13\n  |\n1 | items:\n2 |   - name: req\n3 |     fields: [oops\n  |             ^ unclosed bracket '[')"
+      "findings, gaps, suspect links and reviews are not compared: the model at HEAD does not load (error: line 3 column 13: unclosed bracket '['\n --> <input>:3:13\n  |\n1 | items:\n2 |   - name: req\n3 |     fields: [oops\n  |             ^ unclosed bracket '[')"
     ],
     "reviews": {
       "count": 0
@@ -113,7 +159,9 @@
         "met": 0,
         "ok": true,
         "rules": 0
-      }
+      },
+      "suspect": 0,
+      "unreviewed": 0
     }
   },
   "since": {
@@ -122,7 +170,7 @@
       "rev": "HEAD"
     },
     "items": {
-      "count": 1,
+      "count": 2,
       "rows": [
         {
           "file": "r.md",
@@ -132,13 +180,22 @@
           "line": 1,
           "title": "The brake shall hold on a slope.",
           "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "f921414a42c116ab",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 5,
+          "title": "Holds on a slope.",
+          "type": "test"
         }
       ]
     },
     "manifest": {
       "model": {
         "file": "tyr-model.yaml",
-        "sha256": "6398c7dd24d43695fcb70012e271ca7f5ed3a346af1f3caeba78b72a5d297b76"
+        "sha256": "14a3c0cb124720f527ed693d18ae65ffc12fe72757d16daac567570210abf7b9"
       },
       "vcs": {
         "commit": "<base>",
@@ -159,7 +216,7 @@
         "count": 0
       },
       "changed": {
-        "count": 1,
+        "count": 2,
         "rows": [
           {
             "change": "modified",
@@ -169,11 +226,29 @@
               "id": "aaaaaaaa-0000-4000-8000-000000000001",
               "key": "R-1",
               "line": 1,
-              "short_id": "aaaaaaaa",
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
               "title": "The brake shall hold on a slope.",
               "type": "req"
             },
             "parts": [
+              "text"
+            ]
+          },
+          {
+            "change": "added",
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+              "title": "Holds on a slope.",
+              "type": "test"
+            },
+            "parts": [
+              "fields",
+              "links",
               "text"
             ]
           }
@@ -198,7 +273,9 @@
         "met": 0,
         "ok": true,
         "rules": 0
-      }
+      },
+      "suspect": 0,
+      "unreviewed": 0
     }
   }
 }

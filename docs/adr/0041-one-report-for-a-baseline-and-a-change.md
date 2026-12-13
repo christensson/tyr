@@ -28,7 +28,9 @@ while a branch usually changes a few files.
   introduced and closed, reviews done, the model's changes with the rules made weaker,
   and external projects whose version moved. Both modes always exit 0: `check --strict`
   is the gate, the report its evidence.
-- **The manifest is the stamp** (ADR 0040's `Stamp`), always given, of the head.
+- **The manifest is the stamp** (ADR 0040's `Stamp`), always given: the tool, and the
+  project as it is (its model and commit); with `head` the head's row names the version
+  checked, its commit and model.
 - **The base read as the base wrote it.** The head's walk, with the files that differ read
   at the base, files added since left out and files removed since read back, and the
   base's model when it differs; the same scan and check code then runs on it. When an

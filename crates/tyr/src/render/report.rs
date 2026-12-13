@@ -203,10 +203,13 @@ fn changed_item(c: &ReportChanged, marks: DiffMarks) -> String {
     let it = &c.item;
     let name = qualified(it);
     let mut t = format!(
-        "#### {} {} ({}, {}:{})\n\n",
+        "#### {} {} ({}, {}{}:{})\n\n",
         cell(&name),
         cell(&it.title),
         change_word(c.change),
+        it.project
+            .as_ref()
+            .map_or(String::new(), |p| format!("[{}] ", cell(p))),
         cell(&it.file),
         it.line
     );
@@ -292,6 +295,12 @@ impl Text for ReportResult {
                 count(v.coverage.rules, "rule"),
                 count(v.coverage.gaps, "missing link")
             ));
+            if v.coverage.no_items > 0 {
+                out.push_str(&format!(
+                    ", {} with no items yet",
+                    count(v.coverage.no_items, "rule")
+                ));
+            }
             if v.coverage.not_checked > 0 {
                 out.push_str(&format!(
                     ", {} not checked",
@@ -466,7 +475,7 @@ impl Text for ReportResult {
                         ""
                     }
                 ));
-                if r.gaps.count > 0 {
+                if !r.gaps.rows.is_empty() {
                     t.push_str(&format!(
                         "**Missing ({}):** {}",
                         r.gaps.count,
@@ -481,9 +490,15 @@ impl Text for ReportResult {
                         names(&r.unchecked.rows)
                     ));
                 }
+                // An outgoing rule's subjects link to the items that cover them.
+                let outgoing = r.rule.contains('→');
+                let (subjects, others) = match outgoing {
+                    true => ("Links to", "Linked from"),
+                    false => ("Covered by", "Covers"),
+                };
                 for (head, rows) in [
-                    (("Item", "Covered by"), &r.subjects),
-                    (("Item", "Covers"), &r.others),
+                    (("Item", subjects), &r.subjects),
+                    (("Item", others), &r.others),
                 ] {
                     let table = trace_rows(head, rows);
                     if !table.is_empty() {
@@ -588,12 +603,12 @@ impl Text for ReportResult {
         }
         if let Some(f) = &self.findings {
             let mut t = String::new();
-            if f.introduced.count > 0 {
+            if !f.introduced.rows.is_empty() {
                 t.push_str("**Introduced:**\n\n");
                 t.push_str(&diagnostics(&f.introduced));
                 t.push('\n');
             }
-            if f.closed.count > 0 {
+            if !f.closed.rows.is_empty() {
                 t.push_str("**Closed:**\n\n");
                 t.push_str(&diagnostics(&f.closed));
                 t.push('\n');
@@ -623,13 +638,16 @@ impl Text for ReportResult {
                     n(r.before),
                     n(r.after)
                 ));
+                // The names, or with `summary` how many.
+                let listed = |rows: &Rows<Named>| match rows.rows.is_empty() {
+                    true => rows.count.to_string(),
+                    false => format!("{}{}", names(&rows.rows), more_inline(rows)),
+                };
                 if r.introduced.count > 0 {
-                    t.push_str(&format!("; missing now: {}", names(&r.introduced.rows)));
-                    t.push_str(&more_inline(&r.introduced));
+                    t.push_str(&format!("; missing now: {}", listed(&r.introduced)));
                 }
                 if r.closed.count > 0 {
-                    t.push_str(&format!("; covered now: {}", names(&r.closed.rows)));
-                    t.push_str(&more_inline(&r.closed));
+                    t.push_str(&format!("; covered now: {}", listed(&r.closed)));
                 }
                 t.push('\n');
             }

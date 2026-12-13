@@ -621,7 +621,7 @@
     },
     {
       "case": "report-change-base-model",
-      "text": "Fault: The base's `tyr-model.yaml` is not valid YAML; the head's is.\n\nNear miss: The head is reported as usual: its check, coverage and changed item.\n\nExpected: `report --base HEAD` says that findings and gaps were not compared, with the base model's error in a note, and that the model changed.\n\nMalfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced, or the report failing as a whole.",
+      "text": "Fault: The base's `tyr-model.yaml` is not valid YAML; the head's is.\n\nNear miss: The head is reported as usual: its check, coverage and changed items; its reviewed link from `T-1` is not called a review done.\n\nExpected: `report --base HEAD` says that findings, gaps, suspect links and reviews were not compared, with the base model's error in a note, and that the model changed.\n\nMalfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced and every reviewed link as a review done, or the report failing as a whole.",
       "title": "A base whose model does not load",
       "verifies": [
         "SW-REP-5"

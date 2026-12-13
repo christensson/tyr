@@ -1457,11 +1457,11 @@ Malfunction it reveals: A weakened gate that a change report does not flag, or a
 
 Fault: The base's `tyr-model.yaml` is not valid YAML; the head's is.
 
-Near miss: The head is reported as usual: its check, coverage and changed item.
+Near miss: The head is reported as usual: its check, coverage and changed items; its reviewed link from `T-1` is not called a review done.
 
-Expected: `report --base HEAD` says that findings and gaps were not compared, with the base model's error in a note, and that the model changed.
+Expected: `report --base HEAD` says that findings, gaps, suspect links and reviews were not compared, with the base model's error in a note, and that the model changed.
 
-Malfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced, or the report failing as a whole.
+Malfunction it reveals: A base that cannot be checked reported as having no findings, so that every finding of the head reads as introduced and every reviewed link as a review done, or the report failing as a whole.
 
 ```xml tyr
 <tyr-field name="case">report-change-base-model</tyr-field>

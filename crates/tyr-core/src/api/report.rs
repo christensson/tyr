@@ -135,19 +135,19 @@ pub struct ReportArgs {
     /// Add the changes since this version.
     #[serde(default)]
     pub since: Option<String>,
-    /// Report a change from this version (as in `impact`).
+    /// A change from this version (as in `impact`).
     #[serde(default)]
     pub base: Option<String>,
     /// The changed version (default: working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// Judge the check as `check --strict`.
+    /// Judge as `check --strict`.
     #[serde(default)]
     pub strict: bool,
     /// The manifest, verdict and counts only.
     #[serde(default)]
     pub summary: bool,
-    /// At most this many rows per list.
+    /// At most N rows per list.
     #[serde(default)]
     pub limit: Option<usize>,
     /// Only these sections.
@@ -595,6 +595,12 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             "give --since for a baseline or --base for a change, not both"
         );
     }
+    if args.limit == Some(0) {
+        bail!(
+            InvalidInput,
+            "--limit takes 1 or more rows; for the counts only, give --summary"
+        );
+    }
     if args.head.is_some() && args.base.is_none() {
         bail!(
             InvalidInput,
@@ -881,14 +887,7 @@ fn baseline(
         r.since = Some(Since {
             changed: Rows::new(changed, size),
             affected: Rows::new(affected(&impact.affected), size),
-            model: ModelChanges {
-                changed: !d.model.is_empty(),
-                lines: d.model.clone(),
-                weakened: match &base_model {
-                    Ok(m) => weakened(m, &ws.project().model),
-                    Err(_) => Vec::new(),
-                },
-            },
+            model: model_changes(&*vcs, &ws.project().model, since, None, &base_model)?,
         });
     }
     Ok(())
@@ -913,6 +912,43 @@ fn model_at(
         Some(t) => {
             crate::model::Model::from_str(&t, &model.root, &model.model_path).map_err(|e| e.message)
         }
+    })
+}
+
+/// The model's changes from `base` to `head` (default: the working tree), whatever paths
+/// the report is limited to, with the rules made weaker.
+fn model_changes(
+    vcs: &dyn crate::vcs::Vcs,
+    model: &crate::model::Model,
+    base: &str,
+    head: Option<&str>,
+    base_model: &std::result::Result<crate::model::Model, String>,
+) -> Result<ModelChanges> {
+    let rel = model.rel_path(&model.model_path);
+    let old = vcs.read_at(Some(base), &rel)?;
+    let new = match head {
+        Some(h) => vcs.read_at(Some(h), &rel)?,
+        None => crate::store::read_utf8(&model.model_path).ok().flatten(),
+    };
+    if old == new {
+        return Ok(ModelChanges {
+            changed: false,
+            lines: Vec::new(),
+            weakened: Vec::new(),
+        });
+    }
+    let head_model = match (head, &new) {
+        (Some(_), Some(t)) => crate::model::Model::from_str(t, &model.root, &model.model_path).ok(),
+        (Some(_), None) => None,
+        (None, _) => Some(model.clone()),
+    };
+    Ok(ModelChanges {
+        changed: true,
+        lines: crate::model::model_changes(old.as_deref(), new.as_deref()),
+        weakened: match (base_model, &head_model) {
+            (Ok(m), Some(h)) => weakened(m, h),
+            _ => Vec::new(),
+        },
     })
 }
 
@@ -1079,7 +1115,7 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
         ] {
             match (a, b) {
                 (Some(_), None) => {
-                    out.push(format!("links[{}].{what} was removed", o.name));
+                    out.push(format!("links[{}].{what} was turned off", o.name));
                 }
                 (Some(Severity::Error), Some(Severity::Warning)) => {
                     out.push(format!("links[{}].{what} became warn", o.name));
@@ -1090,8 +1126,30 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
         if o.review && !n.review {
             out.push(format!("links[{}].review was turned off", o.name));
         }
+        // A rule over fewer types: the types dropped no longer need the link.
+        let ruled = o.require_incoming.is_some() || o.require_outgoing.is_some() || o.review;
+        for (end, a, b) in [("from", &o.from, &n.from), ("to", &o.to, &n.to)] {
+            let dropped: Vec<&str> = (a.iter())
+                .filter(|t| !b.contains(t))
+                .map(String::as_str)
+                .collect();
+            if ruled && !dropped.is_empty() && !b.is_empty() {
+                out.push(format!(
+                    "links[{}].{end} no longer names {}",
+                    o.name,
+                    dropped.join(", ")
+                ));
+            }
+        }
     }
     for t in &old.items {
+        if new.item_type(&t.name).is_none() && t.fields.iter().any(|f| f.required) {
+            out.push(format!(
+                "item type '{}' was removed, with its required fields",
+                t.name
+            ));
+            continue;
+        }
         for f in t.fields.iter().filter(|f| f.required) {
             match new.item_type(&t.name).and_then(|n| n.field(&f.name)) {
                 None if new.item_type(&t.name).is_some() => {
