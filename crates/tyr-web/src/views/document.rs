@@ -101,6 +101,10 @@ pub(super) fn document() -> AnyView {
             return;
         }
         scrolled.set_value(Some(now));
+        if let Some(a) = ANCHOR.with(|x| x.take()) {
+            after_draw(move || scroll_to_anchor(&a));
+            return;
+        }
         if hash_pending() {
             let outline = Rc::new(doc_outline(&v));
             let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
@@ -222,8 +226,56 @@ impl Laid {
     }
 }
 
-/// A value at an item's right edge: a status as its pill, a web link as its title, anything
-/// else as text; a fixed value as the model shows it (ADR 0037).
+thread_local! {
+    /// The heading a followed link names, scrolled to once its document is drawn.
+    static ANCHOR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Follow a link of the prose to `file` of this project, at the heading `anchor` names
+/// (none when empty): the same document scrolls there now.
+pub fn follow_doc_link(file: String, anchor: String) {
+    let s = store();
+    if s.route.with_untracked(|r| r.file.as_deref() == Some(&file)) {
+        scroll_to_anchor(&anchor);
+        return;
+    }
+    ANCHOR.with(|x| *x.borrow_mut() = Some(anchor).filter(|a| !a.is_empty()));
+    s.open_file(file);
+}
+
+/// Run `f` after the next draw.
+fn after_draw(f: impl FnOnce() + 'static) {
+    let cb = wasm_bindgen::closure::Closure::once_into_js(f);
+    if let Some(w) = web_sys::window() {
+        use wasm_bindgen::JsCast;
+        let _ = w.request_animation_frame(cb.unchecked_ref());
+    }
+}
+
+/// Scroll the document to its heading whose anchor is `anchor` (as code hosts make
+/// them), when it has one.
+fn scroll_to_anchor(anchor: &str) {
+    let hs = (web_sys::window().and_then(|w| w.document()))
+        .and_then(|d| d.query_selector_all(".doc .md-h").ok());
+    let Some(hs) = hs else { return };
+    for k in 0..hs.length() {
+        use wasm_bindgen::JsCast;
+        let Some(h) = hs
+            .item(k)
+            .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+        else {
+            continue;
+        };
+        let text = format!("# {}", h.text_content().unwrap_or_default());
+        if tyr_core::markdown::heading_for_anchor(&text, anchor).is_some() {
+            let o = web_sys::ScrollIntoViewOptions::new();
+            o.set_block(web_sys::ScrollLogicalPosition::Start);
+            h.scroll_into_view_with_scroll_into_view_options(&o);
+            return;
+        }
+    }
+}
+
 /// A prose part for reading: its front matter as written, the rest rendered.
 fn prose_read(t: &str) -> String {
     match crate::md::front_matter(t) {
@@ -232,6 +284,8 @@ fn prose_read(t: &str) -> String {
     }
 }
 
+/// A value at an item's right edge: a status as its pill, a web link as its title, anything
+/// else as text; a fixed value as the model shows it (ADR 0037).
 fn laid_value(ty: &str, name: &str, v: &Value) -> AnyView {
     match v.as_str() {
         Some(st) if name == "status" => crate::words::status_pill(ty, st),

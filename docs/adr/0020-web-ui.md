@@ -65,6 +65,9 @@ The plan is in `docs/plans/web-ui.md`.
   size budgets assume the version CI pins); `--quick` builds without LTO in seconds for
   checks. `build.rs` embeds the text files and the wasm gzipped (`src/gz.rs`),
   served as they are to a client that takes gzip.
+- **Nothing of the project is served as a file.** A relative link between Markdown files
+  opens the linked file in Document, through the `doc` operation; an image is named,
+  never loaded (a remote one neither: reading fetches nothing from third parties).
 - **No git writes**: the web UI reads history through `tyr_core::vcs` only (ADR 0007).
 
 ## Who asks, as built

@@ -436,6 +436,23 @@ impl Store {
         self.route.set(r);
     }
 
+    /// Open document `file` of this project in Document, its first item focused, as the
+    /// TUI does (else the focus stays).
+    pub fn open_file(&self, file: String) {
+        let first = self.index.with_untracked(|i| {
+            i.rows
+                .iter()
+                .filter(|r| r.file == file)
+                .min_by_key(|r| r.line)
+                .map(Row::name)
+        });
+        let mut r = self.route.get_untracked();
+        r.persp = Persp::Document;
+        r.file = Some(file);
+        r.item = first.or(r.item);
+        self.go(r);
+    }
+
     /// Where focusing `item` goes: this perspective (Document follows the item's file).
     pub fn focus_route(&self, item: &str) -> Route {
         let mut r = self.route.get_untracked();

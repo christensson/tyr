@@ -619,7 +619,9 @@ shows its error and a link to the Source.
 - **Nothing of the project is served as a file.** An image (`![alt](x)`) is a muted chip,
   `image: alt`, its address as the tip (a web address opens in a new tab), never an
   `<img>`; a document's front matter is a muted `pre.front`, as written (`md::image`,
-  `md::front_matter`).
+  `md::front_matter`). In a document's prose a relative link to a Markdown file of the
+  project is an in-app link (`a.doc-link`, `shell::InDoc`): Document opens that file and
+  scrolls to the heading its anchor names; any other relative link stays an inert span.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

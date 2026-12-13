@@ -8,6 +8,11 @@
 /// that starts with a key. Answers the item's key (or short id), for an in-app link.
 pub trait Resolve {
     fn item(&self, target: &str) -> Option<(String, String)>;
+    /// For a link's address that names a Markdown file of the project relative to the
+    /// document read: the in-app address that opens it, the file and the anchor.
+    fn doc(&self, _url: &str) -> Option<(String, String, String)> {
+        None
+    }
 }
 
 impl Resolve for () {
@@ -1076,6 +1081,19 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
         return Some((
             format!(
                 "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
+                escape(url),
+                inline(text, r)
+            ),
+            len,
+        ));
+    }
+    if let Some((href, file, anchor)) = r.doc(url) {
+        return Some((
+            format!(
+                "<a class=\"doc-link\" href=\"{}\" data-doc=\"{}\" data-anchor=\"{}\" title=\"{}\">{}</a>",
+                escape(&href),
+                escape(&file),
+                escape(&anchor),
                 escape(url),
                 inline(text, r)
             ),

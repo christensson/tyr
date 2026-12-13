@@ -262,21 +262,7 @@ pub(super) fn Palette() -> impl IntoView {
                 s.focus(&n);
                 scroll_to_focus();
             }
-            Choice::File(f) => {
-                // Its first item focused, as the TUI does.
-                let first = s.index.with_untracked(|i| {
-                    i.rows
-                        .iter()
-                        .filter(|r| r.file == f)
-                        .min_by_key(|r| r.line)
-                        .map(Row::name)
-                });
-                let mut r = s.route.get_untracked();
-                r.persp = Persp::Document;
-                r.file = Some(f);
-                r.item = first.or(r.item);
-                s.go(r);
-            }
+            Choice::File(f) => s.open_file(f),
             Choice::Command(c, _) => match c {
                 "theme" => s.theme.update(|t| {
                     *t = match t.as_str() {

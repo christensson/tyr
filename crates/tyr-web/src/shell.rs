@@ -44,6 +44,34 @@ impl md::Resolve for Names<'_> {
     }
 }
 
+/// [`Names`] for a document's prose, read at `file` of `project`: a relative link to a
+/// Markdown file of the project opens it in Document (ADR 0020); one leaving the project
+/// stays inert.
+pub struct InDoc<'a>(pub Names<'a>, pub String, pub String);
+
+impl md::Resolve for InDoc<'_> {
+    fn item(&self, target: &str) -> Option<(String, String)> {
+        self.0.item(target)
+    }
+
+    fn doc(&self, url: &str) -> Option<(String, String, String)> {
+        let (file, anchor) = tyr_core::markdown::link_target(&self.2, url)?;
+        let lower = file.to_lowercase();
+        if !(lower.ends_with(".md") || lower.ends_with(".markdown")) {
+            return None;
+        }
+        let href = crate::state::Route {
+            project: self.1.clone(),
+            persp: crate::state::Persp::Document,
+            file: Some(file.clone()),
+            ..Default::default()
+        }
+        .url();
+        let anchor = anchor.unwrap_or_default().to_string();
+        Some((href, file, anchor))
+    }
+}
+
 /// Render Markdown with the project's items as links. No autolinks: editors render with
 /// it, and a link must never be written back into the text (ADR 0031).
 pub fn markdown(text: &str, skip_title: bool) -> String {
@@ -88,9 +116,18 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
     let links = s.autolinks.get_value();
     s.index.with_untracked(|i| {
         let which = links.as_ref().and_then(|l| which(l, i, what));
+        let names = Names(i);
+        let in_doc;
+        let r: &dyn md::Resolve = match (what, s.route.with_untracked(|r| r.file.clone())) {
+            (Read::Prose, Some(f)) => {
+                in_doc = InDoc(Names(i), s.project(), f);
+                &in_doc
+            }
+            _ => &names,
+        };
         md::render_read(
             text,
-            &Names(i),
+            r,
             skip_title,
             links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
             &|k| s.names_an_item(i, k),
@@ -151,6 +188,13 @@ pub fn follow_refs(ev: web_sys::MouseEvent) {
     {
         ev.prevent_default();
         store().focus(&item);
+    } else if let Ok(Some(a)) = t.closest("[data-doc]")
+        && let Some(file) = a.get_attribute("data-doc")
+    {
+        // Another document of the project, at the heading its anchor names.
+        ev.prevent_default();
+        let anchor = a.get_attribute("data-anchor").unwrap_or_default();
+        crate::views::follow_doc_link(file, anchor);
     }
 }
 
@@ -728,6 +772,42 @@ pub(crate) const SOURCE: &str = concat!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="c3e8f1a6-2d94-4b7e-8a15-7f0c9d6e4b28" type="unittest">
+    /// In a document's prose, a relative link to a Markdown file of the project is an
+    /// in-app link to it in Document, with its anchor; one leaving the project, to a file
+    /// of another kind or to the web stays as before (inert, or opening a new tab).
+    /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn prose_links_open_other_documents() {
+        let index = Index::default();
+        let r = InDoc(Names(&index), "tyr/x".into(), "docs/adr/a.md".into());
+        let html = md::render(
+            "[B](b.md#set-up), [out](../../../x.md), [code](../src/x.rs) and [web](https://x.org/b.md).",
+            &r,
+            false,
+        );
+        assert!(
+            html.contains("<a class=\"doc-link\" href=\"/p/tyr/x/doc/docs/adr/b.md\" data-doc=\"docs/adr/b.md\" data-anchor=\"set-up\" title=\"b.md#set-up\">B</a>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<span class=\"link\" title=\"../../../x.md\">out</span>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<span class=\"link\" title=\"../src/x.rs\">code</span>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<a href=\"https://x.org/b.md\" target=\"_blank\""),
+            "{html}"
+        );
+        // Elsewhere (an item's text), a relative link stays inert.
+        let html = md::render("[B](b.md)", &Names(&index), false);
+        assert!(html.contains("<span class=\"link\""), "{html}");
+    }
 
     /// <tyr-item id="79c7de1d-8873-49d6-9ca9-fc600f1fc204" type="unittest">
     /// The project selector's tooltip says whose project the chosen one is: the opened

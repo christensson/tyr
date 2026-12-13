@@ -1732,7 +1732,10 @@ first, and a preview with a row per item, its title and the values it needs; **M
 one `tyr create`, the command shown, and selects the first item made. **Turn back into
 text** (on the bar after making, or in the item pane) takes an item's tags off again with
 `tyr delete --keep-text`, the text left byte for byte. Go to (`Ctrl+K`) also finds every
-other Markdown file of the project.
+other Markdown file of the project. In a document's text, a relative link to another
+Markdown file of the project opens it in Document at the heading its `#anchor` names (the
+browser's Back comes back); an image shows as a chip naming it and is never loaded, and
+front matter shows as written.
 
 The tree by files lists every document, also one without items. A document's id, layout
 and fields show below its bar in the Document perspective; when the model declares fields
