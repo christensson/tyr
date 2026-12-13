@@ -1,0 +1,87 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "[up] n.md",
+        "item": "up:N-2",
+        "line": 5,
+        "message": "N-2 of project 'up' needs at least one incoming 'satisfies' link from req of this project",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "up:need"
+        ],
+        "link": "satisfies",
+        "other_types": [
+          "req"
+        ],
+        "percent": 50.0,
+        "rule": "up:need ← satisfies from req",
+        "sentence": "Every up:need needs a satisfies link from req",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "n.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "N-2",
+            "line": 5,
+            "project": "up",
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "Not satisfied: an external item is a subject of this project's rule.",
+            "type": "need"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "up",
+        "items": 2,
+        "links": 1,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "req": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "satisfies": 1
+    },
+    "obsolete": 0
+  }
+}

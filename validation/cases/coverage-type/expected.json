@@ -1,0 +1,125 @@
+{
+  "args": [
+    "--type",
+    "req"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-1",
+        "line": 1,
+        "message": "needs at least one outgoing 'refines' link to sys (`tyr link R-1 refines TARGET`)",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "S-1",
+        "line": 5,
+        "message": "needs at least one incoming 'checks' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 3,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "narrowed": true,
+    "rules": [
+      {
+        "covered": 0,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 0.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 1,
+        "uncovered": [
+          {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "Not verified, refines nothing: both rules on req count it.",
+            "type": "req"
+          }
+        ]
+      },
+      {
+        "covered": 0,
+        "direction": "outgoing",
+        "item_types": [
+          "req"
+        ],
+        "link": "refines",
+        "other_types": [
+          "sys"
+        ],
+        "percent": 0.0,
+        "rule": "req → refines to sys",
+        "sentence": "Every req needs a refines link to sys",
+        "total": 1,
+        "uncovered": [
+          {
+            "end_line": 3,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "R-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "Not verified, refines nothing: both rules on req count it.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "sys": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  }
+}

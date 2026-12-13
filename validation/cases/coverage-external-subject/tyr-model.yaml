@@ -1,0 +1,11 @@
+id: down
+externals:
+  - {id: up, path: up}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: satisfies, from: req, to: 'up:need', require_incoming: true}

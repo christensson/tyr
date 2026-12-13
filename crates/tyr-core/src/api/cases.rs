@@ -302,6 +302,28 @@ mod tests {
         assert_passed(&failed);
     }
 
+    /// <tyr-item id="e2b1be81-63b4-4799-a478-a12361fcfa60" type="unittest">
+    /// Every coverage case in `validation/cases` gives exactly the uncovered items its
+    /// `expected.json` holds, beside `check`'s missing links for the same items: incoming
+    /// and outgoing rules, several or any subject types, two rules of one name, `any_of`
+    /// (also chosen by `--rule`), `warn`, obsolete sources and targets, a link the rules
+    /// do not allow or written by key, a cycle, external subjects and targets present and
+    /// absent, a rule over no items, `--type`, a PATH, and a subject in every format.
+    /// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+    /// <tyr-link type="verifies" target="a8fc3bda-3070-4e27-aadd-4c12ba1e0073"></tyr-link>
+    /// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"></tyr-link>
+    /// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"></tyr-link>
+    /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn coverage_cases() {
+        // Two diagnostic cases are rule shapes too.
+        let shape = |n: &str| {
+            n.starts_with("coverage-") || ["link-not-allowed", "external-unavailable"].contains(&n)
+        };
+        assert_passed(&run_cases(shape).0);
+    }
+
     /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest">
     /// The cases that cannot be committed, built at run time (Unix): a symbolic link to a
     /// file is not followed; and, not as root, a file the scan cannot read is an

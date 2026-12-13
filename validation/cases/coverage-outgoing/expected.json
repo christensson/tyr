@@ -1,0 +1,77 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-00000000000b",
+        "line": 10,
+        "message": "needs at least one outgoing 'verifies' link to req (`tyr link aaaaaaaa-0000-4000-8000-00000000000b verifies TARGET`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "outgoing",
+        "item_types": [
+          "test"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "req"
+        ],
+        "percent": 50.0,
+        "rule": "test → verifies to req",
+        "sentence": "Every test needs a verifies link to req",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 12,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+            "line": 10,
+            "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+            "title": "Not covered.",
+            "type": "test"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 1,
+      "test": 2
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 6,
+        "message": "needs at least one outgoing 'owned_by' link (`tyr link R-2 owned_by TARGET`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 2,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 2,
+        "direction": "outgoing",
+        "item_types": [
+          "any"
+        ],
+        "link": "owned_by",
+        "other_types": [],
+        "percent": 66.7,
+        "rule": "any → owned_by",
+        "sentence": "Every item needs an owned_by link to any item",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 8,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 6,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Not covered.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "note": 1,
+      "req": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "owned_by": 2
+    },
+    "obsolete": 0
+  }
+}

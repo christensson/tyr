@@ -1,0 +1,99 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 4,
+        "file": "src/a.cpp",
+        "item": "R-2",
+        "line": 1,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 3,
+        "file": "src/b.py",
+        "item": "R-3",
+        "line": 1,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 4,
+    "items": 4,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 33.3,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 3,
+            "file": "src/a.cpp",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "In C++, not verified.",
+            "type": "req"
+          },
+          {
+            "end_line": 3,
+            "file": "src/b.py",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "In Python, not verified.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "cpp": 1,
+        "markdown": 1,
+        "py": 1
+      },
+      "total": 3,
+      "with_items": 3,
+      "without_items": 0
+    },
+    "files_scanned": 4,
+    "items": 4,
+    "items_by_type": {
+      "req": 3,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  }
+}

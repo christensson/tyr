@@ -1,0 +1,95 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "link-cycle",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 7,
+        "message": "the 'refines' links go round in a cycle: R-1 → R-2 → R-1",
+        "severity": "warning"
+      },
+      {
+        "code": "link-cycle",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-3",
+        "line": 12,
+        "message": "the 'refines' links go round in a cycle: R-3 → R-3",
+        "severity": "warning"
+      },
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-4",
+        "line": 16,
+        "message": "needs at least one outgoing 'refines' link to req (`tyr link R-4 refines TARGET`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 3,
+    "ok": false,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 3,
+        "direction": "outgoing",
+        "item_types": [
+          "req"
+        ],
+        "link": "refines",
+        "other_types": [
+          "req"
+        ],
+        "percent": 75.0,
+        "rule": "req → refines to req",
+        "sentence": "Every req needs a refines link to req",
+        "total": 4,
+        "uncovered": [
+          {
+            "end_line": 18,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "R-4",
+            "line": 16,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "Refines nothing.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 4
+    },
+    "links": 3,
+    "links_by_type": {
+      "refines": 3
+    },
+    "obsolete": 0
+  }
+}

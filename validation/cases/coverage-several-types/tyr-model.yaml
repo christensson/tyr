@@ -1,0 +1,13 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: sys
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: note
+  - name: test
+links:
+  - {name: verifies, from: test, to: [req, sys], require_incoming: true}

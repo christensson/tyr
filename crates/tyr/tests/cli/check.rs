@@ -1177,14 +1177,22 @@ fn check_unscanned_files() {
 
 /// <tyr-item id="f9fd8d81-413e-400f-8bf8-308cddfa8029" type="integrationtest">
 /// The binary gives the reports `validation/cases` expects, with exit status 1 where the
-/// check fails: a case for each of `--strict`, `--require-externals` and `--unscanned`.
+/// check fails: a case for each of `--strict`, `--require-externals`, `--unscanned`, a
+/// PATH and `--rule`.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
 /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
 /// </tyr-item>
 #[test]
 fn validation_cases_through_the_binary() {
     let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
-    for name in ["wording", "external-unavailable-required", "unscanned-tag"] {
+    for name in [
+        "wording",
+        "external-unavailable-required",
+        "unscanned-tag",
+        "coverage-path-scope",
+        "coverage-any-of",
+    ] {
         let t = tempfile::tempdir().unwrap();
         copy_dir(&cases.join(name), t.path());
         let root = real_path(t.path());
