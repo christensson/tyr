@@ -61,6 +61,12 @@ pub fn run(root: &Path, opts: Options) -> Result<(), String> {
     }
     let rev = match &opts.tag {
         Some(tag) => {
+            if !tag.strip_prefix('v').is_some_and(is_version) {
+                return Err(format!(
+                    "{tag} is not a release tag: a release is vX.Y.Z, numbers only (no \
+                     pre-release)"
+                ));
+            }
             if tag.strip_prefix('v') != Some(version.as_str()) {
                 return Err(format!(
                     "the tag {tag} is not the version of Cargo.toml, {version}: tag v{version}, \
@@ -73,22 +79,16 @@ pub fn run(root: &Path, opts: Options) -> Result<(), String> {
     };
     let log = read(root, "CHANGELOG.md")?;
     let section = section(&log, &version, opts.tag.is_none())?;
+    if opts.tag.is_none() && !is_version(&version) {
+        return Err(format!(
+            "Cargo.toml's version {version} is not X.Y.Z: a release is numbers only"
+        ));
+    }
     let previous = previous_tag(root, &rev, opts.tag.as_deref())?;
     match &previous {
         Some(prev) => {
-            let changed = git(
-                root,
-                &[
-                    "diff",
-                    "--name-only",
-                    "--diff-filter=a",
-                    prev,
-                    &rev,
-                    "--",
-                    "validation/cases",
-                ],
-            )?;
-            let missing = missing_cases(&section.text, &changed_cases(&changed));
+            let changed = changed_since(root, prev, &rev)?;
+            let missing = missing_cases(&section.uses, &changed);
             if !missing.is_empty() {
                 return Err(format!(
                     "CHANGELOG.md, section {}: the expected report of {} changed since {prev}, \
@@ -137,6 +137,25 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// The cases whose `expected.json` changed or went between `prev` and `rev`; a renamed
+/// case counts by its old name (the new one is added).
+fn changed_since(root: &Path, prev: &str, rev: &str) -> Result<Vec<String>, String> {
+    let paths = git(
+        root,
+        &[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=a",
+            prev,
+            rev,
+            "--",
+            "validation/cases",
+        ],
+    )?;
+    Ok(changed_cases(&paths))
+}
+
 /// The release tag before `rev` (not `tag` itself): the highest `vX.Y.Z` its history holds.
 fn previous_tag(root: &Path, rev: &str, tag: Option<&str>) -> Result<Option<String>, String> {
     let tags = git(
@@ -182,6 +201,8 @@ fn package_version(toml: &str, table: &str) -> Option<String> {
 struct Section {
     heading: String,
     text: String,
+    /// The text of its "Classified uses".
+    uses: String,
 }
 
 /// The section of `version` (`## [X.Y.Z]`, a date after it allowed), or with `unreleased`
@@ -201,9 +222,10 @@ fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String
         Some(Section {
             heading: format!("[{name}]"),
             text: lines[at + 1..end].join("\n"),
+            uses: String::new(),
         })
     };
-    let section = find(version)
+    let mut section = find(version)
         .or_else(|| unreleased.then(|| find("Unreleased")).flatten())
         .ok_or_else(|| {
             format!(
@@ -227,6 +249,7 @@ fn section(log: &str, version: &str, unreleased: bool) -> Result<Section, String
             section.heading
         ));
     }
+    section.uses = uses.to_string();
     Ok(section)
 }
 
@@ -276,13 +299,20 @@ mod tests {
         assert!(e.contains("no section [0.4.0]"), "{e}");
         let no_uses = LOG.replace("### Classified uses\n\n- U2", "### Changed\n\n- U2");
         let e = section(&no_uses, "0.3.0", false).unwrap_err();
-        assert!(e.contains("start it with `### Classified uses`"), "{e}");
+        assert!(
+            e.contains("section [0.3.0]: start it with `### Classified uses`"),
+            "{e}"
+        );
         let empty = LOG.replace(
             "### Classified uses\n\n- U2: `unknown-field` now names the type.\n\n",
             "### Classified uses\n\n",
         );
         let e = section(&empty, "0.3.0", false).unwrap_err();
-        assert!(e.contains("is empty"), "{e}");
+        assert!(
+            e.contains("section [0.3.0]") && e.contains("is empty"),
+            "{e}"
+        );
+        assert_eq!(s.uses.trim(), "- U2: `unknown-field` now names the type.");
         // `## [0.3.0-rc]` is not the section of 0.3.0.
         assert!(section("## [0.3.0-rc]\n### Classified uses\n- x\n", "0.3.0", false).is_err());
     }
@@ -290,7 +320,7 @@ mod tests {
     /// <tyr-item id="2d5e6116-b3ce-49bb-8e50-c860ae76d2f2" type="unittest">
     /// `release-check` takes the cases whose `expected.json` changed from git's list of
     /// changed paths (a file deeper in a case, or another file, is not one), and refuses
-    /// the release while the section leaves one of them unnamed in backticks; a name only
+    /// the release while its "Classified uses" leaves one of them unnamed in backticks; a name only
     /// inside a longer one does not count.
     /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
     /// </tyr-item>
@@ -310,6 +340,11 @@ mod tests {
         assert!(missing_cases(&format!("{section} `coverage` too."), &changed).is_empty());
     }
 
+    /// <tyr-item id="c9e6f879-771e-4650-91cf-bfb07ff2faeb" type="unittest">
+    /// `release-check` reads the version of a Cargo.toml table, takes a tag or `--dry-run`
+    /// (never both, never neither), and counts only `X.Y.Z` as a release version.
+    /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn versions_and_arguments() {
         let toml = "[workspace]\nmembers = []\n\n[workspace.package]\nedition = \"2024\"\n\
@@ -323,5 +358,120 @@ mod tests {
         assert!(args(&["v0.3.0"]).is_some_and(|o| o.tag.as_deref() == Some("v0.3.0")));
         assert!(args(&["--dry-run", "--notes", "n.md"]).is_some_and(|o| o.tag.is_none()));
         assert!(args(&[]).is_none() && args(&["--dry-run", "v0.3.0"]).is_none());
+    }
+
+    /// <tyr-item id="70734a3d-8aeb-4fb0-a08f-957722d3d220" type="unittest">
+    /// On a git history with release tags v0.1.0 and v0.2.0, the previous release of
+    /// v0.3.0 (and of a dry run after it) is v0.2.0, never the tag itself; the cases
+    /// changed since are those whose `expected.json` was modified, deleted or renamed
+    /// (by the old name), not added; `release-check` refuses a tag that is no
+    /// `vX.Y.Z` or not the version of Cargo.toml, and a changed case the section's
+    /// "Classified uses" does not name (named only under "Added" does not count).
+    /// <tyr-link type="verifies" target="55cdd4c8-7a0d-4a55-81d0-b181f917783b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn previous_release_and_changed_cases_from_git() {
+        let dir = std::env::temp_dir().join(format!("xtask-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let g = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(["-c", "tag.gpgSign=false", "-c", "commit.gpgSign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        let write = |path: &str, text: &str| {
+            let p = dir.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let commit = |msg: &str| {
+            g(&["add", "-A"]);
+            g(&["commit", "-q", "-m", msg]);
+        };
+        g(&["init", "-q"]);
+        for case in ["kept", "edited", "gone", "moved"] {
+            write(&format!("validation/cases/{case}/expected.json"), "{}");
+        }
+        commit("one");
+        g(&["tag", "-a", "v0.1.0", "-m", "v0.1.0"]);
+        write("validation/cases/edited/expected.json", "{\"a\": 1}");
+        commit("two");
+        g(&["tag", "-a", "v0.2.0", "-m", "v0.2.0"]);
+        write("validation/cases/edited/expected.json", "{\"a\": 2}");
+        std::fs::remove_dir_all(dir.join("validation/cases/gone")).unwrap();
+        std::fs::rename(
+            dir.join("validation/cases/moved"),
+            dir.join("validation/cases/renamed"),
+        )
+        .unwrap();
+        write("validation/cases/added/expected.json", "{}");
+        write("validation/cases/kept/model.md", "text");
+        write("Cargo.toml", "[workspace.package]\nversion = \"0.3.0\"\n");
+        write(
+            "crates/tyr-web/Cargo.toml",
+            "[package]\nversion = \"0.3.0\"\n",
+        );
+        let log = |uses: &str| {
+            format!(
+                "# Changelog\n\n## [0.3.0]\n\n### Classified uses\n\n{uses}\n\n### Added\n\n- `added`, `gone`.\n"
+            )
+        };
+        write("CHANGELOG.md", &log("- U2: `edited`."));
+        commit("three");
+        g(&["tag", "-a", "v0.3.0", "-m", "v0.3.0"]);
+        assert_eq!(
+            previous_tag(&dir, "v0.3.0", Some("v0.3.0"))
+                .unwrap()
+                .as_deref(),
+            Some("v0.2.0")
+        );
+        assert_eq!(
+            previous_tag(&dir, "HEAD", None).unwrap().as_deref(),
+            Some("v0.3.0")
+        );
+        assert_eq!(
+            changed_since(&dir, "v0.2.0", "v0.3.0").unwrap(),
+            ["edited", "gone", "moved"]
+        );
+        let run_tag = |tag: &str| {
+            run(
+                &dir,
+                Options {
+                    tag: Some(tag.to_string()),
+                    notes: None,
+                },
+            )
+        };
+        let e = run_tag("v0.3.0").unwrap_err();
+        assert!(
+            e.contains("gone, moved changed") && e.contains("does not name them"),
+            "{e}"
+        );
+        assert!(
+            run_tag("v0.3.0-rc.1")
+                .unwrap_err()
+                .contains("not a release tag")
+        );
+        assert!(
+            run_tag("v0.4.0")
+                .unwrap_err()
+                .contains("not the version of Cargo.toml")
+        );
+        write(
+            "CHANGELOG.md",
+            &log("- U2: `edited`, `gone`, `moved` (now `renamed`)."),
+        );
+        commit("four");
+        g(&["tag", "-f", "-a", "v0.3.0", "-m", "v0.3.0"]);
+        run_tag("v0.3.0").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -4,7 +4,7 @@ What changed in each version of tyr. A version's section starts with **Classifie
 for each use a team may classify (U2 structure and fields, U3 coverage, U4 suspect links, U5
 reports; see [docs/validation.md](docs/validation.md)), what changed in a decision, the
 validation cases whose expected report changed and why (by their directory name in
-`validation/cases`), and the [known issues](docs/known-issues.md) found and fixed, or that
+`validation/cases`, in backticks), and the [known issues](docs/known-issues.md) found and fixed, or that
 nothing changed. Then Added, Changed, Fixed and Removed, as in
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/); before 1.0 a minor version may change behaviour.

@@ -15,6 +15,10 @@ on:
         description: "What the archives are named after `tyr-`: the version, or empty for dev-COMMIT"
         type: string
         default: ""
+      cache:
+        description: "Restore and save the Rust caches (off for a release)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -36,6 +40,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        if: inputs.cache
         with:
           key: dev-web
           workspaces: |
@@ -97,6 +102,7 @@ jobs:
         with:
           targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
+        if: inputs.cache
         with:
           key: dev-${{ matrix.name }}
       - uses: actions/download-artifact@v8

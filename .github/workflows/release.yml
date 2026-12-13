@@ -110,6 +110,8 @@ jobs:
     with:
       ref: ${{ needs.meta.outputs.sha }}
       label: ${{ needs.meta.outputs.version }}
+      # Built from scratch, not on caches a development build wrote.
+      cache: false
 
   self-test:
     name: self-test (${{ matrix.slice }})
@@ -142,7 +144,7 @@ jobs:
           done
       - name: Rosetta
         if: matrix.arch == 'x86_64'
-        run: arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+        run: arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
       # In a directory of its own, outside any git work tree (the self-test refuses one).
       - name: tyr self-test
         shell: bash
@@ -166,6 +168,9 @@ jobs:
     needs: [meta, build, self-test]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    # Its protection rules (who may approve, from which tags) are the repository's settings:
+    # a tag runs the release.yml it carries, so the checks above alone do not bind it.
+    environment: release
     permissions:
       contents: write
       id-token: write

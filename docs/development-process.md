@@ -24,7 +24,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
 - **A stakeholder requirement before its feature:** a change that adds a feature adds or
   extends a stakeholder requirement in the same change, then the software requirements that
   refine it.
-- **Every test is an item:** each unit and integration test carries a
+- **Every test is an item:** each unit and integration test of tyr's crates, and of
+  `cargo xtask release-check`, carries a
   `<tyr-item type="unittest|integrationtest">` comment that `verifies` a software
   requirement, and each validation case a `case` item in `validation/cases.md`. A test
   whose assertions change has its sentence changed with it.
@@ -43,7 +44,7 @@ procedure describes what a change must contain and how it is checked, whoever wr
 
 - [docs/architecture.md](architecture.md) describes the crates, the operations and how to
   add an operation, a front end or a file format.
-- 41 architecture decision records in [docs/adr/](adr/), each with its context, decision,
+- 42 architecture decision records in [docs/adr/](adr/), each with its context, decision,
   rejected alternatives and consequences; a principle is changed only through its ADR.
 - One core library without user-interface dependencies (`crates/tyr-core`, a rule CI
   checks with `cargo tree`), and one registry of operations that every front end uses
@@ -53,7 +54,7 @@ procedure describes what a change must contain and how it is checked, whoever wr
 
 ## Verification
 
-- **On every push and pull request** (`.github/workflows/ci.yml`), on Linux, macOS and
+- **On every push to main and every pull request** (`.github/workflows/ci.yml`), on Linux, macOS and
   Windows: clippy with warnings as errors and every test of the workspace, with `--locked`,
   on Rust 1.93.1 (pinned: the oldest supported); on Linux also `cargo fmt --check`, the
   tests without the optional front ends, the feature matrix, the core built for wasm32, the
@@ -76,7 +77,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
 - **Determinism:** the same files give the same reports on every run and system (SW-SCAN-4),
   shown by the cases running on three systems against one `expected.json` and by the
   self-test's two runs.
-- **Mutation sample:** during development, 31 single decisions of the check, coverage, scan
+- **Mutation sample:** during development (recorded in the maintainer's notes, not in the
+  repository), 31 single decisions of the check, coverage, scan
   and review code were broken one at a time and the tests run for each: 24 were noticed by
   at least one test, 7 were not. For each of the 7, tests and cases were added for the
   decision (in a prototype each failed on its fault; not run again on the final code), and
@@ -94,7 +96,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
   before the rule). Commit messages say what changed and why (AGENTS.md, "Commit messages").
 - **Dependencies:** `Cargo.lock` is committed and every build uses `--locked`.
 - **Releases** are prepared and not yet made: a signed tag `vX.Y.Z` on main, after CI passed
-  on its commit, runs `.github/workflows/release.yml`, which refuses a version without its
+  on its commit, runs `.github/workflows/release.yml` (publishing in the protected environment
+  `release`), which refuses a version without its
   changelog section or with a changed case the section does not name, builds the binaries,
   runs `tyr self-test` on each target on its own system, and publishes the binaries,
   checksums, self-test reports and their digests, the validation bundle and a build

@@ -172,13 +172,15 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
    binary); a failure stops the release;
 4. publishes the archives, `SHA256SUMS`, the self-test reports of every target, `RESULTS`
    (each target's `results_sha256`), `tyr-validation-VERSION.tar.gz` (the cases, their
-   descriptions and index, `reqs/`, this document, the process, the known issues and the
-   changelog) and a build provenance attestation; the release notes are the changelog's
-   section.
+   descriptions and index, `reqs/`, `tyr-model.yaml`, this document, the process, the
+   known issues, the changelog and the licence), `known-issues.json` (the known issues as
+   the index lists them) and a build provenance attestation; the release notes are the
+   changelog's section.
 
 To check a download: `sha256sum -c SHA256SUMS --ignore-missing`; `gh attestation verify FILE
---repo christensson/tyr` for its provenance; `git verify-tag vX.Y.Z` with the key in
-`.github/allowed_signers` for the tag. Then run `tyr self-test` and compare its
+--repo christensson/tyr` for its provenance; in a clone of the repository,
+`git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag vX.Y.Z` for the
+tag. Then run `tyr self-test` and compare its
 `results_sha256` with the target's line in `RESULTS`. The binaries are not code-signed
 (no Apple notarization, no Windows Authenticode): see README "Releases".
 

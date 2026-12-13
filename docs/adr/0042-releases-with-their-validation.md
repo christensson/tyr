@@ -37,8 +37,13 @@ used before, and the known issues of the version. A changed decision is a change
   (Markdown and JSON), `RESULTS` (each target's `results_sha256`, which a team compares
   with its own run), the validation bundle (cases, their descriptions and index,
   requirements, model, docs/validation.md, docs/development-process.md, the known issues as
-  Markdown and JSON, the changelog) and a build provenance attestation; the notes are the
-  changelog's section.
+  Markdown, the changelog, the licence), `known-issues.json` (the index's known issues)
+  and a build provenance attestation; the notes are the changelog's section.
+- **The repository's settings are part of it:** a tag runs the `release.yml` it carries,
+  so a tag pushed on another commit could bring a workflow without these checks. Who may
+  create `v*` tags is limited by a tag ruleset, and publishing runs in the protected
+  environment `release`, which only the maintainer approves. A tag that is no `vX.Y.Z`
+  (a pre-release) is refused.
 - **Run by hand, a dry run:** every job but publishing, the version of `Cargo.toml`
   checked against its section or `[Unreleased]`, the tag, main and CI checks warning only.
 - **Dependencies audited:** `cargo deny` in CI checks licences, sources and bans of both
@@ -55,8 +60,9 @@ validation and the self-test reports are kept with the release.
 
 - Every re-blessed case costs a changelog line; that is the point: the tool owner reads
   what changed in a decision before moving to a new version.
-- The first release needs the maintainer's public key in `.github/allowed_signers`; until
-  then every release is refused.
+- The first release needs the maintainer's public key in `.github/allowed_signers`, a
+  tag ruleset for `v*` and the environment `release` with its protection; until the key
+  is there every release is refused.
 - A new advisory against a dependency shows in CI at once but blocks nothing; the release
   is not checked for advisories separately.
 - The macOS x86_64 slice is validated under Rosetta, not on an Intel machine; the report
