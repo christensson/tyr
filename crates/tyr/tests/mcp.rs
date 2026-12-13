@@ -178,6 +178,23 @@ fn read_write_server() {
             .contains("SW-BRK-1")
     );
 
+    // And sorts as it does.
+    let r = c.call("tyr_list", json!({"sort": ["-asil", "key"], "limit": 3}));
+    let cli = tyr(
+        d.path(),
+        &[
+            "list",
+            "--sort=-asil,key",
+            "--limit",
+            "3",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(r["structuredContent"], cli);
+    assert_eq!(cli["items"][0]["key"], "SW-BRK-1", "{cli}");
+
     // Paths are relative to the project root.
     let r = c.call("tyr_list", json!({"paths": ["requirements/system"]}));
     let keys: Vec<&str> = r["structuredContent"]["items"]

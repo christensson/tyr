@@ -131,6 +131,7 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | How many requirements per market? (`market` multiple) | `tyr_list {group_by: ["market"]}`: an item counts once per value (`groups_overlap`) |
 | Which items have these words in the title, key or text? | `tyr_list {search: "brake pedal", select: ["key", "title"]}` |
 | The next page of a long answer | `tyr_list {query: …, select: […], offset: 200, limit: 200}` |
+| The largest values first | `tyr_list {sort: ["-priority", "key"], select: ["key", "priority"], limit: 20}`: `-NAME` descending, an enum in the model's order, items without the value last |
 | Which items mention trailers? | `tyr_list {query: 'text.matches("(?i)trailer")', select: ["key", "title"]}` |
 | One item in full, with its links | `tyr_show {item}` |
 | Coverage per rule | `tyr_coverage {summary: true}` (numbers only); `rules`, `types` narrow it |

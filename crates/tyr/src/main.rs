@@ -1810,6 +1810,7 @@ fn run_project(
                 limit: a.limit,
                 offset: a.offset,
                 search: a.search,
+                sort: a.sort,
             };
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;

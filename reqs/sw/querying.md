@@ -113,6 +113,21 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 ```
 
 ```xml tyr
+<tyr-item id="bf8f5a3b-513c-4461-9bc7-4c16e6e9e4fe" type="sw-req" status="implemented">
+```
+
+### Sorted lists
+
+`list` shall take `sort` (`--sort [-]NAME,…`) to order the matches by these properties (`key`, `id`, `short_id`, `type`, `title`, `file`, `line`, `obsolete`) or fields, each ascending or, written `-NAME`, descending, before `offset` and `limit` page them: numbers by value, booleans false first, an enum's values in the model's order, other text with its digits read as numbers and case aside, a multiple field by its values in that order, `file` by path then line; items without the value after the others in either direction, and items alike in the order `list` gives without `sort`. Other properties, unknown names, and `sort` with `count` or `group_by` shall be refused, naming what sorts.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-14</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f15b22e5-419f-4aaf-8e40-4f37e4f2a658" type="sw-req" status="implemented">
 ```
 

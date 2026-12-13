@@ -1559,6 +1559,8 @@ Examples:
   tyr list -q 'reaches(\"REQ-SYS-1\", \"refines\")'
   tyr list -s 'brake pedal'                    title, key or text holds both words
   tyr list --select key,title --offset 200 --limit 200   the second page of 200
+  tyr list -t sw_req --sort=-asil,key          highest asil first (enum values in the
+                                               model's order), then by key
   tyr list -t sw_req -f status=draft requirements/software/brake.md";
 
 const CREATE_HELP: &str = "\
@@ -1753,6 +1755,18 @@ pub struct ListCli {
     /// those with every word in the title or key first.
     #[arg(short = 's', long, value_name = "WORDS")]
     pub search: Option<String>,
+    /// Order by these properties (key, id, short_id, type, title, file, line, obsolete) or
+    /// fields (comma-separated), -NAME descending, before --offset and --limit page them;
+    /// items without the value last, ties in the list's order. Write `--sort=-NAME` when
+    /// the first is descending.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "[-]NAME,…",
+        allow_hyphen_values = true,
+        conflicts_with_all = ["count", "group_by"]
+    )]
+    pub sort: Vec<String>,
     /// The global --project: list that project's items, seen from here.
     #[arg(skip)]
     pub project: Option<String>,
@@ -1760,7 +1774,7 @@ pub struct ListCli {
     /// and --linked-to become one query (shown in the header, F clears it), the paths limit
     /// the tree, --obsolete shows obsolete items (not with --select, --count, --group-by,
     /// --full or --limit).
-    #[arg(long, conflicts_with_all = ["select", "count", "group_by", "full", "limit", "offset", "search"])]
+    #[arg(long, conflicts_with_all = ["select", "count", "group_by", "full", "limit", "offset", "search", "sort"])]
     pub tui: bool,
     /// With --tui: browse without changing any file.
     #[arg(long, requires = "tui")]

@@ -11,6 +11,9 @@ use crate::graph::{ItemRef, World, WorldEdge, value_text};
 use crate::model::{DOC_TYPE, Direction};
 use crate::query::Query;
 
+pub mod sort;
+use sort::SortValue;
+
 // ---------------------------------------------------------------------------------------------
 // list
 
@@ -59,6 +62,9 @@ pub struct ListArgs {
     /// Only items whose title, key or text holds every one of these words; title and key first.
     #[serde(default)]
     pub search: Option<String>,
+    /// Order by these properties or fields, `-NAME` descending; ties keep the list's order.
+    #[serde(default)]
+    pub sort: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -403,6 +409,12 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             );
         }
     }
+    sort::alone(args)?;
+    let order = sort::names(
+        &args.sort,
+        |n| sort::SORTABLE.contains(&n) || field_names.contains(&n),
+        &format!("{} and the model's fields", sort::SORTABLE.join(", ")),
+    )?;
     let total = candidates.len();
     if args.count || !args.group_by.is_empty() {
         let (groups, overlap) = if args.group_by.is_empty() {
@@ -429,6 +441,9 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             scope: scope_labels,
         });
     }
+    sorted(&mut candidates, &order, args, |i, n| {
+        sort::item_value(p, &p.items[i], n)
+    });
     page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
@@ -597,6 +612,27 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     })
 }
 
+/// `candidates` in the order `sort` asks for (`order`, its names parsed), each one's values
+/// read by `value`; only as many as the page needs.
+fn sorted(
+    candidates: &mut Vec<usize>,
+    order: &[(&str, bool)],
+    args: &ListArgs,
+    value: impl Fn(usize, &str) -> Option<SortValue>,
+) {
+    if order.is_empty() {
+        return;
+    }
+    let keys: Vec<Vec<Option<SortValue>>> = (candidates.iter())
+        .map(|&i| order.iter().map(|(n, _)| value(i, n)).collect())
+        .collect();
+    let descending: Vec<bool> = order.iter().map(|&(_, d)| d).collect();
+    let upto = args
+        .limit
+        .map(|n| n.saturating_add(args.offset.unwrap_or(0)));
+    sort::sort_by_keys(candidates, &keys, &descending, upto);
+}
+
 /// The page `offset` and `limit` ask for.
 fn page(candidates: &mut Vec<usize>, args: &ListArgs) {
     let skip = args.offset.unwrap_or(0).min(candidates.len());
@@ -667,6 +703,19 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             bail!(InvalidInput, "'{name}' is not a field of documents");
         }
     }
+    sort::alone(args)?;
+    let order = sort::names(
+        &args.sort,
+        known,
+        &format!(
+            "{}, id, type, title, file, line{}",
+            crate::model::DOC_FIELDS.join(", "),
+            def.fields
+                .iter()
+                .map(|f| format!(", {}", f.name))
+                .collect::<String>()
+        ),
+    )?;
     let fields = field_args(args);
     for (name, _) in &fields {
         if !known(name) {
@@ -716,6 +765,9 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             scope: scope_labels,
         });
     }
+    sorted(&mut candidates, &order, args, |i, n| {
+        sort::doc_value(p, &p.docs[i], n)
+    });
     page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {

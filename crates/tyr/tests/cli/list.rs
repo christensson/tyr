@@ -598,3 +598,80 @@ fn nested_groups_stay_together() {
         "{j}"
     );
 }
+
+/// <tyr-item id="9b1e6c37-2f84-4d0a-b5c9-7e3a1d8f6c25" type="integrationtest">
+/// `list --sort` orders the matches by an enum in the model's order (that of another
+/// project's model with `--project`), `-NAME` descending, items without the value last,
+/// in text and JSON alike; `--sort` with `--count` is refused, and so is a property that
+/// does not sort.
+/// <tyr-link type="verifies" target="bf8f5a3b-513c-4461-9bc7-4c16e6e9e4fe"></tyr-link>
+/// </tyr-item>
+#[test]
+fn list_sorts_by_fields() {
+    let d = example();
+    let p = d.path();
+    // QM is first in the model, last by the alphabet.
+    assert_eq!(tyr(p, &["set", "SYS-BRK-2", "asil=QM"]).code, 0);
+    let r = tyr(p, &["list", "--sort=-asil,key", "--select", "key,asil"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert_eq!(
+        lines[..4],
+        [
+            "SW-BRK-1\tD",
+            "SYS-BRK-1\tD",
+            "SW-BRK-2\tB",
+            "SYS-BRK-2\tQM"
+        ]
+    );
+    assert!(
+        lines[4..].iter().all(|l| l.ends_with("\t-")),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(
+        p,
+        &[
+            "list", "--sort", "asil", "--select", "key", "--limit", "2", "--format", "json",
+        ],
+    )
+    .json();
+    assert_eq!(
+        j["rows"],
+        serde_json::json!([["SYS-BRK-2"], ["SW-BRK-2"]]),
+        "{j}"
+    );
+    assert_eq!(j["count"], 8, "{j}");
+    // Another project's enum: must, should, could.
+    let customer = p.parent().unwrap().join("brake-customer-reqs");
+    assert_eq!(
+        tyr(&customer, &["set", "CUS-BRK-1", "priority=could"]).code,
+        0
+    );
+    let r = tyr(
+        p,
+        &[
+            "--project",
+            "tyr/brake-customer-reqs",
+            "list",
+            "--sort",
+            "priority",
+            "--select",
+            "key",
+        ],
+    );
+    assert_eq!(
+        r.stdout, "CUS-BRK-2\nCUS-BRK-3\nCUS-BRK-1\n",
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["list", "--sort", "asil", "--count"]);
+    assert_eq!(r.code, 2);
+    let r = tyr(p, &["list", "--sort", "text"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("'text' cannot order the list"),
+        "{}",
+        r.stderr
+    );
+}
