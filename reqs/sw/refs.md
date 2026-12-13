@@ -29,7 +29,7 @@ tyr shall write as a reference's text the target's key, else its short id, follo
 ```
 
 ```xml tyr
-<tyr-item id="cea337a6-7328-431c-bf64-ebdfcdf5669f" type="sw-req" status="implemented">
+<tyr-item id="cea337a6-7328-431c-bf64-ebdfcdf5669f" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Reference checks

@@ -23,6 +23,17 @@ field_types:
   - name: status
     type: enum
     values: [draft, approved, implemented]
+  # The uses of tyr a team may classify when it qualifies the tool (STK-46, SW-VAL-1):
+  # U2 structure and fields, U3 coverage, U4 suspect links, U5 reports. U1 (writes)
+  # and U6 (reading, the UIs, MCP) are not marked: a reviewed diff or nothing depends on them.
+  - name: tool_use
+    type: enum
+    values: [U2, U3, U4, U5]
+    labels:
+      U2: U2 structure and fields
+      U3: U3 coverage
+      U4: U4 suspect links
+      U5: U5 reports
 
 items:
   - name: stakeholder-req
@@ -41,6 +52,7 @@ items:
     fields:
       - {name: key, type: sw_key, required: true, unique: true, show: true}
       - {name: status, type: status}
+      - {name: uses, type: tool_use, multiple: true}
   - name: unittest
     files: [rust]
     paths: [crates/*/src/**]

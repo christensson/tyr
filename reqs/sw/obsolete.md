@@ -1,7 +1,7 @@
 # Software requirements: obsolete items
 
 ```xml tyr
-<tyr-item id="d13da0f9-f315-45e6-a2a5-2762294f361f" type="sw-req" status="implemented">
+<tyr-item id="d13da0f9-f315-45e6-a2a5-2762294f361f" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Obsolete flag
@@ -29,7 +29,9 @@ tyr shall read `obsolete="true"` on an item's open tag as retiring it, shall rep
 ```
 
 ```xml tyr
-<tyr-item id="de0600a2-4ff6-4b3f-927d-0d7d8b1db422" type="sw-req" status="implemented">
+<tyr-item id="de0600a2-4ff6-4b3f-927d-0d7d8b1db422" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
 ```
 
 ### Obsolete items still checked

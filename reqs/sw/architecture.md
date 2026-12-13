@@ -71,7 +71,7 @@ The registry shall give a JSON Schema (draft 2020-12) of each operation's argume
 ```
 
 ```xml tyr
-<tyr-item id="282b3a55-8604-4b5d-ac10-b637776107a7" type="sw-req" status="implemented">
+<tyr-item id="282b3a55-8604-4b5d-ac10-b637776107a7" type="sw-req" status="implemented" uses="U5">
 ```
 
 ### Consistent JSON results
@@ -85,7 +85,7 @@ Every operation result shall be a JSON object, identical from the CLI's `--forma
 ```
 
 ```xml tyr
-<tyr-item id="c1643eb7-8b15-46b6-ae18-ed1b2d884960" type="sw-req" status="implemented">
+<tyr-item id="c1643eb7-8b15-46b6-ae18-ed1b2d884960" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Operations limited to paths

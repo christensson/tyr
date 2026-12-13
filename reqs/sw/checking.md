@@ -1,7 +1,7 @@
 # Software requirements: checking
 
 ```xml tyr
-<tyr-item id="4501c9cd-14c4-4059-952f-e9c84516d537" type="sw-req" status="implemented">
+<tyr-item id="4501c9cd-14c4-4059-952f-e9c84516d537" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Validation
@@ -29,7 +29,7 @@
 ```
 
 ```xml tyr
-<tyr-item id="164b5713-a9c1-40d3-a3e1-5405c81ffa03" type="sw-req" status="implemented">
+<tyr-item id="164b5713-a9c1-40d3-a3e1-5405c81ffa03" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Coverage
@@ -43,7 +43,7 @@
 ```
 
 ```xml tyr
-<tyr-item id="8d5a5016-424c-4389-884a-a12fa95eed7e" type="sw-req" status="implemented">
+<tyr-item id="8d5a5016-424c-4389-884a-a12fa95eed7e" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Coverage rules in words
@@ -57,7 +57,7 @@ The coverage of each rule (`coverage`, `info`) shall also give the rule as a sen
 ```
 
 ```xml tyr
-<tyr-item id="eea2e843-2d28-4208-836c-5250d4fcc6df" type="sw-req" status="implemented">
+<tyr-item id="eea2e843-2d28-4208-836c-5250d4fcc6df" type="sw-req" status="implemented" uses="U5">
 ```
 
 ### Project information
@@ -72,7 +72,7 @@ The coverage of each rule (`coverage`, `info`) shall also give the rule as a sen
 ```
 
 ```xml tyr
-<tyr-item id="ce13f460-8685-474f-a122-23b32e2f33be" type="sw-req" status="implemented">
+<tyr-item id="ce13f460-8685-474f-a122-23b32e2f33be" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Unknown attributes
@@ -115,7 +115,7 @@ The coverage of each rule (`coverage`, `info`) shall also give the rule as a sen
 ```
 
 ```xml tyr
-<tyr-item id="5fdfffaf-15fb-4009-a19d-654e1d2aed0f" type="sw-req" status="implemented">
+<tyr-item id="5fdfffaf-15fb-4009-a19d-654e1d2aed0f" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Documented diagnostic codes
@@ -143,7 +143,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="ef293417-dbed-49b5-9b27-48318f77792a" type="sw-req" status="implemented">
+<tyr-item id="ef293417-dbed-49b5-9b27-48318f77792a" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Strict wording check
@@ -158,7 +158,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="42212ede-3b50-45c3-9f68-a364464a6708" type="sw-req" status="implemented">
+<tyr-item id="42212ede-3b50-45c3-9f68-a364464a6708" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Strict check fails on warnings
@@ -172,7 +172,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented">
+<tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Wording rules per item type
@@ -201,7 +201,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e" type="sw-req" status="implemented">
+<tyr-item id="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e" type="sw-req" status="implemented" uses="U4">
 ```
 
 ### Suspect and unreviewed links
@@ -231,7 +231,9 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="63055caa-f339-48c7-9f5a-6b7646c7cf0b" type="sw-req" status="implemented">
+<tyr-item id="63055caa-f339-48c7-9f5a-6b7646c7cf0b" type="sw-req"
+  status="implemented"
+  uses="U2, U4">
 ```
 
 ### Check multi-valued fields
@@ -245,7 +247,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
-<tyr-item id="574e53ed-e40e-4856-9f02-9eca58442892" type="sw-req" status="implemented">
+<tyr-item id="574e53ed-e40e-4856-9f02-9eca58442892" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Tags in documentation comments
@@ -260,7 +262,7 @@ In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes with
 ```
 
 ```xml tyr
-<tyr-item id="33373212-51e4-4b27-9ea2-d152223aafe3" type="sw-req" status="implemented">
+<tyr-item id="33373212-51e4-4b27-9ea2-d152223aafe3" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Links written by key
@@ -288,7 +290,7 @@ With `link_text: true` in the model, `tyr link`, `tyr create --link` and `tyr ch
 ```
 
 ```xml tyr
-<tyr-item id="66eb2c29-42bc-4c9d-aa12-cce7533fd90a" type="sw-req" status="implemented">
+<tyr-item id="66eb2c29-42bc-4c9d-aa12-cce7533fd90a" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### One diagnostic per cause, named by item
@@ -302,7 +304,7 @@ Each diagnostic of `tyr check` shall name the item it is in: by key, else by sho
 ```
 
 ```xml tyr
-<tyr-item id="fc356e8c-6451-4f9b-abf1-71e43cf13722" type="sw-req" status="implemented">
+<tyr-item id="fc356e8c-6451-4f9b-abf1-71e43cf13722" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Link cycles
@@ -344,7 +346,7 @@ The check of one state of the project's files shall be computed once and shared 
 ```
 
 ```xml tyr
-<tyr-item id="e378f115-c475-48ea-b222-bc802a148028" type="sw-req" status="implemented">
+<tyr-item id="e378f115-c475-48ea-b222-bc802a148028" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Tags in files not read
@@ -358,7 +360,9 @@ The check of one state of the project's files shall be computed once and shared 
 ```
 
 ```xml tyr
-<tyr-item id="28009434-ea4b-4c9c-891f-dc8ee79e9fb0" type="sw-req" status="implemented">
+<tyr-item id="28009434-ea4b-4c9c-891f-dc8ee79e9fb0" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
 ```
 
 ### No pass over nothing

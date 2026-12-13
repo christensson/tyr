@@ -1,7 +1,7 @@
 # Software requirements: several projects
 
 ```xml tyr
-<tyr-item id="dc40fe3d-50aa-4978-bd26-0b6c7328ad53" type="sw-req" status="implemented">
+<tyr-item id="dc40fe3d-50aa-4978-bd26-0b6c7328ad53" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Project id and externals
@@ -15,7 +15,7 @@ The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' an
 ```
 
 ```xml tyr
-<tyr-item id="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b" type="sw-req" status="implemented">
+<tyr-item id="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Where a project is
@@ -44,7 +44,7 @@ An external project's directory shall be taken from the first source that names 
 ```
 
 ```xml tyr
-<tyr-item id="41cd19df-ec94-4065-8f4c-f046727e0e6e" type="sw-req" status="implemented">
+<tyr-item id="41cd19df-ec94-4065-8f4c-f046727e0e6e" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Links into external projects
@@ -72,7 +72,7 @@ A link shall name the project of its target with a `project` attribute holding t
 ```
 
 ```xml tyr
-<tyr-item id="c0ed239b-99f7-4702-8572-be5ae4e86555" type="sw-req" status="implemented">
+<tyr-item id="c0ed239b-99f7-4702-8572-be5ae4e86555" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Coverage across projects
@@ -86,7 +86,7 @@ A `require_incoming` rule that names an external item type shall count each such
 ```
 
 ```xml tyr
-<tyr-item id="ff826de4-29e9-4d40-833f-e30b578626fb" type="sw-req" status="implemented">
+<tyr-item id="ff826de4-29e9-4d40-833f-e30b578626fb" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Coverage without an external project
@@ -128,7 +128,7 @@ An entry under `externals` may say `readonly: true`. In the project whose model 
 ```
 
 ```xml tyr
-<tyr-item id="6920683f-4a67-45a0-84ab-0a04200c5a83" type="sw-req" status="implemented">
+<tyr-item id="6920683f-4a67-45a0-84ab-0a04200c5a83" type="sw-req" status="implemented" uses="U4">
 ```
 
 ### Links from other projects to review

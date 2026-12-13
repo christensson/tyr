@@ -1,7 +1,7 @@
 # Software requirements: platforms
 
 ```xml tyr
-<tyr-item id="31d12a9c-2409-44c7-90c2-3c47a4949c24" type="sw-req" status="implemented">
+<tyr-item id="31d12a9c-2409-44c7-90c2-3c47a4949c24" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Line endings
@@ -15,7 +15,7 @@ tyr shall read files with LF or CRLF line endings and keep a file's line endings
 ```
 
 ```xml tyr
-<tyr-item id="430f6f47-3f8e-48a5-a9b6-d01b99596632" type="sw-req" status="implemented">
+<tyr-item id="430f6f47-3f8e-48a5-a9b6-d01b99596632" type="sw-req" status="implemented" uses="U5">
 ```
 
 ### Portable paths

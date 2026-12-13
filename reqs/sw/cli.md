@@ -1,7 +1,7 @@
 # Software requirements: command line
 
 ```xml tyr
-<tyr-item id="63192457-75ca-4ffd-9ff7-91138bca2a03" type="sw-req" status="implemented">
+<tyr-item id="63192457-75ca-4ffd-9ff7-91138bca2a03" type="sw-req" status="implemented" uses="U5">
 ```
 
 ### JSON output
@@ -220,7 +220,7 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 ```
 
 ```xml tyr
-<tyr-item id="2a01040d-e22d-40b0-8840-cda5175e8f33" type="sw-req" status="implemented">
+<tyr-item id="2a01040d-e22d-40b0-8840-cda5175e8f33" type="sw-req" status="implemented" uses="U4">
 ```
 
 ### Review links

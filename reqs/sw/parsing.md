@@ -1,7 +1,7 @@
 # Software requirements: parsing and scanning
 
 ```xml tyr
-<tyr-item id="8454cb39-8c77-495a-a5b4-a4a71848f773" type="sw-req" status="implemented">
+<tyr-item id="8454cb39-8c77-495a-a5b4-a4a71848f773" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Item syntax
@@ -15,7 +15,7 @@ tyr shall read items as `<tyr-item id type ...>` nodes whose other attributes an
 ```
 
 ```xml tyr
-<tyr-item id="ce1360d8-608b-4da4-aa45-f3ea7863d740" type="sw-req" status="implemented">
+<tyr-item id="ce1360d8-608b-4da4-aa45-f3ea7863d740" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Tolerant of other markup
@@ -29,7 +29,7 @@ tyr shall recognise only its own tags and treat any other `<` (HTML, generics, c
 ```
 
 ```xml tyr
-<tyr-item id="7f58930a-86e1-466c-9f5f-d1e028bc3c37" type="sw-req" status="implemented">
+<tyr-item id="7f58930a-86e1-466c-9f5f-d1e028bc3c37" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Structural errors
@@ -44,7 +44,7 @@ tyr shall report malformed tags, nested or unterminated items, stray closing tag
 ```
 
 ```xml tyr
-<tyr-item id="ad0bc157-46fd-45e4-8864-f08fc43fec0e" type="sw-req" status="implemented">
+<tyr-item id="ad0bc157-46fd-45e4-8864-f08fc43fec0e" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Code in Markdown ignored
@@ -58,7 +58,7 @@ Tags inside fenced code blocks and inline code spans shall be ignored, in Markdo
 ```
 
 ```xml tyr
-<tyr-item id="7335ed05-2433-4fea-b261-212490165526" type="sw-req" status="implemented">
+<tyr-item id="7335ed05-2433-4fea-b261-212490165526" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Items only in comments
@@ -72,7 +72,7 @@ In files of comment-based formats, tyr shall read items only from comments, skip
 ```
 
 ```xml tyr
-<tyr-item id="9ef9e776-4cc3-4b73-87d0-95c702affe5d" type="sw-req" status="implemented">
+<tyr-item id="9ef9e776-4cc3-4b73-87d0-95c702affe5d" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Comment markers stripped
@@ -86,7 +86,7 @@ Item data read from comments shall have comment markers, continuation stars and 
 ```
 
 ```xml tyr
-<tyr-item id="46c6c6e5-a7a6-4bed-9492-d14bd6caa245" type="sw-req" status="implemented">
+<tyr-item id="46c6c6e5-a7a6-4bed-9492-d14bd6caa245" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Project scan
@@ -128,7 +128,7 @@ Reading and checking a file shall take time that grows with its size, not with t
 ```
 
 ```xml tyr
-<tyr-item id="0403e48c-a1ae-4bfe-bdfe-5a4568555461" type="sw-req" status="implemented">
+<tyr-item id="0403e48c-a1ae-4bfe-bdfe-5a4568555461" type="sw-req" status="implemented" uses="U5">
 ```
 
 ### Same files, same report
@@ -143,7 +143,7 @@ The same files and model shall give byte-identical `check`, `coverage` and `info
 ```
 
 ```xml tyr
-<tyr-item id="91e9c913-8c07-44fb-b99d-dbb07c6777b8" type="sw-req" status="implemented">
+<tyr-item id="91e9c913-8c07-44fb-b99d-dbb07c6777b8" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Every file read or reported
@@ -158,7 +158,7 @@ Every file below the root whose extension, in any letter case, a scanned file ty
 ```
 
 ```xml tyr
-<tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented">
+<tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Tag styles in Markdown
@@ -186,7 +186,7 @@ tyr shall give every item a title taken from its text, as the item's format defi
 ```
 
 ```xml tyr
-<tyr-item id="67d96271-b176-4936-8a8c-e4d06e01fb5c" type="sw-req" status="implemented">
+<tyr-item id="67d96271-b176-4936-8a8c-e4d06e01fb5c" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Tag blocks in Markdown
@@ -200,7 +200,7 @@ In Markdown, tyr shall read the content of a fenced code block whose info string
 ```
 
 ```xml tyr
-<tyr-item id="0ce1465f-f8ce-4256-afb6-9d33d78c0715" type="sw-req" status="implemented">
+<tyr-item id="0ce1465f-f8ce-4256-afb6-9d33d78c0715" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### The document tag
@@ -214,7 +214,7 @@ A document shall be able to carry one self-closing `<tyr-doc tyr-layout="…"/>`
 ```
 
 ```xml tyr
-<tyr-item id="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb" type="sw-req" status="implemented">
+<tyr-item id="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb" type="sw-req" status="implemented" uses="U4">
 ```
 
 ### Fingerprint of a reviewed link
@@ -228,7 +228,7 @@ A `<tyr-link>` shall accept the attribute `reviewed="v2:sha256:…"`: the finger
 ```
 
 ```xml tyr
-<tyr-item id="07c34bad-d990-4338-913a-ce915300d82f" type="sw-req" status="implemented">
+<tyr-item id="07c34bad-d990-4338-913a-ce915300d82f" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Document fields in the document tag

@@ -340,6 +340,43 @@ mod tests {
         (failed, seen)
     }
 
+    /// tyr's own repository, read as `tyr check` reads it there.
+    fn repository() -> Workspace {
+        let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        Workspace::open(&top, Access::ReadOnly).unwrap()
+    }
+
+    /// The values of a multiple field of an item, none when it is not set.
+    fn values<'a>(item: &'a crate::scan::Item, field: &str) -> Vec<&'a str> {
+        (item
+            .fields
+            .get(field)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten())
+        .filter_map(Value::as_str)
+        .collect()
+    }
+
+    /// <tyr-item id="f57b1b4f-81c3-4481-8129-05bbc458f795" type="unittest">
+    /// Each classified use, U2 to U5, is named by the field `uses` of some of tyr's own
+    /// software requirements, and by no item of another type.
+    /// <tyr-link type="verifies" target="3aaae988-b5a0-43bb-b779-30f5769cf289"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_use_has_requirements() {
+        let ws = repository();
+        let mut marked = std::collections::BTreeMap::<&str, usize>::new();
+        for item in &ws.project().items {
+            for u in values(item, "uses") {
+                assert_eq!(item.item_type, "sw-req", "{} marks {u}", item.id);
+                *marked.entry(u).or_default() += 1;
+            }
+        }
+        let uses: Vec<&str> = marked.keys().copied().collect();
+        assert_eq!(uses, ["U2", "U3", "U4", "U5"], "{marked:?}");
+    }
+
     fn assert_passed(failed: &str) {
         assert!(
             failed.is_empty(),

@@ -600,3 +600,16 @@ As a requirements engineer bringing an existing specification into tyr (a custom
 <tyr-field name="key">STK-46</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="58af8d4e-f7a3-4b22-95a6-1ad932b888ef" type="stakeholder-req" priority="should">
+```
+
+### Qualify the tool with little effort
+
+As a safety engineer who qualifies tyr for a project under a functional-safety standard (ISO 26262-8 clause 11), I need each release to name the requirements of the uses I classify, to come with cases and expected results that I can run against the installed binary in my own environment, to give a report naming the version, the binary and a verdict per requirement, and to list its known malfunctions and what changed per use, so that I can validate the tool without building it or writing my own tests.
+
+```xml tyr
+<tyr-field name="key">STK-47</tyr-field>
+</tyr-item>
+```

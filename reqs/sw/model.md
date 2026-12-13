@@ -1,7 +1,7 @@
 # Software requirements: model
 
 ```xml tyr
-<tyr-item id="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72" type="sw-req" status="implemented">
+<tyr-item id="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Model discovery
@@ -16,7 +16,9 @@ tyr shall find the model by walking up from the current directory (or from `-C D
 ```
 
 ```xml tyr
-<tyr-item id="0a68948b-f4c7-4631-8b42-6d8af300eff8" type="sw-req" status="implemented">
+<tyr-item id="0a68948b-f4c7-4631-8b42-6d8af300eff8" type="sw-req"
+  status="implemented"
+  uses="U2, U3">
 ```
 
 ### Model elements
@@ -30,7 +32,7 @@ The model shall define file types (with a built-in file type for every built-in 
 ```
 
 ```xml tyr
-<tyr-item id="1d879d63-2d19-4476-a3d6-903c049c509f" type="sw-req" status="implemented">
+<tyr-item id="1d879d63-2d19-4476-a3d6-903c049c509f" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Typed fields
@@ -44,7 +46,7 @@ Fields shall have one of the types string, int, float, bool, enum or pattern; in
 ```
 
 ```xml tyr
-<tyr-item id="d362e0fd-1fa4-4674-9b79-cce4851e5865" type="sw-req" status="implemented">
+<tyr-item id="d362e0fd-1fa4-4674-9b79-cce4851e5865" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Invalid models rejected
@@ -103,7 +105,7 @@ The model shall accept `layouts:`, each with a unique name, optional `paths` glo
 ```
 
 ```xml tyr
-<tyr-item id="3de47a3b-7f23-4153-80e3-4705e60047dc" type="sw-req" status="implemented">
+<tyr-item id="3de47a3b-7f23-4153-80e3-4705e60047dc" type="sw-req" status="implemented" uses="U4">
 ```
 
 ### Reviewed link types
@@ -133,7 +135,7 @@ The model shall accept `review: true` on a link type, which makes its links revi
 ```
 
 ```xml tyr
-<tyr-item id="a8fc3bda-3070-4e27-aadd-4c12ba1e0073" type="sw-req" status="implemented">
+<tyr-item id="a8fc3bda-3070-4e27-aadd-4c12ba1e0073" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Coverage that warns
@@ -162,7 +164,7 @@ The `edit_model` operation and `tyr model --replace OLD --with NEW` (or `--conte
 ```
 
 ```xml tyr
-<tyr-item id="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc" type="sw-req" status="implemented">
+<tyr-item id="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc" type="sw-req" status="implemented" uses="U3">
 ```
 
 ### Coverage by link name, with alternatives
@@ -177,7 +179,7 @@ A `require_incoming` or `require_outgoing` rule shall count a link of its name u
 ```
 
 ```xml tyr
-<tyr-item id="cc795d23-362b-4ae5-963b-8ad5aa21415e" type="sw-req" status="implemented">
+<tyr-item id="cc795d23-362b-4ae5-963b-8ad5aa21415e" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Multi-valued fields
@@ -205,7 +207,7 @@ Every document (a file with items, references, lists or a `<tyr-doc>` tag) shall
 ```
 
 ```xml tyr
-<tyr-item id="4c852b31-a71e-4147-b69e-87542e0c14ba" type="sw-req" status="implemented">
+<tyr-item id="4c852b31-a71e-4147-b69e-87542e0c14ba" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Derived fields

@@ -15,7 +15,7 @@ tyr shall read and write every file format through one interface that gives the 
 ```
 
 ```xml tyr
-<tyr-item id="987ccdba-1c4d-4dc8-a183-51b9bbe9833f" type="sw-req" status="implemented">
+<tyr-item id="987ccdba-1c4d-4dc8-a183-51b9bbe9833f" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Built-in comment languages
@@ -29,7 +29,7 @@ tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, 
 ```
 
 ```xml tyr
-<tyr-item id="48fc231b-f20e-4fac-aa00-41744680c545" type="sw-req" status="implemented">
+<tyr-item id="48fc231b-f20e-4fac-aa00-41744680c545" type="sw-req" status="implemented" uses="U2">
 ```
 
 ### Comment formats declared in the model
