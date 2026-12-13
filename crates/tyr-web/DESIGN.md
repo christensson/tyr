@@ -355,7 +355,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   the server (`list`'s `sort`; ascending, descending, the list's order), a 12 px Lucide
   `arrow-up` or `arrow-down` after the sorted one's name, its label saying what the next
   click does; the count line adds "· sorted by Status ↓" and an × back to the list's
-  order, also for a column not shown (`&sort=` in the address). Words the index matched
+  order, also for a column not shown (`&sort=` in the address). Links and Linked from
+  do not sort: their heading is `aria-disabled`, and the address drops such a sort. Words the index matched
   are put in that order at once for a column it holds (`search::columns::presort`, the
   core's comparator), else when the server answers. An added column moves by dragging its
   heading's name (HTML5 drag; a 2 px accent bar on the side it lands, `pins::drop_at`) or
@@ -368,6 +369,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   are kept per project (`tyr-search-cols:`, `tyr-search-widths:`), never in the address;
   `--cols` and `--grid-min` (`search::columns::grid_template`, `grid_min`) give the header
   and the rows one least width, so a grid wider than its pane scrolls sideways as one.
+  The edges' and headings' pointer, key and drag events go to one handler on the window
+  (`search::columns::head_event`, capturing), not one per heading: it keeps the wasm
+  small.
   Rows are 30 px and only those in view
   (and 20 beyond) are drawn; a chosen row has the accent's soft background, the focused
   item a 3 px accent edge, the keyboard's row a dashed outline. Rows a narrower search

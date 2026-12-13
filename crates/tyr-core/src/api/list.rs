@@ -413,7 +413,15 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     let order = sort::names(
         &args.sort,
         |n| sort::SORTABLE.contains(&n) || field_names.contains(&n),
-        &format!("{} and the model's fields", sort::SORTABLE.join(", ")),
+        &{
+            let mut takes = sort::SORTABLE.to_vec();
+            for n in &field_names {
+                if !takes.contains(n) {
+                    takes.push(n);
+                }
+            }
+            takes.join(", ")
+        },
     )?;
     let total = candidates.len();
     if args.count || !args.group_by.is_empty() {
@@ -708,7 +716,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         &args.sort,
         known,
         &format!(
-            "{}, id, type, title, file, line{}",
+            "{}, id, short_id, type, title, file, line{}",
             crate::model::DOC_FIELDS.join(", "),
             def.fields
                 .iter()

@@ -1,5 +1,5 @@
 //! Search's columns: the order its headings sort the matches in (`list`'s `sort`, ADR
-//! 0038), with the core's comparator for the words the index matches; the added columns'
+//! 0041), with the core's comparator for the words the index matches; the added columns'
 //! order and every column's width but Title's, which takes the rest.
 
 use std::collections::HashMap;
@@ -25,7 +25,12 @@ pub fn sort_arg(sort: &(String, bool)) -> String {
 /// A sort from the address (`-NAME` descending).
 pub fn parse_sort(s: &str) -> Option<(String, bool)> {
     let (name, descending) = sort::parse(s);
-    (!name.is_empty()).then(|| (name.to_string(), descending))
+    sortable(name).then(|| (name.to_string(), descending))
+}
+
+/// Whether `list` can order the matches by column `name`: every one but the links.
+pub fn sortable(name: &str) -> bool {
+    !matches!(name, "" | "links" | "linked_from")
 }
 
 /// What a click on heading `name` sorts by: ascending, again descending, a third time
@@ -80,9 +85,9 @@ pub fn row_value(
 
 /// `ids` (in the index's order) sorted as `list` would by `by`, when the index holds its
 /// values; false, leaving them as they are, when only the server can.
-pub fn presort(
+pub fn presort<'r>(
     ids: &mut Vec<String>,
-    row: impl Fn(&str) -> Option<Row>,
+    row: impl Fn(&str) -> Option<&'r Row>,
     by: &(String, bool),
     statuses: &HashMap<String, Vec<String>>,
 ) -> bool {
@@ -90,7 +95,7 @@ pub fn presort(
         return false;
     }
     let keys: Vec<Vec<Option<SortValue>>> = (ids.iter())
-        .map(|id| vec![row(id).and_then(|r| row_value(&r, &by.0, statuses))])
+        .map(|id| vec![row(id).and_then(|r| row_value(r, &by.0, statuses))])
         .collect();
     sort::sort_by_keys(ids, &keys, &[by.1], None);
     true
@@ -224,32 +229,11 @@ fn fitted(name: &str, nth: usize) -> Option<f64> {
 
 /// The edge at the right of heading `name` (grid column `nth`, 1-based): a separator that a
 /// drag or ← → resize (Shift: further), Home sets back to its first width and a
-/// double-click fits to the cells drawn; the widths are kept under `key` per project.
-pub fn col_edge(
-    name: String,
-    nth: usize,
-    widths: RwSignal<HashMap<String, f64>>,
-    key: String,
-) -> AnyView {
-    let (first, least, most) = limits(&name);
-    let start = RwSignal::new(None::<(i32, f64)>);
+/// double-click fits to the cells drawn ([`head_event`]).
+pub fn col_edge(name: String, nth: usize, widths: RwSignal<HashMap<String, f64>>) -> AnyView {
+    let (_, least, most) = limits(&name);
     let n = StoredValue::new(name.clone());
-    let key = StoredValue::new(key);
     let now = move || widths.with(|w| width_of(w, &n.read_value()));
-    let set = move |w: f64| {
-        let w = w.clamp(least, most).round();
-        widths.update(|ws| {
-            ws.insert(n.get_value(), w);
-        });
-    };
-    let keep = move || widths.with_untracked(|w| keep_widths(&key.read_value(), w));
-    let end = move || {
-        if start.get_untracked().is_some() {
-            start.set(None);
-            crate::panes::resizing(false, false);
-            keep();
-        }
-    };
     let shown = match name.as_str() {
         "key" => "Key".to_string(),
         n => crate::words::column_text(n),
@@ -258,55 +242,196 @@ pub fn col_edge(
     let title = format!("{label} (drag, or ← →; double-click fits, Home resets)");
     view! {
         <div class="sgrid-edge" role="separator" aria-orientation="vertical" tabindex="0"
-            aria-label=label title=title
+            aria-label=label title=title data-col=name data-nth=nth.to_string()
             aria-valuemin=least.to_string() aria-valuemax=most.to_string()
             aria-valuenow=move || now().to_string()
-            aria-valuetext=move || format!("{} pixels", now())
-            class:dragging=move || start.with(Option::is_some)
-            on:click=|ev| ev.stop_propagation()
-            on:pointerdown=move |ev: web_sys::PointerEvent| {
-                if ev.button() != 0 {
-                    return;
-                }
-                ev.prevent_default();
-                ev.stop_propagation();
-                if let Some(t) = ev.current_target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok()) {
-                    let _ = t.set_pointer_capture(ev.pointer_id());
-                }
-                start.set(Some((ev.client_x(), untrack(now))));
-                crate::panes::resizing(true, false);
-            }
-            on:pointermove=move |ev: web_sys::PointerEvent| {
-                if let Some((x, w)) = start.get_untracked() {
-                    set(w + f64::from(ev.client_x() - x));
-                }
-            }
-            on:pointerup=move |_| end()
-            on:pointercancel=move |_| end()
-            on:lostpointercapture=move |_| end()
-            on:dblclick=move |ev| {
-                ev.stop_propagation();
-                if let Some(w) = fitted(&n.read_value(), nth) {
-                    set(w);
-                    keep();
-                }
-            }
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
-                let step = if ev.shift_key() { 64.0 } else { 16.0 };
-                let d = match ev.key().as_str() {
-                    "ArrowLeft" => -step,
-                    "ArrowRight" => step,
-                    "Home" => first - untrack(now),
-                    _ => return,
-                };
-                ev.prevent_default();
-                ev.stop_propagation();
-                set(untrack(now) + d);
-                keep();
-            }>
+            aria-valuetext=move || format!("{} pixels", now())>
         </div>
     }
     .into_any()
+}
+
+/// The events of the headings, taken once for the whole window before anything else
+/// (one handler, not one per heading: the wasm stays small): an edge resizes its column,
+/// a heading of an added column drags it to another place.
+pub fn listen_to_headings() {
+    use wasm_bindgen::JsCast;
+    thread_local!(static ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    let Some(w) = web_sys::window().filter(|_| !ONCE.replace(true)) else {
+        return;
+    };
+    let cb = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::Event)>::new(head_event);
+    for t in [
+        "pointerdown",
+        "pointermove",
+        "pointerup",
+        "pointercancel",
+        "lostpointercapture",
+        "dblclick",
+        "keydown",
+        "click",
+        "dragstart",
+        "dragover",
+        "drop",
+        "dragend",
+    ] {
+        let _ = w.add_event_listener_with_callback_and_bool(t, cb.as_ref().unchecked_ref(), true);
+    }
+    cb.forget();
+}
+
+/// The column being resized: its edge, name, the pointer's start and the width then.
+type Resize = (web_sys::Element, String, i32, f64);
+
+thread_local! {
+    static RESIZE: std::cell::RefCell<Option<Resize>> = const { std::cell::RefCell::new(None) };
+}
+
+fn head_event(ev: web_sys::Event) {
+    use wasm_bindgen::JsCast;
+    let kind = ev.type_();
+    let st = super::state();
+    let set = |name: &str, w: f64| {
+        let (_, least, most) = limits(name);
+        let w = w.clamp(least, most).round();
+        st.widths.update(|ws| {
+            ws.insert(name.to_string(), w);
+        });
+    };
+    let keep = || {
+        st.widths
+            .with_untracked(|w| keep_widths(&super::widths_key(), w))
+    };
+    let now = |name: &str| st.widths.with_untracked(|w| width_of(w, name));
+    // A resize under way takes the pointer's moves and end, wherever they are.
+    let resizing = RESIZE.with_borrow(|r| r.as_ref().map(|(_, n, x, w)| (n.clone(), *x, *w)));
+    if let Some((name, x, w)) = resizing {
+        match kind.as_str() {
+            "pointermove" => {
+                if let Some(p) = ev.dyn_ref::<web_sys::PointerEvent>() {
+                    set(&name, w + f64::from(p.client_x() - x));
+                }
+                return;
+            }
+            "pointerup" | "pointercancel" | "lostpointercapture" => {
+                if let Some((edge, ..)) = RESIZE.with_borrow_mut(Option::take) {
+                    let _ = edge.class_list().remove_1("dragging");
+                }
+                crate::panes::resizing(false, false);
+                keep();
+                return;
+            }
+            _ => {}
+        }
+    }
+    if kind == "pointermove" {
+        return;
+    }
+    let Some(target) = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    else {
+        return;
+    };
+    let near = |sel: &str| target.closest(sel).ok().flatten();
+    if let Some(edge) = near("#search-results .sgrid-edge") {
+        let name = edge.get_attribute("data-col").unwrap_or_default();
+        let nth: usize = (edge.get_attribute("data-nth"))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        match kind.as_str() {
+            "pointerdown" => {
+                let Some(p) = ev.dyn_ref::<web_sys::PointerEvent>() else {
+                    return;
+                };
+                if p.button() != 0 {
+                    return;
+                }
+                ev.prevent_default();
+                let _ = edge.set_pointer_capture(p.pointer_id());
+                let _ = edge.class_list().add_1("dragging");
+                let from = (p.client_x(), now(&name));
+                RESIZE.with_borrow_mut(|r| *r = Some((edge, name, from.0, from.1)));
+                crate::panes::resizing(true, false);
+            }
+            "dblclick" => {
+                if let Some(w) = fitted(&name, nth) {
+                    set(&name, w);
+                    keep();
+                }
+            }
+            "keydown" => {
+                let Some(k) = ev.dyn_ref::<web_sys::KeyboardEvent>() else {
+                    return;
+                };
+                let step = if k.shift_key() { 64.0 } else { 16.0 };
+                let d = match k.key().as_str() {
+                    "ArrowLeft" => -step,
+                    "ArrowRight" => step,
+                    "Home" => limits(&name).0 - now(&name),
+                    _ => return,
+                };
+                ev.prevent_default();
+                set(&name, now(&name) + d);
+                keep();
+            }
+            "click" => {}
+            _ => return,
+        }
+        ev.stop_propagation();
+        return;
+    }
+    // Moving an added column: its heading dragged over another one's.
+    let Some(col) = near("#search-results .sgrid-head .sgrid-col[data-k]") else {
+        return;
+    };
+    let k: usize = (col.get_attribute("data-k"))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    let Some(d) = ev.dyn_ref::<web_sys::DragEvent>() else {
+        return;
+    };
+    match kind.as_str() {
+        "dragstart" => {
+            if let Some(dt) = d.data_transfer() {
+                let _ = dt.set_data("text/plain", "tyr-column");
+                dt.set_effect_allowed("move");
+            }
+            st.drag.set_value(Some(k));
+        }
+        "dragend" => {
+            st.drag.set_value(None);
+            st.drop.set(None);
+        }
+        "dragover" => {
+            let Some(from) = st.drag.get_value() else {
+                return;
+            };
+            let b = col.get_bounding_client_rect();
+            let after = f64::from(d.client_x()) > b.left() + b.width() / 2.0;
+            if crate::pins::drop_at(from, k, after).is_some() {
+                ev.prevent_default();
+                if st.drop.with_untracked(|x| *x != Some((k, after))) {
+                    st.drop.set(Some((k, after)));
+                }
+            } else if st.drop.with_untracked(Option::is_some) {
+                st.drop.set(None);
+            }
+        }
+        "drop" => {
+            let (Some(from), Some((over, after))) = (st.drag.get_value(), st.drop.get_untracked())
+            else {
+                return;
+            };
+            ev.prevent_default();
+            st.drag.set_value(None);
+            st.drop.set(None);
+            if let Some(to) = crate::pins::drop_at(from, over, after) {
+                super::set_columns(moved_to(&st.columns.get_untracked(), from, to));
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -331,6 +456,7 @@ mod tests {
         assert_eq!(parse_sort("-status"), desc);
         assert_eq!(parse_sort("status"), asc);
         assert_eq!(parse_sort("-"), None);
+        assert_eq!(parse_sort("-links"), None);
         assert_eq!(sort_arg(&("status".into(), true)), "-status");
 
         let model = serde_json::json!({"items": [{"name": "req", "fields": [
@@ -350,7 +476,7 @@ mod tests {
             row("4", Some("R-1"), None),
             row("5", Some("R-3"), Some("draft")),
         ];
-        let find = |id: &str| rows.iter().find(|r| r.id == id).cloned();
+        let find = |id: &str| rows.iter().find(|r| r.id == id);
         let sorted = |by: (&str, bool)| {
             let mut ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
             assert!(presort(

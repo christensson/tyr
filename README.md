@@ -1736,8 +1736,8 @@ it otherwise. The matches are listed with
 the columns you add; choose several (a click one alone, Ctrl or Space adds, Shift a range,
 Ctrl+A all) and read them below as their documents show them. A click on one shows it in
 the item pane, and the other perspectives open on it. A new search keeps chosen the items
-it still finds. A click on a heading (Key, Title or an added column) sorts the matches by
-it, as `tyr list --sort` does, again the other way, a third time back to the list's order;
+it still finds. A click on a heading (Key, Title or an added column but Links and Linked
+from) sorts the matches by it, as `tyr list --sort` does, again the other way, a third time back to the list's order;
 the chosen items are then read in that order. Drag a heading by its name to move its
 column, or use the arrows beside each shown column in the columns menu; drag the edge of
 Key or a column (or press ← → on it) to resize it, double-click it to fit the cells, `Home`

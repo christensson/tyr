@@ -472,7 +472,7 @@ pub fn run() {
                     .model
                     .with_untracked(|m| columns::enum_values(m, "status"));
                 s.index.with_untracked(|i| {
-                    let row = |id: &str| i.by_id.get(id).map(|&k| i.rows[k].clone());
+                    let row = |id: &str| i.by_id.get(id).map(|&k| &i.rows[k]);
                     columns::presort(&mut ids, row, &by, &statuses)
                 });
             }
@@ -1223,6 +1223,7 @@ fn search_bar() -> AnyView {
 fn grid() -> AnyView {
     let s = store();
     let st = state();
+    columns::listen_to_headings();
     let top = RwSignal::new(0.0f64);
     let height = RwSignal::new(400.0f64);
     let scroller: NodeRef<leptos::html::Div> = NodeRef::new();
@@ -1339,45 +1340,25 @@ fn grid() -> AnyView {
                         }/>
                 </span>
                 <span class="sgrid-col">
-                    {sort_heading("key".into(), "Key".into(), None, None)}
-                    {columns::col_edge("key".into(), 2, st.widths, widths_key())}
+                    {sort_heading("key".into(), "Key".into(), None, false)}
+                    {columns::col_edge("key".into(), 2, st.widths)}
                 </span>
-                <span class="sgrid-col">{sort_heading("title".into(), "Title".into(), None, None)}</span>
+                <span class="sgrid-col">{sort_heading("title".into(), "Title".into(), None, false)}</span>
                 {move || st.columns.get().into_iter().enumerate().map(|(k, c)| {
                     let c2 = c.clone();
                     let line = move |after: bool| move || st.drop.with(|d| *d == Some((k, after)));
+                    // Dragged and dropped on through `columns::head_event`.
                     view! {
                         <span class="sgrid-col" class:drop-before=line(false) class:drop-after=line(true)
-                            on:dragover=move |ev: web_sys::DragEvent| {
-                                let Some(from) = st.drag.get_value() else { return };
-                                let after = ev.current_target()
-                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                                    .map(|e| { let b = e.get_bounding_client_rect(); f64::from(ev.client_x()) > b.left() + b.width() / 2.0 })
-                                    .unwrap_or(false);
-                                if crate::pins::drop_at(from, k, after).is_some() {
-                                    ev.prevent_default();
-                                    if st.drop.with_untracked(|d| *d != Some((k, after))) { st.drop.set(Some((k, after))); }
-                                } else if st.drop.with_untracked(Option::is_some) {
-                                    st.drop.set(None);
-                                }
-                            }
-                            on:drop=move |ev: web_sys::DragEvent| {
-                                ev.prevent_default();
-                                let (Some(from), Some((over, after))) = (st.drag.get_value(), st.drop.get_untracked()) else { return };
-                                st.drag.set_value(None);
-                                st.drop.set(None);
-                                if let Some(to) = crate::pins::drop_at(from, over, after) {
-                                    set_columns(columns::moved_to(&st.columns.get_untracked(), from, to));
-                                }
-                            }>
-                            {sort_heading(c.clone(), crate::words::column_text(&c), Some(c.clone()), Some(k))}
+                            data-k=k.to_string()>
+                            {sort_heading(c.clone(), crate::words::column_text(&c), Some(c.clone()), true)}
                             <button class="icon xs ghost" aria-label=format!("Remove the column {c}") title=format!("Remove the column {c}")
                                 on:click=move |_| {
                                     let mut cs = st.columns.get_untracked();
                                     cs.retain(|x| *x != c2);
                                     set_columns(cs);
                                 }>{icon(Icon::X)}</button>
-                            {columns::col_edge(c.clone(), 4 + k, st.widths, widths_key())}
+                            {columns::col_edge(c.clone(), 4 + k, st.widths)}
                         </span>
                     }
                 }).collect_view()}
@@ -1421,12 +1402,7 @@ fn grid() -> AnyView {
 /// A heading of the matches, a button sorting them by `name` ([`sort_by`]): `shown`,
 /// the written name as its tooltip, and the direction it sorts in; its label says what a
 /// click does.
-fn sort_heading(
-    name: String,
-    shown: String,
-    written: Option<String>,
-    drag: Option<usize>,
-) -> AnyView {
+fn sort_heading(name: String, shown: String, written: Option<String>, drag: bool) -> AnyView {
     let st = state();
     let n = name.clone();
     let dir = Memo::new(move |_| {
@@ -1435,7 +1411,9 @@ fn sort_heading(
     });
     let label = {
         let shown = shown.clone();
+        let unsorted = !columns::sortable(&name);
         move || match dir.get() {
+            None if unsorted => format!("{shown} (the matches do not sort by links)"),
             None => format!("Sort by {shown}"),
             Some(false) => format!("{shown}, sorted ascending: sort descending"),
             Some(true) => format!("{shown}, sorted descending: back to the list's order"),
@@ -1450,20 +1428,13 @@ fn sort_heading(
             None => label(),
         }
     };
+    let sortable = columns::sortable(&name);
     view! {
         <button class="sgrid-sort" class:sorted=move || dir.get().is_some()
-            aria-label=label title=tip on:click=move |_| sort_by(&name)
+            aria-label=label title=tip aria-disabled=(!sortable).then_some("true")
+            on:click=move |_| if sortable { sort_by(&name) }
             // An added column moves by dragging its name (or the columns menu's buttons).
-            draggable=drag.map(|_| "true")
-            on:dragstart=move |ev: web_sys::DragEvent| {
-                let Some(k) = drag else { return };
-                if let Some(dt) = ev.data_transfer() {
-                    let _ = dt.set_data("text/plain", "tyr-column");
-                    dt.set_effect_allowed("move");
-                }
-                st.drag.set_value(Some(k));
-            }
-            on:dragend=move |_| { st.drag.set_value(None); st.drop.set(None); }>
+            draggable=drag.then_some("true")>
             <span class="sgrid-col-name">{shown}</span>
             {move || dir.get().map(|d| icon(if d { Icon::ArrowDown } else { Icon::ArrowUp }))}
         </button>

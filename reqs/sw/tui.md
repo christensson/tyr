@@ -566,7 +566,7 @@ The TUI shall have a Search perspective, third after Browse and Document (key 3,
 In Search, `z S` shall sort the matches by Key, Title or a field (`list`'s `sort`), the sorted one marked in the picker; choosing it again shall sort the other way, and "the list's order" shall end the sort. The sorted heading shall show ↑ or ↓, the status line the sort, and the focused item's row stay selected. `z c` shall list the columns shown first, in their order, and keep the columns in the order they were ticked.
 
 ```xml tyr
-<tyr-field name="key">SW-TUI-49</tyr-field>
+<tyr-field name="key">SW-TUI-50</tyr-field>
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>

@@ -1,4 +1,4 @@
-//! `list`'s `sort` (ADR 0038): the order of the matches by properties and fields, one
+//! `list`'s `sort` (ADR 0041): the order of the matches by properties and fields, one
 //! comparator for every front end (the web app sorts the rows it already holds with it).
 
 use std::cmp::Ordering;
@@ -262,6 +262,12 @@ pub(super) fn names<'a>(
     sort.iter()
         .map(|s| {
             let (name, descending) = parse(s);
+            if name.is_empty() {
+                bail!(
+                    InvalidInput,
+                    "sort names a property or field, -NAME for descending; got '{s}'"
+                );
+            }
             if !known(name) {
                 bail!(
                     InvalidInput,
@@ -505,6 +511,7 @@ mod tests {
             ("text", false, vec![]),
             ("-links", false, vec![]),
             ("size", false, vec![]),
+            ("-", false, vec![]),
             ("key", true, vec![]),
             ("key", false, vec!["level".to_string()]),
         ] {
@@ -521,11 +528,22 @@ mod tests {
             assert_eq!(e.kind, crate::ErrorKind::InvalidInput, "{by}");
             if !count {
                 assert!(
-                    e.message.contains("sort takes key, id") || e.message.contains("group_by"),
+                    e.message.contains("sort takes key, id")
+                        || e.message.contains("group_by")
+                        || e.message.contains("got '-'"),
                     "{e}"
                 );
             }
         }
+        let e = list(
+            &ws,
+            &ListArgs {
+                sort: vec!["size".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(e.message.contains(", level"), "{e}");
         let docs = |by: &str| {
             list(
                 &ws,
