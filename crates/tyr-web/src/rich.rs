@@ -1410,7 +1410,10 @@ mod tests {
         assert!(files.len() > 20, "{}", files.len());
         let mut rich = 0;
         for f in files {
-            let text = std::fs::read_to_string(&f).unwrap();
+            // The cases of files that are not UTF-8 (validation/cases/not-utf8) are no text.
+            let Ok(text) = std::fs::read_to_string(&f) else {
+                continue;
+            };
             let (bs, tail) = blocks(&text);
             let back: String = bs
                 .iter()
