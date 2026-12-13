@@ -986,10 +986,14 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .rich-tools > * { flex: none; }
 .rich-tools .tool { height: var(--h-sm); min-width: var(--h-sm); padding: 0 6px; border-color: transparent; background: none; color: var(--muted); }
 .rich-tools .tool:hover { background: var(--hover); color: var(--text); }
+.rich-tools .levels { display: inline-flex; gap: 2px; }
+.rich-tools .tool.level { font: 600 var(--t-xs) var(--sans); }
+.rich-tools .tool[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .rich-tools .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex: none; }
 .rich-tools .hint { flex: 1 1 auto; min-width: 0; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .rich { min-height: 220px; max-height: 70vh; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 0 0 var(--r) var(--r); background: var(--panel); outline: none; font: 16px/1.6 var(--serif); }
 .rich > :first-child { margin-top: 0; }
+.prose-edit .rich { min-height: 6em; }
 .rich:focus-visible, .rich:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .rich .atom { position: relative; border: 1px dashed var(--border); border-radius: var(--r); padding: 4px var(--s2); margin: var(--s2) 0; background: var(--panel-2); }
 .rich > .atom:first-child { margin-top: 0; }

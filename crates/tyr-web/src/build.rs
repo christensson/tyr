@@ -388,6 +388,11 @@ fn refer_form_built(
 /// as read is `replace` (its `line` chooses among repeats), and its hash as read is
 /// `expected`, so a change made to that text meanwhile is refused as a conflict instead
 /// of overwritten. `draft` holds what is typed, so that it outlives a redraw.
+///
+/// As rich text (the item editor's, with its **Rich text | Markdown** choice) or as
+/// written. `doc` gives prose without CR and `edit_doc` writes the file's line ends, so a
+/// CRLF document needs no Markdown-only rule; blocks left alone keep their bytes (ADR
+/// 0021). References inserted get their text after the save, as in items.
 pub fn prose_editor(
     file: String,
     line: u64,
@@ -402,6 +407,7 @@ pub fn prose_editor(
     let armed = RwSignal::new(false);
     let rows = text.lines().count().clamp(2, 30) + 1;
     let file = StoredValue::new(file);
+    let rich = RwSignal::new(crate::state::saved("tyr-editor").as_deref() != Some("plain"));
     // The text and hash the edit is based on; "Keep mine" moves them to theirs.
     let base = RwSignal::new((text, hash, line));
     // After a refused save: the text as it is now (`None` when that part is gone).
@@ -416,6 +422,8 @@ pub fn prose_editor(
             close();
             return;
         }
+        // Decided now: the editor may be gone when the answer comes.
+        let fix = crate::edit::adds_refs(&text, &now);
         busy.set(true);
         write(
             "edit_doc",
@@ -425,7 +433,17 @@ pub fn prose_editor(
             move |r| {
                 busy.try_set(false);
                 match r {
-                    Ok(_) => close(),
+                    Ok(_) => {
+                        if fix && let Some(f) = file.try_get_value() {
+                            write(
+                                "assign_ids",
+                                json!({"paths": [f]}),
+                                "References written",
+                                |_| {},
+                            );
+                        }
+                        close()
+                    }
                     Err(e) if e.kind == "conflict" || e.kind == "not_found" => {
                         let p = st.project();
                         spawn_local(async move {
@@ -438,14 +456,50 @@ pub fn prose_editor(
             },
         );
     };
-    let area = NodeRef::<leptos::html::Textarea>::new();
+    let wrap = NodeRef::<leptos::html::Div>::new();
+    // The editor shown takes the keys: at first, and after a switch.
     Effect::new(move |_| {
-        if let Some(t) = area.get() {
-            let _ = t.focus();
+        let _ = rich.get();
+        if wrap.get().is_some() {
+            set_timeout(
+                move || {
+                    if let Some(e) = wrap
+                        .try_get_untracked()
+                        .flatten()
+                        .and_then(|w| w.query_selector(".rich, textarea").ok().flatten())
+                        .and_then(|e| {
+                            wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok()
+                        })
+                    {
+                        let _ = e.focus();
+                    }
+                },
+                std::time::Duration::from_millis(0),
+            );
         }
     });
+    let changed = Callback::new(move |md: String| {
+        armed.set(false);
+        draft.set(md);
+    });
+    let saving = Callback::new(move |()| save());
+    // References work as in items; lists and tables of items come from the bar's builder.
+    let builder: crate::wysiwyg::Builder = StoredValue::new_local(Box::new(move |_| {
+        st.toast(
+            "A list or table of items is written by the bar's Insert reference…",
+            false,
+        )
+    }) as Box<dyn Fn(Kind)>);
     view! {
-        <div class="edit-form prose-edit">
+        <div class="edit-form prose-edit" node_ref=wrap
+            on:keydown=move |ev| {
+                // Popups of the rich editor stop their Escape: this one is the editor's.
+                if ev.key() == "Escape" {
+                    ev.prevent_default();
+                    ev.stop_propagation();
+                    if armed.get_untracked() || draft.get_untracked() == base.with_untracked(|b| b.0.clone()) { close(); } else { armed.set(true); }
+                }
+            }>
             {move || theirs.get().map(|t| match t {
                 Some((text, hash, at)) => {
                     let text2 = text.clone();
@@ -468,16 +522,25 @@ pub fn prose_editor(
                     </div>
                 }.into_any(),
             })}
-            <textarea node_ref=area rows=rows aria-label="Text between items" prop:value=move || draft.get()
-                on:input=move |ev| { armed.set(false); draft.set(event_target_value(&ev)); }
-                on:keydown=move |ev| {
-                    if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); save(); }
-                    if ev.key() == "Escape" {
-                        ev.prevent_default();
-                        ev.stop_propagation();
-                        if armed.get_untracked() || draft.get_untracked() == base.with_untracked(|b| b.0.clone()) { close(); } else { armed.set(true); }
-                    }
-                }></textarea>
+            <div class="seg mode" role="group" aria-label="Editor">
+                <button type="button" aria-pressed=move || rich.get().to_string() class:active=move || rich.get()
+                    on:click=move |_| { rich.set(true); crate::state::save("tyr-editor", "rich"); }
+                    title="Edit as rendered text; blocks it cannot keep are edited as Markdown">"Rich text"</button>
+                <button type="button" aria-pressed=move || (!rich.get()).to_string() class:active=move || !rich.get()
+                    on:click=move |_| { rich.set(false); crate::state::save("tyr-editor", "plain"); }
+                    title="Edit the Markdown as written in the file">"Markdown"</button>
+            </div>
+            {move || if rich.get() {
+                crate::wysiwyg::rich_editor(draft, "Text between items".into(), changed, saving, Some(builder), true)
+            } else {
+                view! {
+                    <textarea rows=rows aria-label="Text between items" prop:value=move || draft.get()
+                        on:input=move |ev| { armed.set(false); draft.set(event_target_value(&ev)); }
+                        on:keydown=move |ev| {
+                            if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); save(); }
+                        }></textarea>
+                }.into_any()
+            }}
             {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
             <div class="form-actions">
                 <button class="primary" prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>

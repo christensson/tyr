@@ -940,6 +940,54 @@ mod tests {
         assert!(plain_keys(&m, &f, &keys).unwrap().is_empty());
     }
 
+    /// <tyr-item id="24e8fd6c-9c76-4139-9b20-66b7efbe6ad5" type="unittest">
+    /// Prose of a CRLF document replaced with text joined by LF, as `doc` gives it and the
+    /// web's editors send it back, is written with CRLF, every other byte kept; prose
+    /// removed between blocks leaves one blank line, also in CRLF.
+    /// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn prose_keeps_crlf() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let f = d.path().join("doc.md");
+        let text = format!(
+            concat!(
+                "# Brakes\r\n\r\nThe pedal\r\nand the caliper.\r\n\r\nKept as it is.\r\n\r\n",
+                "<tyr-item id=\"{A}\" type=\"req\">\r\n\r\nBrake.\r\n\r\n</tyr-item>\r\n\r\n",
+                "Gone soon.\r\n\r\n## End\r\n"
+            ),
+            A = A
+        );
+        std::fs::write(&f, &text).unwrap();
+        let replace = |old: &str, new: &str| {
+            edit_prose(
+                &m,
+                &f,
+                &ProseEdit::Replace {
+                    old: old.into(),
+                    new: new.into(),
+                    line: None,
+                },
+            )
+            .unwrap()
+        };
+        assert!(replace(
+            "# Brakes\n\nThe pedal\nand the caliper.",
+            "# Brakes\n\nThe pedal\nand the new caliper.\n\n- one\n- two"
+        ));
+        let want = text.replace(
+            "and the caliper.\r\n",
+            "and the new caliper.\r\n\r\n- one\r\n- two\r\n",
+        );
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), want);
+        assert!(replace("Gone soon.", ""));
+        assert_eq!(
+            std::fs::read_to_string(&f).unwrap(),
+            want.replace("Gone soon.\r\n\r\n", "")
+        );
+    }
+
     /// <tyr-item id="7e3b9a21-5c8d-4f60-a2e4-9d1b6c0f8a37" type="unittest">
     /// Link text is written as it is read back: raw, `&` included, so that a link `tyr link`
     /// writes is not stale at once.

@@ -859,11 +859,12 @@ enum Popup {
     Blocks,
 }
 
-/// What the block menu offers.
+/// What the block menu offers (Heading 4 only with heading levels: in prose).
 const BLOCK_MENU: &[(&str, &str)] = &[
     ("h1", "Heading 1"),
     ("h2", "Heading 2"),
     ("h3", "Heading 3"),
+    ("h4", "Heading 4"),
     ("ul", "Bulleted list"),
     ("ol", "Numbered list"),
     ("quote", "Quote"),
@@ -877,6 +878,36 @@ const BLOCK_MENU: &[(&str, &str)] = &[
 /// Opens the reference builder with a kind.
 pub type Builder = StoredValue<Box<dyn Fn(crate::build::Kind)>, LocalStorage>;
 
+/// The levels the toolbar offers with `levels` (a document's prose): the outline lists
+/// 1–3, level 4 is for a sub-section it leaves out.
+pub const LEVELS: [(u8, &str); 4] = [(1, "h1"), (2, "h2"), (3, "h3"), (4, "h4")];
+
+/// A heading level button's tooltip: its name, the Markdown it writes, and for level 4
+/// that the outline leaves it out.
+pub fn level_title(n: u8) -> String {
+    format!(
+        "Heading {n} ({} at a line's start){}; again: a paragraph",
+        "#".repeat(n as usize),
+        if n > 3 { ", not in the outline" } else { "" }
+    )
+}
+
+/// The heading level of a block's tag (`H2` → 2), 0 for any other block.
+pub fn heading_of(tag: &str) -> u8 {
+    match tag.as_bytes() {
+        [b'H', d @ b'1'..=b'6'] => d - b'0',
+        _ => 0,
+    }
+}
+
+/// A number of its own for each editor, so that two open at once (an item's and a
+/// document's prose) never share an element id.
+fn editor_number() -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// The rich editor of `text`. `changed` gets the Markdown after each change; `save` runs
 /// on Ctrl+Enter; `builder` opens the reference builder (`list` or `table`) when the text
 /// has no unsaved changes. Without `builder` (a field's value, ADR 0027) it offers no
@@ -885,16 +916,38 @@ pub type Builder = StoredValue<Box<dyn Fn(crate::build::Kind)>, LocalStorage>;
 /// The handlers are `Callback`s, not generic closures: each caller's closure types would
 /// copy the whole editor into the wasm. They run with `try_run`: a blur may come after
 /// the editor's owner is gone.
+///
+/// `levels` (a document's prose): the toolbar's Heading is one button per level of
+/// [`LEVELS`], the one at the caret pressed, and `/` offers Heading 4 too.
 pub fn rich_editor(
     text: RwSignal<String>,
     label_text: String,
     changed: Callback<String>,
     save: Callback<()>,
     builder: Option<Builder>,
+    levels: bool,
 ) -> AnyView {
     let s = store();
     let refs = builder.is_some();
     let root = NodeRef::<leptos::html::Div>::new();
+    let wrap = NodeRef::<leptos::html::Div>::new();
+    let n = editor_number();
+    let list_id = format!("popup-list-{n}");
+    let opt_id = move |k: usize| format!("popup-opt-{n}-{k}");
+    // The heading level at the caret (0: not in a heading), for the level buttons.
+    let level = RwSignal::new(0u8);
+    let read_level = move || {
+        if !levels {
+            return;
+        }
+        let at = root
+            .get_untracked()
+            .and_then(|r| caret_block(&r))
+            .map_or(0, |b| heading_of(&b.tag_name()));
+        if level.try_get_untracked() != Some(at) {
+            level.try_set(at);
+        }
+    };
     // The Markdown the editor shows, and what follows its last block.
     let shown = StoredValue::new(String::new());
     let tail = StoredValue::new(String::new());
@@ -962,9 +1015,11 @@ pub fn rich_editor(
         popup.set(Some((p, x.max(0.0), y.max(0.0))));
         // Typing goes to the popup's field.
         set_timeout(
-            || {
-                if let Some(q) = document()
-                    .and_then(|d| d.query_selector(".popup-q").ok().flatten())
+            move || {
+                if let Some(q) = wrap
+                    .try_get_untracked()
+                    .flatten()
+                    .and_then(|w| w.query_selector(".popup-q").ok().flatten())
                     .and_then(|q| q.dyn_into::<HtmlElement>().ok())
                 {
                     let _ = q.focus();
@@ -1008,6 +1063,7 @@ pub fn rich_editor(
             .iter()
             .filter(|(_, l)| l.to_lowercase().contains(&q))
             .filter(|(w, _)| refs || !matches!(*w, "ref" | "list" | "items-table"))
+            .filter(|(w, _)| levels || *w != "h4")
             .copied()
             .collect::<Vec<_>>()
     });
@@ -1017,7 +1073,7 @@ pub fn rich_editor(
             return;
         };
         match what {
-            "h1" | "h2" | "h3" => exec("formatBlock", what),
+            "h1" | "h2" | "h3" | "h4" => exec("formatBlock", what),
             "quote" => exec("formatBlock", "blockquote"),
             "ul" => exec("insertUnorderedList", ""),
             "ol" => exec("insertOrderedList", ""),
@@ -1143,10 +1199,12 @@ pub fn rich_editor(
                 open(Popup::Blocks);
             }
         } else if ev.key() == "Escape" && plain_key.get_untracked().is_some() {
+            // Only the popup closes: not the editor around it (prose's Escape).
+            ev.stop_propagation();
             plain_key.set(None);
         }
     };
-    // Input rules: `# `, `## `, `### `, `- `, `* `, `1. `, `> ` at the start of a line;
+    // Input rules: `# ` to `#### `, `- `, `* `, `1. `, `> ` at the start of a line;
     // ```` ``` ```` alone in a paragraph, then a space (or Enter, in `on_key`): a code block.
     let on_input = move |ev: web_sys::Event| {
         // Typed in a block's source: no rule.
@@ -1186,6 +1244,7 @@ pub fn rich_editor(
                 .unwrap_or_default()
                 .replace('\u{a0}', " ");
             let rule = [
+                ("#### ", "h4"),
                 ("### ", "h3"),
                 ("## ", "h2"),
                 ("# ", "h1"),
@@ -1265,6 +1324,7 @@ pub fn rich_editor(
             }
         }
         emit();
+        read_level();
     };
     let on_click = move |ev: web_sys::MouseEvent| {
         let Some(t) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
@@ -1382,18 +1442,37 @@ pub fn rich_editor(
                         c => exec(c, ""),
                     }
                     emit();
+                    read_level();
                 }>{icon(i)}{(!label.is_empty()).then_some(label)}</button>
         }
     };
+    // Prose's heading levels: a button per level, pressed at a heading of its level;
+    // pressed again, the heading becomes a paragraph.
+    let heading = move |(n, tag): (u8, &'static str)| {
+        view! {
+            <button type="button" class="tool level" title=level_title(n) aria-label=format!("Heading {n}")
+                aria-pressed=move || (level.get() == n).to_string()
+                on:mousedown=move |ev| ev.prevent_default()
+                on:click=move |_| {
+                    exec("formatBlock", if level.get_untracked() == n { "p" } else { tag });
+                    emit();
+                    read_level();
+                }>{format!("H{n}")}</button>
+        }
+    };
     view! {
-        <div class="rich-wrap">
+        <div class="rich-wrap" node_ref=wrap>
             <div class="toolbar rich-tools" role="toolbar" aria-label="Format">
                 {tool("bold", Icon::Bold, "", "Bold (Ctrl+B)")}
                 {tool("italic", Icon::Italic, "", "Italic (Ctrl+I)")}
                 {tool("code", Icon::Code, "", "Inline code")}
                 <span class="sep" aria-hidden="true"></span>
                 {tool("p", Icon::Paragraph, "", "Paragraph")}
-                {tool("h2", Icon::Heading, "", "Heading")}
+                {if levels {
+                    view! { <span class="levels" role="group" aria-label="Heading level">{LEVELS.map(heading).collect_view()}</span> }.into_any()
+                } else {
+                    tool("h2", Icon::Heading, "", "Heading").into_any()
+                }}
                 {tool("insertUnorderedList", Icon::List, "", "Bulleted list")}
                 {tool("insertOrderedList", Icon::ListOrdered, "", "Numbered list")}
                 {tool("quote", Icon::Quote, "", "Quote")}
@@ -1405,6 +1484,7 @@ pub fn rich_editor(
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
                 aria-label=label_text spellcheck="true"
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
+                on:keyup=move |_| read_level() on:mouseup=move |_| read_level() on:focus=move |_| read_level()
                 on:blur=move |_| emit()></div>
             {move || plain_key.get().map(|(key, x, y)| view! {
                 <div class="popup" style=format!("left:{x}px;top:{y}px")>
@@ -1417,9 +1497,9 @@ pub fn rich_editor(
                     <div class="popup" style=format!("left:{x}px;top:{y}px") role="dialog"
                         aria-label=if is_picker { "Insert a reference" } else { "Insert a block" }>
                         <input type="text" class="popup-q" autofocus role="combobox"
-                            aria-expanded="true" aria-controls="popup-list" aria-autocomplete="list"
+                            aria-expanded="true" aria-controls=list_id.clone() aria-autocomplete="list"
                             aria-label=if is_picker { "Item to refer to" } else { "Block to insert" }
-                            aria-activedescendant=move || format!("popup-opt-{}", chosen.get())
+                            aria-activedescendant=move || opt_id(chosen.get())
                             on:blur=move |_| { let _ = popup.try_set(None); }
                             placeholder=if is_picker { "Item: key or words of its title" } else { "Block: heading, list, table…" }
                             prop:value=move || query.get()
@@ -1446,17 +1526,17 @@ pub fn rich_editor(
                                     _ => {}
                                 }
                             }/>
-                        <ul class="popup-list" id="popup-list" role="listbox">
+                        <ul class="popup-list" id=list_id.clone() role="listbox">
                             {move || if is_picker {
                                 matches.get().into_iter().enumerate().map(|(k, (_, id, name, title))| view! {
-                                    <li role="option" id=format!("popup-opt-{k}") aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
+                                    <li role="option" id=opt_id(k) aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
                                         on:mousedown=|ev| ev.prevent_default() on:click=move |_| pick_item(id.clone())>
                                         <span class="key">{name}</span>" "{title}
                                     </li>
                                 }).collect_view().into_any()
                             } else {
                                 menu.get().into_iter().enumerate().map(|(k, (what, l))| view! {
-                                    <li role="option" id=format!("popup-opt-{k}") aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
+                                    <li role="option" id=opt_id(k) aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
                                         on:mousedown=|ev| ev.prevent_default() on:click=move |_| apply_block(what)>{l}</li>
                                 }).collect_view().into_any()
                             }}
@@ -1622,6 +1702,44 @@ mod tests {
         assert!(quote < block && block < sep);
         assert!(src.contains(r#"{tool("code", Icon::Code, "", "Inline code")}"#));
         assert!(crate::icons::Icon::ALL.contains(&crate::icons::Icon::CodeBlock));
+    }
+
+    /// <tyr-item id="0e701e05-ba40-4de1-80dd-8c7c125d5550" type="unittest">
+    /// Editing a document's prose, the toolbar's Heading is a group of levels 1 to 4, each
+    /// named for a screen reader, saying the Markdown it writes (level 4: not in the
+    /// outline), pressed at a heading of its level; an item's text keeps the one Heading
+    /// button; `/` offers Heading 4 in prose only, and the prose editor saves with
+    /// `edit_doc`, its references written after the save.
+    /// <tyr-link type="verifies" target="48a3b6d2-41ca-4520-9ff0-8249d2aefea5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn prose_has_heading_levels() {
+        assert_eq!(LEVELS.map(|(n, _)| n), [1, 2, 3, 4]);
+        assert_eq!(
+            level_title(2),
+            "Heading 2 (## at a line's start); again: a paragraph"
+        );
+        assert!(level_title(4).contains("#### at a line's start), not in the outline"));
+        assert_eq!(heading_of("H3"), 3);
+        assert_eq!(heading_of("P"), 0);
+        assert_eq!(heading_of("HR"), 0);
+        let src = include_str!("wysiwyg.rs");
+        for part in [
+            r#"<span class="levels" role="group" aria-label="Heading level">"#,
+            r#"aria-label=format!("Heading {n}")"#,
+            r#"aria-pressed=move || (level.get() == n).to_string()"#,
+            r#"tool("h2", Icon::Heading, "", "Heading")"#,
+            r#".filter(|(w, _)| levels || *w != "h4")"#,
+        ] {
+            assert!(src.contains(part), "{part}");
+        }
+        let build = include_str!("build.rs");
+        let prose = &build[build.find("pub fn prose_editor(").unwrap()..];
+        assert!(prose.contains(r#"rich_editor(draft, "Text between items".into(), changed, saving, Some(builder), true)"#));
+        assert!(prose.contains(r#""assign_ids""#));
+        assert!(prose.contains(r#"saved("tyr-editor")"#));
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains(".prose-edit .rich { min-height: 6em; }"));
     }
 
     /// <tyr-item id="9723f38f-ca53-4a50-834c-2236151947bd" type="unittest">

@@ -1633,10 +1633,8 @@ pub fn text_editor(
         // References added in the editor name their target only: their text is written
         // after the save, as `check --fix` does, in this file. Decided now: the editor
         // may be gone when the answer comes.
-        let bare =
-            |t: &str| t.matches("<tyr-ref").count() as i64 - t.matches("</tyr-ref>").count() as i64;
         let fix_refs = fd.with_value(Option::is_none)
-            && bare(&text.get_untracked()) > bare(&orig.get_untracked());
+            && adds_refs(&orig.get_untracked(), &text.get_untracked());
         busy.set(true);
         let args = match fd.get_value() {
             Some(f) => {
@@ -1755,6 +1753,7 @@ pub fn text_editor(
                     Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
                     // References are written into an item's text, not into a field.
                     fd.with_value(Option::is_none).then(|| StoredValue::new_local(Box::new(move |k| referring.set(Some(k))) as Box<dyn Fn(crate::build::Kind)>)),
+                    false,
                 )
             } else {
                 view! {
@@ -1787,6 +1786,15 @@ pub fn text_editor(
         </div>
     }
     .into_any()
+}
+
+/// Whether `after` holds more references without their text (written by the editor,
+/// `<tyr-ref target="…"/>`) than `before`: then `assign_ids` on the file writes it after
+/// the save.
+pub fn adds_refs(before: &str, after: &str) -> bool {
+    let bare =
+        |t: &str| t.matches("<tyr-ref").count() as i64 - t.matches("</tyr-ref>").count() as i64;
+    bare(after) > bare(before)
 }
 
 /// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE); `then` learns whether

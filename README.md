@@ -1620,7 +1620,8 @@ table or a list a query fills removes it (after a second click, which names the 
 references that go with it), and **Unlist** on an item a list names, or on a table's row a
 reference names, takes it out alone (`tyr ref FILE --remove`). In the Document perspective, **Edit** in an item's
 margin edits its text in place, as **Edit text** does in Browse (its fields and links in the
-item pane beside it), and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
+item pane beside it), and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`), in the same
+editor as an item's text (below), whose toolbar then offers headings of levels 1 to 4; while you edit, the document
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
 offers **Keep mine** or **Use theirs**. Search's **Edit** in the margin of an item read
 below the matches edits its text in place too, and its fields of several lines are edited
@@ -1674,7 +1675,7 @@ there; the Summary shows the error with a link to it.
 
 **Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the
 browser remembers your choice). As rich text, paragraphs, headings, lists and quotes are
-edited as they look; type `# `, `## `, `- `, `1. ` or `> ` at the start of a line to make
+edited as they look; type `# ` to `#### `, `- `, `1. ` or `> ` at the start of a line to make
 that block, three backticks alone in a paragraph and then Enter or a space for a code block
 (what you type after them is its language), `/` on an empty line for a block menu, and
 Ctrl+K or `@` to insert a reference to an item (written with its text when you save; Ctrl+K

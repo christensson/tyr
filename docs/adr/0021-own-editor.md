@@ -25,6 +25,12 @@ keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr ow
   written back byte for byte, and an edited one follows the document's own conventions.
   A test checks that parsing and writing back every `.md` file of the repository gives
   the same bytes.
+- **Prose between items** (amended 2026-12) is edited by the same editor (Rich text |
+  Markdown) and saved with `edit_doc` replacing the part as read; `doc` gives prose
+  without CR and `edit_doc` writes the file's line ends, so CRLF documents need no
+  Markdown-only rule. Its toolbar offers headings of levels 1 to 4 where an item's offers
+  one: a document's sections are its headings. A test checks every prose part of the
+  repository and its examples the same way.
 - **An item in a source comment** is edited on its data view, without comment markers;
   `set` writes it back with the comment's prefix (ADR 0008).
 - **Explicit save** (Ctrl+S, or Esc with a prompt) for text; fields and links are saved

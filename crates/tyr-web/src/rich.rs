@@ -308,6 +308,11 @@ fn block_at(lines: &[&str], i: usize) -> (usize, Kind) {
     }
     let mut j = i + 1;
     while j < lines.len() && !blank(lines[j]) && !interrupts(lines[j]) {
+        // Underlined with `=`: a setext heading, edited as source.
+        let u = lines[j].trim();
+        if u.chars().all(|c| c == '=') && unindent(lines[j]).is_some() {
+            return (j + 1, Kind::Atom);
+        }
         j += 1;
     }
     // A setext heading: edited as source.
@@ -1551,5 +1556,171 @@ mod tests {
             ),
             src
         );
+    }
+
+    /// A block as the editor reads it back when nobody changed it.
+    fn as_read(b: &Block) -> Edited {
+        let c = editable(b).then(|| content(b)).flatten();
+        match (b.kind, c) {
+            (Kind::Paragraph, Some(c)) => Edited::Paragraph(c[0].clone()),
+            (Kind::Heading(n), Some(c)) => Edited::Heading(n, c[0].clone()),
+            (Kind::Quote, Some(c)) => Edited::Quote(c[0].clone()),
+            (Kind::List { ordered }, Some(_)) => Edited::List {
+                ordered,
+                items: list_items(&b.src).unwrap(),
+            },
+            _ => Edited::Source(b.src.clone()),
+        }
+    }
+
+    /// `text`'s blocks read back unchanged, but block `k` read as `edit`.
+    fn read_with(text: &str, edit: Option<(usize, Edited)>) -> String {
+        let (bs, tail) = blocks(text);
+        let read: Vec<ReadBack> = bs
+            .iter()
+            .enumerate()
+            .map(|(k, b)| ReadBack {
+                gap: Some(b.gap.clone()),
+                src: Some(b.src.clone()),
+                edited: match &edit {
+                    Some((at, e)) if *at == k => e.clone(),
+                    _ => as_read(b),
+                },
+            })
+            .collect();
+        assemble(&read, &tail)
+    }
+
+    /// Where block `k` of `text` stands: its source's range.
+    fn span_of(text: &str, k: usize) -> std::ops::Range<usize> {
+        let (bs, _) = blocks(text);
+        let start: usize = bs[..k]
+            .iter()
+            .map(|b| b.gap.len() + b.src.len())
+            .sum::<usize>()
+            + bs[k].gap.len();
+        start..start + bs[k].src.len()
+    }
+
+    /// One paragraph of `text` edited: only its bytes change.
+    fn edits_only_that_block(text: &str, what: &str) {
+        let (bs, _) = blocks(text);
+        let Some(k) = bs
+            .iter()
+            .position(|b| b.kind == Kind::Paragraph && editable(b))
+        else {
+            return;
+        };
+        let mut runs = content(&bs[k]).unwrap()[0].clone();
+        runs.push(text_run(" Edited."));
+        let out = read_with(text, Some((k, Edited::Paragraph(runs))));
+        let r = span_of(text, k);
+        assert!(out.starts_with(&text[..r.start]), "{what}");
+        assert!(out.ends_with(&text[r.end..]), "{what}");
+        assert!(out.contains("Edited."), "{what}");
+    }
+
+    fn text_run(t: &str) -> Inline {
+        text(t)
+    }
+
+    /// <tyr-item id="888ffb9d-dddb-4745-8319-9e5bdcad2d0d" type="unittest">
+    /// Every prose part `doc` gives of the examples' and the repository's Markdown
+    /// documents splits into blocks that give it back, is written back byte for byte when
+    /// left alone, and when one paragraph is edited changes only that paragraph's bytes.
+    /// <tyr-link type="verifies" target="48a3b6d2-41ca-4520-9ff0-8249d2aefea5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn prose_parts_round_trip() {
+        use tyr_core::api::document::{DocArgs, run_doc};
+        use tyr_core::api::{Access, Workspace};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut projects = vec![root.clone()];
+        for e in std::fs::read_dir(root.join("examples")).unwrap().flatten() {
+            projects.push(e.path());
+        }
+        let mut parts = 0;
+        for p in projects {
+            let ws = Workspace::open(&p, Access::ReadOnly).unwrap();
+            let docs = run_doc(&ws, &DocArgs::default()).unwrap();
+            for d in docs.documents.unwrap() {
+                if !d.file.ends_with(".md") {
+                    continue;
+                }
+                let args = DocArgs {
+                    file: Some(d.file.clone()),
+                    ..DocArgs::default()
+                };
+                let v = serde_json::to_value(run_doc(&ws, &args).unwrap()).unwrap();
+                for part in v["parts"].as_array().unwrap() {
+                    let Some(t) = part["text"].as_str() else {
+                        continue;
+                    };
+                    let what = format!("{}:{}", d.file, part["line"]);
+                    let (bs, tail) = blocks(t);
+                    let back: String = bs.iter().map(|b| format!("{}{}", b.gap, b.src)).collect();
+                    assert_eq!(back + &tail, t, "{what}");
+                    assert_eq!(read_with(t, None), t, "{what}");
+                    edits_only_that_block(t, &what);
+                    parts += 1;
+                }
+            }
+        }
+        assert!(parts > 30, "{parts}");
+    }
+
+    /// <tyr-item id="41782070-f64c-4a60-9ec1-b271d93e24e3" type="unittest">
+    /// Prose the editor cannot show as written (a setext heading, an HTML comment, a link
+    /// reference definition, front matter, a reference in a paragraph, a hard break) is
+    /// kept as written: as a block of source, or a paragraph whose reference stays as
+    /// written; a neighbour paragraph edited leaves them byte for byte.
+    /// <tyr-link type="verifies" target="48a3b6d2-41ca-4520-9ff0-8249d2aefea5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn prose_keeps_what_it_cannot_show() {
+        let text = concat!(
+            "---\n",
+            "title: Brakes\n",
+            "---\n",
+            "\n",
+            "Overview\n",
+            "========\n",
+            "\n",
+            "<!-- kept as written -->\n",
+            "\n",
+            "As <tyr-ref target=\"a1\">[BRK-1](a.md#brk-1)</tyr-ref> says,  the  pedal.\n",
+            "\n",
+            "A line with a hard break  \n",
+            "and the next.\n",
+            "\n",
+            "See [the standard][std].\n",
+            "\n",
+            "[std]: https://example.com/std\n",
+            "\n",
+            "The paragraph to edit.\n",
+        );
+        let (bs, _) = blocks(text);
+        for (k, b) in bs.iter().enumerate() {
+            let keeps = b.src.starts_with("As ") || b.src.starts_with("The paragraph");
+            assert_eq!(editable(b), keeps, "{k}: {}", b.src);
+        }
+        let k = bs
+            .iter()
+            .position(|b| b.src.starts_with("The paragraph"))
+            .unwrap();
+        let out = read_with(
+            text,
+            Some((
+                k,
+                Edited::Paragraph(vec![text_run("The paragraph, edited.")]),
+            )),
+        );
+        assert_eq!(
+            out,
+            text.replace("The paragraph to edit.", "The paragraph, edited.")
+        );
+        // The paragraph with a reference, read back unchanged: its spaces and reference
+        // as written.
+        assert_eq!(read_with(text, None), text);
     }
 }

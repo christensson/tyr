@@ -275,7 +275,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   (`.laid-right`, a status as its pill), the before and after values are a small muted
   line of `name value` (`.laid-line`). An item's Edit sits in the margin (also in Search's
   reading view: `edit::InPlace`, shared), shown on hover, on focus and on the focused item;
-  it opens the editor in place of the item's body; the prose's at its text's top right.
+  it opens the editor in place of the item's body; the prose's at its text's top right,
+  opening the rich editor (Rich text | Markdown, the item editor's choice; `.rich` 6em
+  high there, not 220 px), Escape twice to drop the changes.
   The document's own id, `tyr-layout` and fields sit in a strip below the bar
   (`.doc-about`), the fields with an Edit as the inspector's (no title: the file's); the
   tree by files and the list of documents take the documents from `doc` (`Index::docs`),
@@ -607,7 +609,12 @@ shows its error and a link to the Source.
   for the field (`text_editor` with `field`), in place in Document and Search, else in
   Browse (`Store::field_edit`, `edit::edits_in_place`); the rich editor then offers no references.
 - **The rich editor's toolbar** has three groups: inline marks (Bold, Italic, Inline code) |
-  blocks (Paragraph, Heading, lists, Quote, Code block) | Reference, then the hint. Its
+  blocks (Paragraph, Heading, lists, Quote, Code block) | Reference, then the hint. Editing
+  a document's prose, Heading is a group of four text buttons **H1**–**H4**
+  (`role=group` "Heading level", each `aria-label` "Heading n", its tooltip the Markdown
+  it writes; H4: "not in the outline", which lists 1–3), the caret's level `aria-pressed`
+  (accent-soft); pressed again it makes a paragraph. An item's text keeps one Heading
+  (h2): its heading is the item's. Its
   buttons never shrink: the toolbar wraps, the hint moving to a row of its own (an ellipsis
   only when that is too narrow). Code block (`wysiwyg/code.rs`, also `/`, and ```` ``` ````
   alone in a top-level paragraph then Enter or a space) makes an atom
