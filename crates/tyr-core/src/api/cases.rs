@@ -4,7 +4,8 @@
 //! A case is a directory holding its own `tyr-model.yaml` (so tyr's own scan skips it as a
 //! nested project) and `expected.json`: `args` (written by hand: `--strict`,
 //! `--unscanned`, `--require-externals`, `--type T`, `--rule R` and paths, each operation
-//! taking those it knows) and the three reports, compared whole. `TYR_BLESS=1 cargo test
+//! taking those it knows) and the three reports, compared whole, with `review`, the list
+//! of links to review, where the case's model reviews a link type. `TYR_BLESS=1 cargo test
 //! -p tyr-core cases` rewrites the reports and keeps `args`. Absolute paths are written
 //! `<case>`, so the files are the same on every system.
 
@@ -108,6 +109,14 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         }
     }
     let mut v = json!({"check": checked, "coverage": covered, "info": info});
+    // A model that reviews a link type: the links `tyr review --list` gives too.
+    if !ws.project().model.reviewed_types().is_empty() {
+        let list = super::review::ReviewArgs {
+            list: true,
+            ..Default::default()
+        };
+        v["review"] = as_value(super::review::run(&mut ws, &list).map(|r| json!(r)));
+    }
     normalised(&mut v, &roots);
     v
 }
@@ -387,7 +396,10 @@ mod tests {
     /// <tyr-item id="a3a30793-5449-42fb-874e-7d5ae7737a27" type="unittest">
     /// Every diagnostic case in `validation/cases` gives exactly the report its
     /// `expected.json` holds (every diagnostic with its code, severity, place, item and
-    /// message; coverage; info), so that the near miss beside each fault is not reported;
+    /// message; coverage; info; and the links to review where the model reviews a link
+    /// type: a reviewed link's target changed in each way that makes it suspect, in each
+    /// way that does not, and across projects), so that the near miss beside each fault is
+    /// not reported;
     /// `check --fix` takes away what it fixes and nothing else, a second time nothing more;
     /// and every diagnostic code has a case named after it, or listed in its `codes`,
     /// whose report gives it. CI runs it on Linux, macOS and Windows: one report per case.
@@ -399,6 +411,10 @@ mod tests {
     /// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"></tyr-link>
     /// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
     /// <tyr-link type="verifies" target="0403e48c-a1ae-4bfe-bdfe-5a4568555461"></tyr-link>
+    /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
+    /// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// <tyr-link type="verifies" target="6920683f-4a67-45a0-84ab-0a04200c5a83"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diagnostic_cases() {

@@ -1181,10 +1181,12 @@ fn check_unscanned_files() {
 /// <tyr-item id="f9fd8d81-413e-400f-8bf8-308cddfa8029" type="integrationtest">
 /// The binary gives the reports `validation/cases` expects, with exit status 1 where the
 /// check fails: a case for each of `--strict`, `--require-externals`, `--unscanned`, a
-/// PATH and `--rule`.
+/// PATH and `--rule`, and links made suspect, with the list `review --list` gives.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
 /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
 /// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
 /// </tyr-item>
 #[test]
 fn validation_cases_through_the_binary() {
@@ -1195,6 +1197,7 @@ fn validation_cases_through_the_binary() {
         "unscanned-tag",
         "coverage-path-scope",
         "coverage-any-of",
+        "fingerprint-differs",
     ] {
         let t = tempfile::tempdir().unwrap();
         copy_dir(&cases.join(name), t.path());
@@ -1248,6 +1251,11 @@ fn validation_cases_through_the_binary() {
         );
         assert_eq!(normalised(&coverage), expected["coverage"], "{name}");
         assert_eq!(coverage.code, 0, "{name}");
+        if expected.get("review").is_some() {
+            let review = tyr(&root, &["review", "--list", "--format", "json"]);
+            assert_eq!(normalised(&review), expected["review"], "{name}");
+            assert_eq!(review.code, 0, "{name}");
+        }
     }
 }
 

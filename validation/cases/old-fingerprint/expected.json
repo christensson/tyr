@@ -63,5 +63,34 @@
       "suspect": 1,
       "unreviewed": 0
     }
+  },
+  "review": {
+    "links": [
+      {
+        "history": false,
+        "item": {
+          "end_line": 5,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "title": "",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 13,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 11,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "title": "Reviewed in the older form, then changed since: suspect, by the older calculation.",
+          "type": "req"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
   }
 }

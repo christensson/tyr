@@ -1,0 +1,580 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 19,
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 20,
+        "message": "'verifies' link to R-2 is suspect: R-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-2`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 21,
+        "message": "'verifies' link to R-3 is suspect: R-3 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-3`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 22,
+        "message": "'verifies' link to R-4 is suspect: R-4 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-4`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 23,
+        "message": "'verifies' link to R-5 is suspect: R-5 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-5`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 24,
+        "message": "'verifies' link to R-6 is suspect: R-6 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-6`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 25,
+        "message": "'verifies' link to R-7 is suspect: R-7 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-7`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 26,
+        "message": "'verifies' link to R-8 is suspect: R-8 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-8`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 27,
+        "message": "'verifies' link to R-9 is suspect: R-9 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-9`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 28,
+        "message": "'verifies' link to R-10 is suspect: R-10 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-10`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 29,
+        "message": "'verifies' link to R-99 is suspect: R-99 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-99`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 30,
+        "message": "'verifies' link to R-12 is suspect: R-12 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-12`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 31,
+        "message": "'verifies' link to R-13 is suspect: R-13 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-13`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 32,
+        "message": "'verifies' link to R-14 is suspect: R-14 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-14`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 33,
+        "message": "'verifies' link to R-15 is suspect: R-15 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-15`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "t.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 34,
+        "message": "'verifies' link to R-16 is suspect: R-16 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-16`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 18,
+    "hint": "16 suspect links: items further down may need a look too (`tyr trace aaaaaaaa-0000-4000-8000-0000000001 --down`)",
+    "items": 17,
+    "links": 16,
+    "ok": true,
+    "warnings": 16
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 16
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 17
+      },
+      "total": 17,
+      "with_items": 17,
+      "without_items": 0
+    },
+    "files_scanned": 18,
+    "items": 17,
+    "items_by_type": {
+      "info": 1,
+      "req": 15,
+      "test": 1
+    },
+    "links": 16,
+    "links_by_type": {
+      "verifies": 16
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 16,
+      "unreviewed": 0
+    }
+  },
+  "review": {
+    "links": [
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r01.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r02.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "title": "Pump halt",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r03.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 7,
+          "file": "r04.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r05.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r06.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 9,
+          "file": "r07.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r08.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "R-8",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 10,
+          "file": "r09.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "key": "R-9",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r10.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "R-10",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r11.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "R-99",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r12.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "R-12",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r13.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "key": "R-13",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r14.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000e",
+          "key": "R-14",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000e",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r15.md",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000f",
+          "key": "R-15",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000000f",
+          "title": "Pump stop",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 35,
+          "file": "t.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "The pump tests. Each target changed after the review:",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 8,
+          "file": "r16.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000010",
+          "key": "R-16",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+          "title": "Pump stop",
+          "type": "info"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}

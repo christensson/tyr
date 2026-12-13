@@ -1,0 +1,49 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 12,
+    "items": 11,
+    "links": 11,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 11
+      },
+      "total": 11,
+      "with_items": 11,
+      "without_items": 0
+    },
+    "files_scanned": 12,
+    "items": 11,
+    "items_by_type": {
+      "req": 10,
+      "test": 1
+    },
+    "links": 11,
+    "links_by_type": {
+      "relates": 1,
+      "verifies": 10
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 0,
+      "unreviewed": 0
+    }
+  },
+  "review": {
+    "links": [],
+    "reviewed": false
+  }
+}

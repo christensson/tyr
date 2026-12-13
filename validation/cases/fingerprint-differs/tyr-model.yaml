@@ -1,0 +1,22 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: asil, type: asil}
+      - {name: market, type: string, multiple: true}
+      - {name: component, type: string}
+      - {name: note, type: string, suspect: false}
+  - name: info
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: asil, type: asil}
+      - {name: market, type: string, multiple: true}
+      - {name: note, type: string, suspect: false}
+  - name: test
+field_types:
+  - {name: asil, type: enum, values: [QM, A, B, C, D]}
+links:
+  - {name: verifies, from: test, to: [req, info], review: true}
+  - {name: relates, from: req, to: req}

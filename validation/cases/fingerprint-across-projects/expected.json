@@ -1,0 +1,159 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 7,
+        "message": "'verifies' link to R-1 is suspect: R-1 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to R-1`)",
+        "severity": "warning"
+      },
+      {
+        "code": "suspect-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "aaaaaaaa-0000-4000-8000-0000000001",
+        "line": 9,
+        "message": "'verifies' link to N-2 is suspect: N-2 changed since the link was reviewed (`tyr review aaaaaaaa-0000-4000-8000-0000000001 --to N-2`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "hint": "2 suspect links: items further down may need a look too (`tyr trace aaaaaaaa-0000-4000-8000-0000000001 --down`)",
+    "items": 2,
+    "links": 3,
+    "ok": true,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "up",
+        "items": 3,
+        "links": 2,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0,
+    "review": {
+      "suspect": 2,
+      "unreviewed": 0
+    }
+  },
+  "review": {
+    "elsewhere": [
+      {
+        "command": "tyr --project up review --list",
+        "links": [
+          {
+            "item": {
+              "end_line": 12,
+              "file": "n.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000200",
+              "line": 9,
+              "project": "up",
+              "short_id": "aaaaaaaa-0000-4000-8000-0000000002",
+              "title": "An analysis in up inspects R-1 here and was never reviewed: listed here as waiting for review in up, not as a link of this project.",
+              "type": "analysis"
+            },
+            "state": "unreviewed",
+            "target": {
+              "end_line": 3,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "key": "R-1",
+              "line": 1,
+              "short_id": "aaaaaaaa-0000-4000-8000-0000000000",
+              "title": "Its note changes after the review: this model counts the note, so the link is suspect.",
+              "type": "req"
+            },
+            "type": "inspects"
+          }
+        ],
+        "project": "up"
+      }
+    ],
+    "links": [
+      {
+        "history": false,
+        "item": {
+          "end_line": 10,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 5,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "Each target changed after the review.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 3,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000000",
+          "title": "Its note changes after the review: this model counts the note, so the link is suspect.",
+          "type": "req"
+        },
+        "type": "verifies"
+      },
+      {
+        "history": false,
+        "item": {
+          "end_line": 10,
+          "file": "r.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000100",
+          "line": 5,
+          "short_id": "aaaaaaaa-0000-4000-8000-0000000001",
+          "title": "Each target changed after the review.",
+          "type": "test"
+        },
+        "state": "suspect",
+        "target": {
+          "end_line": 7,
+          "file": "n.md",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "N-2",
+          "line": 5,
+          "project": "up",
+          "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "title": "One word of its text changes after the review: suspect.",
+          "type": "need"
+        },
+        "type": "verifies"
+      }
+    ],
+    "reviewed": false
+  }
+}
