@@ -996,10 +996,11 @@ stamp: tyr 0.2.0 (4f2c9a1e07b3), model tyr-model.yaml sha256 3c1f0a2b4c5d, commi
 In JSON it is `stamp`, with the hashes whole: `tyr` (the version), `build` (the commit tyr
 was built from, for the binaries of this repository's workflows; a local build has none),
 `model` (`file` and the `sha256` of its bytes), with `vcs: git` `vcs` (`commit`, and
-`dirty` when tracked files under the project's root differ from it, `(uncommitted
-changes)` in text), and `externals` (each project's `id`, `model` and `vcs`, or the
-`problem` that kept it from being read). Without `vcs:` there is no commit, and nothing
-says so. A stamp holds no date: the same binary, files and commit give the same report.
+`dirty`: true when the files under the project's root differ from it, files not added
+yet and nested projects included, ignored files not; `(uncommitted changes)` in text) or
+the `problem` that kept git from being read (the report is made all the same), and
+`externals` (each project's `id`, `model` and `vcs` or `problem`). Without `vcs:` there
+is no commit, and nothing says so. A stamp holds no date: the same binary, files and commit give the same report.
 `tyr --version` names the build commit too, as `tyr 0.2.0 (4f2c9a1e07b3)`.
 
 ### Queries

@@ -25,9 +25,13 @@ pub struct Stamp {
     pub build: Option<String>,
     /// The model file read, relative to the project's root, and its SHA-256.
     pub model: ModelStamp,
-    /// With version control: the last commit, and whether tracked files differ from it.
+    /// With version control: the last commit, and whether the files differ from it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vcs: Option<Revision>,
+    /// Why the version could not be read, when the model sets version control that cannot
+    /// be run here (git missing, not a work tree).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
     /// Each external project, as the model lists them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub externals: Vec<ExternalStamp>,
@@ -62,8 +66,13 @@ static TOOL: OnceLock<(String, Option<String>)> = OnceLock::new();
 /// commit it was built from (an empty one counts as none). The first call wins; without
 /// one the stamp names the core's version and no build.
 pub fn set_tool(version: &str, build: Option<&str>) {
-    let build = build.map(str::trim).filter(|b| !b.is_empty());
+    let build = build.map(str::trim).filter(|b| is_commit(b));
     let _ = TOOL.set((version.to_string(), build.map(str::to_string)));
+}
+
+/// Whether `text` can name a commit: hex digits only, at least one.
+pub fn is_commit(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 fn tool() -> (String, Option<String>) {
@@ -72,13 +81,16 @@ fn tool() -> (String, Option<String>) {
         .unwrap_or_else(|| (env!("CARGO_PKG_VERSION").to_string(), None))
 }
 
-/// The stamp of the workspace's project and its externals as they are now. Fails when the
-/// project's model sets version control that cannot be read (git missing, not a work
-/// tree); an external's such problem is named in its entry instead.
+/// The stamp of the workspace's project and its externals as they are now. Version control
+/// that cannot be read (git missing, not a work tree) is named in `problem`: the report
+/// is made as without the stamp.
 pub fn stamp(ws: &Workspace) -> Result<Stamp> {
     let (tyr, build) = tool();
     let model = &ws.project().model;
-    let vcs = revision(ws.home_vcs, model)?;
+    let (vcs, problem) = match revision(ws.home_vcs, model) {
+        Ok(v) => (v, None),
+        Err(e) => (None, Some(e.message)),
+    };
     let own = model.vcs.or(ws.home_vcs);
     let world = ws.snapshot().world();
     let externals = (1..world.ids.len())
@@ -110,6 +122,7 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
         build,
         model: model_stamp(model),
         vcs,
+        problem,
         externals,
     })
 }
@@ -205,7 +218,7 @@ mod tests {
         git(top, &["init", "-q"]);
         git(top, &["add", "-A"]);
         git(top, &["commit", "-q", "-m", "First"]);
-        let head = git(&top, &["rev-parse", "HEAD"]).trim().to_string();
+        let head = git(top, &["rev-parse", "HEAD"]).trim().to_string();
 
         let first = reports(&root);
         assert_eq!(first, reports(&root));

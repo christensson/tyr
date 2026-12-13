@@ -7,7 +7,7 @@ use tyr_core::vcs::Revision;
 const SHORT: usize = 12;
 
 fn short(h: &str) -> &str {
-    &h[..h.len().min(SHORT)]
+    h.char_indices().nth(SHORT).map_or(h, |(i, _)| &h[..i])
 }
 
 fn model_words(m: &ModelStamp) -> String {
@@ -22,7 +22,7 @@ fn revision_words(r: &Revision) -> String {
     };
     match &r.commit {
         Some(c) => format!("commit {} ({state})", short(c)),
-        None => format!("no commit yet ({state})"),
+        None => "no commit yet".to_string(),
     }
 }
 
@@ -39,6 +39,7 @@ pub(crate) fn stamp_line(s: &Styles, stamp: Option<&Stamp>) -> String {
     }];
     parts.push(model_words(&st.model));
     parts.extend(st.vcs.as_ref().map(revision_words));
+    parts.extend(st.problem.clone());
     let mut line = parts.join(", ");
     for e in &st.externals {
         let mut about: Vec<String> = Vec::new();

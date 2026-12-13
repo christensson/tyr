@@ -415,8 +415,14 @@ impl Vcs for Git {
     fn revision(&self) -> Result<Revision> {
         let commit = self.start(None)?;
         // `.` is the project's root (`-C`): another project's changes in the repository
-        // do not count.
-        let status = self.run(&["status", "--porcelain", "--untracked-files=no", "--", "."])?;
+        // do not count. A file not added yet counts: the scan reads it.
+        let status = self.run(&[
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--",
+            ".",
+        ])?;
         Ok(Revision {
             commit,
             dirty: !status.trim().is_empty(),

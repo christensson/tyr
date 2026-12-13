@@ -346,9 +346,11 @@ fn reference_counts_in_info() {
 /// <tyr-item id="b3233341-bb14-4e76-bf24-3dc4d0074b51" type="integrationtest">
 /// `--stamp` on `check`, `coverage`, `info` and `review --list` names tyr's version, the
 /// model file with the SHA-256 of its bytes and, with `vcs: git`, the last commit and
-/// whether tracked files differ, for the project and its external project, as `stamp` in
-/// JSON and a last line `stamp: …` in text; without `vcs:` there is no commit and nothing
-/// else is said; without `--stamp` nothing changes; marking links reviewed refuses it.
+/// whether the files differ (a file not added yet too), for the project and its external
+/// project, as `stamp` in JSON and a last line `stamp: …` in text; without `vcs:` there is
+/// no commit and nothing else is said; `vcs: git` outside a work tree is named as the
+/// stamp's `problem` and the report is made all the same; without `--stamp` nothing
+/// changes; marking links reviewed refuses it.
 /// <tyr-link type="verifies" target="c1131a4c-4f89-4ee5-9c49-a23dc41875f0"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -389,13 +391,23 @@ fn stamp_names_tyr_model_and_commit() {
     );
     assert!(!tyr(p, &["check"]).stdout.contains("stamp"));
 
-    // With git: the last commit, and whether tracked files differ from it.
+    // With git: the last commit, and whether the files differ from it.
     if !git(p, &["--version"]) {
         eprintln!("git is not installed: skipped");
         return;
     }
     let text = read(p, "tyr-model.yaml") + "vcs: git\n";
     std::fs::write(p.join("tyr-model.yaml"), text).unwrap();
+    let r = tyr(p, &["check", "--stamp", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let s = r.json()["stamp"].clone();
+    assert!(
+        s.get("vcs").is_none()
+            && s["problem"]
+                .as_str()
+                .is_some_and(|m| m.contains("not inside a git work tree")),
+        "{s}"
+    );
     let top = p.parent().unwrap();
     assert!(git(top, &["init", "-q"]));
     assert!(git(top, &["add", "-A"]));
@@ -444,6 +456,13 @@ fn stamp_names_tyr_model_and_commit() {
         "{}",
         r.stdout
     );
+    // A file not added yet is read by the scan: it makes the files differ too.
+    assert!(git(top, &["commit", "-q", "-am", "Second"]));
+    let clean = tyr(p, &["info", "--stamp", "--format", "json"]).json();
+    assert_eq!(clean["stamp"]["vcs"]["dirty"], false);
+    write_file(p, "requirements/new.md", "# New\n");
+    let s = tyr(p, &["info", "--stamp", "--format", "json"]).json()["stamp"].clone();
+    assert_eq!(s["vcs"]["dirty"], true, "{s}");
     let r = tyr(p, &["review", "SW-BRK-1", "--stamp"]);
     assert_eq!(r.code, 2);
     assert!(

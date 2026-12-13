@@ -197,7 +197,7 @@ pub struct GlobalArgs {
 pub fn build_commit() -> Option<&'static str> {
     option_env!("TYR_BUILD_COMMIT")
         .map(str::trim)
-        .filter(|c| !c.is_empty())
+        .filter(|c| tyr_core::api::stamp::is_commit(c))
 }
 
 /// What `tyr --version` prints after `tyr `: the version, and the build commit's first
@@ -665,7 +665,7 @@ pub struct CheckCli {
     #[arg(long)]
     pub summary: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
-    /// file read and, with version control, the commit and whether tracked files differ
+    /// file read and, with version control, the commit and whether the files differ
     /// from it (a last line `stamp: …`, `stamp` in JSON).
     #[arg(long, conflicts_with = "tui")]
     pub stamp: bool,
@@ -692,7 +692,7 @@ pub struct InfoCli {
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
-    /// file read and, with version control, the commit and whether tracked files differ
+    /// file read and, with version control, the commit and whether the files differ
     /// from it (a last line `stamp: …`, `stamp` in JSON).
     #[arg(long)]
     pub stamp: bool,
@@ -715,7 +715,7 @@ pub struct CoverageCli {
     #[arg(long)]
     pub summary: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
-    /// file read and, with version control, the commit and whether tracked files differ
+    /// file read and, with version control, the commit and whether the files differ
     /// from it (a last line `stamp: …`, `stamp` in JSON).
     #[arg(long, conflicts_with = "tui")]
     pub stamp: bool,

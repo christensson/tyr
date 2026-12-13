@@ -106,15 +106,15 @@ pub struct Commit {
     pub committed: String,
 }
 
-/// The version the files of a project are at: the last commit, and whether tracked files
-/// under the project's root differ from it ([`Vcs::revision`]).
+/// The version the files of a project are at: the last commit, and whether the files under
+/// the project's root differ from it ([`Vcs::revision`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct Revision {
     /// The last commit's id; absent before the first commit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
-    /// Tracked files under the project's root differ from the last commit (changed,
-    /// staged or deleted); files not under version control do not count.
+    /// Files under the project's root differ from the last commit: changed, staged,
+    /// deleted, or not added yet (ignored files do not count, nested projects' do).
     pub dirty: bool,
 }
 
@@ -132,7 +132,7 @@ pub trait Vcs {
     /// The name of the last commit, which the working tree is compared with (`HEAD` for
     /// git).
     fn head(&self) -> &'static str;
-    /// The last commit and whether tracked files under the project's root differ from it,
+    /// The last commit and whether the files under the project's root differ from it,
     /// for a report to name its source (`--stamp`).
     fn revision(&self) -> Result<Revision>;
     /// Files changed between `base` and `head`; `None` for `head` means the working tree,

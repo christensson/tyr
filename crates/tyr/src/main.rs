@@ -2447,7 +2447,7 @@ mod tests {
 
     /// <tyr-item id="535a27b1-cdff-41e9-96a5-a0f31ce86746" type="unittest">
     /// `tyr --version` names the build commit's first 12 digits after the version when
-    /// the binary has one, and only the version otherwise.
+    /// the binary has one (hex digits only), and only the version otherwise.
     /// <tyr-link type="verifies" target="c1131a4c-4f89-4ee5-9c49-a23dc41875f0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2457,6 +2457,10 @@ mod tests {
         assert_eq!(version_text("0.3.0", Some(commit)), "0.3.0 (4f2c9a1e07b3)");
         assert_eq!(version_text("0.3.0", Some("4f2c")), "0.3.0 (4f2c)");
         assert_eq!(version_text("0.3.0", None), "0.3.0");
+        // Only hex digits name a commit: anything else is no build commit.
+        assert!(tyr_core::api::stamp::is_commit(commit));
+        assert!(!tyr_core::api::stamp::is_commit("abcdefabcdeé0123"));
+        assert!(!tyr_core::api::stamp::is_commit(""));
         let help = crate::cli::Cli::command_with_logo(None).render_version();
         let expected = version_text(env!("CARGO_PKG_VERSION"), crate::cli::build_commit());
         assert_eq!(help, format!("tyr {expected}\n"));
