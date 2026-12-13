@@ -77,6 +77,12 @@ impl App {
                     blocked: None,
                     on: None,
                 });
+                items.push(MenuItem {
+                    key: 'S',
+                    label: "sort the matches…".into(),
+                    blocked: None,
+                    on: None,
+                });
                 items.push(setting(
                     'a',
                     "read every chosen item (else the first 50)",
@@ -242,12 +248,18 @@ impl App {
                         };
                         Opt::new(shown.clone(), c.clone()).written(&shown, &c)
                     })
-                    .collect();
-                // In the order shown: the ones added first, in their order.
-                let mut p = Picker::checklist("Columns (space ticks)", opts, &self.search.columns);
+                    .collect::<Vec<_>>();
+                // The columns shown first, in their order; a tick adds one at the end.
+                let cols = &self.search.columns;
+                let (mut opts, rest): (Vec<Opt>, Vec<Opt>) =
+                    opts.into_iter().partition(|o| cols.contains(&o.value));
+                opts.sort_by_key(|o| cols.iter().position(|c| *c == o.value));
+                opts.extend(rest);
+                let mut p = Picker::ordered_checklist("Columns (space ticks)", opts, cols);
                 p.title = "Columns of the matches (space ticks, enter applies)".into();
                 self.mode = Mode::Columns(p);
             }
+            'S' if self.perspective == Perspective::Search => self.open_sort_menu(),
             'a' if self.perspective == Perspective::Search => {
                 self.search.show_all = !self.search.show_all;
                 self.status = if self.search.show_all {
@@ -281,5 +293,82 @@ impl App {
             }
         }
         Action::None
+    }
+
+    /// `z S` in Search: what to sort the matches by, the sorted one marked.
+    fn open_sort_menu(&mut self) {
+        let model = &self.ws.project().model;
+        let sortable = |c: &str| {
+            tyr_core::api::list::sort::SORTABLE.contains(&c)
+                || model.items.iter().any(|t| t.field(c).is_some())
+        };
+        // Key, Title and the columns shown first, then the rest.
+        let mut names: Vec<String> = vec!["key".into(), "title".into()];
+        let shown = self.search.columns.iter().map(String::as_str);
+        let rest = (tyr_core::api::list::sort::SORTABLE.into_iter()).chain(
+            model
+                .items
+                .iter()
+                .flat_map(|t| t.fields.iter().map(|f| f.name.as_str())),
+        );
+        for c in shown.chain(rest) {
+            if sortable(c) && !names.iter().any(|n| n == c) {
+                names.push(c.to_string());
+            }
+        }
+        let mut opts = vec![Opt::new("the list's order", "")];
+        for c in names {
+            let shown = self.sort_name(&c);
+            let label = match &self.search.sort {
+                Some((n, d)) if *n == c => {
+                    let (now, next) = if *d {
+                        ("↓", "ascending")
+                    } else {
+                        ("↑", "descending")
+                    };
+                    format!("{shown} {now} (again: {next})")
+                }
+                _ => shown.clone(),
+            };
+            opts.push(Opt::new(label, c.clone()).written(&shown, &c));
+        }
+        let mut p = Picker::new("Sort the matches by (enter; again: the other way)", opts);
+        if let Some((n, _)) = &self.search.sort
+            && let Some(i) = p.filtered.iter().position(|&i| p.options[i].value == *n)
+        {
+            p.selected = i;
+        }
+        self.mode = Mode::Sort(p);
+    }
+
+    /// A name `sort` takes as Search's heading shows it.
+    pub(super) fn sort_name(&self, c: &str) -> String {
+        match self.rendered {
+            true => self.ws.project().model.column_name(c).into_owned(),
+            false => c.to_string(),
+        }
+    }
+
+    /// Sort Search's matches by `name` (again: the other way; empty: the list's order) and
+    /// search again, the focused item's row kept.
+    pub(super) fn sort_search(&mut self, name: &str) {
+        let s = &mut self.search;
+        s.sort = match &s.sort {
+            _ if name.is_empty() => None,
+            Some((n, d)) if n == name => Some((n.clone(), !d)),
+            _ => Some((name.to_string(), false)),
+        };
+        s.rerun(&self.ws);
+        if let Some(i) = (s.matches.iter()).position(|r| Some(*r) == self.focus) {
+            s.cursor = i;
+        }
+        self.status = match &self.search.sort {
+            None => "the matches in the list's order".into(),
+            Some((n, d)) => format!(
+                "sorted by {}, {}",
+                self.sort_name(n),
+                if *d { "descending" } else { "ascending" }
+            ),
+        };
     }
 }

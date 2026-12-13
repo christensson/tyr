@@ -78,6 +78,8 @@ pub struct SearchView {
     pub share: u16,
     /// The columns added after Key and Title.
     pub columns: Vec<String>,
+    /// What the matches are sorted by (`list`'s `sort`) and whether descending.
+    pub sort: Option<(String, bool)>,
     /// Queries run, oldest first, and where ↑ ↓ are in them.
     pub history: Vec<String>,
     pub recall: Option<usize>,
@@ -128,6 +130,7 @@ impl Default for SearchView {
             shown: None,
             share: SHARE.0,
             columns: Vec::new(),
+            sort: None,
             history: Vec::new(),
             recall: None,
             show_all: false,
@@ -226,6 +229,9 @@ impl SearchView {
         let mut args = ListArgs {
             select: std::iter::once("id".to_string())
                 .chain(self.columns.iter().cloned())
+                .collect(),
+            sort: (self.sort.iter())
+                .map(|(n, d)| if *d { format!("-{n}") } else { n.clone() })
                 .collect(),
             ..Default::default()
         };
@@ -543,19 +549,38 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
         .max()
         .unwrap_or(3)
         .clamp(3, 18);
+    // The sorted heading with its direction.
+    let arrow = |c: &str| match &s.sort {
+        Some((n, d)) if n == c => {
+            if *d {
+                " ↓"
+            } else {
+                " ↑"
+            }
+        }
+        _ => "",
+    };
+    let key_w = key_w.max(3 + arrow("key").chars().count());
     let width = area.width as usize;
     // Added columns while the title keeps 16 columns.
     let fit = (width.saturating_sub(4 + key_w + 1 + 16) / (COLUMN_W + 1)).min(s.columns.len());
     let title_w = width.saturating_sub(4 + key_w + 1 + fit * (COLUMN_W + 1));
-    let mut head = format!("    {}", cell("Key", key_w + 1));
-    head.push_str(&cell("Title", title_w));
+    let mut head = format!("    {}", cell(&format!("Key{}", arrow("key")), key_w + 1));
+    head.push_str(&cell(&format!("Title{}", arrow("title")), title_w));
     // Rendered, names and fixed values read as the model shows them (ADR 0037).
     for c in &s.columns[..fit] {
         head.push(' ');
-        match app.rendered {
-            true => head.push_str(&cell(&p.model.column_name(c), COLUMN_W)),
-            false => head.push_str(&cell(c, COLUMN_W)),
-        }
+        let name = match app.rendered {
+            true => p.model.column_name(c),
+            false => std::borrow::Cow::Borrowed(c.as_str()),
+        };
+        // The arrow stays when the name is cut.
+        let a = arrow(c);
+        let room = COLUMN_W.saturating_sub(a.chars().count());
+        head.push_str(&cell(
+            &format!("{}{a}", cell(&name, room).trim_end()),
+            COLUMN_W,
+        ));
     }
     let mut lines = vec![Line::styled(head, faint.add_modifier(Modifier::BOLD))];
     for (k, r) in shown.iter().enumerate() {

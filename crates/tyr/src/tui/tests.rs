@@ -8980,3 +8980,85 @@ fn links_between_documents() {
     let s = screen(&app, 120, 30);
     assert!(s.contains("Rewritten"), "{s}");
 }
+
+/// <tyr-item id="3e8d1f62-5b07-4ac9-9d14-6f2b0c7e8a53" type="unittest">
+/// In Search `z S` sorts the matches by a field through `list`'s `sort`, the heading
+/// marked ↑, again descending (↓), and "the list's order" ends it, the status line saying
+/// so; `z c` lists the columns shown first and keeps the order of ticking.
+/// <tyr-link type="verifies" target="47923dcd-7f82-45e5-b68b-d35cce2d14ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn search_sorts_and_keeps_column_order() {
+    use super::app::Mode;
+    let (_d, mut app) = example();
+    press(&mut app, KeyCode::Char('3'));
+    typed(&mut app, "type == \"sw_req\" || type == \"sys_req\"");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Tab);
+    let keys = |app: &App| -> Vec<String> {
+        let p = app.ws.project();
+        (app.search.matches.iter())
+            .map(|r| tyr_core::graph::key_or_short(p, &p.items[r.item]))
+            .collect()
+    };
+    let in_order = keys(&app);
+    assert_eq!(in_order.len(), 4, "{in_order:?}");
+    // Columns in the order ticked.
+    let tick = |app: &mut App, names: &[&str]| {
+        view(app, 'c');
+        for n in names {
+            typed(app, n);
+            press(app, KeyCode::Char(' '));
+            for _ in n.chars() {
+                press(app, KeyCode::Backspace);
+            }
+        }
+        press(app, KeyCode::Enter);
+    };
+    tick(&mut app, &["status", "asil"]);
+    assert_eq!(app.search.columns, ["status", "asil"]);
+    view(&mut app, 'c');
+    match &app.mode {
+        Mode::Columns(p) => assert_eq!(
+            (p.options.iter().take(2))
+                .map(|o| o.value.as_str())
+                .collect::<Vec<_>>(),
+            ["status", "asil"]
+        ),
+        _ => panic!("no columns picker"),
+    }
+    press(&mut app, KeyCode::Esc);
+    tick(&mut app, &["status", "status"]);
+    assert_eq!(app.search.columns, ["asil", "status"]);
+    // Sorted by asil: B before D, the model's order; ties in the list's order.
+    let sort_by = |app: &mut App, name: &str| {
+        view(app, 'S');
+        assert!(matches!(app.mode, Mode::Sort(_)), "{}", app.status);
+        typed(app, name);
+        press(app, KeyCode::Enter);
+    };
+    sort_by(&mut app, "asil");
+    assert_eq!(
+        keys(&app),
+        ["SW-BRK-2", "SYS-BRK-2", "SW-BRK-1", "SYS-BRK-1"]
+    );
+    assert!(app.status.ends_with(", ascending"), "{}", app.status);
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("ASIL ↑") || s.contains("Asil ↑"), "{s}");
+    // Again: descending, the picker marking the sorted one.
+    view(&mut app, 'S');
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("(again: descending)"), "{s}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        keys(&app),
+        ["SW-BRK-1", "SYS-BRK-1", "SW-BRK-2", "SYS-BRK-2"]
+    );
+    assert!(app.status.ends_with(", descending"), "{}", app.status);
+    assert!(screen(&app, 160, 40).contains(" ↓"));
+    sort_by(&mut app, "list's order");
+    assert_eq!(keys(&app), in_order);
+    assert_eq!(app.status, "the matches in the list's order");
+    let s = screen(&app, 70, 24);
+    assert!(!s.contains('↑') && !s.contains('↓'), "{s}");
+}

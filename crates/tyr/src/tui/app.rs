@@ -217,6 +217,9 @@ pub struct Picker {
     /// Space ticks the selected option; enter answers the ticked values, separated by
     /// commas.
     pub checked: Option<Vec<bool>>,
+    /// For a checklist that answers in the order of ticking: the ticked options, by index,
+    /// in that order (a tick appends, an untick removes).
+    pub ticks: Option<Vec<usize>>,
     /// Headers shown before options (by index) while nothing is typed: the sections of a
     /// long list. They cannot be chosen.
     pub headers: Vec<(usize, String)>,
@@ -234,6 +237,7 @@ impl Picker {
             options,
             selected: 0,
             checked: None,
+            ticks: None,
             headers: Vec::new(),
             unchosen: false,
         };
@@ -250,8 +254,41 @@ impl Picker {
         }
     }
 
-    /// The answer: the selected option's value, or for a checklist the ticked values.
+    /// A checklist whose answer keeps the order of ticking, starting with `ticked`.
+    pub fn ordered_checklist(
+        title: impl Into<String>,
+        options: Vec<Opt>,
+        ticked: &[String],
+    ) -> Picker {
+        let ticks = (ticked.iter())
+            .filter_map(|t| options.iter().position(|o| &o.value == t))
+            .collect();
+        Picker {
+            ticks: Some(ticks),
+            ..Picker::checklist(title, options, ticked)
+        }
+    }
+
+    /// Tick or untick option `i` of a checklist.
+    pub fn toggle(&mut self, i: usize) {
+        if let Some(c) = self.checked.as_mut() {
+            c[i] = !c[i];
+            if let Some(t) = self.ticks.as_mut() {
+                t.retain(|&x| x != i);
+                if c[i] {
+                    t.push(i);
+                }
+            }
+        }
+    }
+
+    /// The answer: the selected option's value, or for a checklist the ticked values (in
+    /// the order of ticking when it keeps one).
     pub fn answer(&self) -> Option<String> {
+        if let Some(t) = &self.ticks {
+            let v: Vec<&str> = t.iter().map(|&i| self.options[i].value.as_str()).collect();
+            return Some(v.join(","));
+        }
         match &self.checked {
             Some(c) => Some(
                 self.options
@@ -426,6 +463,8 @@ pub enum Mode {
     Builder(Box<super::builder::BuilderPopup>),
     /// The columns of Search's grid, a checklist.
     Columns(Picker),
+    /// What Search's matches are sorted by.
+    Sort(Picker),
     /// The focused item's fields of several lines, read whole (space v).
     Reader(Reader),
     /// The changes since the TUI started (`A`).
@@ -1436,6 +1475,21 @@ impl App {
                     _ => {
                         picker_key(&mut p, key);
                         self.mode = Mode::Columns(p);
+                    }
+                }
+                Action::None
+            }
+            Mode::Sort(mut p) => {
+                match key.code {
+                    KeyCode::Esc => {}
+                    KeyCode::Enter => {
+                        if let Some(name) = p.current().map(|o| o.value.clone()) {
+                            self.sort_search(&name);
+                        }
+                    }
+                    _ => {
+                        picker_key(&mut p, key);
+                        self.mode = Mode::Sort(p);
                     }
                 }
                 Action::None
@@ -2878,8 +2932,8 @@ pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
     }
     match key.code {
         KeyCode::Char(' ') if p.checked.is_some() => {
-            if let (Some(&i), Some(c)) = (p.filtered.get(p.selected), p.checked.as_mut()) {
-                c[i] = !c[i];
+            if let Some(&i) = p.filtered.get(p.selected) {
+                p.toggle(i);
             }
         }
         KeyCode::Up => p.selected = p.selected.saturating_sub(1),

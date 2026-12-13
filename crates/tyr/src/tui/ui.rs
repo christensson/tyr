@@ -117,7 +117,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
             draw_picker(f, area, p)
         }
-        Mode::Search(p) | Mode::Columns(p) => draw_picker(f, area, p),
+        Mode::Search(p) | Mode::Columns(p) | Mode::Sort(p) => draw_picker(f, area, p),
         Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
@@ -3276,6 +3276,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                current: the focused item's trace (. traces from it)\n",
             "  z R z M       unfold the whole tree / fold it around the focused item\n",
             "  z c           in Check: the coverage of each rule, or the problems\n",
+            "  z S           in Search: sort the matches (z c: their columns)\n",
             "  z i           in Document: items only, the text around them hidden\n",
             "  z a           in the Log: the log of this item or of all items\n",
             "  z f z l z x   in a diff: show / hide fields, links, text\n",
@@ -3352,7 +3353,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                v into the group below, < out of its group, w into a new\n",
             "                group, d delete (a group with rows: d twice); four levels\n",
             "                at most\n",
-            "  z c           the columns of the matches; z a reads every chosen item\n",
+            "  z c           the columns of the matches, in the order ticked\n",
+            "  z S           sort the matches by Key, Title or a field; again: the\n",
+            "                other way (list --sort)\n",
+            "  z a           read every chosen item, not only the first 50\n",
             "  A new search keeps the chosen items that still match, once it runs or\n",
             "  the box is left. A query finds obsolete items when it names obsolete.",
         ),
