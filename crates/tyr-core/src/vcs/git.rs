@@ -516,6 +516,69 @@ impl Vcs for Git {
         self.cat(handle)
     }
 
+    fn export(&self, rev: &str, dir: &Path) -> Result<PathBuf> {
+        self.check_rev(rev)?;
+        let prefix = self.run(&["rev-parse", "--show-prefix"])?;
+        let files = self.run(&["ls-tree", "-r", "--name-only", "-z", rev, "--", "."])?;
+        // A temporary index of its own, in `dir` (hidden: no scan reads it): the
+        // repository's index and work tree stay as they are.
+        let index = dir.join(".tyr-export-index");
+        let with_index = |args: &[&str], input: Option<&str>| -> Result<()> {
+            let mut c = self.command(args);
+            c.env("GIT_INDEX_FILE", &index)
+                .stdin(if input.is_some() {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            let mut child = c
+                .spawn()
+                .map_err(|e| err!(NotFound, "cannot run git ({e})"))?;
+            if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+                stdin
+                    .write_all(text.as_bytes())
+                    .map_err(|e| err!(Io, "cannot write to git: {e}"))?;
+            }
+            let out = child
+                .wait_with_output()
+                .map_err(|e| err!(Io, "cannot run git: {e}"))?;
+            if !out.status.success() {
+                bail!(
+                    InvalidInput,
+                    "git {} failed: {}",
+                    args[0],
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+            }
+            Ok(())
+        };
+        let mut to = dir.to_string_lossy().into_owned();
+        if !to.ends_with(['/', '\\']) {
+            to.push('/');
+        }
+        with_index(&["read-tree", rev], None)?;
+        let prefix_arg = format!("--prefix={to}");
+        with_index(
+            &["checkout-index", "-z", "--stdin", "-f", &prefix_arg],
+            Some(&files),
+        )?;
+        Ok(dir.join(prefix.trim()))
+    }
+
+    fn nested_commit(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        self.check_rev(rev)?;
+        let out = self.run(&["ls-tree", rev, "--", path.trim_end_matches('/')])?;
+        Ok(out.lines().find_map(|l| {
+            let (meta, _) = l.split_once('\t')?;
+            let mut parts = meta.split_whitespace();
+            (parts.next()? == "160000" && parts.next()? == "commit")
+                .then(|| parts.next().map(str::to_string))
+                .flatten()
+        }))
+    }
+
     fn item_history_from(
         &self,
         path: &str,

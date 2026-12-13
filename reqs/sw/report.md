@@ -46,6 +46,48 @@ With `--since REV`, the report shall list the items added, changed (with the par
 ```
 
 ```xml tyr
+<tyr-item id="2d5adbd2-4568-4b17-805c-c9b30f69d99a" type="sw-req" status="implemented" uses="U5">
+```
+
+### Change report
+
+With `--base REV` (the version compared with, as in `impact`) and the working tree or `--head REV`, the report shall give the base and head versions with their commits and model hashes, each changed item with its field and link changes and its text as a word diff, marked `<del>`/`<ins>` or, with `--diff-marks markdown`, `~~old~~ **new**`, and for an item whose text changed in more words than `--diff-limit` (300 by default) the counts and the `tyr diff` command instead; the items affected downstream as `impact` finds them; the links suspect at the head and not at the base; and the links whose review the change wrote, with their state at the base. An item whose only change is a review is under the reviews, not the changed items.
+
+```xml tyr
+<tyr-field name="key">SW-REP-4</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c109c155-f76f-40c4-abea-c8192dbf0b78" type="sw-req" status="implemented" uses="U5">
+```
+
+### Findings and gaps a change opens and closes
+
+With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after; a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are. When the base's model does not load, the report shall say that findings and gaps were not compared.
+
+```xml tyr
+<tyr-field name="key">SW-REP-5</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="41d164e3-aa3d-4a5c-bd36-920a6cae2de0" type="sw-req" status="implemented" uses="U5">
+```
+
+### Model and input changes
+
+With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the rules made weaker (a required link no longer required or set to warn, a review turned off, a required field no longer required or removed, a link type with rules removed), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.
+
+```xml tyr
+<tyr-field name="key">SW-REP-6</tyr-field>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="cdc32f90-0cbd-441f-b1aa-9d216a04b619" type="sw-req" status="implemented" uses="U5">
 ```
 

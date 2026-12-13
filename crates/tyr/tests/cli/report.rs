@@ -129,3 +129,129 @@ fn report_without_vcs() {
     assert_eq!(rows[0]["change"], "modified");
     assert!(v["since"]["affected"]["count"].as_u64().unwrap() >= 1);
 }
+
+/// <tyr-item id="8218b7f4-7b89-4bc0-a977-bb4c834f0d53" type="integrationtest">
+/// Report Markdown folds and marks: a change report on a git copy folds each section with
+/// its counts, marks a changed item's words `<del>`/`<ins>` or, with `--diff-marks
+/// markdown`, `~~old~~ **new**`, names an item changed in more words than `--diff-limit`
+/// with its counts and the `tyr diff` command, and counts the links made suspect.
+/// <tyr-link type="verifies" target="2d5adbd2-4568-4b17-805c-c9b30f69d99a"></tyr-link>
+/// <tyr-link type="verifies" target="cdc32f90-0cbd-441f-b1aa-9d216a04b619"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_markdown_folds_and_marks() {
+    let d = example();
+    let p = d.path();
+    if !committed(&d) {
+        return;
+    }
+    let sys = "requirements/system/brake.md";
+    replace(
+        p,
+        sys,
+        "when the driver presses",
+        "as soon as the driver presses",
+    );
+    replace(
+        p,
+        sys,
+        "while the brakes are applied",
+        "whenever the controller has applied the brakes, for any reason at all, and for at least one second after",
+    );
+    let r = tyr(p, &["report", "--base", "HEAD", "--diff-limit", "10"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let md = &r.stdout;
+    assert!(
+        md.starts_with("<!-- tyr-report -->\n# tyr report: change\n"),
+        "{md}"
+    );
+    assert!(
+        md.contains("<details><summary>Changed items (2)</summary>"),
+        "{md}"
+    );
+    assert!(md.contains("<del>when</del> <ins>as soon as</ins>"), "{md}");
+    assert!(md.contains("`tyr diff SYS-BRK-2 --base HEAD`"), "{md}");
+    assert!(md.contains("links made suspect"), "{md}");
+    assert!(!md.contains("\n\n\n"), "{md}");
+
+    let m = tyr(
+        p,
+        &[
+            "report",
+            "--base",
+            "HEAD",
+            "--diff-marks",
+            "markdown",
+            "--section",
+            "changed",
+        ],
+    );
+    assert!(m.stdout.contains("**as soon as**"), "{}", m.stdout);
+    assert!(!m.stdout.contains("<ins>"), "{}", m.stdout);
+    let wrong = tyr(p, &["report", "--diff-marks", "rtf"]);
+    assert_eq!(wrong.code, 2);
+}
+
+/// <tyr-item id="9ea929cf-726d-47f9-ad29-153d523bb6bb" type="integrationtest">
+/// Report names model and input changes: with the brake example and its customer's
+/// project in one repository, a rule set to `warn` is named as
+/// weaker for the tool owner, and the customer's new requirement is listed under the
+/// inputs with what here must answer it, as a coverage gap introduced.
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_names_model_and_input_changes() {
+    let d = example();
+    let p = d.path();
+    let top = d.top();
+    if !git(top, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(top, &["init", "-q"]));
+    assert!(git(top, &["add", "-A"]));
+    assert!(git(top, &["commit", "-q", "-m", "First"]));
+    replace(
+        p,
+        "tyr-model.yaml",
+        "require_outgoing: true      # every software",
+        "require_outgoing: warn      # every software",
+    );
+    let customer = top.join("brake-customer-reqs");
+    let text = read(&customer, "requirements/customer.md")
+        + "\n```xml tyr\n<tyr-item id=\"6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7\" type=\"customer_req\" priority=\"should\">\n```\n\n### Hill hold\n\nThe vehicle shall stay still on a slope.\n\n```xml tyr\n<tyr-field name=\"key\">CUS-BRK-4</tyr-field>\n</tyr-item>\n```\n";
+    std::fs::write(customer.join("requirements/customer.md"), text).unwrap();
+    let r = tyr(p, &["report", "--base", "HEAD", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v = r.json();
+    assert_eq!(v["verdict"]["change"]["model_changed"], true, "{v}");
+    let weakened = v["model"]["weakened"].to_string();
+    assert!(
+        weakened.contains("refines") && weakened.contains("warn"),
+        "{weakened}"
+    );
+    let inputs = v["inputs"].as_array().unwrap();
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    assert_eq!(inputs[0]["id"], "tyr/brake-customer-reqs");
+    let row = &inputs[0]["changed"]["rows"][0];
+    assert_eq!(row["change"], "added", "{row}");
+    assert_eq!(
+        row["item"]["name"], "tyr/brake-customer-reqs:CUS-BRK-4",
+        "{row}"
+    );
+    assert!(row["answer"].to_string().contains("satisfies"), "{row}");
+    assert_eq!(v["verdict"]["change"]["gaps_introduced"], 1, "{v}");
+
+    let md = tyr(
+        p,
+        &["report", "--base", "HEAD", "--section", "model,inputs"],
+    )
+    .stdout;
+    assert!(
+        md.contains("**Rules weakened (for the tool owner):**"),
+        "{md}"
+    );
+    assert!(md.contains("tyr/brake-customer-reqs:CUS-BRK-4"), "{md}");
+}

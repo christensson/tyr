@@ -27,7 +27,11 @@ use crate::diagnostic::{Diagnostic, Severity};
 use crate::graph::ItemRef;
 use crate::{Result, bail};
 
+mod change;
+mod version;
 
+use change::change;
+pub use change::without_places;
 
 // A part of the report that can be asked for on its own (`sections`).
 #[derive(
@@ -647,10 +651,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
     let wants = |s: Section| args.sections.is_empty() || args.sections.contains(&s);
     match mode {
         Mode::Baseline => baseline(ws, args, &scope, size, &wants, &mut r)?,
-        Mode::Change => {
-            ws.vcs()?;
-            bail!(NotAllowed, "a change report (--base) is not implemented yet");
-        }
+        Mode::Change => change(ws, args, &scope, size, &wants, &mut r)?,
     }
     Ok(r)
 }

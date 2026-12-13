@@ -197,6 +197,19 @@ pub trait Vcs {
     fn show(&self, rev: &str) -> Result<CommitChanges>;
     /// The content a [`FileChange`] handle names; `None` when there is none.
     fn read_content(&self, handle: &str) -> Result<Option<String>>;
+    /// Write the files under the project's root as revision `rev` has them into the empty
+    /// directory `dir`, and return where the project's root is in it: for a report to scan
+    /// a version whose ignore files differ (ADR 0041). Nothing of the work tree changes.
+    fn export(&self, rev: &str, dir: &std::path::Path) -> Result<std::path::PathBuf> {
+        let _ = (rev, dir);
+        crate::bail!(NotAllowed, "{} cannot write out a version", self.name())
+    }
+    /// The commit that revision `rev` records for the repository nested at `path` (a git
+    /// submodule; project-relative, `../` allowed); `None` when `path` is none there.
+    fn nested_commit(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        let _ = (rev, path);
+        Ok(None)
+    }
     /// The commits, newest first, that changed files under `paths` (files or directories;
     /// empty for the whole project), each with every file it changed, also outside
     /// `paths`. Merges are left out: their changes show in the commits that made them. No

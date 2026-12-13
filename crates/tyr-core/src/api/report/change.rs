@@ -1,0 +1,704 @@
+//! `tyr report --base`: what a change introduced and closed (ADR 0041). The base version
+//! comes from [`super::version::at`]; findings are matched without places, coverage gaps
+//! per rule, reviews by the fingerprints a change wrote, and external projects whose
+//! version moved are listed with what here must answer their changes.
+
+use std::collections::HashMap;
+
+use super::*;
+use crate::api::diff::LinkChange;
+
+/// A finding's identity across two versions: its code, its item (by id, else its name as
+/// given) or its file, and its message without places (`FILE:LINE` and `line N`).
+fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
+    let item = match &d.item {
+        Some(name) => match ws.resolve(name) {
+            Ok(i) => ws.item(i).id.clone(),
+            Err(_) => name.clone(),
+        },
+        None => format!("file {}", d.file),
+    };
+    (
+        d.code.as_str().to_string(),
+        item,
+        without_places(&d.message),
+    )
+}
+
+/// `message` with its places taken out: `FILE:LINE[:COL]` and `line N`.
+pub fn without_places(message: &str) -> String {
+    static PLACE: std::sync::OnceLock<(regex::Regex, regex::Regex)> = std::sync::OnceLock::new();
+    let (file_line, line) = PLACE.get_or_init(|| {
+        (
+            regex::Regex::new(r"[^\s'`()\[\]]+:\d+(:\d+)?\b").expect("a valid pattern"),
+            regex::Regex::new(r"\blines? \d+(-\d+)?").expect("a valid pattern"),
+        )
+    });
+    let m = file_line.replace_all(message, "FILE:LINE");
+    line.replace_all(&m, "line N").into_owned()
+}
+
+/// The findings of `head` not in `base` and those of `base` not in `head`, and how many
+/// both have, each matched by [`finding_key`] as often as it occurs.
+fn findings_delta(
+    head_ws: &Workspace,
+    head: &[Diagnostic],
+    base_ws: &Workspace,
+    base: &[Diagnostic],
+) -> (Vec<Diagnostic>, Vec<Diagnostic>, usize) {
+    let mut left: HashMap<(String, String, String), usize> = HashMap::new();
+    for d in base {
+        *left.entry(finding_key(base_ws, d)).or_default() += 1;
+    }
+    let mut introduced = Vec::new();
+    let mut unchanged = 0;
+    let mut matched: HashMap<(String, String, String), usize> = HashMap::new();
+    for d in head {
+        let k = finding_key(head_ws, d);
+        match left.get_mut(&k) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                unchanged += 1;
+                *matched.entry(k).or_default() += 1;
+            }
+            _ => introduced.push(d.clone()),
+        }
+    }
+    let mut closed = Vec::new();
+    for d in base {
+        let k = finding_key(base_ws, d);
+        match matched.get_mut(&k) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => closed.push(d.clone()),
+        }
+    }
+    (introduced, closed, unchanged)
+}
+
+fn version_info(rev: &str, commit: Option<String>, at: &version::At) -> VersionInfo {
+    VersionInfo {
+        rev: rev.to_string(),
+        commit,
+        model: at.model.as_ref().ok().cloned(),
+        externals: (at.externals.iter())
+            .map(|(id, c)| ExternalVersion {
+                id: id.clone(),
+                commit: c.clone(),
+            })
+            .collect(),
+    }
+}
+
+pub(super) fn change(
+    ws: &Workspace,
+    args: &ReportArgs,
+    scope: &Scope,
+    size: Size,
+    wants: &dyn Fn(Section) -> bool,
+    r: &mut ReportResult,
+) -> Result<()> {
+    let base_rev = args.base.as_deref().expect("a change report has a base");
+    let vcs = ws.vcs()?;
+    let base_commit = vcs.show(base_rev)?.commit.id;
+    let base_at = version::at(ws, &*vcs, base_rev)?;
+    r.notes.extend(base_at.notes.iter().cloned());
+    r.base = Some(version_info(base_rev, Some(base_commit), &base_at));
+    // The changed version: the working tree, or a revision read as the base is.
+    let mut head_ws = ws.clone();
+    match &args.head {
+        Some(h) => {
+            let commit = vcs.show(h)?.commit.id;
+            let at = version::at(ws, &*vcs, h)?;
+            r.notes.extend(at.notes.iter().cloned());
+            r.head = Some(version_info(h, Some(commit), &at));
+            let Some(snap) = at.snapshot else {
+                bail!(
+                    InvalidInput,
+                    "the model at {h} does not load: {}",
+                    at.model.err().unwrap_or_default()
+                );
+            };
+            head_ws.snapshot = std::sync::Arc::new(snap);
+        }
+        None => {
+            r.head = Some(VersionInfo {
+                rev: "working tree".to_string(),
+                commit: r.manifest.vcs.as_ref().and_then(|v| v.commit.clone()),
+                model: Some(r.manifest.model.clone()),
+                externals: (r.manifest.externals.iter())
+                    .map(|e| ExternalVersion {
+                        id: e.id.clone(),
+                        commit: e.vcs.as_ref().and_then(|v| v.commit.clone()),
+                    })
+                    .collect(),
+            });
+        }
+    }
+    let base_ws = base_at.snapshot.map(|snap| {
+        let mut w = ws.clone();
+        w.snapshot = std::sync::Arc::new(snap);
+        w
+    });
+    if base_ws.is_none() {
+        r.notes.push(format!(
+            "findings and gaps are not compared: the model at {base_rev} does not load ({})",
+            base_at.model.as_ref().err().cloned().unwrap_or_default()
+        ));
+    }
+    let head = state(&head_ws, args)?;
+    let base = base_ws.as_ref().map(|w| state(w, args)).transpose()?;
+
+    // Changed items, as `diff` gives them, with the word diffs.
+    let d = crate::api::diff::diff(
+        ws,
+        &DiffArgs {
+            base: args.base.clone(),
+            head: args.head.clone(),
+            paths: args.paths.clone(),
+            context: Some(0),
+            ..Default::default()
+        },
+    )?;
+    let limit = args.diff_limit.unwrap_or(DIFF_LIMIT);
+    let changed: Vec<ChangedItem> = (d.items.iter())
+        .filter_map(|i| {
+            let change = change_of(i.change, &i.fields)?;
+            // Only reviews written: those are under reviews done.
+            let reviews_only = change == Change::Modified
+                && i.fields.is_empty()
+                && i.text.is_none()
+                && i.moved.is_none()
+                && !i.links.is_empty()
+                && i.links.iter().all(|l| l.change == LinkChange::Reviewed);
+            if reviews_only {
+                return None;
+            }
+            let text = i.text.as_ref().map(|t| {
+                let words = crate::diff::words(&t.old, &t.new);
+                let count = |op| {
+                    (words.iter())
+                        .filter(|w| w.op == op)
+                        .map(|w| w.text.split_whitespace().count())
+                        .sum::<usize>()
+                };
+                let (removed, added) = (
+                    count(crate::diff::Op::Delete),
+                    count(crate::diff::Op::Insert),
+                );
+                let name = match &i.item.project {
+                    Some(p) => format!("{p}:{}", i.item.name()),
+                    None => i.item.name(),
+                };
+                let mut command = format!("tyr diff {name} --base {base_rev}");
+                if let Some(h) = &args.head {
+                    command.push_str(&format!(" --head {h}"));
+                }
+                let whole = removed + added <= limit;
+                TextChange {
+                    removed,
+                    added,
+                    words: match whole {
+                        true => (words.into_iter())
+                            .map(|w| Words {
+                                op: w.op,
+                                text: w.text,
+                            })
+                            .collect(),
+                        false => Vec::new(),
+                    },
+                    command: (!whole).then_some(command),
+                }
+            });
+            Some(ChangedItem {
+                change,
+                item: i.item.clone(),
+                moved: i.moved.clone(),
+                formatting_only: i.formatting_only,
+                fields: i.fields.clone(),
+                links: (i.links.iter())
+                    .filter(|l| l.change != LinkChange::Reviewed)
+                    .cloned()
+                    .collect(),
+                text,
+            })
+        })
+        .collect();
+    let impact = crate::api::history::impact(
+        ws,
+        &ImpactArgs {
+            base: args.base.clone(),
+            head: args.head.clone(),
+            paths: args.paths.clone(),
+        },
+    )?;
+
+    // Links suspect at the head and not at the base.
+    let open_at = |s: Option<&State>| -> HashMap<LinkId, String> {
+        (s.and_then(|s| s.links.as_ref()).into_iter().flatten())
+            .map(|(id, l)| (id.clone(), l.state.clone()))
+            .collect()
+    };
+    let base_open = open_at(base.as_ref());
+    let made_suspect: Vec<OpenLink> = (head.links.iter().flatten())
+        .filter(|(id, l)| {
+            l.state == "suspect" && base_open.get(id).map(String::as_str) != Some("suspect")
+        })
+        .map(|(_, l)| l.clone())
+        .collect();
+    let reviews = reviews_done(&head_ws, base_ws.as_ref(), &base_open, scope);
+
+    // Findings and gaps.
+    let (introduced, closed, unchanged) = match (&base, &base_ws) {
+        (Some(b), Some(bw)) => findings_delta(&head_ws, &head.findings, bw, &b.findings),
+        _ => (Vec::new(), Vec::new(), 0),
+    };
+    let (gaps, needed) = match &base {
+        Some(b) => gap_changes(&b.rules, &head.rules, size),
+        None => (Vec::new(), HashMap::new()),
+    };
+    let gaps_count = |f: fn(&GapChange) -> usize| gaps.iter().map(f).sum::<usize>();
+
+    // The model.
+    let base_model = model_at(&*vcs, &ws.project().model, base_rev)?;
+    let head_model = head_ws.project().model.clone();
+    let model_changes = ModelChanges {
+        changed: !d.model.is_empty(),
+        lines: d.model.clone(),
+        weakened: match &base_model {
+            Ok(m) => weakened(m, &head_model),
+            Err(_) => Vec::new(),
+        },
+    };
+
+    // Inputs: the externals whose version moved.
+    let inputs = inputs(&head_ws, base_ws.as_ref(), r, &needed, &made_suspect, size);
+
+    // Notes of `diff` and `impact` about externals the inputs compare themselves.
+    let moved: Vec<String> = inputs
+        .iter()
+        .map(|i| format!("project '{}':", i.id))
+        .collect();
+    for n in d.notes.iter().chain(&impact.notes) {
+        if !moved.iter().any(|m| n.starts_with(m.as_str())) && !r.notes.contains(n) {
+            r.notes.push(n.clone());
+        }
+    }
+
+    if wants(Section::Verdict) {
+        let mut v = verdict(&head);
+        v.change = Some(ChangeVerdict {
+            compared: base.is_some(),
+            findings_introduced: introduced.len(),
+            findings_closed: closed.len(),
+            gaps_introduced: gaps_count(|g| g.introduced.count),
+            gaps_closed: gaps_count(|g| g.closed.count),
+            made_suspect: made_suspect.len(),
+            reviews_done: reviews.len(),
+            model_changed: model_changes.changed,
+            inputs_changed: !inputs.is_empty(),
+        });
+        r.verdict = Some(v);
+    }
+    if wants(Section::Changed) {
+        r.changed = Some(Rows::new(changed, size));
+    }
+    if wants(Section::Impact) {
+        r.impact = Some(Impact {
+            affected: Rows::new(affected(&impact.affected), size),
+            made_suspect: Rows::new(made_suspect, size),
+        });
+    }
+    if wants(Section::Findings) {
+        r.findings = Some(Findings {
+            introduced: Rows::new(introduced, size),
+            closed: Rows::new(closed, size),
+            unchanged,
+        });
+    }
+    if wants(Section::Gaps) {
+        r.gaps = Some(gaps);
+    }
+    if wants(Section::Reviews) {
+        r.reviews = Some(Rows::new(reviews, size));
+    }
+    if wants(Section::Model) {
+        r.model = Some(model_changes);
+    }
+    if wants(Section::Inputs) {
+        r.inputs = Some(inputs);
+    }
+    Ok(())
+}
+
+/// Per rule (matched by its words), the items uncovered at the head and not at the base,
+/// and the reverse; only rules whose numbers or items changed. Also, by item id, the
+/// sentences of the rules each item introduced is uncovered by.
+fn gap_changes(
+    base: &[RuleCoverage],
+    head: &[RuleCoverage],
+    size: Size,
+) -> (Vec<GapChange>, HashMap<String, Vec<String>>) {
+    let ids = |c: &RuleCoverage| -> BTreeMap<String, Named> {
+        (c.uncovered.iter())
+            .map(|s| {
+                (
+                    format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id),
+                    named_summary(s),
+                )
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    let mut needed: HashMap<String, Vec<String>> = HashMap::new();
+    // A rule is the same when its words are, else when its link and direction are and
+    // no other rule has them (its types changed).
+    let same = |a: &RuleCoverage, b: &RuleCoverage| {
+        a.rule == b.rule
+            || (a.link == b.link
+                && a.direction == b.direction
+                && [base, head].iter().all(|side| {
+                    side.iter()
+                        .filter(|r| r.link == a.link && r.direction == a.direction)
+                        .count()
+                        == 1
+                }))
+    };
+    let mut seen = BTreeSet::new();
+    for h in head {
+        let b = base.iter().find(|b| same(b, h));
+        if let Some(b) = b {
+            seen.insert(b.rule.clone());
+        }
+        let (hi, bi) = (ids(h), b.map(ids).unwrap_or_default());
+        let introduced: Vec<Named> = (hi.iter())
+            .filter(|(k, _)| !bi.contains_key(*k))
+            .map(|(_, n)| n.clone())
+            .collect();
+        let closed: Vec<Named> = (bi.iter())
+            .filter(|(k, _)| !hi.contains_key(*k))
+            .map(|(_, n)| n.clone())
+            .collect();
+        let before = b.map(|b| [b.covered, b.total]);
+        let after = Some([h.covered, h.total]);
+        if introduced.is_empty() && closed.is_empty() && before == after {
+            continue;
+        }
+        for n in &introduced {
+            needed
+                .entry(n.id.clone())
+                .or_default()
+                .push(h.sentence.clone());
+        }
+        out.push(GapChange {
+            rule: h.rule.clone(),
+            sentence: h.sentence.clone(),
+            before,
+            after,
+            introduced: Rows::new(sorted(introduced), size),
+            closed: Rows::new(sorted(closed), size),
+        });
+    }
+    for b in base.iter().filter(|b| !seen.contains(&b.rule)) {
+        let closed: Vec<Named> = b.uncovered.iter().map(named_summary).collect();
+        out.push(GapChange {
+            rule: b.rule.clone(),
+            sentence: b.sentence.clone(),
+            before: Some([b.covered, b.total]),
+            after: None,
+            introduced: Rows::new(Vec::new(), size),
+            closed: Rows::new(sorted(closed), size),
+        });
+    }
+    (out, needed)
+}
+
+/// The links of reviewed types whose review the change wrote: a fingerprint at the head
+/// that the base's link did not have, with the link's state at the base.
+fn reviews_done(
+    head: &Workspace,
+    base: Option<&Workspace>,
+    base_open: &HashMap<LinkId, String>,
+    scope: &Scope,
+) -> Vec<ReviewDone> {
+    let project = head.project();
+    let reviewed = project.model.reviewed_types();
+    if reviewed.is_empty() {
+        return Vec::new();
+    }
+    let base_items: HashMap<&str, &crate::scan::Item> = (base.into_iter())
+        .flat_map(|b| b.project().items.iter())
+        .map(|it| (it.id.as_str(), it))
+        .collect();
+    let mut out = Vec::new();
+    for it in &project.items {
+        if !scope.contains(&it.file) {
+            continue;
+        }
+        for l in &it.links {
+            let Some(fp) = &l.reviewed else { continue };
+            if !reviewed.contains(&l.link_type.as_str()) {
+                continue;
+            }
+            let target = crate::scan::canonical_id(&l.target);
+            let before = base_items.get(it.id.as_str()).and_then(|b| {
+                (b.links.iter()).find(|bl| {
+                    bl.link_type == l.link_type
+                        && crate::scan::canonical_id(&bl.target) == target
+                        && bl.project == l.project
+                })
+            });
+            if before.is_some_and(|b| b.reviewed.as_ref() == Some(fp)) {
+                continue;
+            }
+            let id: LinkId = (
+                it.id.clone(),
+                l.link_type.clone(),
+                format!("{}:{}", l.project.as_deref().unwrap_or(""), target),
+            );
+            let was = match before {
+                None => "new".to_string(),
+                Some(_) => base_open
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| "reviewed".to_string()),
+            };
+            let name = |t: &str| -> String {
+                match &l.project {
+                    Some(p) => format!("{p}:{}", crate::scan::short_id(t)),
+                    None => match head.resolve(t) {
+                        Ok(k) => crate::graph::key_or_short(project, head.item(k)),
+                        Err(_) => crate::scan::short_id(t).to_string(),
+                    },
+                }
+            };
+            out.push(ReviewDone {
+                item: crate::graph::key_or_short(project, it),
+                link_type: l.link_type.clone(),
+                target: name(&target),
+                was,
+            });
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The external projects whose version differs between base and head, with their items
+/// added, changed, retired and removed, and what here must answer each.
+fn inputs(
+    head: &Workspace,
+    base: Option<&Workspace>,
+    r: &ReportResult,
+    needed: &HashMap<String, Vec<String>>,
+    made_suspect: &[OpenLink],
+    size: Size,
+) -> Vec<Input> {
+    let Some(base) = base else {
+        return Vec::new();
+    };
+    let commits = |v: &Option<VersionInfo>| -> HashMap<String, Option<String>> {
+        (v.iter().flat_map(|v| &v.externals))
+            .map(|e| (e.id.clone(), e.commit.clone()))
+            .collect()
+    };
+    let (bc, hc) = (commits(&r.base), commits(&r.head));
+    let (hs, bs) = (head.snapshot().world(), base.snapshot().world());
+    let mut out = Vec::new();
+    for k in 1..hs.ids.len() {
+        let Some(id) = hs.ids[k] else { continue };
+        let (Some(hm), Some(kb)) = (hs.member(k), bs.index_of(id)) else {
+            continue;
+        };
+        let Some(bm) = bs.member(kb) else { continue };
+        let (b_commit, h_commit) = (bc.get(id).cloned().flatten(), hc.get(id).cloned().flatten());
+        let by_id = |p: &crate::scan::Project| -> BTreeMap<String, usize> {
+            (p.items.iter().enumerate())
+                .filter(|(_, it)| !it.id.is_empty())
+                .map(|(i, it)| (it.id.clone(), i))
+                .collect()
+        };
+        let (hi, bi) = (by_id(hm.project), by_id(bm.project));
+        let mut changed = Vec::new();
+        let answer_for = |n: &Named| -> Vec<String> {
+            let mut a: Vec<String> = (needed.get(&n.id).into_iter().flatten())
+                .map(|s| format!("needed now: {s}"))
+                .collect();
+            for l in made_suspect.iter().filter(|l| l.target == n.name) {
+                a.push(format!(
+                    "suspect now: {} {} {}",
+                    l.item, l.link_type, l.target
+                ));
+            }
+            a
+        };
+        for (iid, &i) in &hi {
+            let it = &hm.project.items[i];
+            let change = match bi.get(iid) {
+                None => Change::Added,
+                Some(&j) if bm.project.items[j].hash() == it.hash() => continue,
+                Some(&j) if it.obsolete && !bm.project.items[j].obsolete => Change::Retired,
+                Some(_) => Change::Modified,
+            };
+            let n = named(
+                head,
+                ItemRef {
+                    project: k,
+                    item: i,
+                },
+            );
+            changed.push(InputItem {
+                change,
+                answer: answer_for(&n),
+                item: n,
+            });
+        }
+        for (iid, &j) in &bi {
+            if hi.contains_key(iid) {
+                continue;
+            }
+            let n = named(
+                base,
+                ItemRef {
+                    project: kb,
+                    item: j,
+                },
+            );
+            changed.push(InputItem {
+                change: Change::Removed,
+                answer: Vec::new(),
+                item: n,
+            });
+        }
+        if changed.is_empty() && b_commit == h_commit {
+            continue;
+        }
+        changed.sort_by(|a, b| a.item.cmp(&b.item));
+        out.push(Input {
+            id: id.to_string(),
+            base: b_commit,
+            head: h_commit,
+            changed: Rows::new(changed, size),
+        });
+    }
+    out
+}
+
+fn sorted(mut v: Vec<Named>) -> Vec<Named> {
+    v.sort();
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::super::{ReportArgs, report};
+    use crate::api::{Access, Workspace};
+    use crate::disk::tests::brake;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = crate::vcs::command_outside_repository("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+            .output()
+            .is_ok_and(|o| o.status.success());
+        assert!(ok, "git {args:?}");
+    }
+
+    fn item(id: &str, title: &str) -> String {
+        format!(
+            "```xml tyr\n<tyr-item id=\"{id}\" type=\"sw_req\" asil=\"B\" status=\"draft\">\n```\n\n### {title}\n\nThe software shall {title}.\n\n```xml tyr\n</tyr-item>\n```\n"
+        )
+    }
+
+    /// <tyr-item id="1967f954-aa54-4d0b-a094-a5a02b59b359" type="unittest">
+    /// Findings match without places: a finding whose line moved and whose message names
+    /// its place differently is the same finding at base and head; a new one is
+    /// introduced and a fixed one closed.
+    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn findings_match_without_places() {
+        let wp = super::without_places;
+        assert_eq!(wp("a.md:12:3 and b.md:4"), "FILE:LINE and FILE:LINE");
+        assert_eq!(wp("on line 7, lines 3-9"), "on line N, line N");
+        assert_eq!(
+            wp("reviewed=\"v2:sha256:32a23fb8\""),
+            "reviewed=\"v2:sha256:32a23fb8\""
+        );
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let (_tmp, root) = brake();
+        let p = root.as_path();
+        let file = p.join("requirements/software/loose.md");
+        let (a, b, c) = (
+            item("1e0a3f6e-1c0b-4f5e-9a1d-000000000001", "start"),
+            item("1e0a3f6e-1c0b-4f5e-9a1d-000000000002", "stop"),
+            item("1e0a3f6e-1c0b-4f5e-9a1d-000000000003", "pause"),
+        );
+        std::fs::write(&file, format!("# Loose\n\n{a}\n{b}")).unwrap();
+        git(p, &["init", "-q"]);
+        git(p, &["add", "-A"]);
+        git(p, &["commit", "-qm", "First"]);
+        // `start` moves down, `stop` is linked (closed), `pause` is new (introduced).
+        let link = "<tyr-link type=\"refines\" target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"/>\n</tyr-item>";
+        let b = b.replace("</tyr-item>", link);
+        std::fs::write(
+            &file,
+            format!("# Loose\n\nA paragraph.\n\nAnother.\n\n{a}\n{b}\n{c}"),
+        )
+        .unwrap();
+        let ws = Workspace::open(p, Access::ReadOnly).unwrap();
+        let args = ReportArgs {
+            base: Some("HEAD".into()),
+            ..ReportArgs::default()
+        };
+        let r = report(&ws, &args).unwrap();
+        let f = r.findings.unwrap();
+        let keys = |d: &super::super::Rows<crate::diagnostic::Diagnostic>| -> Vec<String> {
+            d.rows
+                .iter()
+                .map(|d| format!("{} {}", d.code.as_str(), d.message))
+                .collect()
+        };
+        let introduced = keys(&f.introduced);
+        let closed = keys(&f.closed);
+        assert_eq!(
+            introduced
+                .iter()
+                .filter(|m| m.starts_with("missing-outgoing-link"))
+                .count(),
+            1,
+            "{introduced:?}"
+        );
+        assert_eq!(
+            closed
+                .iter()
+                .filter(|m| m.starts_with("missing-outgoing-link"))
+                .count(),
+            1,
+            "{closed:?}"
+        );
+        assert!(f.unchanged >= 1);
+        let ids = |d: &super::super::Rows<crate::diagnostic::Diagnostic>| -> Vec<String> {
+            d.rows.iter().filter_map(|d| d.item.clone()).collect()
+        };
+        let (new, fixed) = (ids(&f.introduced), ids(&f.closed));
+        assert!(new.iter().any(|i| i.ends_with("0003")), "{new:?}");
+        assert!(fixed.iter().any(|i| i.ends_with("0002")), "{fixed:?}");
+        assert!(
+            !new.iter().chain(&fixed).any(|i| i.ends_with("0001")),
+            "{new:?} {fixed:?}"
+        );
+    }
+}

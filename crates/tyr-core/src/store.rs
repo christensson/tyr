@@ -90,6 +90,32 @@ pub fn create_dir(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))
 }
 
+/// A directory of its own under the system's temporary directory, removed with what it
+/// holds when dropped: for a version of a project written out to be scanned there
+/// (`tyr report`, ADR 0041). No project file is in it.
+pub(crate) struct Scratch(PathBuf);
+
+impl Scratch {
+    pub(crate) fn new(name: &str) -> Result<Scratch> {
+        let nanos =
+            (SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)).map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| crate::err!(Io, "cannot create {}: {e}", dir.display()))?;
+        Ok(Scratch(dir))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Write via a temporary file in the same directory and a rename, which replaces the target
 /// on Windows as well as on Unix, without recording the write: for a file outside every
 /// project (the user's pinned items), which a rescan must not read, and for `init`, after

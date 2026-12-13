@@ -1240,6 +1240,35 @@ impl Found {
         }
     }
 
+    /// Parse one file of a scanned type from `text`, its text in another version, as
+    /// [`Found::read`] parses what it reads; nothing is kept.
+    fn read_given(&self, model: &Model, path: &Path, rel: String, text: &str) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.count.fetch_add(1, Relaxed);
+        self.bytes.fetch_add(text.len() as u64, Relaxed);
+        if !text.contains("<tyr-") && !text.contains("</tyr-") {
+            return;
+        }
+        self.known.lock().unwrap().push(rel.clone());
+        let Some(fs) = scan_text(model, path, &rel, text) else {
+            return;
+        };
+        if model.plain_keys.is_some() {
+            // The check reads prose for plain keys from the text kept, not the file here.
+            self.kept.lock().unwrap().push((
+                rel.clone(),
+                Parsed {
+                    stamp: None,
+                    settled: false,
+                    scan: std::sync::Arc::new(fs.kept()),
+                    text: Some(text.into()),
+                    whole: None,
+                },
+            ));
+        }
+        self.results.lock().unwrap().push((rel, fs));
+    }
+
     /// Read and parse one file of a scanned type.
     fn read(&self, model: &Model, path: &Path) {
         use std::sync::atomic::Ordering::Relaxed;
@@ -1437,9 +1466,42 @@ impl Project {
     /// [`Project::scan`], keeping what `keep` says of each tagged file's parse in
     /// [`Project::parses`], for a rescan to reuse ([`Project::scan_files`]).
     pub fn scan_with(model: Model, keep: Keep) -> Project {
+        Project::scan_walking(model, keep, None)
+    }
+
+    /// The project as another version holds it, read from the files here (ADR 0041): as
+    /// [`Project::scan`] walks it with `model` (that version's), each file `over` names
+    /// read as it gives it, `Some(text)` for its text in that version, `None` for a file
+    /// that version does not have; and the files of `extra` (in that version, not here)
+    /// added with their text. Nothing is kept.
+    pub(crate) fn scan_overlaid(
+        model: Model,
+        over: &std::collections::HashMap<String, Option<String>>,
+        extra: &[(String, String)],
+    ) -> Project {
+        let exts = scanned_extensions(&model);
+        let found_extra = Found::new(Keep::Nothing);
+        for (rel, text) in extra {
+            if is_scanned(&exts, Path::new(rel)) {
+                found_extra.read_given(&model, &model.root.join(rel), rel.clone(), text);
+            }
+        }
+        Project::scan_walking(model, Keep::Nothing, Some((over, found_extra)))
+    }
+
+    /// [`Project::scan_with`], with the files of `overlay` read as it gives them, and what
+    /// was found outside the walk added ([`Project::scan_overlaid`]).
+    fn scan_walking(
+        model: Model,
+        keep: Keep,
+        overlay: Option<(&std::collections::HashMap<String, Option<String>>, Found)>,
+    ) -> Project {
         let exts = scanned_extensions(&model);
         let builder = walker(&model);
-        let found = Found::new(keep);
+        let (over, found) = match overlay {
+            Some((over, found)) => (Some(over), found),
+            None => (None, Found::new(keep)),
+        };
         builder.build_parallel().run(|| {
             Box::new(|entry| {
                 let entry = match entry {
@@ -1456,7 +1518,17 @@ impl Project {
                 }
                 if entry.file_type().is_some_and(|t| t.is_file()) && is_scanned(&exts, entry.path())
                 {
-                    found.read(&model, entry.path());
+                    let given = over.and_then(|o| o.get(&model.rel_path(entry.path())));
+                    match given {
+                        None => found.read(&model, entry.path()),
+                        Some(Some(text)) => found.read_given(
+                            &model,
+                            entry.path(),
+                            model.rel_path(entry.path()),
+                            text,
+                        ),
+                        Some(None) => {}
+                    }
                 }
                 ignore::WalkState::Continue
             })
