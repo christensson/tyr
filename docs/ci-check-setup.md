@@ -1,0 +1,233 @@
+# CI checks for tyr: GitLab and GitHub
+
+Pipelines to adapt for the checks of the [compliance guide](compliance-guide.md#ci-checks).
+What each check shows, and why, is in the guide; this page is the setup.
+
+Both pipelines:
+
+- read the pinned release from `.tyr-version` (one line, `X.Y.Z`) and check the download
+  against the release's `SHA256SUMS`;
+- run `tyr self-test` on every run and compare its digest with the release's `RESULTS`;
+- gate on `tyr check --strict --require-externals --unscanned` and `tyr coverage --strict`;
+- post `tyr report --base` on a change review, and replace that comment on every push
+  (they find it by its first line, `<!-- tyr-report -->`);
+- make `tyr report --since` on a baseline tag (`v*`), and fail unless it is clean and green;
+- write to `.evidence/`, which `.git/info/exclude` hides from git, so that tyr does not
+  read it and the stamp does not count it as an uncommitted change.
+
+Before you rely on one:
+
+- **Pin the image.** `debian:stable-slim` and `ubuntu-latest` move. Use your own image by
+  digest, with tyr installed in it, once the pipeline works; the self-test on every run is
+  what notices a change until then.
+- **Run the self-test as an ordinary user.** As root one case cannot be built (a path that
+  cannot be read), it is listed as not run, and the digest then differs from the release's.
+  The GitLab job below runs it as `nobody` for that reason.
+- **Submodules in private repositories** need access: on GitLab, allow this project in each
+  input project's job token allowlist; on GitHub, give `actions/checkout` a token that can
+  read them.
+- **Pin third-party actions by commit**, not by tag, where your security rules ask for it.
+
+## GitLab CI
+
+The comment needs a project access token with the `api` scope and the Reporter role, in
+the masked variable `TYR_REPORT_TOKEN` (`CI_JOB_TOKEN` cannot write notes). Everyone who
+can push a branch can read it: give it no more than that role.
+
+```yaml
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v/           # the baseline tags
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+.tyr:
+  image: debian:stable-slim                # pin by digest
+  variables:
+    GIT_DEPTH: "0"                         # full history: suspect links name their version
+    GIT_SUBMODULE_STRATEGY: recursive      # the pinned input projects
+    REL: https://github.com/christensson/tyr/releases/download
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq ca-certificates curl git jq
+    - |
+      V=$(cat .tyr-version); A="tyr-$V-x86_64-linux-musl"
+      (cd /tmp &&
+       curl -fsSLO "$REL/v$V/$A.tar.gz" && curl -fsSLO "$REL/v$V/SHA256SUMS" &&
+       curl -fsSLO "$REL/v$V/RESULTS" &&
+       sha256sum -c SHA256SUMS --ignore-missing &&
+       tar -xzf "$A.tar.gz" && install "$A/tyr" /usr/local/bin/tyr)
+    - tyr --version
+    - mkdir -p .evidence && echo .evidence/ >> .git/info/exclude
+    # The self-test, as an ordinary user; its digest must be the release's.
+    - install -d -o nobody /tmp/self-test
+    - runuser -u nobody -- tyr self-test --out /tmp/self-test
+    - cp /tmp/self-test/tyr-self-test-* .evidence/
+    - grep -qxF "$(jq -r '.results.target + " " + .results_sha256' .evidence/tyr-self-test-*.json)" /tmp/RESULTS
+    # - tyr self-test --cases acceptance > .evidence/team-cases.md   # your own cases
+
+tyr-check:                                 # the gate
+  extends: .tyr
+  script:
+    - tyr check --strict --require-externals --unscanned --stamp
+    - tyr coverage --stamp --format json > .evidence/coverage.json
+    - tyr coverage --strict --stamp          # fails unless every rule is met in full
+  artifacts:
+    when: always
+    paths: [.evidence/]
+
+tyr-report:                                # the merge request's comment
+  extends: .tyr
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    # A merged results pipeline checks out the merge with the target: compare with the
+    # target's head. Otherwise with the merge base.
+    - BASE="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+    - tyr report --strict --base "$BASE" > .evidence/tyr-report.md
+    - tyr report --strict --base "$BASE" --format json > .evidence/tyr-report.json
+    - tyr report --strict --base "$BASE" --limit 25 > .evidence/comment.md
+    - '[ "$(wc -c < .evidence/comment.md)" -lt 900000 ] || tyr report --strict --base "$BASE" --summary > .evidence/comment.md'
+    - |
+      api="$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
+      auth="PRIVATE-TOKEN: $TYR_REPORT_TOKEN"
+      id=$(curl -sf -H "$auth" "$api?per_page=100&sort=desc" \
+           | jq -r '[.[] | select(.body | startswith("<!-- tyr-report -->"))][0].id // empty')
+      jq -Rs '{body: .}' .evidence/comment.md > /tmp/note.json
+      if [ -n "$id" ]; then
+        curl -sf -X PUT -H "$auth" -H 'Content-Type: application/json' --data-binary @/tmp/note.json "$api/$id"
+      else
+        curl -sf -X POST -H "$auth" -H 'Content-Type: application/json' --data-binary @/tmp/note.json "$api"
+      fi
+  artifacts:
+    when: always
+    expose_as: tyr report
+    paths: [.evidence/tyr-report.md, .evidence/tyr-report.json]
+
+tyr-baseline:                              # the evidence of a baseline tag
+  extends: .tyr
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  script:
+    - PREVIOUS=$(git describe --tags --match 'v*' --abbrev=0 "$CI_COMMIT_TAG^" 2>/dev/null || true)   # the last baseline
+    - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} > .evidence/baseline-report.md
+    - tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --format json > .evidence/baseline-report.json
+    # A baseline's own record says: made from the commit as it is, and every gate met.
+    - jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
+  artifacts:
+    expire_in: never                       # the reports and the self-test report
+    paths: [.evidence/]
+```
+
+## GitHub Actions
+
+The comment is written only for branches of this repository: a fork's token cannot write.
+The step summary shows the report either way. Artifacts expire (90 days by default), so the
+last job attaches a baseline's evidence to its release.
+
+```yaml
+name: requirements
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]                  # the baseline tags
+defaults:
+  run:
+    shell: bash                   # with pipefail
+jobs:
+  tyr:
+    runs-on: ubuntu-latest        # pin the image
+    permissions:
+      contents: read
+      pull-requests: write        # the report comment
+    env:
+      REL: https://github.com/christensson/tyr/releases/download
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # full history: suspect links name their version
+          submodules: recursive   # the pinned input projects
+      - name: Install the pinned tyr
+        run: |
+          V=$(cat .tyr-version); A="tyr-$V-x86_64-linux-musl"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$REL/v$V/$A.tar.gz"
+          curl -fsSLO "$REL/v$V/SHA256SUMS"
+          curl -fsSLO "$REL/v$V/RESULTS"
+          sha256sum -c SHA256SUMS --ignore-missing
+          tar -xzf "$A.tar.gz" && sudo install "$A/tyr" /usr/local/bin/tyr
+          tyr --version
+          mkdir -p "$GITHUB_WORKSPACE/.evidence" && echo .evidence/ >> "$GITHUB_WORKSPACE/.git/info/exclude"
+      - name: Self-test, its digest the release's
+        run: |
+          tyr self-test --out .evidence
+          grep -qxF "$(jq -r '.results.target + " " + .results_sha256' .evidence/tyr-self-test-*.json)" "$RUNNER_TEMP/RESULTS"
+      - name: The gate
+        run: |
+          tyr check --strict --require-externals --unscanned --stamp
+          tyr coverage --stamp --format json > .evidence/coverage.json
+          tyr coverage --strict --stamp          # fails unless every rule is met in full
+      - name: Report of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          BASE=$(git merge-base "origin/$GITHUB_BASE_REF" HEAD)
+          tyr report --strict --base "$BASE" > .evidence/tyr-report.md
+          tyr report --strict --base "$BASE" --format json > .evidence/tyr-report.json
+          tyr report --strict --base "$BASE" --limit 25 > .evidence/comment.md
+          [ "$(wc -c < .evidence/comment.md)" -lt 60000 ] || tyr report --strict --base "$BASE" --summary > .evidence/comment.md
+          cat .evidence/comment.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" = "$GITHUB_REPOSITORY" ]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+                 --jq '.[] | select(.body | startswith("<!-- tyr-report -->")) | .id' | head -n 1)
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@.evidence/comment.md
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@.evidence/comment.md
+            fi
+          fi
+      - name: Report of the baseline
+        if: github.ref_type == 'tag'
+        run: |
+          PREVIOUS=$(git describe --tags --match 'v*' --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)   # the last baseline
+          tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} > .evidence/baseline-report.md
+          tyr report --strict ${PREVIOUS:+--since "$PREVIOUS"} --format json > .evidence/baseline-report.json
+          # A baseline's own record says: made from the commit as it is, and every gate met.
+          jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: requirements-evidence
+          path: .evidence/
+          include-hidden-files: true
+
+  keep:                           # a baseline's evidence stays with its release
+    if: github.ref_type == 'tag'
+    needs: tyr
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: requirements-evidence
+          path: evidence
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "Baseline evidence" evidence/*
+```
+
+## After setting it up
+
+- Make the check job a required check
+  ([host settings](compliance-guide.md#host-settings)).
+- Try each path once: a change that breaks a link must fail the gate, a changed
+  requirement must show in the comment, and a tag must give a baseline report.
+- Keep a baseline's evidence outside the host too, beside the export of the approvals
+  ([A16](compliance-guide.md#ci-and-baselines)).
+- The comment's size limits differ (GitHub 65,536 characters, GitLab 1,000,000): `--limit`
+  and the `--summary` fallback keep it under them; the full report is the artifact.
+- Other hosts run the same commands, find the comment by its first line and replace it:
+  Gitea and Forgejo (Actions close to GitHub's), Bitbucket Pipelines, Azure DevOps.

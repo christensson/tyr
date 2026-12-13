@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="tyr-parts" viewBox="0 0 720 804" role="img" aria-labelledby="tp-title tp-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="tp-title">The parts of the evidence chain and what each one carries</title>
+  <desc id="tp-desc">The team process sets the rules for every other part. Inputs from customers and suppliers are pinned, read-only, into the product repository, which holds the model and the requirements, design and tests as tyr items. tyr reads the repository: it checks structure, coverage and suspect links, writes the baseline and change reports and tests its own binary. The version control host keeps the repository's history and holds protected branches and tags, change reviews, approvals and code owners. CI is the gate: it runs tyr on every change review and every baseline, and the host lets a merge through only when it is green. The baseline evidence archive receives the reports and the self-test report from CI, the approvals and comments from the host, and test results and tracker records from other tools.</desc>
+  <style>
+    .tyr-parts { --bg:#ffffff; --box:#f3f5f8; --line:#5d6976; --ink:#16202b; --ink2:#3d4956; --acc:#084a8c; --acc-bg:#e6f0fb; --end:#16202b; --end-ink:#ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .tyr-parts { --bg:#11161c; --box:#1b232c; --line:#8996a4; --ink:#eaeff4; --ink2:#bcc6d0; --acc:#7db9ff; --acc-bg:#14273b; --end:#eaeff4; --end-ink:#11161c; }
+    }
+    .tyr-parts .bg { fill:var(--bg); }
+    .tyr-parts .frame { fill:none; stroke:var(--line); stroke-width:1.5; stroke-dasharray:7 6; }
+    .tyr-parts .box { fill:var(--box); stroke:var(--line); stroke-width:1.5; }
+    .tyr-parts .tyr { fill:var(--acc-bg); stroke:var(--acc); stroke-width:3; }
+    .tyr-parts .end { fill:var(--end); }
+    .tyr-parts .t { font-size:24px; font-weight:700; fill:var(--ink); }
+    .tyr-parts .d { font-size:20px; fill:var(--ink2); }
+    .tyr-parts .l { font-size:18px; font-style:italic; fill:var(--ink2); }
+    .tyr-parts .ta { fill:var(--acc); }
+    .tyr-parts .te { fill:var(--end-ink); }
+    .tyr-parts .a { fill:none; stroke:var(--ink); stroke-width:2.5; }
+    .tyr-parts .h { fill:var(--ink); }
+  </style>
+  <rect class="bg" width="720" height="804" rx="12"/>
+
+  <!-- The process frames every other part -->
+  <rect class="frame" x="10" y="10" width="700" height="784" rx="14"/>
+  <text class="t" x="36" y="50">Team process</text>
+  <text class="d" x="36" y="78">Sets who reviews what, when a baseline is made and</text>
+  <text class="d" x="36" y="102">how tyr is trusted: the rules for every part below.</text>
+
+  <!-- Row 1: inputs and the repository -->
+  <rect class="box" x="36" y="126" width="230" height="136" rx="10"/>
+  <text class="t" x="52" y="160">Inputs</text>
+  <text class="d" x="52" y="188">Customer, supplier,</text>
+  <text class="d" x="52" y="212">safety-manual input:</text>
+  <text class="d" x="52" y="236">pinned, read-only</text>
+
+  <rect class="box" x="306" y="126" width="366" height="136" rx="10"/>
+  <text class="t" x="322" y="160">Product repository</text>
+  <text class="d" x="322" y="188">tyr-model.yaml</text>
+  <text class="d" x="322" y="212">Requirements, design and tests</text>
+  <text class="d" x="322" y="236">as tyr items with links</text>
+
+  <path class="a" d="M266 194H296"/><path class="h" d="M294 187l12 7-12 7z"/>
+
+  <!-- Row 2: tyr and the host -->
+  <rect class="tyr" x="36" y="310" width="304" height="152" rx="10"/>
+  <text class="t ta" x="52" y="344">tyr</text>
+  <text class="d" x="52" y="372">Checks structure, fields,</text>
+  <text class="d" x="52" y="396">coverage, suspect links</text>
+  <text class="d" x="52" y="420">Baseline and change reports</text>
+  <text class="d" x="52" y="444">Self-test of its own binary</text>
+
+  <rect class="box" x="368" y="310" width="304" height="152" rx="10"/>
+  <text class="t" x="384" y="344">Version control host</text>
+  <text class="d" x="384" y="372">History and authorship</text>
+  <text class="d" x="384" y="396">Protected branches and tags</text>
+  <text class="d" x="384" y="420">Change reviews, approvals</text>
+  <text class="d" x="384" y="444">Code owners, audit log</text>
+
+  <path class="a" d="M323 262V300"/><path class="h" d="M316 298l7 12 7-12z"/>
+  <path class="a" d="M520 262V300"/><path class="h" d="M513 298l7 12 7-12z"/>
+  <text class="l" x="336" y="290">read by</text>
+  <text class="l" x="533" y="290">kept on</text>
+
+  <!-- Row 3: the gate, and the other tools -->
+  <rect class="box" x="36" y="510" width="414" height="124" rx="10"/>
+  <text class="t" x="52" y="544">CI: the gate</text>
+  <text class="d" x="52" y="572">Runs tyr on every change review and</text>
+  <text class="d" x="52" y="596">every baseline; a merge needs it green</text>
+
+  <rect class="box" x="478" y="510" width="194" height="124" rx="10"/>
+  <text class="t" x="494" y="544">Other tools</text>
+  <text class="d" x="494" y="572">Test results,</text>
+  <text class="d" x="494" y="596">issue tracker,</text>
+  <text class="d" x="494" y="620">ReqIF exchange</text>
+
+  <path class="a" d="M188 462V500"/><path class="h" d="M181 498l7 12 7-12z"/>
+  <path class="a" d="M409 462V500"/><path class="h" d="M402 498l7 12 7-12z"/>
+  <text class="l" x="201" y="490">results</text>
+  <text class="l" x="396" y="490" text-anchor="end">required check</text>
+
+  <!-- Row 4: the archive -->
+  <rect class="end" x="36" y="682" width="636" height="98" rx="10"/>
+  <text class="t te" x="52" y="716">Baseline evidence archive</text>
+  <text class="d te" x="52" y="744">Reports and self-test report · approvals and review</text>
+  <text class="d te" x="52" y="768">comments · test results and tracker records</text>
+
+  <path class="a" d="M243 634V672"/><path class="h" d="M236 670l7 12 7-12z"/>
+  <path class="a" d="M575 634V672"/><path class="h" d="M568 670l7 12 7-12z"/>
+  <path class="a" d="M672 386H691V731H682"/><path class="h" d="M684 724l-12 7 12 7z"/>
+  <text class="l" x="256" y="662">reports</text>
+  <text class="l" x="562" y="662" text-anchor="end">records</text>
+</svg>
