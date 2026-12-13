@@ -241,7 +241,7 @@ fn roots(idx: &Index, obsolete: bool) -> Vec<usize> {
             .filter(|&i| !up[i] && !idx.rows[i].obsolete)
             .collect()
     };
-    roots.sort_by_key(|&i| (ty(i), i));
+    crate::sort::by_key(&mut roots, |&i| (ty(i), i));
     roots
 }
 
@@ -560,7 +560,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
     if shown.files {
         let mut by_file: Vec<(&str, Vec<usize>)> = Vec::new();
         let mut order: Vec<usize> = (0..idx.rows.len()).collect();
-        order.sort_by(|a, b| {
+        crate::sort::by(&mut order, |a, b| {
             (idx.rows[*a].file.as_str(), idx.rows[*a].line)
                 .cmp(&(idx.rows[*b].file.as_str(), idx.rows[*b].line))
         });

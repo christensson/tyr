@@ -19,6 +19,7 @@ mod rdiff;
 mod rich;
 mod search;
 mod shell;
+mod sort;
 mod state;
 mod topbar;
 mod tree;

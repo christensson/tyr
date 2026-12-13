@@ -1010,7 +1010,7 @@ mod tests {
             .chain([Pane::Inspector, Pane::Outline].map(|p| choice_at(p, OwnTree::No)))
             .chain([choice_at(Pane::Inspector, OwnTree::Model)])
             .collect();
-        at.sort();
+        crate::sort::plain(&mut at);
         at.dedup();
         assert_eq!(at, (0..CHOICE_KEYS.len()).collect::<Vec<_>>());
         let def = Pane::ALL.map(|p| p.spec().1);

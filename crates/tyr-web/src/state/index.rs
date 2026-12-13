@@ -367,7 +367,9 @@ pub struct Index {
 impl Index {
     pub fn new(mut rows: Vec<Row>, down_types: HashSet<String>, revision: u64) -> Index {
         // In file order, as a refresh of some files leaves them too.
-        rows.sort_by(|a, b| (a.file.as_str(), a.line).cmp(&(b.file.as_str(), b.line)));
+        crate::sort::by(&mut rows, |a, b| {
+            (a.file.as_str(), a.line).cmp(&(b.file.as_str(), b.line))
+        });
         let mut by_id = HashMap::new();
         let mut by_key = HashMap::new();
         let mut names = HashSet::new();
@@ -434,7 +436,7 @@ impl Index {
         let mut f: Vec<String> = (self.rows.iter().map(|r| r.file.clone()))
             .chain(self.docs.iter().cloned())
             .collect();
-        f.sort();
+        crate::sort::plain(&mut f);
         f.dedup();
         f
     }
@@ -518,7 +520,7 @@ impl Index {
         }
         ch.into_iter()
             .map(|mut c| {
-                c.sort();
+                crate::sort::plain(&mut c);
                 let mut seen = HashSet::new();
                 c.into_iter()
                     .map(|(_, k)| k)

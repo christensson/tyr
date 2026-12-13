@@ -1686,7 +1686,7 @@ fn picked(rows: &[crate::state::Row], q: &str) -> Vec<(i32, String, String, Stri
             score.map(|sc| (sc, r.id.clone(), r.name(), r.title()))
         })
         .collect();
-    v.sort_by_key(|x| std::cmp::Reverse(x.0));
+    crate::sort::by_key(&mut v, |x| std::cmp::Reverse(x.0));
     v.truncate(8);
     v
 }

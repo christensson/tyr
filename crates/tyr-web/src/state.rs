@@ -923,7 +923,7 @@ impl Store {
         let s = *self;
         let t0 = api::perf::now();
         let base = s.index.with_untracked(|i| i.revision);
-        changes.sort_by_key(|c| c.revision);
+        crate::sort::by_key(&mut changes, |c| c.revision);
         changes.retain(|c| c.revision > base);
         let Some(last) = changes.last().map(|c| c.revision) else {
             return true;
@@ -941,12 +941,12 @@ impl Store {
         let mut files: Vec<String> = (changes.iter())
             .flat_map(|c| c.delta.files.clone())
             .collect();
-        files.sort();
+        crate::sort::plain(&mut files);
         files.dedup();
         // Documents also change by their prose alone, which moves no item.
         let mut written: Vec<String> = changes.iter().flat_map(|c| c.files.clone()).collect();
         written.extend(files.iter().cloned());
-        written.sort();
+        crate::sort::plain(&mut written);
         written.dedup();
         let removed: Vec<String> = (changes.iter())
             .flat_map(|c| c.delta.removed.clone())
@@ -1105,7 +1105,7 @@ impl Store {
                     .hello
                     .with_untracked(|o| o.as_ref().is_some_and(|o| o.instance != h.instance));
                 let mut requests = h.requests.clone();
-                requests.sort_by_key(|r| std::cmp::Reverse(r.asked));
+                crate::sort::by_key(&mut requests, |r| std::cmp::Reverse(r.asked));
                 // A revision missed while the stream was away is read whole.
                 let p = self.project();
                 let missed = self.index_of.get_value() == p

@@ -262,7 +262,7 @@ impl Route {
         };
         let rest = decode(rest);
         let mut ids: Vec<&String> = ids.iter().collect();
-        ids.sort_by_key(|i| std::cmp::Reverse(i.len()));
+        crate::sort::by_key(&mut ids, |i| std::cmp::Reverse(i.len()));
         let Some(id) = ids
             .into_iter()
             .find(|id| rest == **id || rest.starts_with(&format!("{id}/")))

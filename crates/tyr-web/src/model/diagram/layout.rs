@@ -212,7 +212,7 @@ fn sort_rank(g: &Graph, rows: &mut [Vec<usize>], pos: &mut [usize], r: usize, do
     let mut free: Vec<(f32, usize, usize)> = (row.iter().enumerate())
         .filter_map(|(i, &n)| key(n).map(|k| (k, i, n)))
         .collect();
-    free.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    crate::sort::by(&mut free, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut it = free.into_iter();
     let out: Vec<usize> = (row.iter())
         .map(|&n| {
@@ -635,7 +635,7 @@ pub fn layout(s: &Schema, count: &dyn Fn(&str) -> Option<u64>) -> Layout {
             .filter(|e| e.0 == b && e.1 == top)
             .map(|e| (e.2, e.3))
             .collect();
-        here.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        crate::sort::by(&mut here, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let k = here.iter().position(|h| h.1 == key).unwrap_or(0);
         x[b] - g.left[b] + 2.0 * g.left[b] * (k + 1) as f32 / (here.len() + 1) as f32
     };

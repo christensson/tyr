@@ -202,7 +202,7 @@ pub fn restored(
         .filter(|(id, then)| matching.contains(*id) && returns_to(now, then, query))
         .map(|(id, _)| id.clone())
         .collect();
-    v.sort();
+    crate::sort::plain(&mut v);
     v
 }
 
@@ -259,7 +259,7 @@ pub fn chosen_in_order() -> Vec<String> {
                 .filter(|i| !drawn.contains(i))
                 .cloned()
                 .collect();
-            rest.sort();
+            crate::sort::plain(&mut rest);
             out.extend(rest);
             out
         })
@@ -318,7 +318,9 @@ pub fn reading_order(
         .collect();
     let shown: HashSet<&String> = out.iter().collect();
     let mut rest: Vec<&String> = selected.iter().filter(|i| !shown.contains(i)).collect();
-    rest.sort_by_key(|i| index_order.get(*i).copied().unwrap_or(usize::MAX));
+    crate::sort::by_key(&mut rest, |i| {
+        index_order.get(*i).copied().unwrap_or(usize::MAX)
+    });
     let rest: Vec<String> = rest.into_iter().cloned().collect();
     out.extend(rest);
     out
@@ -1980,7 +1982,7 @@ mod tests {
             .map(|o| o.label())
             .collect();
         let mut unique = labels.clone();
-        unique.sort();
+        crate::sort::plain(&mut unique);
         unique.dedup();
         assert_eq!(
             unique.len(),

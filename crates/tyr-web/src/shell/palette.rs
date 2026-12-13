@@ -61,7 +61,7 @@ pub fn choices(
             })
             .collect();
         if !needle.is_empty() {
-            out.sort_by_key(|a| std::cmp::Reverse(a.0));
+            crate::sort::by_key(&mut out, |a| std::cmp::Reverse(a.0));
         }
         return out.into_iter().map(|(_, c)| c).collect();
     }
@@ -135,7 +135,7 @@ pub fn choices(
             Choice::File(..) => 2,
             Choice::Item(..) => 3,
         };
-        out.sort_by(|a, b| {
+        crate::sort::by(&mut out, |a, b| {
             rank(&a.1)
                 .cmp(&rank(&b.1))
                 .then_with(|| match (&a.1, &b.1) {
@@ -145,7 +145,7 @@ pub fn choices(
                 })
         });
     } else {
-        out.sort_by_key(|a| std::cmp::Reverse(a.0));
+        crate::sort::by_key(&mut out, |a| std::cmp::Reverse(a.0));
     }
     out.truncate(60);
     out.into_iter().map(|(_, c)| c).collect()

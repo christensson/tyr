@@ -58,7 +58,7 @@ pub fn filtered(needle: &str, choices: &[Choice]) -> Vec<usize> {
         .filter_map(|(i, c)| choice_matches(&needle, c).map(|s| (s, i)))
         .collect();
     // Stable: equal scores keep the choices' order.
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    crate::sort::by(&mut scored, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
