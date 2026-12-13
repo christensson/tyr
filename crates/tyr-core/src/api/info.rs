@@ -15,6 +15,9 @@ pub struct InfoArgs {
     /// Only count items in these files, directories or globs.
     #[serde(default)]
     pub paths: Vec<String>,
+    /// Add `stamp`: which tyr, model and commit made the result.
+    #[serde(default)]
+    pub stamp: bool,
 }
 
 /// The part of the project a result covers, when it is not all of it.
@@ -123,6 +126,9 @@ pub struct InfoResult {
     /// Present when paths limited the counts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeInfo>,
+    /// With `stamp`: which tyr, model and commit made the result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<super::stamp::Stamp>,
 }
 
 /// References (`<tyr-ref>`) and lists (`<tyr-list>`): where they are written and whether
@@ -307,6 +313,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
             items: in_scope,
             items_total: p.items.iter().filter(|it| !it.obsolete).count(),
         }),
+        stamp: super::stamp::if_asked(ws, args.stamp)?,
     })
 }
 

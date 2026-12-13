@@ -95,6 +95,7 @@ impl Text for ReviewResult {
             ));
         }
         out.push_str(&findings_text(s, &self.findings));
+        out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out
     }
 }

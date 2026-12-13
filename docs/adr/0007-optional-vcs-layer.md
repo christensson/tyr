@@ -52,3 +52,8 @@ and in WSL.
   so a new backend needs no diff of its own and every frontend shows the same result.
 - Suspect links (ADR 0006) need no VCS: they compare fingerprints in the files. `impact` is
   the VCS-based complement.
+- `Vcs::revision` gives the last commit and whether tracked files under the project's root
+  differ from it (`git rev-parse` and `git status --porcelain --untracked-files=no -- .`),
+  for a report's stamp (`--stamp`, SW-CLI-23). It is asked only with `--stamp`: `git
+  status` reads the whole tree's index, which costs time on a large one; without `vcs:` the
+  stamp names no commit (amended 2026-12).

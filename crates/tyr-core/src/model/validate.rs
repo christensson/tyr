@@ -1303,6 +1303,7 @@ impl Model {
             autolinks: autolinks.unwrap_or_default(),
             display,
             names_set,
+            sha256: crate::model::sha256_hex(text.as_bytes()),
         })
     }
 }

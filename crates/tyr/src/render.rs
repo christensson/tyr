@@ -44,6 +44,7 @@ mod reference;
 mod review;
 mod set;
 mod show;
+mod stamp;
 mod tools;
 mod trace;
 

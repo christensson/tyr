@@ -770,6 +770,18 @@ pub struct Model {
     /// `<tyr-table>` headings stay as tyr wrote them before `display:`, and fields whose
     /// names would read alike keep them as written (ADR 0037).
     pub names_set: bool,
+    /// The SHA-256 of the model file's bytes as read, in hex: which model a report used
+    /// (`--stamp`).
+    pub sha256: String,
+}
+
+/// The SHA-256 of `bytes` in lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The model's `plain_keys:` setting.

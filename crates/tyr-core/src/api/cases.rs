@@ -55,7 +55,14 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
     }
     check.paths = paths.clone();
     coverage.paths = paths.clone();
-    (check, coverage, InfoArgs { paths })
+    (
+        check,
+        coverage,
+        InfoArgs {
+            paths,
+            ..Default::default()
+        },
+    )
 }
 
 /// Every string in `v` with the case's root, in any of the ways it is written, as

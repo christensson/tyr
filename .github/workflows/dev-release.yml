@@ -121,6 +121,8 @@ jobs:
         shell: bash
         env:
           TYR_REQUIRE_WEB: "1"
+          # `tyr --version` and `--stamp` name the commit the binary was built from.
+          TYR_BUILD_COMMIT: ${{ env.SHA }}
         run: |
           for t in ${TARGETS//,/ }; do
             cargo build -p tyr --release --locked --target "$t"

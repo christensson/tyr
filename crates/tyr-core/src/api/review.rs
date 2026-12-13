@@ -34,6 +34,9 @@ pub struct ReviewArgs {
     /// False: no `reviewed_version`, no history read.
     #[serde(default = "yes")]
     pub reviewed_version: bool,
+    /// With a list: add `stamp`, which tyr, model and commit made it.
+    #[serde(default)]
+    pub stamp: bool,
 }
 
 fn yes() -> bool {
@@ -48,6 +51,7 @@ impl Default for ReviewArgs {
             to: None,
             list: false,
             reviewed_version: true,
+            stamp: false,
         }
     }
 }
@@ -150,6 +154,9 @@ pub struct ReviewResult {
     /// project. They are reviewed in their own project, not here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<ReviewElsewhere>,
+    /// With `stamp`: which tyr, model and commit made the result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<super::stamp::Stamp>,
 }
 
 /// The links of another project to this one's items that wait for review there.
@@ -197,6 +204,18 @@ struct Pending {
 }
 
 pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
+    if args.stamp && !(args.list || args.items.is_empty()) {
+        bail!(
+            InvalidInput,
+            "a stamp names the source of a list, not of a review: list the links with `tyr review --list --stamp`"
+        );
+    }
+    let mut r = marked_or_listed(ws, args)?;
+    r.stamp = super::stamp::if_asked(ws, args.stamp)?;
+    Ok(r)
+}
+
+fn marked_or_listed(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     // First: an item of an external project is reviewed there, whatever this model reviews.
     let items = items(ws, args)?;
     let reviewed = ws.project().model.reviewed_types();
@@ -216,6 +235,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
                     reviewed: false,
                     findings: Vec::new(),
                     elsewhere,
+                    stamp: None,
                 });
             }
         }
@@ -321,6 +341,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             reviewed: false,
             findings: Vec::new(),
             elsewhere,
+            stamp: None,
         });
     }
     // One edit per item, with the fingerprints of all its links.
@@ -379,6 +400,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         reviewed: true,
         findings,
         elsewhere: Vec::new(),
+        stamp: None,
     })
 }
 

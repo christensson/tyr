@@ -33,6 +33,9 @@ pub struct CheckArgs {
     /// Counts per code with three examples each, instead of the full list.
     #[serde(default)]
     pub summary: bool,
+    /// Add `stamp`: which tyr, model and commit made the result.
+    #[serde(default)]
+    pub stamp: bool,
 }
 
 /// The arguments of `assign_ids`, which is `check --fix` (for MCP and the web UI).
@@ -125,6 +128,9 @@ pub struct CheckResult {
     /// With `strict`: what it could not check, such as item types without wording rules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// With `stamp`: which tyr, model and commit made the result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<super::stamp::Stamp>,
 }
 
 /// How many diagnostics of one code, severity and link rule, with the first few.
@@ -857,6 +863,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     } else {
         (Some(diagnostics), None)
     };
+    let stamp = super::stamp::if_asked(ws, args.stamp)?;
     Ok(CheckResult {
         ok: errors == 0 && !(args.strict && warnings > 0),
         files_scanned: ws.project().files_scanned,
@@ -887,6 +894,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
         hint,
         notes,
+        stamp,
     })
 }
 /// What `check` adds when links are suspect: a suspect link shows the first step down from

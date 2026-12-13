@@ -192,6 +192,23 @@ pub struct GlobalArgs {
     pub color: ColorArg,
 }
 
+/// The commit this tyr was built from: `TYR_BUILD_COMMIT` when it was built, which the
+/// release workflows set; none for a local build (no build script runs git).
+pub fn build_commit() -> Option<&'static str> {
+    option_env!("TYR_BUILD_COMMIT")
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+}
+
+/// What `tyr --version` prints after `tyr `: the version, and the build commit's first
+/// 12 digits when there is one (`0.3.0 (4f2c9a1e07b3)`).
+pub fn version_text(version: &str, build: Option<&str>) -> String {
+    match build {
+        Some(b) => format!("{version} ({})", &b[..b.len().min(12)]),
+        None => version.to_string(),
+    }
+}
+
 impl Cli {
     /// The command line with the logo above the top-level help (not above the help of a
     /// subcommand). `color` is what `--color` asked for, when it did: clap prints the
@@ -206,7 +223,11 @@ impl Cli {
             "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{}{heading}Options:{heading:#}\n{{options}}{{after-help}}",
             grouped_commands(&cmd)
         );
+        static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let version =
+            VERSION.get_or_init(|| version_text(env!("CARGO_PKG_VERSION"), build_commit()));
         let cmd = cmd
+            .version(version.as_str())
             .before_help(logo.trim_end().to_string())
             .help_template(template);
         match color {
@@ -643,6 +664,11 @@ pub struct CheckCli {
     /// Count the problems per code instead of listing each, with the first three of each.
     #[arg(long)]
     pub summary: bool,
+    /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
+    /// file read and, with version control, the commit and whether tracked files differ
+    /// from it (a last line `stamp: …`, `stamp` in JSON).
+    #[arg(long, conflicts_with = "tui")]
+    pub stamp: bool,
     /// Only report problems in these files or directories (relative to the current
     /// directory; globs allowed). The whole project is still read, so links resolve.
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
@@ -665,6 +691,11 @@ pub struct InfoCli {
     /// directory; globs allowed).
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
+    /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
+    /// file read and, with version control, the commit and whether tracked files differ
+    /// from it (a last line `stamp: …`, `stamp` in JSON).
+    #[arg(long)]
+    pub stamp: bool,
 }
 
 #[derive(Args, Debug)]
@@ -683,6 +714,11 @@ pub struct CoverageCli {
     /// Each rule's numbers, without the uncovered items.
     #[arg(long)]
     pub summary: bool,
+    /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
+    /// file read and, with version control, the commit and whether tracked files differ
+    /// from it (a last line `stamp: …`, `stamp` in JSON).
+    #[arg(long, conflicts_with = "tui")]
+    pub stamp: bool,
     /// Open the terminal UI in its Check perspective showing the coverage of each rule,
     /// with the paths, --rule and --type given (not with --summary); C there switches to
     /// the problems.
@@ -1101,6 +1137,9 @@ pub struct ReviewCli {
     /// history.
     #[arg(long, conflicts_with = "tui")]
     pub no_reviewed_version: bool,
+    /// When listing: name the list's source, as `tyr check --stamp` does.
+    #[arg(long, conflicts_with = "tui")]
+    pub stamp: bool,
     /// Open the terminal UI in its Review perspective: the links to review, of the paths
     /// given with --list, or of the item given with --list focused (not with --link or
     /// --to; R there marks a link reviewed).

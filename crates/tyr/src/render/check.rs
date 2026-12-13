@@ -215,6 +215,7 @@ impl Text for CheckResult {
             self.warnings,
             plural(self.warnings),
         ));
+        out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out
     }
 }

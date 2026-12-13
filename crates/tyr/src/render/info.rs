@@ -253,6 +253,7 @@ impl Text for InfoResult {
                 .unwrap_or_default(),
             ms(t.index_ms)
         ));
+        out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out
     }
 }

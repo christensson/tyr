@@ -186,6 +186,7 @@ impl Check {
                 rules: options.rules.clone(),
                 types: options.types.clone(),
                 summary: false,
+                stamp: false,
             },
         ) {
             Ok(r) => check.coverage = r.rules,

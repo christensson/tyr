@@ -342,3 +342,113 @@ fn reference_counts_in_info() {
     assert_eq!(j["refs"]["total"], 1);
     assert_eq!(j["documents"]["without_items"], 0);
 }
+
+/// <tyr-item id="b3233341-bb14-4e76-bf24-3dc4d0074b51" type="integrationtest">
+/// `--stamp` on `check`, `coverage`, `info` and `review --list` names tyr's version, the
+/// model file with the SHA-256 of its bytes and, with `vcs: git`, the last commit and
+/// whether tracked files differ, for the project and its external project, as `stamp` in
+/// JSON and a last line `stamp: …` in text; without `vcs:` there is no commit and nothing
+/// else is said; without `--stamp` nothing changes; marking links reviewed refuses it.
+/// <tyr-link type="verifies" target="c1131a4c-4f89-4ee5-9c49-a23dc41875f0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn stamp_names_tyr_model_and_commit() {
+    let d = example();
+    let p = d.path();
+    let version = env!("CARGO_PKG_VERSION");
+    let model = tyr_core::model::sha256_hex(&std::fs::read(p.join("tyr-model.yaml")).unwrap());
+
+    // Without version control: the tool and the models only.
+    let mut plain = tyr(p, &["info", "--format", "json"]).json();
+    assert!(plain.get("stamp").is_none(), "{plain}");
+    let j = tyr(p, &["info", "--stamp", "--format", "json"]).json();
+    plain["stamp"] = j["stamp"].clone();
+    plain["timing"] = j["timing"].clone();
+    assert_eq!(plain, j, "--stamp adds `stamp` and nothing else");
+    let s = &j["stamp"];
+    assert_eq!(s["tyr"], version);
+    assert!(s.get("build").is_none(), "{s}");
+    assert_eq!(
+        s["model"],
+        json!({"file": "tyr-model.yaml", "sha256": model})
+    );
+    assert!(s.get("vcs").is_none(), "{s}");
+    let e = &s["externals"][0];
+    assert_eq!(e["id"], "tyr/brake-customer-reqs");
+    assert_eq!(e["model"]["file"], "tyr-model.yaml");
+    assert!(e.get("vcs").is_none() && e.get("problem").is_none(), "{e}");
+    let short = &model[..12];
+    let r = tyr(p, &["check", "--stamp"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let last = r.stdout.lines().last().unwrap();
+    assert!(
+        last.starts_with(&format!(
+            "stamp: tyr {version}, model tyr-model.yaml sha256 {short}; external tyr/brake-customer-reqs: model tyr-model.yaml sha256 "
+        )) && !last.contains("commit"),
+        "{last}"
+    );
+    assert!(!tyr(p, &["check"]).stdout.contains("stamp"));
+
+    // With git: the last commit, and whether tracked files differ from it.
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let text = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), text).unwrap();
+    let top = p.parent().unwrap();
+    assert!(git(top, &["init", "-q"]));
+    assert!(git(top, &["add", "-A"]));
+    assert!(git(top, &["commit", "-q", "-m", "First"]));
+    let head = tyr_core::vcs::command_outside_repository("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(top)
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap().trim().to_string();
+    for args in [
+        vec!["check", "--stamp"],
+        vec!["coverage", "--stamp"],
+        vec!["info", "--stamp"],
+        vec!["review", "--list", "--stamp"],
+    ] {
+        let mut a = args.clone();
+        a.extend(["--format", "json"]);
+        let s = tyr(p, &a).json()["stamp"].clone();
+        assert_eq!(
+            s["vcs"],
+            json!({"commit": head, "dirty": false}),
+            "{args:?}: {s}"
+        );
+        assert_eq!(s["externals"][0]["vcs"], s["vcs"], "{args:?}: {s}");
+        let r = tyr(p, &args);
+        let last = r.stdout.lines().last().unwrap_or_default();
+        assert!(
+            last.starts_with("stamp: tyr ")
+                && last.contains(&format!(", commit {} (clean); external ", &head[..12])),
+            "{args:?}: {}",
+            r.stdout
+        );
+    }
+    let sys = read(p, "requirements/system/brake.md") + "\n";
+    std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
+    let s = tyr(p, &["coverage", "--stamp", "--format", "json"]).json()["stamp"].clone();
+    assert_eq!(s["vcs"]["dirty"], true);
+    assert_eq!(s["externals"][0]["vcs"]["dirty"], false, "{s}");
+    let r = tyr(p, &["coverage", "--stamp"]);
+    assert!(
+        r.stdout.contains(&format!(
+            ", commit {} (uncommitted changes); external ",
+            &head[..12]
+        )),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["review", "SW-BRK-1", "--stamp"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("`tyr review --list --stamp`"),
+        "{}",
+        r.stderr
+    );
+}

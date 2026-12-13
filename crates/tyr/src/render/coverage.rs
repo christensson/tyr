@@ -150,6 +150,7 @@ impl Text for CoverageResult {
             out.push_str(&coverage_lines(s, &self.rules, true, self.scope.is_some()));
         }
         out.push_str(&coverage_verdict(s, &self.rules, self.narrowed));
+        out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out
     }
 }

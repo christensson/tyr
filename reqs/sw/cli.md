@@ -317,3 +317,17 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 <tyr-link type="refines" target="4f1d8fb8-dcda-4450-aa4b-1702baf51d16"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c1131a4c-4f89-4ee5-9c49-a23dc41875f0" type="sw-req" status="implemented">
+```
+
+### Reports name their source
+
+`check`, `coverage`, `info` and `review` listing (`tyr review --list`) shall, with `stamp` (`--stamp`), carry tyr's version and the commit it was built from (for an official build), the model file read and the SHA-256 of its bytes, and with version control the last commit and whether tracked files under the project's root differ from it, for the project and each external project; text output shall end with one line `stamp:` saying the same. Without `stamp` nothing shall change, and no stamp shall hold a date, so that the same binary, files and commit give the same stamp. `tyr --version` shall name the build commit, when the binary has one.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-23</tyr-field>
+<tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
+</tyr-item>
+```

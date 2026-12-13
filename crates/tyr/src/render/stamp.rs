@@ -1,0 +1,51 @@
+use super::*;
+use tyr_core::api::stamp::{ModelStamp, Stamp};
+use tyr_core::vcs::Revision;
+
+/// The hashes in the stamp's line: as many hex digits as name them in practice; the JSON
+/// has them whole.
+const SHORT: usize = 12;
+
+fn short(h: &str) -> &str {
+    &h[..h.len().min(SHORT)]
+}
+
+fn model_words(m: &ModelStamp) -> String {
+    format!("model {} sha256 {}", m.file, short(&m.sha256))
+}
+
+fn revision_words(r: &Revision) -> String {
+    let state = if r.dirty {
+        "uncommitted changes"
+    } else {
+        "clean"
+    };
+    match &r.commit {
+        Some(c) => format!("commit {} ({state})", short(c)),
+        None => format!("no commit yet ({state})"),
+    }
+}
+
+/// The last line of a report with `--stamp`, nothing without it: `stamp: tyr 0.3.0
+/// (4f2c9a1e07b3), model tyr-model.yaml sha256 3c1f…, commit 9b0d7e2a1c3f (clean)`, then
+/// each external project after `;`.
+pub(crate) fn stamp_line(s: &Styles, stamp: Option<&Stamp>) -> String {
+    let Some(st) = stamp else {
+        return String::new();
+    };
+    let mut parts = vec![match &st.build {
+        Some(b) => format!("tyr {} ({})", st.tyr, short(b)),
+        None => format!("tyr {}", st.tyr),
+    }];
+    parts.push(model_words(&st.model));
+    parts.extend(st.vcs.as_ref().map(revision_words));
+    let mut line = parts.join(", ");
+    for e in &st.externals {
+        let mut about: Vec<String> = Vec::new();
+        about.extend(e.model.as_ref().map(model_words));
+        about.extend(e.vcs.as_ref().map(revision_words));
+        about.extend(e.problem.clone());
+        line.push_str(&format!("; external {}: {}", e.id, about.join(", ")));
+    }
+    format!("{}\n", s.dim(&format!("stamp: {line}")))
+}

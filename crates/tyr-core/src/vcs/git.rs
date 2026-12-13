@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
 use super::{
-    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, ItemCommits, Position, Vcs,
+    Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, ItemCommits, Position,
+    Revision, Vcs,
 };
 use crate::{Result, bail, err};
 
@@ -409,6 +410,17 @@ impl Vcs for Git {
 
     fn head(&self) -> &'static str {
         "HEAD"
+    }
+
+    fn revision(&self) -> Result<Revision> {
+        let commit = self.start(None)?;
+        // `.` is the project's root (`-C`): another project's changes in the repository
+        // do not count.
+        let status = self.run(&["status", "--porcelain", "--untracked-files=no", "--", "."])?;
+        Ok(Revision {
+            commit,
+            dirty: !status.trim().is_empty(),
+        })
     }
 
     fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>> {

@@ -133,7 +133,7 @@ Reading and checking a file shall take time that grows with its size, not with t
 
 ### Same files, same report
 
-The same files and model shall give byte-identical `check`, `coverage` and `info` results (timings apart) whatever the number of threads, the run and the system: items in path and position order, diagnostics in file, line and column order, paths project-relative with `/`.
+The same files and model shall give byte-identical `check`, `coverage` and `info` results (timings apart) whatever the number of threads, the run and the system: items in path and position order, diagnostics in file, line and column order, paths project-relative with `/`; with `stamp` (`--stamp`, SW-CLI-23) the same also for the same binary and commit.
 
 ```xml tyr
 <tyr-field name="key">SW-SCAN-4</tyr-field>

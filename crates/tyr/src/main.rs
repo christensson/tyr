@@ -208,6 +208,8 @@ fn main() -> ExitCode {
 }
 
 fn tyr_main() -> ExitCode {
+    // The stamp of a report names this tyr (`--stamp`).
+    tyr_core::api::stamp::set_tool(env!("CARGO_PKG_VERSION"), cli::build_commit());
     // When the shell asks for completions, answer and exit before normal parsing.
     CompleteEnv::with_factory(Cli::command).complete();
 
@@ -1524,6 +1526,7 @@ fn run_project(
             require_externals,
             unscanned,
             summary,
+            stamp,
             paths,
             ..
         }) => {
@@ -1537,6 +1540,7 @@ fn run_project(
                     require_externals,
                     unscanned,
                     summary,
+                    stamp,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -1696,9 +1700,9 @@ fn run_project(
             };
             emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
         }
-        Command::Info(InfoCli { paths }) => {
+        Command::Info(InfoCli { paths, stamp }) => {
             query_hint(ws, &paths)?;
-            let r = info::run(ws, &info::InfoArgs { paths })?;
+            let r = info::run(ws, &info::InfoArgs { paths, stamp })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Coverage(a) => {
@@ -1710,6 +1714,7 @@ fn run_project(
                     rules: a.rule,
                     types: a.types,
                     summary: a.summary,
+                    stamp: a.stamp,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -1971,6 +1976,7 @@ fn run_project(
             to,
             list,
             no_reviewed_version,
+            stamp,
             ..
         }) => {
             for t in &targets {
@@ -1996,6 +2002,7 @@ fn run_project(
                 to,
                 list: list || bare,
                 reviewed_version: !no_reviewed_version,
+                stamp,
             };
             let r = review::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
@@ -2436,6 +2443,23 @@ mod tests {
         for g in grouped {
             assert!(g == "help" || cmd.find_subcommand(g).is_some(), "{g}");
         }
+    }
+
+    /// <tyr-item id="535a27b1-cdff-41e9-96a5-a0f31ce86746" type="unittest">
+    /// `tyr --version` names the build commit's first 12 digits after the version when
+    /// the binary has one, and only the version otherwise.
+    /// <tyr-link type="verifies" target="c1131a4c-4f89-4ee5-9c49-a23dc41875f0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn version_names_the_build_commit() {
+        use crate::cli::version_text;
+        let commit = "4f2c9a1e07b3d5e6f708192a3b4c5d6e7f809123";
+        assert_eq!(version_text("0.3.0", Some(commit)), "0.3.0 (4f2c9a1e07b3)");
+        assert_eq!(version_text("0.3.0", Some("4f2c")), "0.3.0 (4f2c)");
+        assert_eq!(version_text("0.3.0", None), "0.3.0");
+        let help = crate::cli::Cli::command_with_logo(None).render_version();
+        let expected = version_text(env!("CARGO_PKG_VERSION"), crate::cli::build_commit());
+        assert_eq!(help, format!("tyr {expected}\n"));
     }
 
     /// <tyr-item id="3b9e7f21-6c4d-4a8e-b5f2-9d1c0e7a6b38" type="unittest">
