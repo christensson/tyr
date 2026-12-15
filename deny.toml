@@ -9,6 +9,12 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # paste is unmaintained, with no safe upgrade. It is a proc-macro, so it runs only
+    # at build time and is not in the binary. The browser app gets it through leptos
+    # (either_of). Remove this entry when leptos stops using it.
+    { id = "RUSTSEC-2024-0436", reason = "unmaintained build-time proc-macro through leptos; no upgrade" },
+]
 
 [licenses]
 version = 2
