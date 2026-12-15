@@ -1,0 +1,104 @@
+# Software requirements: events
+
+Records of a run that annotate items, such as test results, read from the run's own files and judged by the model (STK-49, ADR 0044).
+
+```xml tyr
+<tyr-item id="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d" type="sw-req" status="implemented" uses="U7">
+```
+
+### Event tags
+
+tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files `tyr events` is given, whatever their format, also XML-escaped (`&lt;tyr-event …/&gt;`); a self-closing source shall apply to the events after it until the next source, and a wrapping source (`<tyr-event-source …>` … `</tyr-event-source>`) to the events inside it; in a file read as XML (`.xml`), tags in comments shall be skipped and tags in CDATA sections read. The scan, `tyr check` and the UIs shall never read events.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-1</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ec0e1584-383f-403a-b729-7cde8cefa507" type="sw-req" status="implemented" uses="U7">
+```
+
+### Event types in the model
+
+The model shall declare event source types under `event_sources` (their fields, a `default_event`, at most one field with `role: commit`) and event types under `events` (a `label`, the `sources` they come from, the item types they `target` as a link rule's `to` names them, their fields and an optional `outcome` of a `field`, the values that `pass` and `fail`, and the link names it goes `through`), and tyr shall refuse a model whose event sections name a type, field, value or link it does not define, or give a field that cannot be an attribute.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-2</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="250ec4d5-bfdc-42d1-98c5-79ba93164237" type="sw-req" status="implemented" uses="U7">
+```
+
+### The outcome of a target
+
+For an event type with an `outcome`, an event shall pass when its field's value is one of `pass`, fail when it is one of `fail`, and otherwise be not concluded; an event that cannot be relied on (no source before it, a source of an unknown type, nested or never closed, a field of the source or the event not as the model says, a source type the event type does not list, a target of a type it does not list) shall not pass. A target shall fail when any of its events fails, pass when at least one passes and none fails, and otherwise be not concluded.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-3</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a96df003-4b06-4a93-8c92-0d5d607a7f2d" type="sw-req" status="implemented" uses="U7">
+```
+
+### The status of an item through links
+
+For each link name of an `outcome`'s `through`, each item that a target which is not obsolete links to with it, and each item of a type such a link may reach from a target, shall have a status from the outcomes of the targets linking to it: fail when one failed, pass only when every one passed, not concluded when one is, partly when some passed and the others have no event, none when none has an event, and no link when no target links to it; listed worst first.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-4</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4" type="sw-req" status="implemented" uses="U7">
+```
+
+### Problems in the events
+
+tyr shall report an event of a type the model does not define, with no source, with no type and no default, from a source type its type does not list, whose target is no item's full id, is of a type its type does not list or is obsolete (a warning), and a source of a type the model does not define, nested in a wrapping one or never closed, each with a code of its own; a field not as the model says with the field codes of `check`; and with `vcs: git` a source whose `role: commit` field names another commit than the project's last one, as a warning.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-5</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="27cbc78d-7c38-43b9-a4b2-535445d01cd7" type="sw-req" status="implemented" uses="U7">
+```
+
+### tyr events
+
+`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type` and `--strict`, and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass or when no event type has events, and with 0 otherwise.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-6</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="572c1f3b-5857-4a7f-b0ec-1fc6649993f4" type="sw-req"
+  status="implemented"
+  uses="U5, U7">
+```
+
+### Events in the baseline report
+
+`tyr report --events PATH…` shall add to a baseline report the events' verdict (as `tyr events` exits, with `--strict` as `tyr events --strict`) with each event type's counts, a section per event type as `tyr events` gives it, headed by its label, and each file read with its SHA-256 in the manifest; with `--base` it shall be refused.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-7</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+<tyr-link type="refines" target="a5ea1c63-172e-4f89-b8d5-8e2c144a5a67"/>
+</tyr-item>
+```

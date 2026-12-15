@@ -49,5 +49,6 @@ whether it holds and which later decision amends or replaces it.
 - [0041: One report for a baseline and for a change](0041-one-report-for-a-baseline-and-a-change.md)
 - [0042: Sorting list](0042-sorting-list.md)
 - [0043: Releases with their validation](0043-releases-with-their-validation.md)
+- [0044: Events: records of a run that annotate items](0044-events-records-of-a-run.md)
 
 <!-- End of the generated list -->
