@@ -242,6 +242,11 @@ mod tests {
     /// an entry no line matches any more fails, so that the list stays current.
     const NOT_PATHS: &[(&str, &str, &str)] = &[
         (
+            "api/events.rs",
+            "Ok(t) if t.is_dir() => walk(&p, out),",
+            "a walk entry's file type",
+        ),
+        (
             "scan/unscanned.rs",
             "} else if kind.is_file() && path != model.model_path {",
             "a walk entry's file type",

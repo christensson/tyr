@@ -910,6 +910,7 @@ mod tests {
             "set" => json!({"item": "SW-BRK-1", "fields": ["status=draft"]}),
             "show" | "trace" | "log" | "diff" | "obsolete" => json!({"item": "SW-BRK-1"}),
             "review" => json!({"items": ["."]}),
+            "events" => json!({"paths": ["test-results/run.log"]}),
             _ => json!({}),
         };
         let mut writes = 0;

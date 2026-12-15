@@ -205,11 +205,12 @@ pub struct TypeSection {
 }
 
 impl TypeSection {
-    /// Whether every outcome and status shown is pass, with at least one target.
+    /// Whether every outcome and status shown is pass, with at least one target (a type
+    /// without an outcome shows none: its events are only listed).
     pub fn all_pass(&self) -> bool {
-        self.outcome.is_some()
-            && !self.targets.is_empty()
-            && (self.targets.iter()).all(|t| t.outcome == Some(Verdict::Pass))
+        !self.targets.is_empty()
+            && (self.outcome.is_none()
+                || (self.targets.iter()).all(|t| t.outcome == Some(Verdict::Pass)))
             && (self.through.iter()).all(|t| t.items.iter().all(|i| i.status == Status::Pass))
     }
 }
@@ -418,7 +419,7 @@ impl<'a> Judged<'a> {
         let root = crate::store::canonical(root).unwrap_or_else(|_| root.clone());
         match real.strip_prefix(&root) {
             Ok(rel) => slashed(rel),
-            Err(_) => path.to_string_lossy().into_owned(),
+            Err(_) => slashed(&real),
         }
     }
 
@@ -474,7 +475,13 @@ impl<'a> Judged<'a> {
             });
             return Ok(());
         };
-        let xml = (path.extension()).is_some_and(|e| e.eq_ignore_ascii_case("xml"));
+        // XML by its name or its first character (`.trx`, `.junit`, …): its comments are
+        // skipped, so that an event commented out never counts.
+        let xml = (path.extension()).is_some_and(|e| e.eq_ignore_ascii_case("xml"))
+            || text
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .starts_with('<');
         let read = crate::events::read(text, xml);
         for i in &read.issues {
             let severity = Severity::Error;
@@ -778,7 +785,7 @@ impl<'a> Judged<'a> {
         let mut types = Vec::new();
         for (k, def) in model.events.iter().enumerate() {
             let named = asked.contains(&def.name);
-            if !asked.is_empty() && !named || self.read[k] == 0 && !named {
+            if !named && (!asked.is_empty() || self.read[k] == 0) {
                 continue;
             }
             types.push(self.section(k, def));
@@ -1337,6 +1344,61 @@ mod tests {
             run_on(&dir, args()).diagnostics.len(),
             1,
             "too short to name it"
+        );
+    }
+
+    /// <tyr-item id="c7bea6e0-4f47-477e-95e2-c99a4b01be50" type="unittest">
+    /// A file that starts with `<` is read as XML whatever its name, so an event
+    /// commented out in a `.trx` never counts; `--strict` passes an event type without an
+    /// outcome that has events (it shows no outcome to fail), and fails it without them.
+    /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+    /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn xml_by_content_and_strict_without_outcome() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = crate::store::canonical(d.path()).unwrap();
+        project(
+            &dir,
+            &[(0x11, &[0x01], false), (0x12, &[0x01], false)],
+            &[0x01],
+        );
+        let model =
+            MODEL.to_string() + "  - name: finding\n    sources: [run]\n    targets: [req]\n";
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        let trx = [
+            "\u{feff}<?xml version=\"1.0\"?>\n<TestRun>\n".to_string(),
+            "<tyr-event-source type=\"run\">\n".into(),
+            event(0x11, "passed"),
+            format!("<!-- {} -->\n", event(0x12, "passed").trim()),
+            "</tyr-event-source>\n</TestRun>\n".into(),
+        ]
+        .concat();
+        std::fs::write(dir.join("run.trx"), trx).unwrap();
+        let args = |paths: &[&str], types: &[&str], strict: bool| EventsArgs {
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+            types: types.iter().map(|t| t.to_string()).collect(),
+            strict,
+        };
+        let r = run_on(&dir, args(&["run.trx"], &[], false));
+        let t = &r.types[0];
+        assert_eq!(
+            (t.events, t.targets.len()),
+            (1, 1),
+            "the comment's event is skipped"
+        );
+        let rows = &t.through[0].items;
+        assert_eq!(rows[0].status, Status::Partly);
+        let log = [
+            "<tyr-event-source type=\"run\"/>\n".to_string(),
+            format!("<tyr-event type=\"finding\" target=\"{}\"/>\n", id(0x01)),
+        ]
+        .concat();
+        std::fs::write(dir.join("find.log"), log).unwrap();
+        assert!(run_on(&dir, args(&["find.log"], &["finding"], true)).ok);
+        assert!(
+            !run_on(&dir, args(&["run.trx"], &["finding"], true)).ok,
+            "no events"
         );
     }
 }

@@ -1,5 +1,32 @@
 use super::*;
+use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{EventsResult, Status, TypeSection, Verdict};
+
+/// The item as one line, its title cut so that the line, after `used` columns and before
+/// `tail` more, fits the terminal (at least 20 columns of title are kept).
+/// With the line's width in columns.
+fn item_line(s: &Styles, item: &ItemSummary, used: usize, tail: usize) -> (String, usize) {
+    let plain = item.one_line(&Styles::PLAIN).chars().count();
+    let Some(w) = terminal_width() else {
+        return (item.one_line(s), plain);
+    };
+    let title = item.title.chars().count();
+    let room = w.saturating_sub(used + plain - title + tail).max(20);
+    if title <= room {
+        return (item.one_line(s), plain);
+    }
+    let mut cut = item.clone();
+    cut.title = truncate(&item.title, room);
+    (cut.one_line(s), plain - title + room)
+}
+
+/// Text cut to fit the terminal after `used` columns (at least 20 kept).
+fn fit(text: &str, used: usize) -> String {
+    match terminal_width() {
+        Some(w) => truncate(text, w.saturating_sub(used).max(20)),
+        None => text.to_string(),
+    }
+}
 
 /// A verdict in its colour: pass green, fail red, the others in the warning colour.
 fn verdict(s: &Styles, v: Verdict) -> String {
@@ -25,7 +52,15 @@ fn fields_text(
 ) -> String {
     (fields.iter())
         .filter(|(k, _)| Some(k.as_str()) != skip)
-        .map(|(k, v)| format!("{k}={}", value_text(v)))
+        // A value of several lines stays on the row.
+        .map(|(k, v)| {
+            format!(
+                "{k}={}",
+                value_text(v)
+                    .replace("\r\n", "⏎")
+                    .replace(['\n', '\r'], "⏎")
+            )
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -35,7 +70,7 @@ fn fields_text(
 pub fn section_counts(t: &TypeSection) -> String {
     let mut parts = Vec::new();
     if t.counts.is_empty() {
-        parts.push(format!("{}", count_of(t.targets.len(), "target")));
+        parts.push(count_of(t.targets.len(), "target"));
     } else {
         let per: Vec<String> = (t.counts.iter())
             .map(|(v, n)| format!("{n} {}", v.word()))
@@ -89,12 +124,13 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
     if !t.sources.is_empty() {
         out.push_str("  sources:\n");
         for (k, src) in t.sources.iter().enumerate() {
+            let place = format!("{}:{}", src.file, src.line);
+            let head = format!("    [{}] {}  ", k + 1, src.source_type);
+            let used = head.chars().count() + 2 + place.chars().count();
             out.push_str(&format!(
-                "    [{}] {}  {}  {}\n",
-                k + 1,
-                src.source_type,
-                fields_text(&src.fields, None),
-                s.dim(&format!("{}:{}", src.file, src.line))
+                "{head}{}  {}\n",
+                fit(&fields_text(&src.fields, None), used),
+                s.dim(&place)
             ));
         }
     }
@@ -103,10 +139,11 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
     }
     for row in &t.targets {
         let mark = row.outcome.map(|v| format!("{}  ", verdict(s, v)));
+        let used = 4 + row.outcome.map_or(0, |v| v.word().chars().count() + 2);
         out.push_str(&format!(
             "    {}{}\n",
             mark.unwrap_or_default(),
-            row.item.one_line(s)
+            item_line(s, &row.item, used, 0).0
         ));
         let by = t.outcome.as_ref().map(|o| o.field.as_str());
         for e in &row.events {
@@ -121,13 +158,24 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
                     None => format!("{}  ", verdict(s, v)),
                 }
             });
-            let rest = fields_text(&e.fields, by);
+            let place = format!("{}:{}", e.file, e.line);
+            // The columns before the fields: indent, source, outcome and its value.
+            let value = by.and_then(|f| e.fields.get(f)).map(value_text);
+            let head = 7
+                + src.chars().count()
+                + e.outcome.map_or(0, |o| {
+                    o.word().chars().count() + 2 + value.map_or(0, |x| x.chars().count() + 3)
+                });
+            let rest = fit(
+                &fields_text(&e.fields, by),
+                head + 2 + place.chars().count(),
+            );
             out.push_str(&format!(
                 "      {src} {}{}{}{}\n",
                 v.unwrap_or_default(),
                 rest,
                 if rest.is_empty() { "" } else { "  " },
-                s.dim(&format!("{}:{}", e.file, e.line))
+                s.dim(&place)
             ));
         }
     }
@@ -140,13 +188,22 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
             let from = if from.is_empty() {
                 String::new()
             } else {
-                format!("  {}", s.dim(&format!("← {}", from.join(", "))))
+                format!("← {}", from.join(", "))
             };
-            out.push_str(&format!(
-                "    {}  {}{from}\n",
-                status(s, i.status),
-                i.item.one_line(s)
-            ));
+            let used = 4 + i.status.word().chars().count() + 2;
+            // The title gives way first, down to 20 columns; then the linking targets.
+            let tail = if from.is_empty() {
+                0
+            } else {
+                2 + from.chars().count().min(30)
+            };
+            let (line, width) = item_line(s, &i.item, used, tail);
+            let from = if from.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", s.dim(&fit(&from, used + width + 2)))
+            };
+            out.push_str(&format!("    {}  {line}{from}\n", status(s, i.status),));
         }
     }
     out.push_str(&format!("  {}\n", section_counts(t)));

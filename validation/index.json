@@ -1617,7 +1617,7 @@
         "event-target-missing",
         "events-xml-forms"
       ],
-      "hash": "9074e791ff67e051",
+      "hash": "428666a0e49e5a84",
       "id": "1fcbed7c-968e-4e8d-92be-cb7409a2aa8d",
       "key": "SW-EVT-1",
       "title": "Event tags",
@@ -1652,7 +1652,7 @@
         "events-outcomes",
         "events-xml-forms"
       ],
-      "hash": "26e89a3960e0923e",
+      "hash": "8ac0061f8f4f183f",
       "id": "250ec4d5-bfdc-42d1-98c5-79ba93164237",
       "key": "SW-EVT-3",
       "title": "The outcome of a target",

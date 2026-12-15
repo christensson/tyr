@@ -25,6 +25,8 @@ pub struct Source {
     pub closed: bool,
     /// Inside a wrapping source, where none may be.
     pub nested: bool,
+    /// Written escaped (`&lt;tyr-event-source …&gt;`): only the same form closes it.
+    pub escaped: bool,
 }
 
 /// A `<tyr-event>` as written.
@@ -53,16 +55,20 @@ pub struct Read {
     pub sources: Vec<Source>,
     pub events: Vec<Event>,
     pub issues: Vec<Issue>,
+    /// A tag of tyr's that does not parse: the event it was may have failed, or a source
+    /// was lost, so no event of the file is relied on.
+    pub malformed: bool,
 }
 
 impl Read {
-    /// Whether the event at `i` is in a source that is nested, or that was never closed:
-    /// what it says cannot be relied on.
+    /// Whether the event at `i` is in a source that is nested, or that was never closed,
+    /// or in a file with a malformed tag: what it says cannot be relied on.
     pub fn in_broken_source(&self, i: usize) -> bool {
-        (self.events[i].source).is_some_and(|s| {
-            let s = &self.sources[s];
-            s.nested || (s.wrapping && !s.closed)
-        })
+        self.malformed
+            || (self.events[i].source).is_some_and(|s| {
+                let s = &self.sources[s];
+                s.nested || (s.wrapping && !s.closed)
+            })
     }
 }
 
@@ -73,19 +79,34 @@ const SOURCE: &str = "tyr-event-source";
 struct Lines<'a> {
     text: &'a str,
     starts: Vec<usize>,
+    /// The last place asked for (offset, line, column): offsets mostly increase, so the
+    /// column is counted on from there, not from the line's start (a log of one long
+    /// line would be quadratic).
+    last: std::cell::Cell<(usize, usize, usize)>,
 }
 
 impl<'a> Lines<'a> {
     fn new(text: &'a str) -> Lines<'a> {
         let mut starts = vec![0];
         starts.extend(memchr::memchr_iter(b'\n', text.as_bytes()).map(|i| i + 1));
-        Lines { text, starts }
+        Lines {
+            text,
+            starts,
+            last: std::cell::Cell::new((0, 1, 1)),
+        }
     }
 
     fn at(&self, offset: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|&s| s <= offset);
         let start = self.starts[line - 1];
-        (line, self.text[start..offset].chars().count() + 1)
+        let (last, last_line, last_col) = self.last.get();
+        let col = if last_line == line && last <= offset {
+            last_col + self.text[last..offset].chars().count()
+        } else {
+            self.text[start..offset].chars().count() + 1
+        };
+        self.last.set((offset, line, col));
+        (line, col)
     }
 }
 
@@ -96,8 +117,8 @@ fn xml_comments(text: &str) -> Vec<Range<usize>> {
     while let Some(p) = text[i..].find("<!") {
         let at = i + p;
         let rest = &text[at..];
-        if rest.starts_with("<!--") {
-            let end = rest[4..].find("-->").map_or(text.len(), |e| at + 4 + e + 3);
+        if let Some(body) = rest.strip_prefix("<!--") {
+            let end = body.find("-->").map_or(text.len(), |e| at + 4 + e + 3);
             out.push(at..end);
             i = end;
         } else if rest.starts_with("<![CDATA[") {
@@ -125,34 +146,37 @@ struct Tag {
 fn escaped_end(text: &str, from: usize) -> Option<usize> {
     let b = text.as_bytes();
     let mut i = from;
-    let mut quote: Option<&str> = None;
+    let mut quote: Option<&[u8]> = None;
     while i < b.len() {
-        let rest = &text[i..];
+        let rest = &b[i..];
+        // The next tag starts: this one has no end, also inside a value never closed
+        // (which would otherwise be looked for to the end of the file at every tag).
+        if rest.starts_with(b"&lt;tyr-event") || (quote.is_none() && rest.starts_with(b"&lt;")) {
+            return None;
+        }
         match quote {
             Some(q) if rest.starts_with(q) => {
                 i += q.len();
                 quote = None;
             }
             Some(_) => i += 1,
-            None if rest.starts_with("&quot;") => {
-                quote = Some("&quot;");
+            None if rest.starts_with(b"&quot;") => {
+                quote = Some(b"&quot;");
                 i += 6;
             }
-            None if rest.starts_with("&apos;") => {
-                quote = Some("&apos;");
+            None if rest.starts_with(b"&apos;") => {
+                quote = Some(b"&apos;");
                 i += 6;
             }
-            None if rest.starts_with('\'') => {
-                quote = Some("'");
+            None if rest[0] == b'\'' => {
+                quote = Some(b"'");
                 i += 1;
             }
-            None if rest.starts_with('"') => {
-                quote = Some("\"");
+            None if rest[0] == b'"' => {
+                quote = Some(b"\"");
                 i += 1;
             }
-            None if rest.starts_with("&gt;") => return Some(i + 4),
-            // The next tag starts: this one has no end.
-            None if rest.starts_with("&lt;") => return None,
+            None if rest.starts_with(b"&gt;") => return Some(i + 4),
             None => i += 1,
         }
     }
@@ -186,7 +210,12 @@ fn tag_at(
             }
         }
     } else {
-        parse_attrs(text, from, closing)
+        // Up to the next tag at most: a value never closed is not looked for to the end
+        // of the file at every tag.
+        let limit = text[from..]
+            .find("<tyr-event")
+            .map_or(text.len(), |p| from + p);
+        parse_attrs(&text[..limit], from, closing)
     };
     Some(parsed.map(|(attrs, self_closing, end)| Tag {
         start,
@@ -245,6 +274,7 @@ pub fn read(text: &str, xml: bool) -> Read {
             None => continue,
             Some(Err(why)) => {
                 issue(&mut out, start, Code::MalformedTag, why);
+                out.malformed = true;
                 continue;
             }
             Some(Ok(t)) => t,
@@ -256,12 +286,25 @@ pub fn read(text: &str, xml: bool) -> Read {
         match (tag.source, tag.closing) {
             // `</tyr-event>` after an event written as a pair: refused at its opening tag.
             (false, true) => {}
-            (true, true) => match open.pop() {
-                Some(s) => {
+            (true, true) => match open.last() {
+                Some(&s) if out.sources[s].escaped == escaped => {
+                    open.pop();
                     out.sources[s].closed = true;
                     // After a wrapping source, an event needs a source of its own.
                     current = None;
                 }
+                // A closing tag in the other form (a test's output echoing one) closes
+                // nothing.
+                Some(_) => issue(
+                    &mut out,
+                    tag.start,
+                    Code::StrayClose,
+                    format!(
+                        "</{SOURCE}> {} closes no <{SOURCE}> of its form: a source opened {} is closed the same way",
+                        if escaped { "escaped" } else { "unescaped" },
+                        if escaped { "unescaped" } else { "escaped" },
+                    ),
+                ),
                 None => issue(
                     &mut out,
                     tag.start,
@@ -289,6 +332,7 @@ pub fn read(text: &str, xml: bool) -> Read {
                     wrapping: !tag.self_closing,
                     closed: false,
                     nested,
+                    escaped,
                 });
                 let i = out.sources.len() - 1;
                 if tag.self_closing {
@@ -476,5 +520,46 @@ mod tests {
             codes(&r),
             [(6, Code::MalformedTag), (7, Code::MalformedTag)]
         );
+    }
+
+    /// <tyr-item id="05de07f4-2f89-41be-82ff-5c6e87d81010" type="unittest">
+    /// What could make a pass wrong or a read slow: a malformed tag makes every event of
+    /// its file unsound (it may have been a failure); a closing tag in the other form
+    /// (escaped inside a raw source) closes nothing; an escaped value with characters of
+    /// several bytes reads; a column after many tags on one line counts characters; and
+    /// many values never closed on one long line are read in linear time.
+    /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+    /// <tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_could_make_a_pass_wrong() {
+        let text = concat!(
+            "<tyr-event-source type=\"ci\">\n",
+            "<tyr-event target=\"a\" status=\"passed\"/>\n",
+            "<tyr-event target=\"a\" status=\"failed\" note=\"said \"no\" here\"/>\n",
+            "<system-out>&lt;/tyr-event-source&gt;</system-out>\n",
+            "</tyr-event-source>\n",
+        );
+        let r = read(text, false);
+        assert!(r.malformed && r.in_broken_source(0));
+        assert_eq!(codes(&r), [(3, Code::MalformedTag), (4, Code::StrayClose)]);
+        assert!(r.sources[0].closed, "closed by its own form, on line 5");
+        let r = read(
+            "&lt;tyr-event-source type=&quot;é&quot;/&gt; &lt;tyr-event target=&quot;ü&quot; note=&quot;日本&quot;/&gt;",
+            false,
+        );
+        assert_eq!((r.issues.len(), r.events[0].col), (0, 46));
+        assert_eq!(r.events[0].attrs[1].1, "日本");
+        let many = "é<tyr-event target=\"x\"/>".repeat(20_000);
+        let start = std::time::Instant::now();
+        let r = read(&many, false);
+        assert_eq!(
+            (r.events.len(), r.events[19_999].col),
+            (20_000, 19_999 * 24 + 2)
+        );
+        let open = "<tyr-event target=\"x".repeat(20_000);
+        let r = read(&open, false);
+        assert_eq!(r.issues.len(), 20_000);
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 }

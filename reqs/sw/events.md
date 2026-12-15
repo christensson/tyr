@@ -8,7 +8,7 @@ Records of a run that annotate items, such as test results, read from the run's 
 
 ### Event tags
 
-tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files `tyr events` is given, whatever their format, also XML-escaped (`&lt;tyr-event …/&gt;`); a self-closing source shall apply to the events after it until the next source, and a wrapping source (`<tyr-event-source …>` … `</tyr-event-source>`) to the events inside it; in a file read as XML (`.xml`), tags in comments shall be skipped and tags in CDATA sections read. The scan, `tyr check` and the UIs shall never read events.
+tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files `tyr events` is given, whatever their format, also XML-escaped (`&lt;tyr-event …/&gt;`); a self-closing source shall apply to the events after it until the next source, and a wrapping source (`<tyr-event-source …>` … `</tyr-event-source>`) to the events inside it; in a file read as XML (named `.xml`, or whose first character other than white space is `<`), tags in comments shall be skipped and tags in CDATA sections read; a closing source tag shall close only a source written in the same form, raw or escaped. The scan, `tyr check` and the UIs shall never read events.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-1</tyr-field>
@@ -36,7 +36,7 @@ The model shall declare event source types under `event_sources` (their fields, 
 
 ### The outcome of a target
 
-For an event type with an `outcome`, an event shall pass when its field's value is one of `pass`, fail when it is one of `fail`, and otherwise be not concluded; an event that cannot be relied on (no source before it, a source of an unknown type, nested or never closed, a field of the source or the event not as the model says, a source type the event type does not list, a target of a type it does not list) shall not pass. A target shall fail when any of its events fails, pass when at least one passes and none fails, and otherwise be not concluded.
+For an event type with an `outcome`, an event shall pass when its field's value is one of `pass`, fail when it is one of `fail`, and otherwise be not concluded; an event that cannot be relied on (no source before it, a source of an unknown type, nested or never closed, a field of the source or the event not as the model says, a source type the event type does not list, a target of a type it does not list, a malformed tag of tyr's in its file) shall not pass. A target shall fail when any of its events fails, pass when at least one passes and none fails, and otherwise be not concluded.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-3</tyr-field>

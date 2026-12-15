@@ -93,7 +93,10 @@ and several sources sit in any root element (tyr ignores elements not its own):
 </tyr-event-source>
 ```
 
-In a `.xml` file, tags in `<!-- … -->` are skipped and those in CDATA read. An event's
+In an XML file (named `.xml`, or starting with `<`, such as `.trx`), tags in
+`<!-- … -->` are skipped and those in CDATA read. A malformed tag (a value never
+closed, a quote inside a value) is an error, and no event of its file passes: it may have
+been a failure. An event's
 `type` may be left out when its source type has a `default_event`. A source inside a
 wrapping source is an error, and so is a wrapping source never closed: the file may have
 been cut short, so its events count as not concluded.
@@ -180,12 +183,13 @@ same with each file's SHA-256.
 concluded` when every event has another value, `none` when it has no event. An event that
 cannot be relied on passes nothing (no source before it; a source of an unknown type,
 nested or never closed; a field not as the model says; a source or target type the event
-type does not list); a failure in it still stands.
+type does not list; a malformed tag in its file); a failure in it still stands.
 
 **An item's status** through a link, from the targets that link to it (obsolete ones left
-out): `fail` when one failed, `not concluded` or `none` when no target passed, `partly`
-when some passed and the others have no event, `pass` only when every one passed, and `no
-link` when no target links to it (the coverage gap of that rule). It goes one step: a
+out): `fail` when one failed, else `not concluded` when one is not concluded, `partly`
+when some passed and the others have no event, `none` when none has an event, `pass`
+only when every one passed, and `no link` when no target links to it (the coverage gap
+of that rule). It goes one step: a
 system requirement that software requirements refine gets no status from their tests.
 
 **Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a

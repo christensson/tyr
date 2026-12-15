@@ -32,7 +32,7 @@ statement about an item in one run: it belongs to the run's files, not to the pr
   `<tyr-event-source …/>` applies to the events after it until the next one (a log that
   stops halfway still reads); a wrapping `<tyr-event-source …>…</tyr-event-source>` holds
   its events (a valid XML document). Tags are found anywhere in any text, also escaped
-  (`&lt;tyr-event …/&gt;`, as JUnit writers leave `system-out`); in `.xml` files tags in
+  (`&lt;tyr-event …/&gt;`, as JUnit writers leave `system-out`); in XML files (named `.xml` or starting with `<`) tags in
   comments are skipped and those in CDATA read. A field with `role: commit` names the
   version: with `vcs: git`, another commit than the project's last is a warning.
 - **tyr has no idea built in of what an event means.** The model gives an event type its
@@ -42,7 +42,8 @@ statement about an item in one run: it belongs to the run's files, not to the pr
 - **Outcomes are conservative.** A target fails when any event fails, passes when one
   passes and none fails, and is otherwise not concluded. An event that cannot be relied on
   (no source, an unknown, nested or unclosed source, a field not as the model says, a
-  source or target type the event type does not list) passes nothing; a failure stands.
+  source or target type the event type does not list, a malformed tag in its file)
+  passes nothing; a failure stands.
   Through a link, an item passes only when every target linking to it (not obsolete)
   passed; one failed makes it fail; some passed and the others have no event is `partly`;
   no target linking is `no link`. It goes one step: no roll-up over `refines`.
