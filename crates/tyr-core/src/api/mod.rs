@@ -17,6 +17,7 @@ pub mod delta;
 pub mod diff;
 pub mod document;
 pub mod edit_model;
+pub mod events;
 pub mod from_text;
 pub mod history;
 pub mod info;

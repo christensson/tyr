@@ -373,7 +373,7 @@ pub fn attr_spans(scan: &str, open: Range<usize>) -> Option<(Vec<AttrSpan>, usiz
     (end == open.end).then_some((attrs, end - if self_closing { 2 } else { 1 }))
 }
 
-fn parse_attrs(
+pub(crate) fn parse_attrs(
     s: &str,
     mut i: usize,
     closing: bool,

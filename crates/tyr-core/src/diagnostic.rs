@@ -116,6 +116,18 @@ codes! {
     StaleTable = "stale-table": "A <tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     StaleQuery = "stale-query": "A <tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     PlainKey = "plain-key": "With `plain_keys: warn` or `fix` in the model: a key of an item of this project is written as plain text in an item's text or a document's prose, where a <tyr-ref> would keep it current; `tyr ref` writes one, and with `fix` `tyr check --fix` writes them all (ADR 0018).",
+    // Events (only `tyr events` and `tyr report --events`, on the files they are given; ADR 0044)
+    EventUnknownType = "event-unknown-type": "A <tyr-event>'s type is not under `events` in the model.",
+    EventNoSource = "event-no-source": "A <tyr-event> comes before any <tyr-event-source> in its file, or after a wrapping source closed: nothing says which run it is from. It counts as not concluded.",
+    EventNoType = "event-no-type": "A <tyr-event> names no type, and its source's type has no `default_event` in the model.",
+    EventUnknownSource = "event-unknown-source": "A <tyr-event-source>'s type is not under `event_sources` in the model; its events count as not concluded.",
+    EventWrongSource = "event-wrong-source": "A <tyr-event>'s type does not list its source's type in `sources`; it counts as not concluded.",
+    EventSourceNested = "event-source-nested": "A <tyr-event-source> is inside a wrapping one (`<tyr-event-source …>…</tyr-event-source>`): a wrapping source holds events only. The events after it count as not concluded.",
+    EventSourceUnclosed = "event-source-unclosed": "A wrapping <tyr-event-source …> has no closing tag: the file may be cut short, so its events count as not concluded.",
+    EventTargetMissing = "event-target-missing": "A <tyr-event>'s `target` is no item's full id: the item was deleted, the id is mistyped, or it is a short id or key (an event names its target by the full id, which stays the same).",
+    EventTargetType = "event-target-type": "A <tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded.",
+    EventTargetObsolete = "event-target-obsolete": "A <tyr-event>'s target is obsolete (a warning): it is listed, and judges no item through its links.",
+    EventsOtherCommit = "events-other-commit": "With `vcs: git`, a <tyr-event-source>'s field with `role: commit` names another commit than the project's last one: its events were made on another version (a warning).",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     ForbiddenWord = "forbidden-word": "With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate).",

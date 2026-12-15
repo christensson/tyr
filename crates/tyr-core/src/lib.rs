@@ -18,6 +18,7 @@ pub mod disk;
 pub mod display;
 pub mod edit;
 pub mod error;
+pub mod events;
 pub mod formats;
 pub mod graph;
 pub mod linktext;
