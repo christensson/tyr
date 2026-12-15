@@ -1,0 +1,3 @@
+<tyr-event-source type="bench" rig="rig-1"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000001" ms="3.5"/>
+<tyr-event type="timing" target="aaaaaaaa-0000-4000-8000-00000000000a" ms="4"/>

@@ -1,0 +1,801 @@
+{
+  "args": [
+    "--events",
+    "*.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 10,
+    "links": 6,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "rerun.log",
+        "sha256": "711e2baf6e8dfe2125bdfb58543eb1efbf6f62dbf10ef37c52ab5c23529b39d3",
+        "sources": 1
+      },
+      {
+        "events": 4,
+        "file": "run.log",
+        "sha256": "1eb33e1e72ed3753a9d19af74b48c3eece4bda48f4124fb9464334a90761deda",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "not_concluded": 1,
+          "pass": 1
+        },
+        "events": 6,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {
+              "commit": "0123abc"
+            },
+            "file": "rerun.log",
+            "line": 1,
+            "type": "run"
+          },
+          {
+            "fields": {
+              "commit": "0123abc"
+            },
+            "file": "run.log",
+            "line": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "rerun.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 1
+              },
+              {
+                "fields": {
+                  "status": "failed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "fail",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 28,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 25,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "Fails once among passes.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "skipped"
+                },
+                "file": "run.log",
+                "line": 5,
+                "outcome": "not_concluded",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 39,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "key": "T-3",
+              "line": 36,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+              "title": "Only skipped.",
+              "type": "test"
+            },
+            "outcome": "not_concluded"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "rerun.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              },
+              {
+                "fields": {
+                  "status": "skipped"
+                },
+                "file": "run.log",
+                "line": 4,
+                "outcome": "not_concluded",
+                "source": 1
+              }
+            ],
+            "item": {
+              "end_line": 34,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "key": "T-2",
+              "line": 30,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "title": "Skipped, then passed.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "no_link": 1,
+              "none": 1,
+              "not_concluded": 1,
+              "partly": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Verified by a test that failed once.",
+                  "type": "req"
+                },
+                "status": "fail",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "fail"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Verified by a test only skipped.",
+                  "type": "req"
+                },
+                "status": "not_concluded",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "not_concluded"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 15,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "Verified by a passing test and one without events.",
+                  "type": "req"
+                },
+                "status": "partly",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                    "name": "T-4",
+                    "outcome": "none"
+                  },
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 19,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "key": "R-5",
+                  "line": 17,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "title": "Verified by a test without events.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                    "name": "T-4",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 23,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000006",
+                  "key": "R-6",
+                  "line": 21,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+                  "title": "Verified by no test.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Verified by a test that passed after a skip.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 10,
+    "items_by_type": {
+      "req": 6,
+      "test": 4
+    },
+    "links": 6,
+    "links_by_type": {
+      "verifies": 6
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "rerun.log",
+          "sha256": "711e2baf6e8dfe2125bdfb58543eb1efbf6f62dbf10ef37c52ab5c23529b39d3",
+          "sources": 1
+        },
+        {
+          "events": 4,
+          "file": "run.log",
+          "sha256": "1eb33e1e72ed3753a9d19af74b48c3eece4bda48f4124fb9464334a90761deda",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "not_concluded": 1,
+            "pass": 1
+          },
+          "events": 6,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {
+                "commit": "0123abc"
+              },
+              "file": "rerun.log",
+              "line": 1,
+              "type": "run"
+            },
+            {
+              "fields": {
+                "commit": "0123abc"
+              },
+              "file": "run.log",
+              "line": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "rerun.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 1
+                },
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "fail",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 28,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 25,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "Fails once among passes.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "skipped"
+                  },
+                  "file": "run.log",
+                  "line": 5,
+                  "outcome": "not_concluded",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 39,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "key": "T-3",
+                "line": 36,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                "title": "Only skipped.",
+                "type": "test"
+              },
+              "outcome": "not_concluded"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "rerun.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                },
+                {
+                  "fields": {
+                    "status": "skipped"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "not_concluded",
+                  "source": 1
+                }
+              ],
+              "item": {
+                "end_line": 34,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "key": "T-2",
+                "line": 30,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": "Skipped, then passed.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "no_link": 1,
+                "none": 1,
+                "not_concluded": 1,
+                "partly": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Verified by a test that failed once.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "fail"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Verified by a test only skipped.",
+                    "type": "req"
+                  },
+                  "status": "not_concluded",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "not_concluded"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 15,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "Verified by a passing test and one without events.",
+                    "type": "req"
+                  },
+                  "status": "partly",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                      "name": "T-4",
+                      "outcome": "none"
+                    },
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 19,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "key": "R-5",
+                    "line": 17,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "title": "Verified by a test without events.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                      "name": "T-4",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 23,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000006",
+                    "key": "R-6",
+                    "line": 21,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+                    "title": "Verified by no test.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Verified by a test that passed after a skip.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 10,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "f1266e9aeee0811e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified by a test that failed once.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "968630d11dcd1ac8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Verified by a test that passed after a skip.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "6df71d91cff52cfc",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Verified by a test only skipped.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "d8c413418a62852f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Verified by a passing test and one without events.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "97795d2fb55e0aea",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "title": "Verified by a test without events.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "2b5e854fa1590c35",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 21,
+          "title": "Verified by no test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8bb7e38a79d87622",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 25,
+          "title": "Fails once among passes.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "8ae33a185d4d93b9",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 30,
+          "title": "Skipped, then passed.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "dd0886c6f3b491d9",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 36,
+          "title": "Only skipped.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "81bd35ea902b17a7",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "key": "T-4",
+          "line": 41,
+          "title": "Never run.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "rerun.log",
+          "sha256": "711e2baf6e8dfe2125bdfb58543eb1efbf6f62dbf10ef37c52ab5c23529b39d3"
+        },
+        {
+          "file": "run.log",
+          "sha256": "1eb33e1e72ed3753a9d19af74b48c3eece4bda48f4124fb9464334a90761deda"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "52f26b9c6f2d72ae260cc6a295a9393604b6630f7cc5c98b25744fe77350fc77"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 6,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "not_concluded": 1,
+              "pass": 1
+            },
+            "targets": 3,
+            "through": {
+              "verifies": {
+                "fail": 1,
+                "no_link": 1,
+                "none": 1,
+                "not_concluded": 1,
+                "partly": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

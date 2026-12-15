@@ -4,7 +4,8 @@
 //!
 //! Each case of `validation/cases` (embedded by `build.rs`) is laid out in a directory of
 //! its own and given to this binary as separate processes, `check`, `coverage`, `info`
-//! and, where the case has them, the links to review and the baseline `report`, with
+//! and, where the case has them, the links to review, `events` on a run's files and the
+//! baseline `report`, with
 //! `--format json`, tyr's
 //! environment variables cleared; the reports are compared whole with the case's
 //! `expected.json`, and the exit status too, twice. A control case whose expected report
@@ -222,7 +223,7 @@ struct Case {
 
 /// The keys of `expected.json` that hold reports, not what is written by hand.
 const REPORTS: &[&str] = &[
-    "check", "coverage", "info", "review", "report", "since", "open",
+    "check", "coverage", "info", "review", "events", "report", "since", "open",
 ];
 
 impl Case {
@@ -295,14 +296,22 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     let mut coverage = vec!["coverage".to_string()];
     let mut info = vec!["info".to_string()];
     let mut review_list = vec!["review".to_string(), "--list".to_string()];
+    let mut events = vec!["events".to_string()];
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            // The gates: `check`, and `coverage` and `review --list` by their exit status.
+            // The gates: `check`, and `coverage`, `review --list` and `events` by their
+            // exit status.
             "--strict" => {
-                for c in [&mut check, &mut coverage, &mut review_list] {
+                for c in [&mut check, &mut coverage, &mut review_list, &mut events] {
                     c.push(a.clone());
                 }
+            }
+            "--events" => {
+                let value = it
+                    .next()
+                    .with_context(|| format!("args: {a} needs a value"))?;
+                events.push(value.clone());
             }
             "--unscanned" | "--require-externals" => check.push(a.clone()),
             "--type" | "--rule" => {
@@ -313,7 +322,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
             }
             flag if flag.starts_with('-') => bail!(
                 "args: a case's args do not take {flag} (only --strict, --unscanned, \
-                 --require-externals, --type T, --rule R and paths)"
+                 --require-externals, --type T, --rule R, --events PATH and paths)"
             ),
             path => {
                 for c in [&mut check, &mut coverage, &mut info] {
@@ -325,6 +334,9 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     let mut all = vec![("check", check), ("coverage", coverage), ("info", info)];
     if review {
         all.push(("review", review_list));
+    }
+    if events.iter().any(|a| !a.starts_with('-') && a != "events") {
+        all.push(("events", events));
     }
     Ok(all)
 }
@@ -338,6 +350,10 @@ fn report_command(args: &[String]) -> Vec<String> {
             "--strict" => report.push(a.clone()),
             "--type" | "--rule" => {
                 it.next();
+            }
+            "--events" => {
+                report.push(a.clone());
+                report.extend(it.next().cloned());
             }
             flag if flag.starts_with('-') => {}
             path => report.push(path.to_string()),
@@ -475,7 +491,7 @@ fn reports(
         && (codes.get(3) == Some(&2) || got.get("review").is_some_and(unreviewed))
     {
         got.remove("review");
-        codes.truncate(3);
+        codes.remove(3);
     }
     if report {
         let mut out = env.run(dir, &report_command(args))?;
@@ -501,9 +517,9 @@ fn reports(
 }
 
 /// The exit status each command must give for the reports `want`: 2 for an error, 1 for
-/// a check that fails and, with `strict`, for a coverage with a rule not met in full (or
-/// none) and a list of links to review that is not empty, else 0. Read from the JSON, apart
-/// from the code that decides it in tyr.
+/// a check or `events` that fails and, with `strict`, for a coverage with a rule not met
+/// in full (or none) and a list of links to review that is not empty, else 0. Read from
+/// the JSON, apart from the code that decides it in tyr.
 fn wanted_codes(want: &Value, review: bool, strict: bool) -> Vec<i32> {
     let incomplete = |v: &Value| match v["rules"].as_array() {
         Some(rules) => {
@@ -525,6 +541,9 @@ fn wanted_codes(want: &Value, review: bool, strict: bool) -> Vec<i32> {
     if review {
         names.push("review");
     }
+    if want.get("events").is_some() {
+        names.push("events");
+    }
     if want.get("report").is_some() {
         names.push("report");
     }
@@ -533,7 +552,7 @@ fn wanted_codes(want: &Value, review: bool, strict: bool) -> Vec<i32> {
             let v = want.get("open").unwrap_or(&want[n]);
             if v.get("error").is_some() {
                 2
-            } else if *n == "check" && v["ok"] == json!(false)
+            } else if (*n == "check" || *n == "events") && v["ok"] == json!(false)
                 || strict && *n == "coverage" && incomplete(v)
                 || strict && *n == "review" && waiting(v)
             {
@@ -641,8 +660,14 @@ fn run_case(env: &Env, case: &Case, dir: &Path) -> Result<(Vec<String>, Value)> 
             wrong.push(format!("{name}: exit status {have}, expected {want}"));
         }
     }
-    // The codes its `codes` names must be among those the check gives.
+    // The codes its `codes` names must be among those the check gives, or `events`.
     let given: Vec<&str> = (got["check"]["diagnostics"].as_array().into_iter().flatten())
+        .chain(
+            got["events"]["diagnostics"]
+                .as_array()
+                .into_iter()
+                .flatten(),
+        )
         .filter_map(|d| d["code"].as_str())
         .collect();
     for c in (case.expected["codes"].as_array().into_iter().flatten()).filter_map(|c| c.as_str()) {

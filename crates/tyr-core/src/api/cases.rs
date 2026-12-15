@@ -3,9 +3,10 @@
 //!
 //! A case is a directory holding its own `tyr-model.yaml` (so tyr's own scan skips it as a
 //! nested project) and `expected.json`: `args` (written by hand: `--strict`,
-//! `--unscanned`, `--require-externals`, `--type T`, `--rule R` and paths, each operation
-//! taking those it knows) and the three reports, compared whole, with `review`, the list
-//! of links to review, where the case's model reviews a link type. `TYR_BLESS=1 cargo test
+//! `--unscanned`, `--require-externals`, `--type T`, `--rule R`, `--events PATH` and
+//! paths, each operation taking those it knows) and the three reports, compared whole,
+//! with `review`, the list of links to review, where the case's model reviews a link
+//! type, and `events`, what `events` gives on the files of `--events` (ADR 0044). `TYR_BLESS=1 cargo test
 //! -p tyr-core cases` rewrites the reports and keeps `args`. Absolute paths are written
 //! `<case>`, so the files are the same on every system.
 
@@ -49,6 +50,10 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
             "--require-externals" => check.require_externals = true,
             "--type" => coverage.types.push(it.next().expect("--type T").clone()),
             "--rule" => coverage.rules.push(it.next().expect("--rule R").clone()),
+            // The files of a run: `events` and `report` take them (`event_paths`).
+            "--events" => {
+                it.next().expect("--events PATH");
+            }
             flag if flag.starts_with('-') => panic!("a case's args do not take {flag}"),
             path => paths.push(path.to_string()),
         }
@@ -63,6 +68,14 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
             ..Default::default()
         },
     )
+}
+
+/// The files of a run a case's `args` give (`--events PATH`).
+pub(crate) fn event_paths(args: &[String]) -> Vec<String> {
+    (args.windows(2))
+        .filter(|w| w[0] == "--events")
+        .map(|w| w[1].clone())
+        .collect()
 }
 
 /// Every string in `v` with the case's root, in any of the ways it is written, as
@@ -93,7 +106,8 @@ fn roots(dir: &Path, root: Option<&Path>) -> Vec<String> {
     all
 }
 
-/// What `check`, `coverage` and `info` report on the project at `dir` for `args`.
+/// What `check`, `coverage` and `info` (and `events`, with `--events`) report on the project
+/// at `dir` for `args`.
 pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
     let (check, coverage, info) = parse_args(args);
     let mut ws = match Workspace::open(dir, Access::ReadOnly) {
@@ -116,6 +130,16 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         }
     }
     let mut v = json!({"check": checked, "coverage": covered, "info": info});
+    // A run's files: what `events` says of them (ADR 0044).
+    let events = event_paths(args);
+    if !events.is_empty() {
+        let a = super::events::EventsArgs {
+            paths: events,
+            strict: check.strict,
+            ..Default::default()
+        };
+        v["events"] = as_value(super::events::run(&ws, &a).map(|r| json!(r)));
+    }
     // A model that reviews a link type: the links `tyr review --list` gives too.
     if !ws.project().model.reviewed_types().is_empty() {
         let list = super::review::ReviewArgs {
@@ -136,6 +160,7 @@ pub(crate) fn report_args(args: &[String]) -> super::report::ReportArgs {
     super::report::ReportArgs {
         strict: check.strict,
         paths: check.paths,
+        events: event_paths(args),
         ..Default::default()
     }
 }
@@ -280,8 +305,9 @@ pub(crate) fn case_args(name: &str, expected: &str) -> (Value, Vec<String>, Opti
 const FIXED: &[Code] = crate::diagnostic::FIXED_BY_CHECK;
 
 /// Codes only a case built at run time gives (a file the scan cannot read): see
-/// `cases_built_at_run_time`.
-const BUILT_AT_RUN_TIME: &[Code] = &[Code::Unreadable];
+/// `cases_built_at_run_time`; and `events-other-commit`, which needs a git repository
+/// that a case cannot hold: see `api::events`'s `other_commit`.
+const BUILT_AT_RUN_TIME: &[Code] = &[Code::Unreadable, Code::EventsOtherCommit];
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -387,7 +413,9 @@ fn run_case(name: &str, bless: bool) -> (String, Vec<String>, Vec<String>) {
         ));
     }
     let v: Value = serde_json::from_str(&want).unwrap();
+    // The codes `check` gives, and `events` on a run's files.
     let reported: Vec<String> = (v["check"]["diagnostics"].as_array().into_iter().flatten())
+        .chain(v["events"]["diagnostics"].as_array().into_iter().flatten())
         .map(|d| d["code"].as_str().unwrap().to_string())
         .collect();
     // The codes the case pins: the one it is named after (`code` or `code-variant`) and
@@ -544,7 +572,7 @@ mod tests {
     }
 
     /// <tyr-item id="f57b1b4f-81c3-4481-8129-05bbc458f795" type="unittest">
-    /// Each classified use, U2 to U5, is named by the field `uses` of some of tyr's own
+    /// Each classified use, U2 to U5 and U7, is named by the field `uses` of some of tyr's own
     /// software requirements and by no item of another type but the known issues; every
     /// requirement so marked is verified by at least one case of a committed directory (or
     /// `*`), and `validation/index.json` lists the uses with their requirements and cases,

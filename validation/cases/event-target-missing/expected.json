@@ -1,0 +1,397 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 2,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [
+      {
+        "code": "event-target-missing",
+        "col": 1,
+        "file": "run.log",
+        "line": 2,
+        "message": "no item has the id aaaaaaaa-0000-4000-8000-00000000000f: deleted, or mistyped",
+        "severity": "error"
+      },
+      {
+        "code": "event-target-missing",
+        "col": 1,
+        "file": "run.log",
+        "line": 3,
+        "message": "'aaaaaaaa' is not an item's full id: an event names its target by the full id, which stays the same",
+        "severity": "error"
+      },
+      {
+        "code": "event-target-missing",
+        "col": 1,
+        "file": "run.log",
+        "line": 4,
+        "message": "'T-1' is not an item's full id: an event names its target by the full id, which stays the same",
+        "severity": "error"
+      }
+    ],
+    "errors": 3,
+    "files": [
+      {
+        "events": 4,
+        "file": "run.log",
+        "sha256": "2fd1e75696176a6066207ae88c73b97a5c7bff70a275884dac0565bc6d66b4b5",
+        "sources": 1
+      }
+    ],
+    "ok": false,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 4,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {
+              "commit": "0123abc"
+            },
+            "file": "run.log",
+            "line": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 5,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 5,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "partly": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "The first requirement.",
+                  "type": "req"
+                },
+                "status": "partly",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "none"
+                  },
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "req": 1,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [
+        {
+          "code": "event-target-missing",
+          "col": 1,
+          "file": "run.log",
+          "line": 2,
+          "message": "no item has the id aaaaaaaa-0000-4000-8000-00000000000f: deleted, or mistyped",
+          "severity": "error"
+        },
+        {
+          "code": "event-target-missing",
+          "col": 1,
+          "file": "run.log",
+          "line": 3,
+          "message": "'aaaaaaaa' is not an item's full id: an event names its target by the full id, which stays the same",
+          "severity": "error"
+        },
+        {
+          "code": "event-target-missing",
+          "col": 1,
+          "file": "run.log",
+          "line": 4,
+          "message": "'T-1' is not an item's full id: an event names its target by the full id, which stays the same",
+          "severity": "error"
+        }
+      ],
+      "errors": 3,
+      "files": [
+        {
+          "events": 4,
+          "file": "run.log",
+          "sha256": "2fd1e75696176a6066207ae88c73b97a5c7bff70a275884dac0565bc6d66b4b5",
+          "sources": 1
+        }
+      ],
+      "ok": false,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 4,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {
+                "commit": "0123abc"
+              },
+              "file": "run.log",
+              "line": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 5,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "partly": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The first requirement.",
+                    "type": "req"
+                  },
+                  "status": "partly",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "none"
+                    },
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "420d9de221ddf44a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The first requirement.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "79c2d7f5c124fae0",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 5,
+          "title": "The first test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "00b74ddec978ea84",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 10,
+          "title": "The second test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "2fd1e75696176a6066207ae88c73b97a5c7bff70a275884dac0565bc6d66b4b5"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "52f26b9c6f2d72ae260cc6a295a9393604b6630f7cc5c98b25744fe77350fc77"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 3,
+        "ok": false,
+        "types": [
+          {
+            "events": 4,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "partly": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

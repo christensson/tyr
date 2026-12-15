@@ -1,6 +1,6 @@
 # Validation cases
 
-Each case of `validation/cases` is a small project with a fault, usually beside a near miss that must not be reported, and the reports `check`, `coverage`, `info`, `report` and, for a model that reviews links, `review --list` must give on it (`expected.json`). Each item below describes one case: its fault, its near miss, what is expected and the malfunction of tyr it would reveal, and it verifies the requirements the case pins. The requirements of the classified uses (field `uses`: U2 structure and fields, U3 coverage, U4 suspect links, U5 reports) each have at least one case; `validation/index.json` lists them by use, for the binary to carry (`tyr self-test`).
+Each case of `validation/cases` is a small project with a fault, usually beside a near miss that must not be reported, and the reports `check`, `coverage`, `info`, `report` and, for a model that reviews links, `review --list`, and for a case with a run's files (`--events`) `events`, must give on it (`expected.json`). Each item below describes one case: its fault, its near miss, what is expected and the malfunction of tyr it would reveal, and it verifies the requirements the case pins. The requirements of the classified uses (field `uses`: U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events) each have at least one case; `validation/index.json` lists them by use, for the binary to carry (`tyr self-test`).
 
 ```xml tyr
 <tyr-item id="dd461d98-f900-4257-8646-ed618482dfcd" type="case">
@@ -8,7 +8,7 @@ Each case of `validation/cases` is a small project with a fault, usually beside 
 
 ### What is checked over every case
 
-Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info` and `report` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
+Every case is run in a directory of its own, the model at its root found as the project, and gives `check`, `coverage`, `info`, `report` and, with `--events`, `events` as JSON objects, each compared whole with its `expected.json`: every diagnostic with its code, severity, place, item and message, the counts, the coverage of each rule with its uncovered items, what `info` counts, and the baseline report with its manifest (tyr's version and build left out), verdicts, items with their hashes, trace matrices and what is open. A change case (`report-change-*`) holds its base in `base/`: its history is built in git when it runs, and it gives `report --base HEAD` and `report --since HEAD` instead. Paths are relative to the project and written with `/`; CI runs every case on Linux, macOS and Windows against the one `expected.json`. `tyr self-test` runs every case through the binary it is, as separate processes with `--format json` and tyr's environment variables cleared, compares each report and exit status, and runs it twice, the two reports the same; first a control case whose expected report is wrong on purpose, which it must find to differ.
 
 Malfunction it reveals: a report that differs between systems, a path written with `\`, or a field of the JSON lost, renamed or added without a case saying so.
 
@@ -675,6 +675,307 @@ Malfunction it reveals: A duplicate missed, the first item reported instead of t
 <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
 <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"/>
 <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="94d90b11-7da4-4ac0-83d2-0b6dbe38d72d" type="case">
+```
+
+### An event before any source is an error
+
+Fault: In `run.log`, an event for `T-1` comes before the first `<tyr-event-source>`.
+
+Near miss: An event for `T-2` after the source.
+
+Expected: One `event-no-source` error at `run.log:1`; the event is left out (its type cannot be known), so `T-1` has no outcome and `R-1` is `partly`; `T-2` passes.
+
+Malfunction it reveals: An event of an unknown run taken as evidence, or the events after a source reported.
+
+```xml tyr
+<tyr-field name="case">event-no-source</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="94e94eda-56bf-4ef3-a519-c526cdcee86f" type="case">
+```
+
+### An event without a type, and no default, is an error
+
+Fault: Under a `bench` source, whose type has no `default_event`, an event names no `type`.
+
+Near miss: An event under the same source with `type="timing"`.
+
+Expected: One `event-no-type` error at `bench.log:2`, asking for `type="…"`; the `timing` section lists `T-1` with no outcome, as `timing` has none.
+
+Malfunction it reveals: An event given a type by guess, or an event with its type reported.
+
+```xml tyr
+<tyr-field name="case">event-no-type</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c1b3c6e8-4eac-423b-adfd-e320d715185d" type="case">
+```
+
+### A wrapping source inside another is an error
+
+Fault: In `run.xml`, a wrapping `<tyr-event-source>` opens inside another, with an event for `T-2`.
+
+Near miss: A second wrapping source after the first closes, with a passing event for `T-2`, and the outer source's event for `T-1`.
+
+Expected: One `event-source-nested` error at `run.xml:5:3`; the nested source's event is not concluded, so `T-2` passes on the other event alone; `T-1` passes.
+
+Malfunction it reveals: Nested sources read as one run, an event taken from a source that is not sound, or a sibling source reported.
+
+```xml tyr
+<tyr-field name="case">event-source-nested</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6a084f0e-2c2b-4a21-bb43-0f6af9823f9c" type="case">
+```
+
+### A wrapping source never closed is an error
+
+Fault: In `run.xml`, the second wrapping `<tyr-event-source>` has no closing tag before the end of the file: the file may be cut short.
+
+Near miss: The first source, closed, with a passing event for `T-1`.
+
+Expected: One `event-source-unclosed` error at `run.xml:6`; its passing event for `T-2` is not concluded, so `R-1` is not concluded; `T-1` passes.
+
+Malfunction it reveals: A cut-short file taken as a full run, so that a pass stands though later events are lost.
+
+```xml tyr
+<tyr-field name="case">event-source-unclosed</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="31819765-3fba-4867-aa2f-8374a0f568a4" type="case">
+```
+
+### An event for no item's full id is an error
+
+Fault: Three events name targets that are not an item's full id: an id no item has, a short id and a key.
+
+Near miss: An event for `T-1` by its full id.
+
+Expected: Three `event-target-missing` errors at `run.log:2`–`4`, the first saying no item has the id, the others that an event names its target by the full id; `T-1` passes and `R-1` is `partly`.
+
+Malfunction it reveals: A result taken for a deleted item, or for an item found by a prefix or key that may later name another.
+
+```xml tyr
+<tyr-field name="case">event-target-missing</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="489b7446-5c7d-4f2f-a36f-d6c10c3fbc5b" type="case">
+```
+
+### An event for an obsolete item is a warning and judges nothing
+
+Fault: `T-2` is obsolete and failed in the run.
+
+Near miss: `T-1`, current, passed; both verify `R-1`.
+
+Expected: One `event-target-obsolete` warning at `run.log:2`; `T-2` is listed as `fail`, and `R-1` passes, judged by `T-1` alone; `events` is ok (failed with `--strict`).
+
+Malfunction it reveals: A retired test failing its requirement, or its result dropped without a word.
+
+```xml tyr
+<tyr-field name="case">event-target-obsolete</tyr-field>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="82216c44-63df-4b4d-aa54-1fd827446994" type="case">
+```
+
+### An event for an item of another type is an error
+
+Fault: An event of type `result`, which annotates `test`, names `R-1`, a `req`.
+
+Near miss: An event for `T-1`, a test.
+
+Expected: One `event-target-type` error at `run.log:2`; `R-1` is listed as a target, not concluded; through `verifies` `R-1` is `partly` (`T-1` pass, `T-2` none).
+
+Malfunction it reveals: An event of one kind taken as evidence for an item it cannot speak for.
+
+```xml tyr
+<tyr-field name="case">event-target-type</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="db353236-cf52-4611-9639-cf807e18f9c1" type="case">
+```
+
+### A source of an unknown type is an error
+
+Fault: A `<tyr-event-source type="rnu">`, misspelt, with an event without a type after it.
+
+Near miss: A source of type `run` with an event for `T-2`.
+
+Expected: One `event-unknown-source` error at `run.log:1` suggesting `run`, and an `event-no-type` error for its event, whose type cannot be known; `T-2` passes.
+
+Malfunction it reveals: The events of an unknown run taken, or the type of a misspelt source guessed.
+
+```xml tyr
+<tyr-field name="case">event-unknown-source</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9fd8c6bb-5da0-4bee-83f3-f683fc22c820" type="case">
+```
+
+### An event of an unknown type is an error
+
+Fault: An event with `type="reslt"`, misspelt.
+
+Near miss: An event with `type="result"`.
+
+Expected: One `event-unknown-type` error at `run.log:2` suggesting `result`; `T-1` has no outcome, `T-2` passes.
+
+Malfunction it reveals: An event of an unknown type taken, or a known one reported.
+
+```xml tyr
+<tyr-field name="case">event-unknown-type</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2efa9e84-083f-49b5-ab19-581cdad69e9e" type="case">
+```
+
+### An event from a source its type does not allow is an error
+
+Fault: Under a `bench` source, an event of type `result`, which the model takes only from `run`.
+
+Near miss: An event of type `timing` under the same source, which `timing` allows.
+
+Expected: One `event-wrong-source` error at `bench.log:2`; `T-1` is not concluded, as is `R-1`; `timing` lists `T-2` with `ms=2.25`.
+
+Malfunction it reveals: A result taken from a run that is not meant to give it.
+
+```xml tyr
+<tyr-field name="case">event-wrong-source</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2832a441-e8e3-4fde-8a9a-fbe8fa18c86a" type="case">
+```
+
+### The fields of sources and events are checked as the model types them
+
+Fault: The source has a field the model does not know (`host`); one event's `status` is `pased`; another has no `status`, which is required.
+
+Near miss: An event whose `note` holds an escaped `<b>`, decoded.
+
+Expected: `unknown-field` at `run.log:1`, `invalid-field-value` at `run.log:2` suggesting `passed`, `missing-field` at `run.log:3`; as the source is not sound, each of its events is not concluded, the near miss too.
+
+Malfunction it reveals: A misspelt verdict taken as some value, or a source with a field nobody defined taken as sound.
+
+```xml tyr
+<tyr-field name="case">events-fields</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="81e84eea-3769-4ea9-9fc5-a74223a550b1" type="case">
+```
+
+### Each target's outcome, and each item's status through its links
+
+Fault: Two runs, `run.log` and `rerun.log`, named by the glob `*.log`: `T-1` passes twice and fails once, `T-2` is skipped and later passes, `T-3` is only skipped, `T-4` has no event.
+
+Near miss: `R-2`, verified by `T-2` alone, passes.
+
+Expected: `T-1` fail, `T-3` not concluded, `T-2` pass, worst first; through `verifies` `R-1` fail, `R-3` not concluded, `R-4` partly (`T-2` pass, `T-4` none), `R-5` none, `R-6` no link, `R-2` pass, with the counts; `events` is ok. The baseline report holds the events' verdict with these counts, a section for `Test results`, and both files with their SHA-256 in the manifest.
+
+Malfunction it reveals: A pass that hides a failure, a skip taken as a pass or a fail, an item passing on part of its tests, or a report that does not name the files it judged.
+
+```xml tyr
+<tyr-field name="case">events-outcomes</tyr-field>
+<tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+<tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="54c240c6-ee15-4135-944f-aaeb9b987e26" type="case">
+```
+
+### `--strict` fails unless every outcome and status passes
+
+Fault: With `--strict`, `R-2` has no test, so its status is `no link`.
+
+Near miss: `T-1` and `T-2` pass, and so does `R-1`.
+
+Expected: `events` is not ok (`not all pass`) with no diagnostic, while `check` passes.
+
+Malfunction it reveals: A gate in CI that passes while a requirement has no evidence.
+
+```xml tyr
+<tyr-field name="case">events-strict</tyr-field>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ab3884cd-2aed-40b3-bfdd-30926b656e38" type="case">
+```
+
+### Events escaped in XML and in CDATA are read, those in comments are not
+
+Fault: A JUnit-style `junit.xml` holds its source and `T-1`'s event escaped (`&lt;tyr-event …/&gt;`) in `<system-out>`, `T-2`'s in CDATA, and `T-3`'s failing event in an XML comment.
+
+Near miss: The escaped note `a &amp;lt; b`, read as `a < b`.
+
+Expected: `T-1` and `T-2` pass; `T-3` has no event, so `R-1` is `partly`; no diagnostic.
+
+Malfunction it reveals: Events written by a test framework that escapes its output lost, or an event in a comment taken.
+
+```xml tyr
+<tyr-field name="case">events-xml-forms</tyr-field>
+<tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"/>
+<tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"/>
 </tyr-item>
 ```
 

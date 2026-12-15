@@ -64,6 +64,17 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `stale-table` | A &lt;tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
 | `stale-query` | A &lt;tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
 | `plain-key` | With `plain_keys: warn` or `fix` in the model: a key of an item of this project is written as plain text in an item's text or a document's prose, where a &lt;tyr-ref> would keep it current; `tyr ref` writes one, and with `fix` `tyr check --fix` writes them all (ADR 0018). |
+| `event-unknown-type` | A &lt;tyr-event>'s type is not under `events` in the model. |
+| `event-no-source` | A &lt;tyr-event> comes before any &lt;tyr-event-source> in its file, or after a wrapping source closed: nothing says which run it is from. It counts as not concluded. |
+| `event-no-type` | A &lt;tyr-event> names no type, and its source's type has no `default_event` in the model. |
+| `event-unknown-source` | A &lt;tyr-event-source>'s type is not under `event_sources` in the model; its events count as not concluded. |
+| `event-wrong-source` | A &lt;tyr-event>'s type does not list its source's type in `sources`; it counts as not concluded. |
+| `event-source-nested` | A &lt;tyr-event-source> is inside a wrapping one (`&lt;tyr-event-source …>…&lt;/tyr-event-source>`): a wrapping source holds events only. The events after it count as not concluded. |
+| `event-source-unclosed` | A wrapping &lt;tyr-event-source …> has no closing tag: the file may be cut short, so its events count as not concluded. |
+| `event-target-missing` | A &lt;tyr-event>'s `target` is no item's full id: the item was deleted, the id is mistyped, or it is a short id or key (an event names its target by the full id, which stays the same). |
+| `event-target-type` | A &lt;tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded. |
+| `event-target-obsolete` | A &lt;tyr-event>'s target is obsolete (a warning): it is listed, and judges no item through its links. |
+| `events-other-commit` | With `vcs: git`, a &lt;tyr-event-source>'s field with `role: commit` names another commit than the project's last one: its events were made on another version (a warning). |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `forbidden-word` | With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate). |
 | `missing-paragraph` | With --strict: no paragraph or list item of the item's text starts with an entry of its type's `required_paragraphs` (such as `Acceptance:`). |

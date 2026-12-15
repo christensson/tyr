@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="unit" tests="3">
+    <system-out>&lt;tyr-event-source type="run" commit="0123abc"/&gt;</system-out>
+    <testcase name="t1">
+      <system-out>&lt;tyr-event target="aaaaaaaa-0000-4000-8000-00000000000a" status="passed" note="a &amp;lt; b"/&gt;</system-out>
+    </testcase>
+    <testcase name="t2">
+      <system-out><![CDATA[<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000b" status="passed"/>]]></system-out>
+    </testcase>
+    <!-- <tyr-event target="aaaaaaaa-0000-4000-8000-00000000000c" status="failed"/> -->
+  </testsuite>
+</testsuites>

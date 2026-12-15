@@ -639,12 +639,12 @@ pub enum Command {
     /// Not your project (that is `tyr check`): this binary, as installed, for a team that
     /// validates tyr in its own environment. It runs itself as separate processes on
     /// every case of tyr's validation cases it carries (`check`, `coverage`, `info`, and
-    /// the baseline `report` and `review --list` where the case expects them, as JSON,
-    /// tyr's environment variables cleared; the change cases, `report-change-*`, instead
-    /// `report --base` and `--since` on a git history it builds), each twice, compares
-    /// the whole reports and exit statuses with the expected ones, and reports each
-    /// classified use (U2–U5, U5 the reports) with its requirements, their cases and a
-    /// verdict, and a digest of the results (`results_sha256`) that two runs of one
+    /// the baseline `report`, `review --list` and `events` where the case expects them,
+    /// as JSON, tyr's environment variables cleared; the change cases,
+    /// `report-change-*`, instead `report --base` and `--since` on a git history it
+    /// builds), each twice, compares the whole reports and exit statuses with the
+    /// expected ones, and reports each classified use (U2–U5 and U7, U5 the reports)
+    /// with its requirements, their cases and a verdict, and a digest of the results (`results_sha256`) that two runs of one
     /// binary share. A control case whose expected report is wrong on purpose must be
     /// found to differ, or the run fails. Cases a system cannot build are listed as not
     /// run, with the reason, and the digest then differs from the release's: run it as an

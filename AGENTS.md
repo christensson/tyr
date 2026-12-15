@@ -119,7 +119,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   hand, the `check`/`coverage`/`info` reports compared whole, `review` for a reviewing
   model); run by `tyr-core`'s `api/cases.rs`. Each case is a `case` item in
   `validation/cases.md` (fault, near miss, expected, the malfunction it reveals) that
-  `verifies` what it pins; every sw-req with `uses` (U2–U5, the classified uses) needs
+  `verifies` what it pins; every sw-req with `uses` (U2–U5, U7: the classified uses) needs
   one, and `validation/index.json` lists them by use (blessed with the cases), with the
   `known-issue` items of `docs/known-issues.md` (KI-n: kind, uses, `found_in`, `fixed_in`).
   `tyr self-test` runs them through the binary, after `validation/control` (wrong in

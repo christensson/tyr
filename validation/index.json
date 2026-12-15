@@ -3,7 +3,7 @@
   "cases": [
     {
       "case": "*",
-      "hash": "e8616e1840a0e75f",
+      "hash": "62cab2701a332aad",
       "id": "dd461d98-f900-4257-8646-ed618482dfcd",
       "title": "What is checked over every case",
       "verifies": [
@@ -329,6 +329,153 @@
         "SW-MODEL-3",
         "SW-CHECK-21",
         "SW-CHECK-18"
+      ]
+    },
+    {
+      "case": "event-no-source",
+      "hash": "5cdebc25c9d9e685",
+      "id": "94d90b11-7da4-4ac0-83d2-0b6dbe38d72d",
+      "title": "An event before any source is an error",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-no-type",
+      "hash": "547e650e9fac0dbf",
+      "id": "94e94eda-56bf-4ef3-a519-c526cdcee86f",
+      "title": "An event without a type, and no default, is an error",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-source-nested",
+      "hash": "80c721e18ba198ed",
+      "id": "c1b3c6e8-4eac-423b-adfd-e320d715185d",
+      "title": "A wrapping source inside another is an error",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-source-unclosed",
+      "hash": "015802a83b92a5ee",
+      "id": "6a084f0e-2c2b-4a21-bb43-0f6af9823f9c",
+      "title": "A wrapping source never closed is an error",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-target-missing",
+      "hash": "1cf79d33d8ae6afa",
+      "id": "31819765-3fba-4867-aa2f-8374a0f568a4",
+      "title": "An event for no item's full id is an error",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-target-obsolete",
+      "hash": "a49c5db0b0085d04",
+      "id": "489b7446-5c7d-4f2f-a36f-d6c10c3fbc5b",
+      "title": "An event for an obsolete item is a warning and judges nothing",
+      "verifies": [
+        "SW-EVT-4",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-target-type",
+      "hash": "8b91e93b7f58d613",
+      "id": "82216c44-63df-4b4d-aa54-1fd827446994",
+      "title": "An event for an item of another type is an error",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-unknown-source",
+      "hash": "a97e525806e33cc5",
+      "id": "db353236-cf52-4611-9639-cf807e18f9c1",
+      "title": "A source of an unknown type is an error",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-unknown-type",
+      "hash": "b6a471899c7ae4a2",
+      "id": "9fd8c6bb-5da0-4bee-83f3-f683fc22c820",
+      "title": "An event of an unknown type is an error",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "event-wrong-source",
+      "hash": "d61ad0f93080e46e",
+      "id": "2efa9e84-083f-49b5-ab19-581cdad69e9e",
+      "title": "An event from a source its type does not allow is an error",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "events-fields",
+      "hash": "7d2477437d509e38",
+      "id": "2832a441-e8e3-4fde-8a9a-fbe8fa18c86a",
+      "title": "The fields of sources and events are checked as the model types them",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-3",
+        "SW-EVT-5"
+      ]
+    },
+    {
+      "case": "events-outcomes",
+      "hash": "db74fef9ea117d1d",
+      "id": "81e84eea-3769-4ea9-9fc5-a74223a550b1",
+      "title": "Each target's outcome, and each item's status through its links",
+      "verifies": [
+        "SW-EVT-2",
+        "SW-EVT-3",
+        "SW-EVT-4",
+        "SW-EVT-6",
+        "SW-EVT-7"
+      ]
+    },
+    {
+      "case": "events-strict",
+      "hash": "0d45cbaac8b5ea11",
+      "id": "54c240c6-ee15-4135-944f-aaeb9b987e26",
+      "title": "`--strict` fails unless every outcome and status passes",
+      "verifies": [
+        "SW-EVT-4",
+        "SW-EVT-6"
+      ]
+    },
+    {
+      "case": "events-xml-forms",
+      "hash": "6265ee8a922742e0",
+      "id": "ab3884cd-2aed-40b3-bfdd-30926b656e38",
+      "title": "Events escaped in XML and in CDATA are read, those in comments are not",
+      "verifies": [
+        "SW-EVT-1",
+        "SW-EVT-3"
       ]
     },
     {
@@ -1464,6 +1611,119 @@
     },
     {
       "cases": [
+        "event-no-source",
+        "event-source-nested",
+        "event-source-unclosed",
+        "event-target-missing",
+        "events-xml-forms"
+      ],
+      "hash": "9074e791ff67e051",
+      "id": "1fcbed7c-968e-4e8d-92be-cb7409a2aa8d",
+      "key": "SW-EVT-1",
+      "title": "Event tags",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "event-no-type",
+        "event-target-type",
+        "event-unknown-source",
+        "event-unknown-type",
+        "event-wrong-source",
+        "events-fields",
+        "events-outcomes"
+      ],
+      "hash": "b5220b27f7aaf9ee",
+      "id": "ec0e1584-383f-403a-b729-7cde8cefa507",
+      "key": "SW-EVT-2",
+      "title": "Event types in the model",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "event-source-nested",
+        "event-source-unclosed",
+        "event-wrong-source",
+        "events-fields",
+        "events-outcomes",
+        "events-xml-forms"
+      ],
+      "hash": "26e89a3960e0923e",
+      "id": "250ec4d5-bfdc-42d1-98c5-79ba93164237",
+      "key": "SW-EVT-3",
+      "title": "The outcome of a target",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "event-target-obsolete",
+        "events-outcomes",
+        "events-strict"
+      ],
+      "hash": "06d6cc584eaa5199",
+      "id": "a96df003-4b06-4a93-8c92-0d5d607a7f2d",
+      "key": "SW-EVT-4",
+      "title": "The status of an item through links",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "event-no-source",
+        "event-no-type",
+        "event-source-nested",
+        "event-source-unclosed",
+        "event-target-missing",
+        "event-target-obsolete",
+        "event-target-type",
+        "event-unknown-source",
+        "event-unknown-type",
+        "event-wrong-source",
+        "events-fields"
+      ],
+      "hash": "16ef1af6138a2d43",
+      "id": "d1dde0e5-58cd-49f1-ad66-3b4054d0d7d4",
+      "key": "SW-EVT-5",
+      "title": "Problems in the events",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-outcomes",
+        "events-strict"
+      ],
+      "hash": "51969b149c6b5838",
+      "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
+      "key": "SW-EVT-6",
+      "title": "tyr events",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-outcomes"
+      ],
+      "hash": "15aaf8a7b2f99da8",
+      "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
+      "key": "SW-EVT-7",
+      "title": "Events in the baseline report",
+      "uses": [
+        "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "coverage-every-format"
       ],
       "hash": "8c6daab243c182da",
@@ -2112,6 +2372,7 @@
         "SW-ARCH-6",
         "SW-CHECK-13",
         "SW-CLI-1",
+        "SW-EVT-7",
         "SW-SCAN-4",
         "SW-PLAT-2",
         "SW-REP-1",
@@ -2123,6 +2384,19 @@
         "SW-REP-7"
       ],
       "use": "U5"
+    },
+    {
+      "name": "U7 outcomes from events",
+      "requirements": [
+        "SW-EVT-1",
+        "SW-EVT-2",
+        "SW-EVT-3",
+        "SW-EVT-4",
+        "SW-EVT-5",
+        "SW-EVT-6",
+        "SW-EVT-7"
+      ],
+      "use": "U7"
     }
   ]
 }

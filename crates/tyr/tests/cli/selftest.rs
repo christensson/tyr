@@ -61,11 +61,13 @@ fn self_test_passes_on_this_binary() {
         "## U3 coverage",
         "## U4 suspect links",
         "## U5 reports",
+        "## U7 outcomes from events",
         known_heading.as_str(),
         "### KI-1: ",
         "docs/known-issues.md\n",
         "## Cases",
         "### `coverage-any-of`: pass",
+        "### `events-outcomes`: pass",
         "### `run-time/scale`: pass",
     ] {
         assert!(md.contains(part), "{part} in\n{md}");
@@ -87,7 +89,7 @@ fn self_test_passes_on_this_binary() {
     let uses: Vec<&str> = (results["uses"].as_array().unwrap().iter())
         .map(|u| u["use"].as_str().unwrap())
         .collect();
-    assert_eq!(uses, ["U2", "U3", "U4", "U5"]);
+    assert_eq!(uses, ["U2", "U3", "U4", "U5", "U7"]);
     for u in results["uses"].as_array().unwrap() {
         for r in u["requirements"].as_array().unwrap() {
             assert_eq!(r["verdict"], "pass", "{r}");
