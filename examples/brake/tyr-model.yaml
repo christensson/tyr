@@ -23,6 +23,9 @@ field_types:
   - name: sw_key
     type: pattern
     regex: 'SW-[A-Z]+-\d+'
+  - name: verdict
+    type: enum
+    values: [passed, failed, error, skipped, blocked]
 
 items:
   - name: sys_req
@@ -73,6 +76,31 @@ links:
     review: true
   - name: relates
     direction: down
+
+# Test results, read by `tyr events FILE…` from a run's logs or XML, never scanned. A run
+# names itself once, <tyr-event-source type="ci-run" commit="…" environment="…"/>, then
+# writes <tyr-event target="TEST ID" status="passed"/> per test (test-results/).
+event_sources:
+  - name: ci-run
+    default_event: testrun
+    fields:
+      - {name: commit, type: string, required: true, role: commit}  # the version tested
+      - {name: environment, type: string, required: true}
+      - {name: date, type: string}
+      - {name: tool, type: string}
+events:
+  - name: testrun
+    label: Test results
+    sources: [ci-run]
+    targets: [test]
+    fields:
+      - {name: status, type: verdict, required: true}
+      - {name: note, type: string}
+    outcome:
+      field: status
+      pass: [passed]
+      fail: [failed, error]        # skipped and blocked: not concluded
+      through: [verifies]          # each requirement passes when all its tests pass
 
 # Fields of the documents themselves, written as attributes of a <tyr-doc …/> in the file
 # (`tyr set FILE owner=…`). `paths` limits where required ones are expected.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The same commit on the hardware-in-the-loop rig: one source wraps its events. -->
+<tyr-event-source type="ci-run" commit="3f9a1c2e" environment="hil-rig-2" date="2026-12-15T11:40Z" tool="rig-runner 2.1">
+  <tyr-event target="1cb97a70-cc5a-4ccf-91ee-d78f779ec5da" status="passed" note="worst case 9.1 ms &gt; 7.9 ms in simulation"/>
+  <tyr-event target="4a31d54d-6205-4eeb-931e-fb5d033a8e4b" status="skipped" note="rig without a light output"/>
+</tyr-event-source>
