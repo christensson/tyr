@@ -162,6 +162,52 @@ impl Model {
                 flags.join(", ")
             ));
         }
+        if !m.event_sources.is_empty() {
+            s.push_str("event sources:\n");
+            for e in &m.event_sources {
+                s.push_str(&format!("  {}", e.name));
+                if let Some(d) = &e.default_event {
+                    s.push_str(&format!("  default event {d}"));
+                }
+                if let Some(c) = &e.commit {
+                    s.push_str(&format!("  commit in {c}"));
+                }
+                s.push('\n');
+                describe_fields(&mut s, &e.fields, m);
+            }
+        }
+        if !m.events.is_empty() {
+            s.push_str("events:\n");
+            for e in &m.events {
+                s.push_str(&format!(
+                    "  {} ({}): targets {}",
+                    e.name,
+                    e.label,
+                    e.targets.join(", ")
+                ));
+                if !e.sources.is_empty() {
+                    s.push_str(&format!("  from {}", e.sources.join(", ")));
+                }
+                s.push('\n');
+                describe_fields(&mut s, &e.fields, m);
+                if let Some(o) = &e.outcome {
+                    s.push_str(&format!(
+                        "    outcome by {}: pass {}; fail {}",
+                        o.field,
+                        o.pass.join(", "),
+                        if o.fail.is_empty() {
+                            "none".to_string()
+                        } else {
+                            o.fail.join(", ")
+                        }
+                    ));
+                    if !o.through.is_empty() {
+                        s.push_str(&format!("; through {}", o.through.join(", ")));
+                    }
+                    s.push('\n');
+                }
+            }
+        }
         let rules = m.obligations();
         if !rules.is_empty() {
             s.push_str("coverage rules:\n");
@@ -296,6 +342,33 @@ impl Model {
                 ],
             );
         }
+        for key in ["event_sources", "events"] {
+            for e in v[key].as_array_mut().into_iter().flatten() {
+                for f in e["fields"].as_array_mut().into_iter().flatten() {
+                    drop(
+                        f.as_object_mut().unwrap(),
+                        &[
+                            ("required", json!(false)),
+                            ("unique", json!(false)),
+                            ("show", json!(false)),
+                            ("suspect", json!(true)),
+                            ("multiple", json!(false)),
+                        ],
+                    );
+                }
+                if let Some(o) = e.as_object_mut() {
+                    drop(
+                        o,
+                        &[
+                            ("default_event", Value::Null),
+                            ("commit", Value::Null),
+                            ("sources", json!([])),
+                            ("outcome", Value::Null),
+                        ],
+                    );
+                }
+            }
+        }
         let rules = self.obligations();
         if !rules.is_empty() {
             v["coverage_rules"] = rules.iter().map(obligation_json).collect();
@@ -314,6 +387,8 @@ impl Model {
                     ("externals", json!([])),
                     ("other_files", json!([])),
                     ("autolinks", json!([])),
+                    ("event_sources", json!([])),
+                    ("events", json!([])),
                 ],
             );
         }
@@ -392,6 +467,22 @@ impl Model {
                 "items": l.items.iter().map(|(ty, r)| (ty.clone(), json!({
                     "left": r.left, "right": r.right, "before": r.before, "after": r.after,
                 }))).collect::<serde_json::Map<String, Value>>(),
+            })).collect::<Vec<_>>(),
+            "event_sources": self.event_sources.iter().map(|e| json!({
+                "name": e.name,
+                "default_event": e.default_event,
+                "commit": e.commit,
+                "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "events": self.events.iter().map(|e| json!({
+                "name": e.name,
+                "label": e.label,
+                "sources": e.sources,
+                "targets": e.targets,
+                "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
+                "outcome": e.outcome.as_ref().map(|o| json!({
+                    "field": o.field, "pass": o.pass, "fail": o.fail, "through": o.through,
+                })),
             })).collect::<Vec<_>>(),
             "links": self.links.iter().map(|l| json!({
                 "name": l.name,

@@ -159,6 +159,12 @@ fn build_fields(
         if fields.iter().any(|x| x.name == f.name) {
             bail!(Model, "{fwhat}: defined twice");
         }
+        if f.role.is_some() {
+            bail!(
+                Model,
+                "{fwhat}: role: only the fields of an event source (`event_sources:`) take a role"
+            );
+        }
         let mut shown = Shown::default();
         let kind = match &f.kind {
             None if f.derive.is_some() => FieldKind::String,
@@ -1149,6 +1155,22 @@ impl Model {
             }
         }
 
+        // Event sources and event types (ADR 0044).
+        let (event_sources, events) = events(
+            raw.event_sources,
+            raw.events,
+            &FieldContext {
+                named: &named,
+                autolinks: autolinks.as_ref(),
+                display: &display,
+                names_set,
+            },
+            &items,
+            &externals,
+            &links,
+            &mut errors,
+        );
+
         // Layouts of the document view.
         let mut layouts: Vec<DocLayout> = Vec::new();
         for l in raw.layouts {
@@ -1297,6 +1319,8 @@ impl Model {
             links,
             layouts,
             documents,
+            event_sources,
+            events,
             write_results: raw.write_results.unwrap_or(true),
             link_text: raw.link_text.unwrap_or(false),
             plain_keys,
@@ -1306,6 +1330,258 @@ impl Model {
             sha256: crate::model::sha256_hex(text.as_bytes()),
         })
     }
+}
+
+/// What [`build_fields`] needs besides the fields.
+struct FieldContext<'a> {
+    named: &'a [(String, FieldKind, Shown)],
+    autolinks: Option<&'a Autolinks>,
+    display: &'a Display,
+    names_set: bool,
+}
+
+/// The fields of an event source or event type, checked: one line each (they are
+/// attributes), and none named as the tag's own attributes (`reserved`).
+fn attribute_fields(
+    raw: Vec<RawField>,
+    what: &str,
+    cx: &FieldContext,
+    reserved: &[&str],
+) -> Result<Vec<FieldDef>> {
+    if let Some(f) = raw.iter().find(|f| reserved.contains(&f.name.as_str())) {
+        bail!(
+            Model,
+            "{what} field '{}': the name is the tag's own attribute",
+            f.name
+        );
+    }
+    let fields = build_fields(raw, what, cx.named, cx.autolinks, cx.display, cx.names_set)?;
+    if let Some(f) = fields.iter().find(|f| f.kind.is_long()) {
+        bail!(
+            Model,
+            "{what} field '{}': fields here are attributes, one line each; text and markdown fields are for items",
+            f.name
+        );
+    }
+    if let Some(f) = fields.iter().find(|f| f.derive.is_some()) {
+        bail!(
+            Model,
+            "{what} field '{}': fields here are written by the run, not derived",
+            f.name
+        );
+    }
+    if let Some(f) = fields.iter().find(|f| f.unique) {
+        bail!(
+            Model,
+            "{what} field '{}': fields here cannot be unique",
+            f.name
+        );
+    }
+    Ok(fields)
+}
+
+/// The model's `event_sources:` and `events:`, checked (ADR 0044); each problem is added
+/// to `errors`, and the type it is about left out.
+#[allow(clippy::too_many_arguments)]
+fn events(
+    raw_sources: Vec<RawEventSource>,
+    raw_events: Vec<RawEvent>,
+    cx: &FieldContext,
+    items: &[ItemType],
+    externals: &[ExternalDecl],
+    links: &[LinkRule],
+    errors: &mut Vec<crate::Error>,
+) -> (Vec<EventSourceType>, Vec<EventType>) {
+    let name_ok = |what: &str, name: &str| -> Result<()> {
+        if !is_name(name) {
+            bail!(
+                Model,
+                "{what}: not a valid name (letters, digits, '_', '-', '.')"
+            );
+        }
+        if name.starts_with("tyr-") {
+            bail!(Model, "{what}: names starting with 'tyr-' are tyr's own");
+        }
+        Ok(())
+    };
+    let mut sources: Vec<EventSourceType> = Vec::new();
+    for s in raw_sources {
+        let r: Result<()> = (|| {
+            let what = format!("event_sources '{}'", s.name);
+            name_ok(&what, &s.name)?;
+            if sources.iter().any(|x| x.name == s.name) {
+                bail!(Model, "{what}: defined twice");
+            }
+            let mut commit = None;
+            let mut fields = Vec::new();
+            for mut f in s.fields {
+                match f.role.take().as_deref().map(str::trim) {
+                    None => {}
+                    Some("commit") if commit.is_none() => commit = Some(f.name.clone()),
+                    Some("commit") => bail!(
+                        Model,
+                        "{what} field '{}': role: one field names the commit, and '{}' does",
+                        f.name,
+                        commit.unwrap_or_default()
+                    ),
+                    Some(other) => bail!(
+                        Model,
+                        "{what} field '{}': role: '{other}' is not a role (the one role is commit)",
+                        f.name
+                    ),
+                }
+                fields.push(f);
+            }
+            let fields = attribute_fields(fields, &what, cx, &["type"])?;
+            sources.push(EventSourceType {
+                name: s.name,
+                default_event: s.default_event.map(|d| d.trim().to_string()),
+                fields,
+                commit,
+            });
+            Ok(())
+        })();
+        if let Err(e) = r {
+            errors.push(e);
+        }
+    }
+    let mut events: Vec<EventType> = Vec::new();
+    for e in raw_events {
+        let r: Result<()> = (|| {
+            let what = format!("events '{}'", e.name);
+            name_ok(&what, &e.name)?;
+            if events.iter().any(|x| x.name == e.name) {
+                bail!(Model, "{what}: defined twice");
+            }
+            let label = match e.label.as_deref().map(str::trim) {
+                Some("") => bail!(
+                    Model,
+                    "{what}: label: give the name reports use, or leave it out"
+                ),
+                Some(l) if l.contains('\n') => bail!(Model, "{what}: label: one line"),
+                Some(l) => l.to_string(),
+                None => crate::display::styled(&e.name, cx.display.names, &cx.display.words)
+                    .into_owned(),
+            };
+            let sources_named = e.sources.into_vec();
+            for s in &sources_named {
+                if !sources.iter().any(|x| x.name == *s) {
+                    bail!(
+                        Model,
+                        "{what}: sources: '{s}' is not an event source type (under event_sources)"
+                    );
+                }
+            }
+            let targets = e.targets.into_vec();
+            if targets.is_empty() {
+                bail!(
+                    Model,
+                    "{what}: targets: give the item types its events annotate"
+                );
+            }
+            for t in &targets {
+                match split_qualified(t) {
+                    Some((p, ty)) => {
+                        if !externals.iter().any(|x| x.id == p) {
+                            bail!(
+                                Model,
+                                "{what}: targets '{t}': '{p}' is not listed under externals"
+                            );
+                        }
+                        if ty != "*" && !is_name(ty) {
+                            bail!(
+                                Model,
+                                "{what}: targets '{t}': '{ty}' is not an item type name"
+                            );
+                        }
+                    }
+                    None if !items.iter().any(|i| i.name == *t) => {
+                        bail!(Model, "{what}: targets: unknown item type '{t}'");
+                    }
+                    None => {}
+                }
+            }
+            let fields = attribute_fields(e.fields, &what, cx, &["type", "target"])?;
+            let outcome = match e.outcome {
+                None => None,
+                Some(o) => {
+                    let Some(fd) = fields.iter().find(|f| f.name == o.field) else {
+                        bail!(
+                            Model,
+                            "{what}: outcome: field '{}' is not one of its fields",
+                            o.field
+                        );
+                    };
+                    if fd.multiple {
+                        bail!(
+                            Model,
+                            "{what}: outcome: field '{}' holds several values; the outcome is judged by one",
+                            o.field
+                        );
+                    }
+                    let pass = o.pass.unwrap_or_default();
+                    let fail = o.fail.unwrap_or_default();
+                    if pass.is_empty() {
+                        bail!(Model, "{what}: outcome: pass: give the values that pass");
+                    }
+                    for v in pass.iter().chain(&fail) {
+                        if let Err(why) = fd.parse(v) {
+                            bail!(
+                                Model,
+                                "{what}: outcome: '{v}' is not a value of field '{}': {why}",
+                                o.field
+                            );
+                        }
+                    }
+                    if let Some(v) = pass.iter().find(|v| fail.contains(v)) {
+                        bail!(Model, "{what}: outcome: '{v}' both passes and fails");
+                    }
+                    let through = o.through.into_vec();
+                    for l in &through {
+                        if !links.iter().any(|x| x.name == *l) {
+                            bail!(Model, "{what}: outcome: through: '{l}' is not a link name");
+                        }
+                    }
+                    Some(Outcome {
+                        field: o.field,
+                        pass,
+                        fail,
+                        through,
+                    })
+                }
+            };
+            events.push(EventType {
+                name: e.name,
+                label,
+                sources: sources_named,
+                targets,
+                fields,
+                outcome,
+            });
+            Ok(())
+        })();
+        if let Err(e) = r {
+            errors.push(e);
+        }
+    }
+    for s in &sources {
+        if let Some(d) = &s.default_event {
+            match events.iter().find(|e| e.name == *d) {
+                None => errors.push(err!(
+                    Model,
+                    "event_sources '{}': default_event: '{d}' is not an event type (under events)",
+                    s.name
+                )),
+                Some(e) if !e.from_source(&s.name) => errors.push(err!(
+                    Model,
+                    "event_sources '{}': default_event: events '{d}' do not come from it (its `sources`)",
+                    s.name
+                )),
+                Some(_) => {}
+            }
+        }
+    }
+    (sources, events)
 }
 
 /// A coverage requirement: `true` is an error when the link is missing, `warn` a warning.

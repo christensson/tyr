@@ -53,6 +53,17 @@ pub(super) struct RawModel {
     /// The documents (built-in type `tyr-doc`): the fields a document may have beside the
     /// built-in `name`, `key` and `dir`, written as attributes of its `<tyr-doc …/>` tag.
     pub(super) documents: Option<RawDocuments>,
+    /// Where events come from (ADR 0044): a type for each kind of run, such as a CI test
+    /// run or a review meeting, with the fields that identify the run (commit,
+    /// environment, tool), written once per file as `<tyr-event-source type="…" …>`.
+    #[serde(default)]
+    pub(super) event_sources: Vec<RawEventSource>,
+    /// The event types (ADR 0044): records of a run that annotate an item, written as
+    /// `<tyr-event target="ITEM ID" …/>` in the files `tyr events` is given (logs, XML),
+    /// never in the project. Each names the item types it may annotate, its fields and,
+    /// with `outcome`, which values pass or fail.
+    #[serde(default)]
+    pub(super) events: Vec<RawEvent>,
     /// Whether `tyr check --fix` writes the items a `<tyr-query>` finds and the rows of a
     /// `<tyr-table>` between their tags, so that the code host shows them and a change
     /// shows in the diff (default `true`). With `false` the text stays empty and tyr shows
@@ -361,6 +372,69 @@ pub(super) struct RawField {
     /// the value, in order of precedence; `[]` for none. Absent: every rule on a
     /// `markdown` field, none on a `text` field.
     pub(super) autolinks: Option<Vec<String>>,
+    /// Fields of an event source only: `commit` marks the field that names the version
+    /// the events were made on; with `vcs: git`, `tyr events` warns when it is not the
+    /// project's commit (`events-other-commit`).
+    pub(super) role: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "EventSource")]
+pub(super) struct RawEventSource {
+    /// The type's name, as written in `<tyr-event-source type="…">`.
+    pub(super) name: String,
+    /// The event type of an event under this source that names none, so that a typical
+    /// line is only `target` and the result.
+    pub(super) default_event: Option<String>,
+    /// The fields of the run, written as attributes of `<tyr-event-source>`, one line
+    /// each; `role: commit` on the one naming the version.
+    #[serde(default)]
+    pub(super) fields: Vec<RawField>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "EventType")]
+pub(super) struct RawEvent {
+    /// The type's name, as written in `<tyr-event type="…">`.
+    pub(super) name: String,
+    /// How reports and messages name these events ("Test results", "Reviews"); default:
+    /// the name in the model's display style.
+    pub(super) label: Option<String>,
+    /// The event source types these events may come from; any when left out.
+    #[serde(default)]
+    pub(super) sources: OneOrMany,
+    /// The item types an event may annotate (its `target`), as a link rule's `to`:
+    /// `<project id>:<type>` names a type of an external project.
+    #[serde(default)]
+    pub(super) targets: OneOrMany,
+    /// The fields of an event, written as attributes of `<tyr-event>`, one line each.
+    #[serde(default)]
+    pub(super) fields: Vec<RawField>,
+    /// Makes the events judge their targets: without it they are listed and counted.
+    pub(super) outcome: Option<RawOutcome>,
+}
+
+/// `outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}`.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "Outcome")]
+pub(super) struct RawOutcome {
+    /// The event's field that judges it.
+    pub(super) field: String,
+    /// The values that pass.
+    #[serde(default, deserialize_with = "scalar_list")]
+    #[schemars(with = "Vec<Value>")]
+    pub(super) pass: Option<Vec<String>>,
+    /// The values that fail; every other value is not concluded.
+    #[serde(default, deserialize_with = "scalar_list")]
+    #[schemars(with = "Option<Vec<Value>>")]
+    pub(super) fail: Option<Vec<String>>,
+    /// Link names the judgement follows one step: an item the targets link to with one of
+    /// them gets a status from the outcomes of the targets linking to it.
+    #[serde(default)]
+    pub(super) through: OneOrMany,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

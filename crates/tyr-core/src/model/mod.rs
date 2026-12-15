@@ -683,6 +683,73 @@ pub fn split_qualified(t: &str) -> Option<(&str, &str)> {
     t.rsplit_once(':')
 }
 
+/// A type of event source (`event_sources:`; ADR 0044): the kind of run events come
+/// from, with the fields that identify the run.
+#[derive(Debug, Clone)]
+pub struct EventSourceType {
+    pub name: String,
+    /// The event type of an event under such a source that names none.
+    pub default_event: Option<String>,
+    pub fields: Vec<FieldDef>,
+    /// The field marked `role: commit`: the version the events were made on.
+    pub commit: Option<String>,
+}
+
+/// An event type (`events:`; ADR 0044): records of a run that annotate an item.
+#[derive(Debug, Clone)]
+pub struct EventType {
+    pub name: String,
+    /// How reports and messages name these events: `label:`, else the name in the
+    /// model's display style.
+    pub label: String,
+    /// The source types its events may come from; empty: any.
+    pub sources: Vec<String>,
+    /// The item types its events may annotate, `<project>:<type>` for an external one.
+    pub targets: Vec<String>,
+    pub fields: Vec<FieldDef>,
+    /// How its events judge their targets; `None`: listed and counted only.
+    pub outcome: Option<Outcome>,
+}
+
+/// How an event type's events judge their targets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    /// The event's field that judges it.
+    pub field: String,
+    pub pass: Vec<String>,
+    pub fail: Vec<String>,
+    /// Link names the judgement follows one step, from a target to what it links to.
+    pub through: Vec<String>,
+}
+
+impl EventSourceType {
+    pub fn field(&self, name: &str) -> Option<&FieldDef> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+}
+
+impl EventType {
+    pub fn field(&self, name: &str) -> Option<&FieldDef> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// Whether events of this type may come from a source of type `source`.
+    pub fn from_source(&self, source: &str) -> bool {
+        self.sources.is_empty() || self.sources.iter().any(|s| s == source)
+    }
+
+    /// Whether an item of `item_type` (qualified with its project when external) may be
+    /// a target.
+    pub fn targets_type(&self, item_type: &str) -> bool {
+        self.targets.iter().any(|t| {
+            t == item_type
+                || split_qualified(t).is_some_and(|(p, ty)| {
+                    ty == "*" && split_qualified(item_type).is_some_and(|(q, _)| q == p)
+                })
+        })
+    }
+}
+
 /// Another tyr project this one may link into, as declared in the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalDecl {
@@ -753,6 +820,10 @@ pub struct Model {
     /// The built-in document type, [`DOC_TYPE`], with the fields `documents:` declares;
     /// its `paths` limit where required fields are checked. Not among `items`.
     pub documents: ItemType,
+    /// The event source types (`event_sources:`; ADR 0044).
+    pub event_sources: Vec<EventSourceType>,
+    /// The event types (`events:`; ADR 0044).
+    pub events: Vec<EventType>,
     /// Whether the items a `<tyr-query>` finds are written between its tags
     /// (`write_results:`, default `true`).
     pub write_results: bool,
@@ -982,6 +1053,16 @@ impl Model {
 
     pub fn item_type(&self, name: &str) -> Option<&ItemType> {
         self.items.iter().find(|i| i.name == name)
+    }
+
+    /// The event type `name` (ADR 0044).
+    pub fn event_type(&self, name: &str) -> Option<&EventType> {
+        self.events.iter().find(|e| e.name == name)
+    }
+
+    /// The event source type `name` (ADR 0044).
+    pub fn event_source(&self, name: &str) -> Option<&EventSourceType> {
+        self.event_sources.iter().find(|e| e.name == name)
     }
 
     pub fn file_type(&self, name: &str) -> Option<&FileType> {
@@ -2257,5 +2338,167 @@ items:
                 "items[a].fields[w].autolinks: (none) → [\"wiki\"]",
             ]
         );
+    }
+
+    /// <tyr-item id="9f2c6d1e-4b7a-4e3c-8d5f-1a6b2c9e7d40" type="unittest">
+    /// The model's event sources and event types: a type's label is its `label`, else its
+    /// name in the display style; its sources (any when left out), its targets (a type of
+    /// an external project too), its outcome, the source's default event and commit field;
+    /// `tyr model` describes them. A model whose event sections name what it does not
+    /// define, a field that cannot be an attribute, an outcome value that is not the
+    /// field's, a value both passing and failing, two commit fields, or a role outside an
+    /// event source is refused.
+    /// <tyr-link type="verifies" target="ec0e1584-383f-403a-b729-7cde8cefa507"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn event_types() {
+        let base = concat!(
+            "id: a/b
+externals: [{id: c/d}]
+",
+            "items:
+  - name: test
+  - name: req
+",
+            "links:
+  - {name: verifies, from: test, to: req}
+",
+            "field_types:
+  - {name: verdict, type: enum, values: [passed, failed, skipped]}
+",
+        );
+        let m = load(&format!(
+            "{base}{}",
+            concat!(
+                "event_sources:
+  - name: ci-run
+    default_event: test_run
+    fields:
+",
+                "      - {name: commit, type: string, required: true, role: commit}
+",
+                "      - {name: tool, type: string}
+",
+                "events:
+  - name: test_run
+    sources: ci-run
+    targets: [test, 'c/d:*']
+",
+                "    fields: [{name: status, type: verdict, required: true}]
+",
+                "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}
+",
+                "  - name: review
+    label: Reviews
+    targets: req
+",
+            )
+        ))
+        .unwrap();
+        let run = m.event_type("test_run").unwrap();
+        assert_eq!(run.label, "Test run");
+        assert!(run.from_source("ci-run") && !run.from_source("other"));
+        assert!(run.targets_type("test") && run.targets_type("c/d:x") && !run.targets_type("req"));
+        let o = run.outcome.as_ref().unwrap();
+        assert_eq!(
+            (o.pass.clone(), o.fail.clone(), o.through.clone()),
+            (
+                vec!["passed".to_string()],
+                vec!["failed".to_string()],
+                vec!["verifies".to_string()]
+            )
+        );
+        let review = m.event_type("review").unwrap();
+        assert_eq!(review.label, "Reviews");
+        assert!(review.from_source("anything") && review.outcome.is_none());
+        let ci = m.event_source("ci-run").unwrap();
+        assert_eq!(
+            (ci.default_event.as_deref(), ci.commit.as_deref()),
+            (Some("test_run"), Some("commit"))
+        );
+        let text = m.describe();
+        assert!(
+            text.contains("event sources:\n  ci-run  default event test_run  commit in commit\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  test_run (Test run): targets test, c/d:*  from ci-run\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("    outcome by status: pass passed; fail failed; through verifies\n"),
+            "{text}"
+        );
+        let json = m.to_json();
+        assert_eq!(
+            json["events"][1],
+            serde_json::json!({
+                "name": "review", "label": "Reviews", "targets": ["req"], "fields": [],
+            })
+        );
+
+        let refused = |extra: &str| load(&format!("{base}{extra}")).unwrap_err().to_string();
+        for (extra, want) in [
+            (
+                "events:\n  - {name: e, targets: [nope]}\n",
+                "unknown item type 'nope'",
+            ),
+            ("events:\n  - {name: e}\n", "targets: give the item types"),
+            (
+                "events:\n  - {name: e, targets: 'x/y:t'}\n",
+                "'x/y' is not listed under externals",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, sources: [s]}\n",
+                "'s' is not an event source type",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, fields: [{name: target, type: string}]}\n",
+                "the name is the tag's own attribute",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, fields: [{name: n, type: text}]}\n",
+                "fields here are attributes, one line each",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, fields: [{name: s, type: verdict}], outcome: {field: x, pass: [passed]}}\n",
+                "field 'x' is not one of its fields",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, fields: [{name: s, type: verdict}], outcome: {field: s, pass: [ok]}}\n",
+                "'ok' is not a value of field 's'",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, fields: [{name: s, type: verdict}], outcome: {field: s, pass: [passed], fail: [passed]}}\n",
+                "'passed' both passes and fails",
+            ),
+            (
+                "events:\n  - {name: e, targets: test, fields: [{name: s, type: verdict}], outcome: {field: s, pass: [passed], through: [refines]}}\n",
+                "'refines' is not a link name",
+            ),
+            (
+                "event_sources:\n  - {name: s, default_event: nope}\n",
+                "default_event: 'nope' is not an event type",
+            ),
+            (
+                "event_sources:\n  - {name: s, fields: [{name: a, type: string, role: commit}, {name: b, type: string, role: commit}]}\n",
+                "one field names the commit",
+            ),
+            (
+                "event_sources:\n  - {name: s, fields: [{name: a, type: string, role: version}]}\n",
+                "'version' is not a role",
+            ),
+            (
+                "event_sources:\n  - {name: s, fields: [{name: type, type: string}]}\n",
+                "the name is",
+            ),
+            (
+                "documents:\n  fields: [{name: a, type: string, role: commit}]\n",
+                "only the fields of an event source",
+            ),
+        ] {
+            let e = refused(extra);
+            assert!(e.contains(want), "{extra}: {e}");
+        }
     }
 }
