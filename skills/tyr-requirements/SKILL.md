@@ -97,6 +97,12 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `tyr_create {project, ...}` writes into it, when the server was started with
   `--write-externals` (on the command line: `tyr --project ID ...`). An entry with
   `readonly: true` is maintained elsewhere: nothing writes it from here.
+- **Results of a run** (test results, review decisions, analysis findings) are events,
+  not items: `event_sources:` types the run (commit with `role: commit`, environment),
+  `events:` the results (`targets` the item types, `fields`, and an `outcome` with the
+  field, the values that `pass` and `fail`, and the links it goes `through`, such as
+  `verifies`). The run writes `<tyr-event target="FULL ID" status="passed"/>` into its own
+  logs or XML; never add result items or fields such as `test_passed` to the project.
 
 ## Writing a requirement
 
@@ -198,6 +204,11 @@ The tool descriptions are short; what they leave out is here.
   what is open), or with `base` a change's (word diffs, findings and gaps introduced and
   closed, links made suspect, reviews done): call it with `summary` first, then
   `sections` and `limit`.
+- **`tyr_events {paths}`** reads a run's files (never scanned) and gives, per event type,
+  each target's outcome and each item's status through the outcome's links: `pass` only
+  when every target linking to it passed; `partly`, `none`, `not_concluded`, `fail` and
+  `no_link` otherwise. A requirement whose test has no event is not passed. `tyr_report
+  {events}` adds them to a baseline.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the
   type, when the item shares its comment with other text, and when it would not read the

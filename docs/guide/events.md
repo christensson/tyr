@@ -1,0 +1,228 @@
+# Events: what a run says of the items
+
+tyr shows that every requirement has a test that links to it. Events add whether the test
+passed, in one run, on one version. A run writes a small tag per result into its own
+files (a log, JUnit XML, any text), and `tyr events` reads those files and says, per
+requirement, whether every test that verifies it passed.
+
+Events are evidence about a run, not project content. tyr reads them only from the files
+you name (`tyr events PATH…`, `tyr report --events PATH…`); the scan, `tyr check` and the
+UIs never read them, and tyr never writes them. An event has no id: it is known by its
+file and line. Test results are the main use, but tyr has no test words built in: reviews,
+analyses and audits are events too, and the model names them. The design is in
+[ADR 0044](../adr/0044-events-records-of-a-run.md).
+
+## The model
+
+Two sections of `tyr-model.yaml` say what events there are. An **event source** is a run:
+where the events came from, with fields of its own (the commit, the environment, the
+tool). An **event type** says which sources it comes from, which item types it annotates,
+its fields and, optionally, how its events judge their targets:
+
+```yaml
+field_types:
+  - name: verdict
+    type: enum
+    values: [passed, failed, error, skipped, blocked]
+
+event_sources:
+  - name: ci-run
+    default_event: testrun          # the type of an event that names none
+    fields:
+      - {name: commit, type: string, required: true, role: commit}
+      - {name: environment, type: string, required: true}
+      - {name: date, type: string}
+      - {name: tool, type: string}
+
+events:
+  - name: testrun
+    label: Test results             # every heading and message; default: the name
+    sources: [ci-run]               # the source types it may come from (default: any)
+    targets: [test]                 # item types, as a link's `to` (`project:type` too)
+    fields:
+      - {name: status, type: verdict, required: true}
+      - {name: note, type: string}
+    outcome:                        # optional
+      field: status
+      pass: [passed]
+      fail: [failed, error]         # every other value: not concluded
+      through: [verifies]           # optional: the links the judgement follows
+```
+
+- `fields` are typed as an item's are (`string`, `enum`, a `field_types` name, …), checked
+  the same way; an event or source cannot have a long (`text`), derived or unique field,
+  and `type` (and an event's `target`) are its own attributes.
+- `role: commit` on a source's field marks the version the events were made on. With
+  `vcs: git`, a commit other than the project's last one is a warning
+  (`events-other-commit`); seven characters or more of it name it. Without version
+  control it is only shown. It is the only meaning tyr gives a field.
+- Without `outcome`, the events are listed and counted per target (audit records,
+  findings). Several event types can share one source type, and a model can hold, say,
+  `testrun` (through `verifies`), `review` (on the requirements themselves) and `finding`
+  (no outcome) side by side.
+
+`tyr model` lists the event sources and event types.
+
+## The tags
+
+A run names itself once with a `<tyr-event-source>`, then writes a `<tyr-event>` per
+result, with the target's **full id** (a short id unique today may not be tomorrow, and a
+key can move to another item) and the fields as attributes. The tags can stand anywhere
+in any text file; tyr finds them, also escaped (`&lt;tyr-event …/&gt;`), as JUnit writers
+leave `<system-out>`.
+
+**Log form.** A self-closing source applies to the events after it, until the next
+source. A log that stops halfway still reads:
+
+```text
+<tyr-event-source type="ci-run" commit="3f9a1c2e" environment="linux-x86_64" tool="ctest 3.30"/>
+1/3 Test #1: test_latency .....................   Passed    0.12 sec
+<tyr-event target="1cb97a70-cc5a-4ccf-91ee-d78f779ec5da" status="passed" note="worst case 7.9 ms"/>
+3/3 Test #3: test_light .......................***Failed    0.40 sec
+<tyr-event target="4a31d54d-6205-4eeb-931e-fb5d033a8e4b" status="failed"/>
+```
+
+**XML form.** A source wraps its events; with one source the file is a valid XML document,
+and several sources sit in any root element (tyr ignores elements not its own):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<tyr-event-source type="ci-run" commit="3f9a1c2e" environment="hil-rig-2">
+  <tyr-event target="1cb97a70-cc5a-4ccf-91ee-d78f779ec5da" status="passed"/>
+  <tyr-event target="4a31d54d-6205-4eeb-931e-fb5d033a8e4b" status="skipped" note="rig without a light output"/>
+</tyr-event-source>
+```
+
+In a `.xml` file, tags in `<!-- … -->` are skipped and those in CDATA read. An event's
+`type` may be left out when its source type has a `default_event`. A source inside a
+wrapping source is an error, and so is a wrapping source never closed: the file may have
+been cut short, so its events count as not concluded.
+
+The [brake example](../../examples/brake) has both: `test-results/run.log` and
+`test-results/hil.xml`.
+
+## Writing them from a test
+
+The test knows its item's id: it is in the `<tyr-item>` above it. A test cannot write its
+own failure when it panics, so the runner (a fixture, a listener, a wrapper) writes the
+tag after the test. Escape `&`, `<` and `"` in values as XML does.
+
+C++ (GoogleTest), a listener:
+
+```cpp
+// main() prints the <tyr-event-source …/> line first and appends this listener;
+// each test names its item: RecordProperty("tyr", "1cb97a70-cc5a-4ccf-91ee-d78f779ec5da");
+class TyrEvents : public testing::EmptyTestEventListener {
+  void OnTestEnd(const testing::TestInfo& t) override {
+    const testing::TestResult& r = *t.result();
+    for (int i = 0; i < r.test_property_count(); ++i)
+      if (std::string(r.GetTestProperty(i).key()) == "tyr")
+        std::printf("<tyr-event target=\"%s\" status=\"%s\"/>\n", r.GetTestProperty(i).value(),
+                    r.Skipped() ? "skipped" : r.Passed() ? "passed" : "failed");
+  }
+};
+```
+
+Python (pytest), in `conftest.py`, with `@pytest.mark.tyr("1cb97a70-…")` on each test
+(`report.outcome` is `passed`, `failed` or `skipped`; a failed setup or teardown is
+written too, and the worst event wins):
+
+```python
+import pytest
+
+EVENTS = open("events.log", "w")
+print('<tyr-event-source type="ci-run" commit="…" environment="…"/>', file=EVENTS)
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    mark = item.get_closest_marker("tyr")
+    if mark and (report.when == "call" or report.outcome != "passed"):
+        print(f'<tyr-event target="{mark.args[0]}" status="{report.outcome}"/>', file=EVENTS)
+    return report
+```
+
+Rust: libtest prints one stable line per test (`test module::name ... ok`); a step after
+`cargo test` maps each name to its item (the `fn` below the `<tyr-item>` comment) and
+writes the events. JUnit XML from any runner works the same way: write the escaped tag
+into the test case's `<system-out>`, or a file of events beside the report.
+
+## `tyr events`
+
+```text
+$ tyr events 'test-results/*'
+Test results (testrun, 5 events)
+  outcome by status: pass passed; fail failed, error; any other value not concluded
+  sources:
+    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3
+    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1
+  targets:
+    fail  4a31d54d test  The brake light output follows the actuator command.
+      [1] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
+      [2] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11
+    pass  1cb97a70 test  Measures the time from a simulated pedal press …
+    …
+  through verifies:
+    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail
+    pass  SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency  ← 1cb97a70 pass
+    …
+  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
+ok: 5 events in 2 files; 0 errors, 0 warnings
+```
+
+Per event type, under its label: the sources (`[n]`, which each event names), each target
+with its outcome and events, and through each `through` link each item's status, the
+worst first, then the counts. `--type` keeps some event types; `--format json` gives the
+same with each file's SHA-256.
+
+**A target's outcome**, over all its events of the type: `fail` when any event fails,
+`pass` when at least one passes and none fails (a rerun after a skip passes), `not
+concluded` when every event has another value, `none` when it has no event. An event that
+cannot be relied on passes nothing (no source before it; a source of an unknown type,
+nested or never closed; a field not as the model says; a source or target type the event
+type does not list); a failure in it still stands.
+
+**An item's status** through a link, from the targets that link to it (obsolete ones left
+out): `fail` when one failed, `not concluded` or `none` when no target passed, `partly`
+when some passed and the others have no event, `pass` only when every one passed, and `no
+link` when no target links to it (the coverage gap of that rule). It goes one step: a
+system requirement that software requirements refine gets no status from their tests.
+
+**Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a
+warning, an outcome or status that is not `pass`, or no events at all; else 0.
+
+## In a baseline report
+
+`tyr report --events PATH` adds the events to a baseline report: their verdict with each
+type's counts beside the check's and the coverage's, a section per event type headed by
+its label (the targets and each item's status), and each file with its SHA-256 in the
+manifest, so the archived baseline names the files it judged:
+
+```sh
+tyr report --events 'build/test-results/*.log' > baseline.md
+```
+
+## Problems in the events
+
+Each is reported as `check` reports, with the file and line (codes in
+[diagnostics.md](../diagnostics.md)):
+
+| Code | When |
+|---|---|
+| `event-no-source` | An event before any source |
+| `event-unknown-source` | A source's type is not under `event_sources` |
+| `event-unknown-type` | An event's type is not under `events` |
+| `event-no-type` | An event names no type and its source type has no `default_event` |
+| `event-wrong-source` | The event type does not list the source's type |
+| `event-source-nested` | A source inside a wrapping source |
+| `event-source-unclosed` | A wrapping source without its closing tag |
+| `event-target-missing` | The target is no item's full id |
+| `event-target-type` | The target's type is not in the event type's `targets` |
+| `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
+| `events-other-commit` | The source's commit is not the project's (a warning) |
+
+Fields of sources and events give `unknown-field`, `invalid-field-value` and
+`missing-field`, as items do.
+
+Not yet: events in the terminal and web UIs, a status carried up `refines`, and reading
+JUnit or CTest results without tags.

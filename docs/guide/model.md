@@ -345,6 +345,14 @@ A link type with `review: true` records, on each link, its target as reviewed, s
 change of the target makes the link suspect: see
 [Reviewed links](review-and-history.md#reviewed-links).
 
+## Events
+
+`event_sources:` and `events:` type what a run says of the items, such as test results:
+the run's own fields (a field with `role: commit` names the version), the results'
+fields, the item types they annotate, and an optional `outcome` (the field that judges,
+the values that pass and fail, the links it goes through). tyr reads events only from the
+files `tyr events` names, never in a check: see [Events](events.md).
+
 ## Reserved names
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are

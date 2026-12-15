@@ -2,7 +2,7 @@
 
 What changed in each version of tyr. A version's section starts with **Classified uses**:
 for each use a team may classify (U2 structure and fields, U3 coverage, U4 suspect links, U5
-reports; see [docs/validation.md](docs/validation.md)), what changed in a decision, the
+reports, U7 outcomes from events; see [docs/validation.md](docs/validation.md)), what changed in a decision, the
 validation cases whose expected report changed and why (by their directory name in
 `validation/cases`, in backticks), and the [known issues](docs/known-issues.md) found and fixed, or that
 nothing changed. Then Added, Changed, Fixed and Removed, as in
@@ -33,6 +33,14 @@ pre-release and builds from source.
   link type nothing waits, and `review --list` says so rather than failing. The self-test
   gives a case's `--strict` to them too and compares their exit status; new cases
   `coverage-strict` and `coverage-strict-met` pin both ways.
+- U7 outcomes from events: a new use. `tyr events` judges each target of a run's events
+  and, through the outcome's links, each item (no pass where an event failed, was not
+  concluded or is missing), and `tyr report --events` adds it to a baseline. New cases:
+  `event-no-source`, `event-no-type`, `event-source-nested`, `event-source-unclosed`,
+  `event-target-missing`, `event-target-obsolete`, `event-target-type`,
+  `event-unknown-source`, `event-unknown-type`, `event-wrong-source`, `events-fields`,
+  `events-outcomes`, `events-strict` and `events-xml-forms`; `events-other-commit` is
+  pinned by a unit test. The other cases' reports did not change.
 
 ### Added
 
@@ -43,6 +51,11 @@ pre-release and builds from source.
 - `tyr report`: the evidence of a baseline (`--since`) or of a change (`--base`) in one
   report, Markdown or JSON.
 - Known issues as items (`docs/known-issues.md`), listed by the self-test for its version.
+- Events (`<tyr-event>`, `<tyr-event-source>`): what a run says of the items, such as test
+  results, written into its logs or XML and typed by the model's `event_sources:` and
+  `events:`; `tyr events PATH…` (MCP `tyr_events`) gives each target's outcome and each
+  item's status through links, `tyr report --events` puts them in a baseline with each
+  file's SHA-256. See `docs/guide/events.md`.
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.

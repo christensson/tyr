@@ -235,6 +235,8 @@ Next: the [user guide](docs/guide/README.md).
   and the query language.
 - [Review and history](docs/guide/review-and-history.md): reviewed and suspect links,
   impact, log and diff, reports that name their source.
+- [Events](docs/guide/events.md): what a run says of the items, such as test results:
+  `<tyr-event>` tags in a run's logs, each requirement's status, in a baseline report.
 - [Several projects](docs/guide/several-projects.md): linking into other tyr projects,
   in the same repository or another, with worktrees and several agents.
 - [Terminal UI](docs/guide/terminal-ui.md) and [Web UI](docs/guide/web-ui.md): the

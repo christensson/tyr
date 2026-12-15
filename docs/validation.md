@@ -26,6 +26,7 @@ before citing it: this document does not replace it.
 | U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
 | U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
 | U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui`, `webui`, `mcp` | no |
+| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing, every problem in the events reported | `events`, `report --events` | yes |
 
 U1 is not marked: what tyr writes is a change to text files that the team's change review
 reads as a diff, so an error is detected where it is made. U6 produces no work product that
@@ -91,8 +92,9 @@ Deliberately not classified, with the reason:
 Each case is a project of its own (`tyr-model.yaml` and a few files) holding one fault, and
 usually a near miss beside it that must not be reported. Its `expected.json` holds the
 arguments (`args`, written by hand), the diagnostic codes its check must give (`codes`, by
-hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, and of
-`review --list` where its model reviews links. The reports are compared whole: a diagnostic
+hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
+`review --list` where its model reviews links, and of `events` where it names a run's files
+(`--events PATH`, also given to `report`). The reports are compared whole: a diagnostic
 added, lost, moved or reworded, a count changed, a field of the JSON renamed, each fails the
 case. A changed expected report is a changed decision: it is reviewed as a diff, and named in
 the changelog (below).
@@ -103,7 +105,9 @@ Windows, not as root), and the git history of the change cases (`report-change-*
 base committed in a new git repository, the head laid over it, then `report --base HEAD`
 and `--since HEAD`). Each is a `case` item named `run-time/NAME` or by its directory. A
 case a system cannot build (the change cases without git) is listed as not run, with the
-reason, never as passed.
+reason, never as passed. One decision has no case: `events-other-commit` needs a git
+repository at the project's root, which neither a committed case nor the self-test lays
+out; a unit test of tyr pins it (`api::events` `other_commit`).
 
 Every classified requirement has at least one committed case that runs on every system, so a
 case that cannot run on a system (symbolic links on Windows, unreadable paths as root, the
@@ -134,8 +138,8 @@ and fails.
 
 The report names tyr's version and build commit, the target, the binary and its SHA-256,
 the system, the date, the SHA-256 of the cases and of the index, the control's difference,
-each classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports)
-with its requirements, their cases and a verdict, the known issues of the version as known
+each classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports,
+U7 outcomes from events) with its requirements, their cases and a verdict, the known issues of the version as known
 when it was built ([known-issues.md](known-issues.md) holds the current list), and every
 case with its title, the requirements it verifies and its verdict; the cases' descriptions
 are their items in `validation/cases.md`.
@@ -228,7 +232,7 @@ section before you move to a new version, and rerun your own cases.
 
 ## What remains the team's
 
-- **Classifying the uses:** which of U1–U6 you use, with what impact and detection, and so
+- **Classifying the uses:** which of U1–U7 you use, with what impact and detection, and so
   which tool confidence level and which qualification methods apply. This document does not
   decide that for you.
 - **Running the self-test** with the binary and in the environment you use, and archiving the

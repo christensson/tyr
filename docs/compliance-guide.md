@@ -181,7 +181,7 @@ Full history, submodules, no path arguments; the checks of
 **A16. The evidence of each baseline is archived, outside the host.**
 With the tag: `tyr report --since PREVIOUS_TAG` in Markdown and JSON, clean and green; the
 self-test report; the host's export of the approvals and comments of every change review
-since the last baseline; the test results (A17). Kept for as long as the product's records
+since the last baseline; the test results, in the report with `--events` (A17). Kept for as long as the product's records
 must be kept. At each baseline, one person samples the trace matrix against the files
 (a few items per rule, found with `git grep`, not with tyr) and records it.
 - Why: the host keeps approvals in its database, not in git, and records must outlive the
@@ -190,10 +190,14 @@ must be kept. At each baseline, one person samples the trace matrix against the 
 - Show: the archive of one baseline, opened.
 
 **A17. What tyr does not do is done elsewhere.**
+Test results are in tyr when the run writes them as events: the test runner, or a step
+after it, writes a `<tyr-event>` per test into its log or XML, CI gates on
+`tyr events --strict` and the baseline's report has `--events` ([Events](guide/events.md)). Running
+the tests, and keeping their files with the baseline (A16), stay with CI; an item's status
+goes one link up (a test's result on what it `verifies`), not further up `refines`.
 
 | Not in tyr | What covers it |
 |---|---|
-| Test results. "Covered" means that a test exists and links, not that it passed | CI joins test results to test items by id or key and archives the table |
 | Rules across a link: "child ASIL not below parent", decomposition (KI-6) | A small reviewed script over `tyr list --full --format json`; the analysis stays a document |
 | Change requests and problem reports | The issue tracker; the change review names the change request (`autolinks` show the ids as links) |
 | The tool reports of ISO 26262-8 clause 11 | The team, from tyr's material ([Confidence in tyr](#confidence-in-tyr)) |
@@ -219,10 +223,11 @@ the table is the one this guide's setup supports.
 | U4 suspect links (`check`, `review --list`) | A changed target does not flag its links | The approver sees the target change in the host's diff and can find its links with `git grep` | 2 | 2 | 2 |
 | U5 reports (`report`, `--stamp`, JSON) | A report is incomplete or wrong | Change report: the host's diff beside it. Baseline report: the trace sample | 2 | 2 | 2 |
 | U6 reading (`show`, `trace`, TUI, web UI, MCP) | A view shows something wrong | No evidence and no approval rests on a view | 1 | – | 1 |
+| U7 outcomes from events (`events`, `report --events`) | A requirement passes though a test failed or did not run | The test runner's own summary, for a failure; nothing for a test whose event is lost | 2 | 2 | 2 |
 
 How to read it:
 
-- **Plan for TCL2 for U2–U5.** In these uses a false "all fine" from tyr is caught by
+- **Plan for TCL2 for U2–U5 and U7.** In these uses a false "all fine" from tyr is caught by
   people only in part: the gate itself rests on tyr.
 - **TCL1 for U1 and U6 holds only with A7** (the approver reads the host's diff, not only
   tyr's report) **and A15** (evidence comes from the pipeline, never from a UI).
@@ -277,9 +282,10 @@ GitLab and GitHub are in [CI checks for tyr](ci-check-setup.md).
 |---|---|---|
 | `tyr self-test` | when tyr, the image or `git` changes; every pipeline while the image is not pinned by digest | The binary gives the expected reports here; its digest equals the release's (A2) |
 | `tyr check --strict --require-externals --unscanned` | every pipeline; **the gate** | Every item valid, every required link present, no link suspect or unreviewed, every input found, the wording rules hold, and no tag in a file the scan skips by its extension |
+| `tyr events --strict RESULTS…` | every pipeline that runs the tests, on their result files | Each requirement's status from this run's results: fails unless every test with a result passed and every requirement the tests verify passed, on this commit |
 | `tyr coverage --strict` | every pipeline | Each rule as a sentence with its numbers, for the record. Fails unless every rule is met in full: it has items, none is missing a link, no input is unavailable. The check above already fails on a missing link; this adds that no rule is over zero items |
 | `tyr report --base MERGE_BASE` | change review | The change: word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews done, model and input changes. Posted as a comment, replaced on every push |
-| `tyr report --since PREVIOUS_TAG` | baseline tag | The baseline: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since |
+| `tyr report --since PREVIOUS_TAG --events RESULTS…` | baseline tag | The baseline: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since, and the test results with each result file's SHA-256 |
 
 - `tyr coverage` and `tyr review --list` exit 1 with `--strict` when something is
   incomplete, and 0 without it; `tyr report` always exits 0: it is a record, not a gate.
@@ -340,7 +346,7 @@ your copy and your version.
 | Records kept and retrievable | ISO 26262-8 clause 10 | A16 |
 | Confidence in software tools | ISO 26262-8 clause 11; ISO/SAE 21434 clause 5 (tool management) | A1–A5, [Confidence in tyr](#confidence-in-tyr) |
 | Requirements from customers and suppliers | ISO 26262-8 clause 5; ISO/SAE 21434 clause 7; SYS.1 | A11 |
-| Problem reports; test results | SUP.9; SWE.4–SWE.6 | A17 (not in tyr) |
+| Problem reports; test results | SUP.9; SWE.4–SWE.6 | A17 (problem reports not in tyr; test results as events) |
 
 Not answered here: the independence levels of ISO 26262-2's confirmation measures (A8 asks
 for a second person, which is less than some confirmation reviews need), quality
