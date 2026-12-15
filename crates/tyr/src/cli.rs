@@ -48,7 +48,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Your pinned items (not the project's)",
         &["pins", "pin", "unpin"],
     ),
-    ("Check", &["check", "coverage", "report"]),
+    ("Check", &["check", "coverage", "events", "report"]),
     (
         "Change",
         &[
@@ -333,6 +333,20 @@ pub enum Command {
     /// every rule shown is met in full.
     #[command(visible_alias = "cov")]
     Coverage(CoverageCli),
+
+    /// Show what a run's events say of the items they annotate.
+    ///
+    /// Reads the `<tyr-event>` and `<tyr-event-source>` tags of the files given (a log,
+    /// JUnit or other XML, any text; escaped tags too), never scanned with the project, and
+    /// checks them against the model's `events:` and `event_sources:`. Per event type,
+    /// under its label: the sources, each target with its outcome (fail when one of its
+    /// events fails, pass when one passes and none fails, else not concluded) and its
+    /// events, and through the outcome's links each item's status (pass only when every
+    /// target linking to it passed), fail first. Exits with status 1 on an error in the
+    /// events, and with --strict also on a warning or an outcome or status that is not
+    /// pass.
+    #[command(after_help = EVENTS_HELP)]
+    Events(EventsCli),
 
     /// Report a baseline's or a change's evidence in Markdown.
     ///
@@ -782,6 +796,30 @@ pub struct CoverageCli {
 }
 
 #[derive(Args, Debug)]
+pub struct EventsCli {
+    /// The run's files, or globs (`build/logs/*.log`), relative to the current directory.
+    #[arg(value_name = "PATH", required = true, value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
+    /// Only events of this type (repeatable).
+    #[arg(short = 't', long = "type", value_name = "TYPE")]
+    pub types: Vec<String>,
+    /// Exit with status 1 on a warning too, and unless every outcome and status shown is
+    /// pass: a gate for CI.
+    #[arg(long)]
+    pub strict: bool,
+}
+
+const EVENTS_HELP: &str = "\
+Examples:
+  tyr events build/test-results/*.log          test results of a CI run
+  tyr events run.log hil.xml --strict          fail unless everything passed
+  tyr events run.log --format json             the same as data
+
+A log line: <tyr-event target=\"ITEM ID\" status=\"passed\"/>, after a
+<tyr-event-source type=\"…\" commit=\"…\"/> naming the run. The model's
+`events:` and `event_sources:` say what they hold (`tyr model`).";
+
+#[derive(Args, Debug)]
 pub struct ReportCli {
     /// Only items in these files or directories (relative to the current directory;
     /// globs allowed).
@@ -821,6 +859,11 @@ pub struct ReportCli {
     /// An item's text changed in more words than N is counted, not diffed [default: 300].
     #[arg(long, value_name = "N")]
     pub diff_limit: Option<usize>,
+    /// A baseline: add what the events in these files say, a section per event type as
+    /// `tyr events` gives it, and each file's SHA-256 in the manifest (repeatable; globs
+    /// allowed).
+    #[arg(long, value_name = "PATH", conflicts_with = "base", value_hint = ValueHint::AnyPath)]
+    pub events: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -1343,8 +1386,8 @@ pub struct TuiCli {
 
 #[derive(Args, Debug)]
 pub struct McpCli {
-    /// Only expose read tools (model, check, info, coverage, projects, list, show, doc, trace, impact,
-    /// log, diff); without a project it does not start.
+    /// Only expose read tools (model, check, info, coverage, events, projects, list, show,
+    /// doc, trace, impact, log, diff); without a project it does not start.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,
     /// Let tools with `project` change the external projects too, each checked against
@@ -1636,6 +1679,7 @@ Examples:
   tyr report --since v1.0 --format json      with what changed since v1.0
   tyr report --base main --limit 25          what this branch changes, opens and closes
   tyr report --base main --summary           the counts only
+  tyr report --events 'logs/*.log'           with the test results of a run
 
 Without `vcs: git` in tyr-model.yaml only the baseline without --since is made.";
 

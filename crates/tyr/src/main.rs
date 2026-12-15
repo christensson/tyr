@@ -944,6 +944,7 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
         Command::Check(c) => (if c.fix { "assign_ids" } else { "check" }, none),
         Command::Info(_) => ("info", none),
         Command::Coverage(_) => ("coverage", none),
+        Command::Events(_) => ("events", none),
         Command::Report(_) => ("report", none),
         Command::List(_) => ("list", none),
         Command::Show(_) => ("show", none),
@@ -1769,6 +1770,20 @@ fn run_project(
                 return Ok(ExitCode::from(1));
             }
         }
+        Command::Events(a) => {
+            let r = api::events::run(
+                ws,
+                &api::events::EventsArgs {
+                    paths: a.paths,
+                    types: a.types,
+                    strict: a.strict,
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+            if !r.ok {
+                return Ok(ExitCode::from(1));
+            }
+        }
         Command::Report(a) => {
             query_hint(ws, &a.paths)?;
             let sections = (a.section.iter())
@@ -1792,6 +1807,7 @@ fn run_project(
                     fields: a.field,
                     diff_marks,
                     diff_limit: a.diff_limit,
+                    events: a.events,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -2860,6 +2876,7 @@ mod tests {
             ("info", "info", false),
             ("report --base main", "report", false),
             ("coverage", "coverage", false),
+            ("events run.log", "events", false),
             ("list", "list", false),
             ("show SW-1", "show", false),
             ("trace SW-1", "trace", false),

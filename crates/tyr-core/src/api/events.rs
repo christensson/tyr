@@ -24,14 +24,13 @@ use crate::{Result, bail, err};
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct EventsArgs {
-    /// The run's files (logs, XML), or globs (`build/logs/*.log`); relative paths are
-    /// taken from the current directory (the project's root over MCP).
+    /// The run's files or globs (`logs/*.log`).
     #[serde(default)]
     pub paths: Vec<String>,
     /// Only events of these types.
     #[serde(default)]
     pub types: Vec<String>,
-    /// Also fail on warnings, and unless every outcome and status shown is pass.
+    /// Fail on warnings too, and unless all pass.
     #[serde(default)]
     pub strict: bool,
 }

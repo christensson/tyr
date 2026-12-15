@@ -44,6 +44,7 @@ pub enum Section {
     Items,
     Trace,
     Open,
+    Events,
     Since,
     Changed,
     Impact,
@@ -61,6 +62,7 @@ impl Section {
         Section::Items,
         Section::Trace,
         Section::Open,
+        Section::Events,
         Section::Since,
     ];
     /// The sections of a change report (`base`).
@@ -81,6 +83,7 @@ impl Section {
             Section::Items => "items",
             Section::Trace => "trace",
             Section::Open => "open",
+            Section::Events => "events",
             Section::Since => "since",
             Section::Changed => "changed",
             Section::Impact => "impact",
@@ -162,6 +165,9 @@ pub struct ReportArgs {
     /// No word diff above this many words (300).
     #[serde(default)]
     pub diff_limit: Option<usize>,
+    /// Add `events` of these files (a baseline).
+    #[serde(default)]
+    pub events: Vec<String>,
 }
 
 /// Which report: of a baseline, or of a change.
@@ -296,6 +302,34 @@ pub struct Verdict {
     /// In a change report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<ChangeVerdict>,
+    /// With `events`: as `events` (with `strict`, `events --strict`) would exit, and each
+    /// event type's counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<EventsVerdict>,
+}
+
+/// What the events say, in counts.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct EventsVerdict {
+    pub ok: bool,
+    pub errors: usize,
+    pub warnings: usize,
+    pub types: Vec<EventTypeVerdict>,
+}
+
+/// One event type's counts: its targets per outcome, and per link of `through` its items
+/// per status.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct EventTypeVerdict {
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub label: String,
+    pub events: usize,
+    pub targets: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outcomes: BTreeMap<super::events::Verdict, usize>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub through: BTreeMap<String, BTreeMap<super::events::Status, usize>>,
 }
 
 /// An item of the inventory.
@@ -560,6 +594,9 @@ pub struct ReportResult {
     pub trace: Option<Vec<RuleTrace>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<Open>,
+    /// With `events`: what they say, a section per event type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<super::events::EventsResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<Since>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -627,6 +664,18 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             bail!(InvalidInput, "the section '{}' is of {other}", s.name());
         }
     }
+    if !args.events.is_empty() && mode == Mode::Change {
+        bail!(
+            InvalidInput,
+            "--events adds a run's events to a baseline report, not to a change report (--base)"
+        );
+    }
+    if args.sections.contains(&Section::Events) && args.events.is_empty() {
+        bail!(
+            InvalidInput,
+            "the section 'events' needs --events: the files of the run"
+        );
+    }
     if args.sections.contains(&Section::Since) && args.since.is_none() {
         bail!(
             InvalidInput,
@@ -649,6 +698,7 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
         items: None,
         trace: None,
         open: None,
+        events: None,
         since: None,
         changed: None,
         impact: None,
@@ -778,6 +828,28 @@ fn verdict(s: &State) -> Verdict {
         suspect: count("suspect"),
         unreviewed: count("unreviewed"),
         change: None,
+        events: None,
+    }
+}
+
+/// The counts of what the events say.
+fn events_verdict(e: &super::events::EventsResult) -> EventsVerdict {
+    EventsVerdict {
+        ok: e.ok,
+        errors: e.errors,
+        warnings: e.warnings,
+        types: (e.types.iter())
+            .map(|t| EventTypeVerdict {
+                event_type: t.event_type.clone(),
+                label: t.label.clone(),
+                events: t.events,
+                targets: t.targets.len(),
+                outcomes: t.counts.clone(),
+                through: (t.through.iter())
+                    .map(|x| (x.link.clone(), x.counts.clone()))
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -815,8 +887,33 @@ fn baseline(
     r: &mut ReportResult,
 ) -> Result<()> {
     let s = state(ws, args)?;
+    let events = (!args.events.is_empty())
+        .then(|| {
+            super::events::run(
+                ws,
+                &super::events::EventsArgs {
+                    paths: args.events.clone(),
+                    types: Vec::new(),
+                    strict: args.strict,
+                },
+            )
+        })
+        .transpose()?;
+    if let Some(e) = &events {
+        r.manifest.event_files = (e.files.iter())
+            .map(|f| super::stamp::FileStamp {
+                file: f.file.clone(),
+                sha256: f.sha256.clone(),
+            })
+            .collect();
+    }
     if wants(Section::Verdict) {
-        r.verdict = Some(verdict(&s));
+        let mut v = verdict(&s);
+        v.events = events.as_ref().map(events_verdict);
+        r.verdict = Some(v);
+    }
+    if wants(Section::Events) && !size.summary {
+        r.events = events;
     }
     if wants(Section::Items) {
         r.items = Some(Rows::new(inventory(ws, args, scope), size));

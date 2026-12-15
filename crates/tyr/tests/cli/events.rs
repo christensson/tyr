@@ -1,0 +1,143 @@
+//! `tyr events`: what a run's events say of the items they annotate.
+
+use super::*;
+
+/// <tyr-item id="ab52a620-2171-4164-aefc-f5dfe58338f8" type="integrationtest">
+/// On the example's run (a log and an XML file, named or by a glob): the test results
+/// under their label, the sources, each test with its outcome and its events, the status
+/// of each requirement through `verifies` with the failing one first, and the counts;
+/// exit 0, and 1 with `--strict` since one fails; the same as JSON; a file with an event
+/// before any source exits 1 with `event-no-source`.
+/// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+/// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn events_of_the_example() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &["events", "test-results/run.log", "test-results/hil.xml"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    assert!(
+        out.starts_with("Test results (testrun, 5 events)\n"),
+        "{out}"
+    );
+    for want in [
+        "    [1] ci-run  commit=3f9a1c2e date=2026-12-15T10:02Z environment=linux-x86_64, simulated pedal tool=ctest 3.30  test-results/run.log:1\n",
+        "    fail  4a31d54d test  The brake light output follows the actuator command.\n",
+        "      [1] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11\n",
+        "      [2] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5\n",
+        "  through verifies:\n    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail\n",
+        "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
+        "ok: 5 events in 2 files; 0 errors, 0 warnings\n",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    let glob = tyr(p, &["events", "test-results/*", "--strict"]);
+    assert_eq!(glob.code, 1, "{}", glob.stdout);
+    assert!(
+        glob.stdout
+            .ends_with("failed: 5 events in 2 files; 0 errors, 0 warnings; not all pass\n"),
+        "{}",
+        glob.stdout
+    );
+    let j = tyr(
+        p,
+        &[
+            "events",
+            "test-results/run.log",
+            "--type",
+            "testrun",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["types"][0]["label"], "Test results");
+    assert_eq!(j["types"][0]["through"][0]["items"][0]["status"], "fail");
+    assert_eq!(j["types"][0]["counts"], json!({"fail": 1, "pass": 2}));
+    assert_eq!(
+        j["files"][0]["sha256"],
+        json!(tyr_core::model::sha256_hex(
+            read(p, "test-results/run.log").as_bytes()
+        ))
+    );
+    write_file(
+        p,
+        "test-results/early.log",
+        "<tyr-event target=\"1cb97a70-cc5a-4ccf-91ee-d78f779ec5da\" status=\"passed\"/>\n",
+    );
+    let r = tyr(p, &["events", "test-results/early.log"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("test-results/early.log:1:1: error[event-no-source]: "),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="e2fdc287-5638-46df-9eaf-c0c4ea8bd49d" type="integrationtest">
+/// `tyr report --events` adds the events' verdict with the test results' counts, a
+/// section headed by the label with the targets and the requirements' statuses, and each
+/// file with its SHA-256 in the manifest, in Markdown and JSON; `--section events` needs
+/// `--events`, and a change report (`--base`) refuses it.
+/// <tyr-link type="verifies" target="572c1f3b-5857-4a7f-b0ec-1fc6649993f4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_with_events() {
+    let d = example();
+    let p = d.path();
+    let args = [
+        "report",
+        "--events",
+        "test-results/run.log",
+        "--events",
+        "test-results/hil.xml",
+    ];
+    let r = tyr(p, &args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let md = &r.stdout;
+    let sha = tyr_core::model::sha256_hex(read(p, "test-results/hil.xml").as_bytes());
+    for want in [
+        " · **Events:** ok (0 errors, 0 warnings) · **Test results:** 1 fail, 2 pass; through verifies: 1 fail, 3 pass\n".to_string(),
+        format!("| events | `test-results/hil.xml` sha256 `{sha}` |\n"),
+        "<details><summary>Test results (3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass)</summary>".to_string(),
+        "| **SW-BRK-2** Brake light output | fail | 4a31d54d fail |\n".to_string(),
+    ] {
+        assert!(md.contains(&want), "{want}\n{md}");
+    }
+    let mut json_args = args.to_vec();
+    json_args.extend(["--format", "json"]);
+    let j = tyr(p, &json_args).json();
+    assert_eq!(
+        j["manifest"]["event_files"][1],
+        json!({"file": "test-results/hil.xml", "sha256": sha})
+    );
+    assert_eq!(
+        j["verdict"]["events"]["types"][0]["outcomes"],
+        json!({"fail": 1, "pass": 2})
+    );
+    assert_eq!(j["events"]["types"][0]["label"], "Test results");
+    let r = tyr(p, &["report", "--section", "events"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("the section 'events' needs --events"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(
+        p,
+        &[
+            "report",
+            "--base",
+            "HEAD",
+            "--events",
+            "test-results/run.log",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stderr);
+}

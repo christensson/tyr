@@ -472,6 +472,31 @@ impl Text for ReportResult {
                     un
                 ));
             }
+            if let Some(e) = &v.events {
+                out.push_str(&format!(
+                    " · **Events{}:** {} ({}, {})",
+                    if c.strict { " --strict" } else { "" },
+                    if e.ok { "ok" } else { "failed" },
+                    count(e.errors, "error"),
+                    count(e.warnings, "warning")
+                ));
+                for t in &e.types {
+                    let outcomes: Vec<String> = (t.outcomes.iter())
+                        .map(|(v, n)| format!("{n} {}", v.word()))
+                        .collect();
+                    let mut parts = vec![match outcomes.is_empty() {
+                        true => count(t.targets, "target"),
+                        false => outcomes.join(", "),
+                    }];
+                    for (link, per) in &t.through {
+                        let st: Vec<String> = (tyr_core::api::events::Status::ALL.iter())
+                            .filter_map(|s| per.get(s).map(|n| format!("{n} {}", s.word())))
+                            .collect();
+                        parts.push(format!("through {link}: {}", st.join(", ")));
+                    }
+                    out.push_str(&format!(" · **{}:** {}", cell(&t.label), parts.join("; ")));
+                }
+            }
             out.push_str("\n\n");
             if let Some(ch) = &v.change {
                 let mut parts = Vec::new();
@@ -532,6 +557,13 @@ impl Text for ReportResult {
         }
         if let Some(p) = &m.problem {
             t.push_str(&format!("| version control | {} |\n", cell(p)));
+        }
+        for f in &m.event_files {
+            t.push_str(&format!(
+                "| events | {} sha256 {} |\n",
+                code(&f.file),
+                code(&f.sha256)
+            ));
         }
         for e in &m.externals {
             let mut about = Vec::new();
@@ -691,6 +723,9 @@ impl Text for ReportResult {
                 ),
                 &t,
             );
+        }
+        if let Some(e) = &self.events {
+            events_sections(&mut out, e);
         }
         if let Some(s) = &self.since {
             let mut t = String::new();
@@ -906,6 +941,125 @@ impl Text for ReportResult {
         }
         out
     }
+}
+
+/// A folded section per event type, under its label, then the problems of the events.
+fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
+    for t in &e.types {
+        let mut b = String::new();
+        if let Some(o) = &t.outcome {
+            b.push_str(&format!(
+                "Outcome by {}: pass {}; fail {}; any other value not concluded.\n\n",
+                code(&o.field),
+                o.pass
+                    .iter()
+                    .map(|v| code(v))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                match o.fail.is_empty() {
+                    true => "none".to_string(),
+                    false => o
+                        .fail
+                        .iter()
+                        .map(|v| code(v))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                }
+            ));
+        }
+        if !t.sources.is_empty() {
+            b.push_str("| Source | Type | Fields | Place |\n|---|---|---|---|\n");
+            for (k, src) in t.sources.iter().enumerate() {
+                b.push_str(&format!(
+                    "| {} | {} | {} | {}:{} |\n",
+                    k + 1,
+                    cell(&src.source_type),
+                    cell(&fields_line(&src.fields)),
+                    cell(&src.file),
+                    src.line
+                ));
+            }
+            b.push('\n');
+        }
+        if !t.targets.is_empty() {
+            b.push_str("| Target | Outcome | Events |\n|---|---|---|\n");
+            for r in &t.targets {
+                let events: Vec<String> = (r.events.iter())
+                    .map(|e| {
+                        format!(
+                            "{}{} ({}:{}{})",
+                            e.outcome
+                                .map_or(String::new(), |v| format!("{}: ", v.word())),
+                            cell(&fields_line(&e.fields)),
+                            cell(&e.file),
+                            e.line,
+                            e.source
+                                .map_or(String::new(), |k| format!(", source {}", k + 1))
+                        )
+                    })
+                    .collect();
+                b.push_str(&format!(
+                    "| **{}** {} | {} | {} |\n",
+                    cell(&qualified(&r.item)),
+                    cell(&r.item.title),
+                    r.outcome.map_or("", |v| v.word()),
+                    events.join("<br>")
+                ));
+            }
+            b.push('\n');
+        }
+        for x in &t.through {
+            b.push_str(&format!(
+                "Through {}:\n\n| Item | Status | Targets |\n|---|---|---|\n",
+                code(&x.link)
+            ));
+            for i in &x.items {
+                let from: Vec<String> = (i.targets.iter())
+                    .map(|l| format!("{} {}", cell(&l.name), l.outcome.word()))
+                    .collect();
+                b.push_str(&format!(
+                    "| **{}** {} | {} | {} |\n",
+                    cell(&qualified(&i.item)),
+                    cell(&i.item.title),
+                    i.status.word(),
+                    from.join(", ")
+                ));
+            }
+            b.push('\n');
+        }
+        section(
+            out,
+            &format!(
+                "{} ({})",
+                cell(&t.label),
+                cell(&super::events::section_counts(t))
+            ),
+            &b,
+        );
+    }
+    if !e.diagnostics.is_empty() {
+        let rows = Rows {
+            count: e.diagnostics.len(),
+            rows: e.diagnostics.clone(),
+        };
+        section(
+            out,
+            &format!(
+                "Events: problems ({}, {})",
+                count(e.errors, "error"),
+                count(e.warnings, "warning")
+            ),
+            &diagnostics(&rows),
+        );
+    }
+}
+
+/// `name=value` for each field.
+fn fields_line(fields: &std::collections::BTreeMap<String, serde_json::Value>) -> String {
+    (fields.iter())
+        .map(|(k, v)| format!("{k}={}", value_text(v)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn more_inline<T>(rows: &Rows<T>) -> String {

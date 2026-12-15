@@ -35,6 +35,17 @@ pub struct Stamp {
     /// Each external project, as the model lists them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub externals: Vec<ExternalStamp>,
+    /// The files of a run's events a report was made with (`report --events`), each with
+    /// the SHA-256 of its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_files: Vec<FileStamp>,
+}
+
+/// A file read and the SHA-256 of its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+pub struct FileStamp {
+    pub file: String,
+    pub sha256: String,
 }
 
 /// A model file and the SHA-256 of its bytes as read.
@@ -124,6 +135,7 @@ pub fn stamp(ws: &Workspace) -> Result<Stamp> {
         vcs,
         problem,
         externals,
+        event_files: Vec::new(),
     })
 }
 

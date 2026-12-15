@@ -8,6 +8,7 @@ mod check;
 mod create;
 mod doc;
 mod docs;
+mod events;
 mod externals;
 mod fields;
 mod help;

@@ -31,6 +31,7 @@ mod create;
 mod delete;
 mod document;
 mod edit_model;
+mod events;
 mod history;
 mod info;
 mod init;

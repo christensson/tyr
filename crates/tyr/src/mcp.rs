@@ -572,6 +572,7 @@ fn text(out: &Output) -> String {
         Output::Check(r) => r.text(&s),
         Output::Info(r) => r.text(&s),
         Output::Coverage(r) => r.text(&s),
+        Output::Events(r) => r.text(&s),
         Output::Projects(r) => r.text(&s),
         Output::List(r) if r.items.is_empty() && r.rows.is_none() && r.count.is_none() => {
             "no items match\n".to_string()
