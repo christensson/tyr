@@ -1101,6 +1101,11 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="8cc2beaf-1f4f-4069-8736-d913fb6ec5a3" type="unittest">
+    /// A lane's tests take 8 threads or the lane's jobs if more, unless `TYR_TEST_THREADS`
+    /// says.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn tests_take_8_threads_or_the_lanes_jobs_unless_told() {
         assert_eq!(threads_for(2, None), 8);
@@ -1108,6 +1113,11 @@ mod tests {
         assert_eq!(threads_for(12, Some(3)), 3);
     }
 
+    /// <tyr-item id="cd183bde-8201-4fcb-b4b0-2a133bf5b302" type="unittest">
+    /// `verify --full` names a package whose features differ when the dev-dependencies are
+    /// built too.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn a_package_with_other_features_under_dev_dependencies_is_named() {
         let normal = concat!(

@@ -85,3 +85,17 @@ The known issues of tyr shall be items of type `known-issue` in `docs/known-issu
 <tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="dab69713-72b4-4a78-bd39-9f162687e7ac" type="sw-req" status="implemented">
+```
+
+### tyr's own development tasks
+
+`cargo xtask verify` shall run the checks a change passes before it is merged: the format check, clippy and the tests with default features and, at the same time, without them, each lane's tests on 8 threads or on the lane's jobs if more (`TYR_TEST_THREADS` setting the number), and with `--full` CI's feature matrix, naming a package whose dev-dependencies turn on other features of a normal dependency, so that no second tyr is built unseen. The tests shall run git outside any repository the environment names, so that a test run from a git hook reads no other repository. `cargo xtask web` shall write only the browser app's files that changed and remove those the app no longer has, so that tyr-server is not built again for the same bytes. `cargo xtask bench locks` shall run writers of several front ends at once on a generated project and read the write lock's trace (SW-PLAT-7) for its wait and hold per front end.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-10</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```

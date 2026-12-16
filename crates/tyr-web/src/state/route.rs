@@ -380,6 +380,10 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="99681564-4730-4b61-b977-c0561d02ba1b" type="unittest">
+    /// The Model perspective's view is kept in the address and read back from it.
+    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn model_view_in_the_address() {
         let ids = ["tyr/brake".to_string()];

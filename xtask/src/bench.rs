@@ -947,6 +947,11 @@ impl Rng {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="84e1798e-138a-4695-944f-0b1712c52bf3" type="unittest">
+    /// `bench locks` reads its size, writers, count and target, and refuses one it does not
+    /// know.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn options_and_writers() {
         let a = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
@@ -963,6 +968,11 @@ mod tests {
         assert!(options(&a("other")).is_none());
     }
 
+    /// <tyr-item id="845da0b1-5d67-4819-b94e-9aa9795afa8a" type="unittest">
+    /// `bench locks` reads a chunked HTTP answer, a JSON value and the lock trace's lines,
+    /// skipping a line it cannot read.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn answers_and_traces_are_read() {
         assert_eq!(dechunk("5\r\nhello\r\n3\r\n wo\r\n0\r\n\r\n"), "hello wo");

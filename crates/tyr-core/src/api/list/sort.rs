@@ -569,6 +569,10 @@ mod tests {
         SortValue::Text(s.into())
     }
 
+    /// <tyr-item id="758f387e-455c-45e2-9f48-516c30590a25" type="unittest">
+    /// Text sorts with its digits read as numbers and case aside, non-ASCII letters after.
+    /// <tyr-link type="verifies" target="bf8f5a3b-513c-4461-9bc7-4c16e6e9e4fe"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn text_reads_digits_as_numbers_and_folds_case() {
         let mut v = vec!["SW-10", "sw-2", "SW-2", "Beta", "alpha", "Ä", "a"];
@@ -577,6 +581,11 @@ mod tests {
         assert_eq!(text_cmp("x007", "x7"), natural_cmp("x007", "x7"));
     }
 
+    /// <tyr-item id="f3485a90-c87e-4646-9c67-30fa717554e8" type="unittest">
+    /// Values of different kinds sort numbers first, then booleans, an enum's values, text
+    /// and lists.
+    /// <tyr-link type="verifies" target="bf8f5a3b-513c-4461-9bc7-4c16e6e9e4fe"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn kinds_order_numbers_bools_enums_text_lists() {
         let mut v = [
@@ -591,6 +600,11 @@ mod tests {
         assert!(matches!(v[4], SortValue::List(_)));
     }
 
+    /// <tyr-item id="16117be0-ce6a-4f8b-a1b3-b434b381b160" type="unittest">
+    /// Sorting only the first rows a page needs gives them in the order of a full stable
+    /// sort.
+    /// <tyr-link type="verifies" target="bf8f5a3b-513c-4461-9bc7-4c16e6e9e4fe"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn partial_sort_equals_full_stable_sort() {
         let values = [3, 1, 2, 1, 3, 2, 1, 0, 2, 3];

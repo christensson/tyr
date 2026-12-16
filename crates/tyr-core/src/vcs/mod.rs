@@ -472,8 +472,11 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="e9baac7c-0bde-4ac7-aa37-8cf8029b61cc" type="unittest">
     /// The test helper leaves out every variable git itself names as pointing at a
     /// repository, so that a newer git's addition is noticed.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn tests_run_git_outside_any_repository() {
         let c = command_outside_repository("git");

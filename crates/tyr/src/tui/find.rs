@@ -114,6 +114,11 @@ pub fn first_from(rows: &[usize], top: usize) -> usize {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="f8bd43ae-85d1-41b6-bce3-2c3284b2b8b3" type="unittest">
+    /// Find matches across the spans of a line, ignoring case, and marks each match, the
+    /// current one apart.
+    /// <tyr-link type="verifies" target="57c208d8-73cb-4d2d-9c67-94cb5a944e88"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn finds_and_marks_across_spans() {
         let lines = vec![

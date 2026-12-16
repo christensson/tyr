@@ -143,6 +143,11 @@ macro_rules! bail {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="71580091-d040-45a1-b999-c81cb83f4a32" type="unittest">
+    /// An error keeps its kind through added context and conversions and says the context
+    /// first; each kind is written in JSON by its name.
+    /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn kinds_and_context() {
         let e: Error = std::io::Error::new(std::io::ErrorKind::NotFound, "gone").into();

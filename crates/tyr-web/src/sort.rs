@@ -44,7 +44,10 @@ fn order(n: usize, cmp: &dyn Fn(usize, usize) -> Ordering) -> Vec<usize> {
 mod tests {
     use super::*;
 
+    /// <tyr-item id="283950eb-1efd-4802-916f-1b87980725c6" type="unittest">
     /// The same order as the standard library's stable sort, equal elements in theirs.
+    /// <tyr-link type="verifies" target="031db0d1-3758-488a-8f72-c084b1ab4078"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn sorts_as_the_standard_sort() {
         let mut seed = 7u64;

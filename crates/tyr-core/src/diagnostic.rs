@@ -239,6 +239,11 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="decdbd8e-906d-43d7-81ea-e676742eca72" type="unittest">
+    /// Every diagnostic code is written in JSON as its documented name and has an
+    /// explanation.
+    /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn codes_serialize_as_their_names() {
         for &c in Code::ALL {

@@ -1387,6 +1387,11 @@ mod tests {
         assert!(!t.iter().any(|l| l.contains("$$")), "{t:#?}");
     }
 
+    /// <tyr-item id="693fcfd4-e21b-4c45-b133-b5788a12f2b8" type="unittest">
+    /// Emphasis, code and link markers that are never closed are shown as the text they
+    /// are.
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn unclosed_markers_are_text() {
         let t = text(&render("a **b and `c and [d", 80));

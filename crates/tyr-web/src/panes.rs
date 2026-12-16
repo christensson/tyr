@@ -1225,6 +1225,10 @@ mod tests {
         assert!(rule(".rcard-body").contains("padding: var(--s3) "));
     }
 
+    /// <tyr-item id="383f516e-4c18-423b-bd87-5f1e261e8bdf" type="unittest">
+    /// The width under which the panes stack is the same in the CSS and in the code.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn stacked_below_760_in_css_and_code() {
         let css = include_str!("../static/tyr.css");

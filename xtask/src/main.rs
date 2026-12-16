@@ -426,8 +426,11 @@ mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
 
+    /// <tyr-item id="e5c920a7-067b-43ae-ba5e-7b321eaacc6b" type="unittest">
     /// `xtask web` writes only the assets that changed, so that tyr-server is not rebuilt
     /// for the same bytes, and removes those the app no longer has.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn sync_dir_writes_only_what_changed() {
         let base = std::env::temp_dir().join(format!("xtask-sync-{}", std::process::id()));

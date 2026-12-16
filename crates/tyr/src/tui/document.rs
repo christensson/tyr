@@ -903,6 +903,11 @@ mod tests {
             .collect()
     }
 
+    /// <tyr-item id="90875b56-f8dc-4c90-a60f-eae7e032338c" type="unittest">
+    /// Plain text wraps at spaces to the pane's width, a word longer than that cut, and
+    /// keeps its empty lines and leading spaces.
+    /// <tyr-link type="verifies" target="4d106c83-307a-4953-b54e-bcde1ed145cc"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn plain_text_wraps_at_spaces() {
         assert_eq!(rows("one two three", 8), ["one two", "three"]);

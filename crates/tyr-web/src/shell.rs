@@ -970,6 +970,11 @@ mod tests {
         assert!(css.contains(".quick { position: absolute; right: 3px;"));
     }
 
+    /// <tyr-item id="82a13339-60ca-48db-9f92-e612d1370b4d" type="unittest">
+    /// The tree builds only the rows in view and some on either side, also scrolled past
+    /// its end or empty.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn tree_builds_the_rows_in_view() {
         assert_eq!(in_view(6000, 0, 900), (0, 94));

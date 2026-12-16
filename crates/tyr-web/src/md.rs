@@ -1378,6 +1378,11 @@ mod tests {
         assert!(front_matter("# Notes\n\n---\n").is_none());
     }
 
+    /// <tyr-item id="c4d0ff28-8b17-4208-8450-648db5460413" type="unittest">
+    /// Text from a file is escaped, and headings, emphasis, code, links by key, lists,
+    /// tables and alerts are rendered.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
     #[test]
     fn escapes_and_renders() {
         let html = render(
