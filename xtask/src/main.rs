@@ -210,15 +210,18 @@ pub(crate) fn wasm_rustflags(root: &Path) -> String {
 /// writes to each keeps its order (cargo's `Running` lines to stderr, the tests' lines to
 /// stdout), giving `each` every piece as it comes. Returns its exit status.
 pub(crate) fn run_merged(
-    mut cmd: Command,
+    cmd: Command,
     mut each: impl FnMut(&[u8]),
 ) -> std::io::Result<std::process::ExitStatus> {
     use std::io::Read;
     let (mut reader, writer) = std::io::pipe()?;
-    cmd.stdout(writer.try_clone()?).stderr(writer);
-    let mut child = cmd.spawn()?;
-    // The command holds the pipe's write ends: while they are open, the read never ends.
-    drop(cmd);
+    // The command holds the pipe's write ends: dropped at the block's end, or the read
+    // would never end.
+    let mut child = {
+        let mut cmd = cmd;
+        cmd.stdout(writer.try_clone()?).stderr(writer);
+        cmd.spawn()?
+    };
     let mut buf = [0u8; 8192];
     loop {
         match reader.read(&mut buf) {

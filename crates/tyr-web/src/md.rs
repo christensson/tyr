@@ -1332,13 +1332,6 @@ mod tests {
         );
     }
 
-    /// <tyr-item id="9e4d2b67-3c18-4f5a-a7d0-8b2e6f1c3a03" type="unittest">
-    /// Markdown is rendered with its blocks and inlines, a script in the text is
-    /// escaped, references and links starting with a key become in-app links (an unknown
-    /// target is marked), `<tyr-list>` is drawn as a framed block, and a quote in an
-    /// attribute cannot break out of the markup.
-    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
-    /// </tyr-item>
     /// <tyr-item id="8d2f5b14-6e3a-4c97-b0d8-1a7e9c4f2b63" type="unittest">
     /// An image is a chip naming it, its address in the title and never an `<img>` (a web
     /// address a link that opens in a new tab); a document's front matter is shown as
@@ -1378,9 +1371,11 @@ mod tests {
         assert!(front_matter("# Notes\n\n---\n").is_none());
     }
 
-    /// <tyr-item id="c4d0ff28-8b17-4208-8450-648db5460413" type="unittest">
-    /// Text from a file is escaped, and headings, emphasis, code, links by key, lists,
-    /// tables and alerts are rendered.
+    /// <tyr-item id="9e4d2b67-3c18-4f5a-a7d0-8b2e6f1c3a03" type="unittest">
+    /// Markdown is rendered with its blocks and inlines, a script in the text is
+    /// escaped, references and links starting with a key become in-app links (an unknown
+    /// target is marked), `<tyr-list>` is drawn as a framed block, and a quote in an
+    /// attribute cannot break out of the markup.
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
     #[test]

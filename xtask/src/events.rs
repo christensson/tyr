@@ -36,9 +36,9 @@ pub fn usage() -> &'static str {
      cargo xtask test-events [--check] [--tyr PATH] [DIR]\n  \
      writes DIR/X.log from each DIR/X.txt: an event per test item whose test reported\n  \
      there, for `tyr events`; lists the tests without an item, the items whose test\n  \
-     reported in no lane, the binaries that stopped early and the items followed by no\n  \
-     fn, and with --check fails on any; the items from `PATH list` (default: `cargo run\n  \
-     -q --locked --bin tyr --`)\n"
+     reported in no lane, the binaries that stopped early, the items followed by no fn\n  \
+     and the tests under several items, and with --check fails on any; the items from\n  \
+     `PATH list` (default: `cargo run -q --locked --bin tyr --`)\n"
 }
 
 /// What `cargo xtask test-events` was asked.
@@ -144,9 +144,12 @@ pub fn lane_file(dir: &Path, lane: &str) -> PathBuf {
 
 /// `cargo test ARGS --no-fail-fast -- --format pretty`, shown and kept in the lane's file.
 fn run_lane(root: &Path, dir: &Path, lane: &str, args: &[String]) -> Result<(), String> {
-    if let Some(q) = args.iter().find(|a| *a == "-q" || *a == "--quiet") {
+    if let Some(q) = (args.iter())
+        .find(|a| ["-q", "--quiet", "--format"].contains(&a.as_str()) || a.starts_with("--format="))
+    {
         return Err(format!(
-            "{q} leaves out the tests' names, which the events are made from"
+            "{q} changes libtest's lines, from which the events are made (the tests' names, \
+             `--format pretty`)"
         ));
     }
     let (cargo_args, test_args) = match args.iter().position(|a| a == "--") {
@@ -165,7 +168,9 @@ fn run_lane(root: &Path, dir: &Path, lane: &str, args: &[String]) -> Result<(), 
     writeln!(file, "{source}").map_err(|e| format!("{}: {e}", path.display()))?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
-    cmd.arg("test")
+    // In the repository's root, whatever the current directory: ARGS name its paths.
+    cmd.current_dir(root)
+        .arg("test")
         .args(cargo_args)
         .arg("--no-fail-fast")
         .args(["--", "--format", "pretty"])
@@ -371,12 +376,12 @@ fn parse(output: &str) -> Vec<Ran> {
         let line = plain(line.trim_end_matches('\r'));
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("Running ") {
-            if let Some(binary) = binary_of(rest) {
-                runs.push(Ran {
-                    binary,
-                    ..Ran::default()
-                });
-            }
+            // A binary that cannot be read is kept, as `?LINE`: its results must not be
+            // counted under the binary before it.
+            runs.push(Ran {
+                binary: binary_of(rest).unwrap_or_else(|| format!("?{rest}")),
+                ..Ran::default()
+            });
         } else if let Some(name) = trimmed.strip_prefix("Doc-tests ") {
             runs.push(Ran {
                 binary: name.trim().to_string(),
@@ -562,9 +567,11 @@ fn modules(root: &Path) -> BTreeMap<String, Vec<(String, Vec<String>)>> {
 }
 
 /// The name of the `fn` that follows line `after` (0-based: the line after the item's
-/// last), past blank lines, comments and attributes.
-fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String)> {
+/// last), past blank lines, comments and attributes, its line, and whether a `#[cfg(…)]`
+/// among them compiles it on some systems only.
+fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String, bool)> {
     let mut i = after;
+    let mut cfg = false;
     while i < lines.len() {
         let t = lines[i].trim();
         if t.is_empty() || t.starts_with("//") {
@@ -572,6 +579,7 @@ fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String)> {
             continue;
         }
         if t.starts_with("#[") || t.starts_with("#![") {
+            cfg |= t.starts_with("#[cfg(") && !t.starts_with("#[cfg(test)]");
             // An attribute may span lines: to its closing bracket.
             let mut depth = 0i32;
             loop {
@@ -595,7 +603,7 @@ fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String)> {
         }
         let rest = rest.strip_prefix("fn ")?;
         let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
-        return (end > 0).then(|| (i, rest[..end].to_string()));
+        return (end > 0).then(|| (i, rest[..end].to_string(), cfg));
     }
     None
 }
@@ -615,6 +623,8 @@ struct Tests {
     by_name: BTreeMap<(String, String), Vec<usize>>,
     /// Each item's tests (more than one when its file is in several binaries).
     of_item: Vec<Vec<(String, String)>>,
+    /// Whether an item's test is compiled on some systems only (`#[cfg(unix)]`).
+    on_some_systems: Vec<bool>,
     /// Problems: items followed by no `fn`, or in no test binary.
     problems: Vec<String>,
 }
@@ -623,6 +633,7 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
     let modules = modules(root);
     let mut tests = Tests {
         of_item: vec![Vec::new(); items.len()],
+        on_some_systems: vec![false; items.len()],
         ..Tests::default()
     };
     let mut files: BTreeMap<&str, Option<String>> = BTreeMap::new();
@@ -638,7 +649,7 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
             continue;
         };
         let lines: Vec<&str> = text.lines().collect();
-        let Some((at, name)) = fn_after(&lines, item.end_line) else {
+        let Some((at, name, cfg)) = fn_after(&lines, item.end_line) else {
             tests.problems.push(format!(
                 "no fn: the item {} at {}:{} is followed by no fn",
                 item.id, item.file, item.end_line
@@ -653,6 +664,7 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
             ));
             continue;
         };
+        tests.on_some_systems[n] = cfg;
         let open = inline
             .entry(&item.file)
             .or_insert_with(|| inline_mods(&lines));
@@ -663,6 +675,17 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
             let key = (binary.clone(), parts.join("::"));
             tests.by_name.entry(key.clone()).or_default().push(n);
             tests.of_item[n].push(key);
+        }
+    }
+    // Items stacked over one test: one of them has most likely lost its own.
+    for ((binary, path), over) in &tests.by_name {
+        if over.len() > 1 {
+            let ids: Vec<&str> = over.iter().map(|&n| items[n].id.as_str()).collect();
+            tests.problems.push(format!(
+                "several items: {binary}::{path} is the test of {}; each test has one item, \
+                 an item over another's test has lost its own",
+                ids.join(", ")
+            ));
         }
     }
     tests
@@ -822,6 +845,15 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
                 }
                 continue;
             }
+            if let Some(line) = run.binary.strip_prefix('?') {
+                mapped.problems.push(format!(
+                    "no binary: cannot read the test binary of `Running {line}` in {}: its \
+                     {} results are not counted",
+                    lane.name,
+                    run.results.len()
+                ));
+                continue;
+            }
             binaries += 1;
             ran.insert(run.binary.clone());
             trailer += &format!(
@@ -832,7 +864,8 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
             );
             if run.results.len() < run.announced {
                 mapped.problems.push(format!(
-                    "stopped early: {} in {} announced {} tests and reported {}",
+                    "stopped early: {} in {} announced {} tests and reported {} (it crashed, or \
+                     other output broke a result's line)",
                     run.binary,
                     lane.name,
                     run.announced,
@@ -872,9 +905,18 @@ fn events(items: &[Item], tests: &Tests, lanes: &[Lane]) -> (Mapped, Vec<String>
         ));
         logs.push(log + &trailer);
     }
+    // A test compiled on some systems only is missing only where every system ran: a
+    // run on one system (`verify`) does not build those of the others.
+    let systems: BTreeSet<&str> = (lanes.iter())
+        .map(|l| l.name.split_once('-').map_or(l.name.as_str(), |(os, _)| os))
+        .collect();
+    let every_system = ["linux", "macos", "windows"]
+        .iter()
+        .all(|os| systems.contains(os));
     for (n, item) in items.iter().enumerate() {
         let keys = &tests.of_item[n];
-        let ran_here = keys.iter().any(|(b, _)| ran.contains(b));
+        let ran_here = keys.iter().any(|(b, _)| ran.contains(b))
+            && (every_system || !tests.on_some_systems[n]);
         if ran_here && !keys.iter().any(|k| reported.contains(k)) {
             let names: Vec<String> = keys.iter().map(|(b, p)| format!("{b}::{p}")).collect();
             mapped.problems.push(format!(
@@ -940,6 +982,9 @@ mod tests {
             "   Doc-tests tyr_core\n",
             "running 1 test\n",
             "test crates/tyr-core/src/lib.rs - parse (line 5) ... ok\n",
+            "     Running a layout not known (target/debug/odd)\n",
+            "running 1 test\n",
+            "test tests::x ... ok\n",
         );
         let runs = parse(output);
         let names: Vec<(&str, bool, usize, usize)> = (runs.iter())
@@ -951,7 +996,8 @@ mod tests {
                 ("tyr_core", false, 4, 4),
                 ("cli", false, 3, 2),
                 ("tyr", false, 1, 1),
-                ("tyr_core", true, 1, 1)
+                ("tyr_core", true, 1, 1),
+                ("?a layout not known (target/debug/odd)", false, 1, 1),
             ]
         );
         assert_eq!(
@@ -998,7 +1044,9 @@ mod tests {
         assert_eq!(options(&args("--strict")), None);
         let root = scratch("quiet");
         let err = run_lane(&root, &root, "x", &args("--locked -- -q")).unwrap_err();
-        assert!(err.starts_with("-q leaves out the tests' names"), "{err}");
+        assert!(err.starts_with("-q changes libtest's lines"), "{err}");
+        let err = run_lane(&root, &root, "x", &args("--locked -- --format terse")).unwrap_err();
+        assert!(err.starts_with("--format changes"), "{err}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1125,8 +1173,20 @@ mod tests {
             tests.by_name[&("tyr".into(), "tests::two_items".into())],
             [2, 3]
         );
-        assert_eq!(tests.problems.len(), 1, "{:?}", tests.problems);
+        assert_eq!(tests.problems.len(), 2, "{:?}", tests.problems);
         assert!(tests.problems[0].starts_with("no fn: the item 5 at crates/tyr/src/main.rs:30"));
+        assert!(
+            tests.problems[1]
+                .starts_with("several items: tyr::tests::two_items is the test of 3, 4;"),
+            "{:?}",
+            tests.problems
+        );
+        assert_eq!(
+            tests.on_some_systems.iter().filter(|c| **c).count(),
+            1,
+            "only the #[cfg(unix)] test"
+        );
+        assert!(tests.on_some_systems[1]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1216,7 +1276,7 @@ mod tests {
             .collect();
         assert_eq!(
             problems,
-            ["no fn", "no item", "stopped early"],
+            ["no fn", "several items", "no item", "stopped early"],
             "{mapped:?}"
         );
         // The test of an item that ran nowhere though its binary did.
@@ -1228,20 +1288,51 @@ mod tests {
                 "test tests::in_main ... ok\n",
             ),
         );
-        let (mapped, _) = events(&items, &tests, &[only_slim]);
-        let missing: Vec<&String> = (mapped.problems.iter())
-            .filter(|p| p.starts_with("not found"))
-            .collect();
-        assert_eq!(missing.len(), 6, "{missing:?}");
+        let missing = |lanes: &[Lane]| {
+            let (mapped, _) = events(&items, &tests, lanes);
+            let found: Vec<String> = (mapped.problems.iter())
+                .filter(|p| p.starts_with("not found"))
+                .cloned()
+                .collect();
+            (found, mapped.text())
+        };
+        // The `#[cfg(unix)]` test is not missing where not every system ran.
+        let (found, text) = missing(&[only_slim]);
+        assert_eq!(found.len(), 5, "{found:?}");
+        assert!(found[0].contains("(tyr::tests::two_items)"), "{found:?}");
         assert!(
-            missing[0].contains("(tyr::tests::deeper::nested)"),
-            "{missing:?}"
+            text.ends_with("1 events, 0 not passed; 7 problems\n"),
+            "{text}"
         );
+        let every: Vec<Lane> = ["linux-slim", "macos-slim", "windows-slim"]
+            .iter()
+            .map(|n| {
+                lane(
+                    n,
+                    "Running unittests src/main.rs (target/debug/deps/tyr-4567)\nrunning 0 tests\n",
+                )
+            })
+            .collect();
+        let (found, _) = missing(&every);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.contains("(tyr::tests::deeper::nested)")),
+            "{found:?}"
+        );
+        // A `Running` line whose binary cannot be read: a problem, its results not counted.
+        let odd = lane(
+            "linux-odd",
+            "Running somewhere (x)\nrunning 1 test\ntest in_mcp ... ok\n",
+        );
+        let (mapped, logs) = events(&items, &tests, &[odd]);
         assert!(
             mapped
-                .text()
-                .ends_with("1 events, 0 not passed; 7 problems\n")
+                .problems
+                .iter()
+                .any(|p| p.starts_with("no binary: cannot read"))
         );
+        assert_eq!(logs[0].lines().count(), 1, "{}", logs[0]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

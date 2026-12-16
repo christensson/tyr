@@ -857,11 +857,6 @@ mod tests {
         assert!(top[..2000].contains("if p.maintained_in.is_some() { \" · read-only\" }"));
     }
 
-    /// <tyr-item id="ac04bc32-69a6-4adc-a721-f10135ec4f9c" type="unittest">
-    /// The tree builds only the rows in view and some on either side, never past the
-    /// ends: a few dozen of 6000 wherever it is scrolled.
-    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
-    /// </tyr-item>
     /// <tyr-item id="a2fb4a67-7882-4fe5-8a45-97b469c59323" type="unittest">
     /// The check chip's name gives the counts in words, one in the singular.
     /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
@@ -970,9 +965,9 @@ mod tests {
         assert!(css.contains(".quick { position: absolute; right: 3px;"));
     }
 
-    /// <tyr-item id="82a13339-60ca-48db-9f92-e612d1370b4d" type="unittest">
-    /// The tree builds only the rows in view and some on either side, also scrolled past
-    /// its end or empty.
+    /// <tyr-item id="ac04bc32-69a6-4adc-a721-f10135ec4f9c" type="unittest">
+    /// The tree builds only the rows in view and some on either side, never past the
+    /// ends: a few dozen of 6000 wherever it is scrolled.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
     /// </tyr-item>
     #[test]

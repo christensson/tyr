@@ -341,11 +341,6 @@ pub fn encode(s: &str) -> String {
 mod tests {
     use super::*;
 
-    /// <tyr-item id="a44e7ec2-a789-47f3-8500-bfab9fa1a230" type="unittest">
-    /// Model's Source has an address of its own (`?view=source`) that reads back the
-    /// same; the Summary's address has no view, and another perspective drops it.
-    /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
-    /// </tyr-item>
     /// <tyr-item id="2b7f4d90-6e15-4c3a-8d2f-91a0e5c7b346" type="unittest">
     /// Search's sort has its place in the address (`sort=-status`) beside the query and
     /// reads back the same; another perspective drops it.
@@ -380,8 +375,9 @@ mod tests {
         );
     }
 
-    /// <tyr-item id="99681564-4730-4b61-b977-c0561d02ba1b" type="unittest">
-    /// The Model perspective's view is kept in the address and read back from it.
+    /// <tyr-item id="a44e7ec2-a789-47f3-8500-bfab9fa1a230" type="unittest">
+    /// Model's Source has an address of its own (`?view=source`) that reads back the
+    /// same; the Summary's address has no view, and another perspective drops it.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
     /// </tyr-item>
     #[test]

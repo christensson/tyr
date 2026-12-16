@@ -1033,12 +1033,6 @@ mod tests {
         );
     }
 
-    /// <tyr-item id="5c46e8bb-ab99-4caf-8f7c-2ef577f3fc96" type="unittest">
-    /// A window exactly 760 px wide is wide in the CSS as in the code: every narrow
-    /// layout rule applies below `STACKED`, at `max-width: 759.98px`, and the panes stack
-    /// at 759 px but not at 760.
-    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
-    /// </tyr-item>
     /// <tyr-item id="ef36b830-f5c0-4902-a528-d58a018855a2" type="unittest">
     /// The Log's, Impact's and Review's lists each share the width with the diff (or
     /// the cards) beside them by a vertical separator on the list's border, each kept
@@ -1225,8 +1219,10 @@ mod tests {
         assert!(rule(".rcard-body").contains("padding: var(--s3) "));
     }
 
-    /// <tyr-item id="383f516e-4c18-423b-bd87-5f1e261e8bdf" type="unittest">
-    /// The width under which the panes stack is the same in the CSS and in the code.
+    /// <tyr-item id="5c46e8bb-ab99-4caf-8f7c-2ef577f3fc96" type="unittest">
+    /// A window exactly 760 px wide is wide in the CSS as in the code: every narrow
+    /// layout rule applies below `STACKED`, at `max-width: 759.98px`, and the panes stack
+    /// at 759 px but not at 760.
     /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
     /// </tyr-item>
     #[test]

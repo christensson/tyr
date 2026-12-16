@@ -24,7 +24,8 @@ the means to say it per requirement, from a run's files.
   never `skipped`: worst wins over the events that exist, and the union over lanes and
   systems is judged once.
 - **Missing is a failure where all lanes meet.** A test without an item, an item whose
-  test never reported, and a binary that stopped early fail `--check`; `tyr events
+  test never reported, a test under two items and a binary that stopped early fail
+  `--check` (a test under `#[cfg(…)]` is missing only where every system ran); `tyr events
   --strict` over every lane fails on any failed, skipped (ignored) or missing result per
   requirement. This gate runs once, on Linux, after every test job. `cargo xtask verify`
   runs the same steps on the lanes it ran, strictly only with `--web`, the one lane the

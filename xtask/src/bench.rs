@@ -520,7 +520,6 @@ impl Writer<'_> {
                     let a = answer(id)?;
                     self.record(kind, t, tool_ok(&a), &a);
                 }
-                drop(send);
                 // Its input closed, `tyr mcp` ends.
                 drop(input);
                 let _ = child.wait();

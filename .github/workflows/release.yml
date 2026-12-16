@@ -197,8 +197,9 @@ jobs:
         run: |
           fail() { if [ "$DRY_RUN" = true ]; then echo "::warning::$1"; exit 0; else echo "::error::$1"; exit 1; fi; }
           mkdir -p "$RUNNER_TEMP/events"
+          # The push to main: a pull request's run tested its merge commit, not $SHA.
           id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" \
-            --status success --json databaseId --jq '.[0].databaseId')
+            --event push --branch main --status success --json databaseId --jq '.[0].databaseId')
           [ -n "$id" ] || fail "CI has not passed on $SHA: no test results to publish"
           gh run download "$id" --repo "$GITHUB_REPOSITORY" --name tyr-events --dir "$RUNNER_TEMP/ci" \
             || fail "CI run $id on $SHA kept no tyr-events (90 days): run CI on the commit again"
