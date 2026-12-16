@@ -1287,4 +1287,85 @@ mod tests {
             [("tyr_core".to_string(), vec!["vcs".to_string()])]
         );
     }
+
+    /// A job of a workflow: its lines, from `  NAME:` under `jobs:` to the next job.
+    fn job<'a>(workflow: &'a str, name: &str) -> &'a str {
+        let jobs = &workflow[workflow.find("\njobs:\n").expect("jobs:")..];
+        let head = format!("\n  {name}:\n");
+        let start = jobs.find(&head).unwrap_or_else(|| panic!("no job {name}")) + 1;
+        let rest = &jobs[start + head.len() - 1..];
+        let end = (rest.match_indices("\n  "))
+            .find(|(i, _)| {
+                let after = &rest[i + 3..];
+                !after.starts_with(' ') && !after.starts_with('#')
+            })
+            .map_or(rest.len(), |(i, _)| i);
+        &jobs[start..start + head.len() - 1 + end]
+    }
+
+    /// <tyr-item id="7b20d2db-a77b-4726-8947-9e0f745dc5fe" type="unittest">
+    /// CI runs every test lane through `cargo xtask test-events run` (no bare `cargo test`
+    /// in the test and web jobs) and keeps its output; its evidence job, after both,
+    /// writes the self-test's events, runs `--check` and `tyr events --strict`, and keeps
+    /// the files 90 days. A release writes the self-test's events on each target, judges
+    /// them with CI's in a job that `publish` needs, and reports them.
+    /// <tyr-link type="verifies" target="94e04b87-a1c9-4ce0-be19-f87dd7197ab8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn ci_and_release_run_the_lanes_and_the_gate() {
+        let read = |f: &str| std::fs::read_to_string(crate::root().join(f)).unwrap();
+        let ci = read(".github/workflows/ci.yml");
+        let (test, web, evidence) = (job(&ci, "test"), job(&ci, "web"), job(&ci, "evidence"));
+        for j in [test, web] {
+            assert!(
+                !j.lines().any(|l| l.trim().starts_with("run: cargo test")),
+                "a bare cargo test in\n{j}"
+            );
+            assert!(j.contains("path: target/tyr-events/*.txt"), "{j}");
+        }
+        for lane in [
+            "run default -- --workspace --locked",
+            "run xtask -- --manifest-path xtask/Cargo.toml --locked",
+            "run no-default-features -- -p tyr --no-default-features --locked",
+        ] {
+            assert!(
+                test.contains(&format!("cargo xtask test-events {lane}")),
+                "{lane}"
+            );
+        }
+        assert!(test.contains("os: [ubuntu-latest, macos-latest, windows-latest]"));
+        assert!(web.contains(
+            "cargo xtask test-events run web -- --manifest-path crates/tyr-web/Cargo.toml"
+        ));
+        for want in [
+            "needs: [test, web]",
+            "if: ${{ !cancelled() }}",
+            "self-test --events target/tyr-events/",
+            "cargo xtask test-events --check --tyr target/debug/tyr",
+            "tyr events --strict --summary 'target/tyr-events/*.log'",
+            "name: tyr-events\n",
+            "retention-days: 90",
+        ] {
+            assert!(evidence.contains(want), "{want} in\n{evidence}");
+        }
+        let release = read(".github/workflows/release.yml");
+        assert!(
+            job(&release, "self-test").contains(
+                "self-test --out \"$GITHUB_WORKSPACE/reports\" \\\n            --events "
+            )
+        );
+        let evidence = job(&release, "evidence");
+        for want in [
+            "needs: [meta, build, self-test]",
+            "--name tyr-events",
+            "events --strict --summary",
+            "report --events",
+            "name: release-evidence",
+        ] {
+            assert!(evidence.contains(want), "{want} in\n{evidence}");
+        }
+        let publish = job(&release, "publish");
+        assert!(publish.contains("needs: [meta, build, self-test, evidence]"));
+        assert!(publish.contains("name: release-evidence"));
+    }
 }

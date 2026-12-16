@@ -24,8 +24,8 @@ procedure describes what a change must contain and how it is checked, whoever wr
 - **A stakeholder requirement before its feature:** a change that adds a feature adds or
   extends a stakeholder requirement in the same change, then the software requirements that
   refine it.
-- **Every test is an item:** each unit and integration test of tyr's crates, and of
-  `cargo xtask release-check`, carries a
+- **Every test is an item:** each unit and integration test of tyr's crates and of its
+  build tasks (`xtask`), carries a
   `<tyr-item type="unittest|integrationtest">` comment that `verifies` a software
   requirement, and each validation case a `case` item in `validation/cases.md`. A test
   whose assertions change has its sentence changed with it.
@@ -70,7 +70,21 @@ procedure describes what a change must contain and how it is checked, whoever wr
   change to tyr).
 - **Before every merge:** `cargo xtask verify` (`xtask/src/verify.rs`) runs the same checks
   locally in one command, and with `--full` also clippy on the pinned Rust for Windows and
-  macOS.
+  macOS; its step "test events" judges the results of the tests it ran as CI's gate does
+  (below), strictly with `--web`, when every lane ran.
+- **tyr's own results** (ADR 0045): each lane of tests in CI (default features, without
+  the optional front ends, the build tasks, the web app; Linux, macOS and Windows) runs
+  through `cargo xtask test-events run`, which keeps its output after a `test-run` source
+  (the commit, uncommitted changes, the lane, the system and Rust). A job after all of
+  them, the gate, writes an event per test item from those outputs (the `fn` below the
+  item, by its test binary and module path) and per case from `tyr self-test --events`,
+  fails on a test without an item, an item whose test reported in no lane or a binary that
+  stopped early (`cargo xtask test-events --check`), and runs `tyr events --strict` over
+  all of them, so that every software requirement passes only when every test and case
+  verifying it passed. The files and the judgement are kept 90 days (the artifact
+  `tyr-events` of the CI run); a release publishes those of its commit
+  (`tyr-test-events-VERSION.tar.gz`) with its targets' self-test events, judged
+  (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
 - **Decision tables:** `validation/cases/` holds a small project per diagnostic code and
   coverage rule shape, with a near miss beside the fault, and the whole expected JSON of
   `check`, `coverage`, `info`, `report` and the review list. tyr's tests run every case
@@ -103,8 +117,9 @@ procedure describes what a change must contain and how it is checked, whoever wr
   `release`), which refuses a version without its
   changelog section or with a changed case the section does not name, builds the binaries,
   runs `tyr self-test` on each target on its own system, and publishes the binaries,
-  checksums, self-test reports and their digests, the validation bundle and a build
-  provenance attestation ([validation.md](validation.md), "Releases").
+  checksums, self-test reports and their digests, the validation bundle, tyr's own test
+  results on the commit and a build provenance attestation ([validation.md](validation.md),
+  "Releases").
 - **Development builds:** after CI passes on main, `.github/workflows/dev-release.yml`
   builds the same binaries and replaces the `dev` pre-release; they are not releases.
 - **Changelog:** [CHANGELOG.md](../CHANGELOG.md), one section per version starting with what
@@ -133,9 +148,13 @@ promised.
 - **No structural coverage figure:** requirement coverage is 100 %; the share of code lines
   or branches the tests run is not measured.
 - **Mutation testing is not periodic:** the sample above was run once.
-- **Test verdicts are not archived per release:** CI keeps its logs for 90 days; what a
-  release keeps is the self-test reports of its targets, which cover the cases, not the
-  other tests.
+- **Own results judged by the version under test:** the release's evidence is judged by
+  `tyr events` of the very version it is evidence for (the use U7). Two checks do not
+  rely on that code: a failed test fails CI through cargo's exit status, and
+  `cargo xtask test-events --check` counts the results without tyr, so a fault in U7
+  could hide at most a missing result, not a failure. The evidence supports tyr's own
+  qualification argument; a team's qualification rests on its own self-test run. Judging
+  it also with the previous released binary is planned once there is one.
 - **No promised response time** for problem reports.
 
 For a tool used at TCL2, this process evidence supports the qualification; the validation of

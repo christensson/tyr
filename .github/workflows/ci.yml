@@ -25,13 +25,19 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            xtask
       - name: Format
         if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Every lane of tests through `cargo xtask test-events run` (--no-fail-fast), which
+      # keeps its output in target/tyr-events/OS-LANE.txt for the evidence job's gate.
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo xtask test-events run default -- --workspace --locked
       # tyr's own requirements, as `cargo xtask verify` checks them, with the tyr the tests
       # just built (keep this step before the test without frontends, which overwrites
       # target/debug/tyr): a duplicate key after a merge, a test without its `verifies`
@@ -46,13 +52,13 @@ jobs:
       # The build tasks' own tests: `cargo xtask release-check` (SW-VAL-5) among them.
       - name: xtask's tests
         if: matrix.os == 'ubuntu-latest'
-        run: cargo test --manifest-path xtask/Cargo.toml --locked
+        run: cargo xtask test-events run xtask -- --manifest-path xtask/Cargo.toml --locked
       - name: Build without optional frontends
         if: matrix.os != 'ubuntu-latest'
         run: cargo build -p tyr --no-default-features --locked
       - name: Test without optional frontends
         if: matrix.os == 'ubuntu-latest'
-        run: cargo test -p tyr --no-default-features --locked
+        run: cargo xtask test-events run no-default-features -- -p tyr --no-default-features --locked
       - name: Feature matrix
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -78,6 +84,15 @@ jobs:
             echo "tyr-server must not depend on UI crates" >&2
             exit 1
           fi
+      # The lanes' outputs, for the evidence job; also of a failed run.
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tyr-events-${{ runner.os }}
+          path: target/tyr-events/*.txt
+          if-no-files-found: warn
+          retention-days: 7
 
   web:
     name: web UI (wasm build and size)
@@ -93,6 +108,7 @@ jobs:
           workspaces: |
             .
             crates/tyr-web
+            xtask
       # The app's fmt and clippy, native and wasm32, as `cargo xtask verify --web` runs them.
       - name: The app's fmt and clippy
         working-directory: crates/tyr-web
@@ -126,9 +142,67 @@ jobs:
           test "$size" -lt 4000000
           test "$gz" -lt 1600000
       - name: The app's native tests
-        run: cargo test --manifest-path crates/tyr-web/Cargo.toml --locked
+        run: cargo xtask test-events run web -- --manifest-path crates/tyr-web/Cargo.toml --locked
       - name: tyr with the app built in
         run: TYR_REQUIRE_WEB=1 cargo build -p tyr --locked
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tyr-events-web
+          path: target/tyr-events/*.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  # The gate on tyr's own results (ADR 0045), once, over every lane and system: each test
+  # item's event from the test jobs' outputs and each case's from the self-test, checked
+  # (a test without an item, an item whose test never reported, a binary that stopped
+  # early) and judged per requirement by `tyr events --strict`. Kept 90 days; a release
+  # publishes its commit's.
+  evidence:
+    name: tyr's own test results (the gate)
+    needs: [test, web]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            xtask
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tyr-events-*
+          merge-multiple: true
+          path: target/tyr-events
+      - name: tyr, built from this commit
+        shell: bash
+        run: TYR_BUILD_COMMIT=$(git rev-parse HEAD) cargo build -p tyr --no-default-features --locked
+      # Outside the work tree: the self-test refuses to lay its cases out in one.
+      - name: tyr self-test --events
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/self-test"
+          target/debug/tyr self-test --events target/tyr-events/linux-cases.log --work "$RUNNER_TEMP/self-test" > /dev/null
+      - name: Each test item's result (cargo xtask test-events --check)
+        run: cargo xtask test-events --check --tyr target/debug/tyr
+      # The whole judgement archived, the gate's log only the counts and what failed.
+      - name: The gate (tyr events --strict)
+        shell: bash
+        run: |
+          target/debug/tyr events 'target/tyr-events/*.log' > target/tyr-events/events.txt || true
+          target/debug/tyr events 'target/tyr-events/*.log' --format json > target/tyr-events/events.json || true
+          target/debug/tyr events --strict --summary 'target/tyr-events/*.log'
+      - name: Keep the evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tyr-events
+          path: target/tyr-events/
+          if-no-files-found: error
+          retention-days: 90
 
   # Known vulnerabilities and yanked versions (advisories: reported, not blocking, since a
   # new advisory appears without a change here), and the licences and sources of every

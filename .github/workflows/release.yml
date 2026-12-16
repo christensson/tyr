@@ -2,8 +2,9 @@
 # (`cargo xtask release-check`, the tag's signature against .github/allowed_signers on
 # main), built for every target through build.yml, self-tested on each target on a system
 # of its kind, and published with SHA256SUMS, the self-test reports and their digests
-# (RESULTS), the validation bundle and a build provenance attestation; the notes are the
-# version's section of CHANGELOG.md. docs/validation.md "Releases" says what a team does
+# (RESULTS), the validation bundle, tyr's own test results on the commit (CI's and the
+# self-tests' events, judged and reported: ADR 0045) and a build provenance attestation;
+# the notes are the version's section of CHANGELOG.md. docs/validation.md "Releases" says what a team does
 # with them.
 #
 # Run by hand (Actions → "Release" → Run workflow) it is a dry run of the chosen branch:
@@ -154,7 +155,8 @@ jobs:
           [ -n "${{ matrix.arch }}" ] && run=(arch "-${{ matrix.arch }}")
           mkdir -p "$RUNNER_TEMP/self-test" && cd "$RUNNER_TEMP/self-test"
           "${run[@]}" "$bin" --version
-          "${run[@]}" "$bin" self-test --out "$GITHUB_WORKSPACE/reports"
+          "${run[@]}" "$bin" self-test --out "$GITHUB_WORKSPACE/reports" \
+            --events "$GITHUB_WORKSPACE/reports/tyr-self-test-events-${{ matrix.slice }}.log"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -163,9 +165,69 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # tyr's own results on the commit (ADR 0045): the events CI's evidence job kept for it
+  # (90 days: past that, run CI on the commit again) and each target's self-test, judged
+  # with `tyr events --strict` and reported with `tyr report --events`.
+  evidence:
+    name: tyr's own test results
+    needs: [meta, build, self-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # `gh run download`: CI's events of the commit.
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-x86_64-linux-musl
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: self-test-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/self-test
+      - name: CI's test results on the commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.meta.outputs.sha }}
+        run: |
+          fail() { if [ "$DRY_RUN" = true ]; then echo "::warning::$1"; exit 0; else echo "::error::$1"; exit 1; fi; }
+          mkdir -p "$RUNNER_TEMP/events"
+          id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" \
+            --status success --json databaseId --jq '.[0].databaseId')
+          [ -n "$id" ] || fail "CI has not passed on $SHA: no test results to publish"
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" --name tyr-events --dir "$RUNNER_TEMP/ci" \
+            || fail "CI run $id on $SHA kept no tyr-events (90 days): run CI on the commit again"
+          cp "$RUNNER_TEMP"/ci/*.log "$RUNNER_TEMP/events/"
+      - name: Judged and reported
+        shell: bash
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          fail() { if [ "$DRY_RUN" = true ]; then echo "::warning::$1"; else echo "::error::$1"; exit 1; fi; }
+          tar -xzf "$RUNNER_TEMP"/dist/tyr-*.tar.gz -C "$RUNNER_TEMP/dist"
+          tyr=$(echo "$RUNNER_TEMP"/dist/tyr-*/tyr)
+          cp "$RUNNER_TEMP"/self-test/tyr-self-test-events-*.log "$RUNNER_TEMP/events/"
+          out="$RUNNER_TEMP/evidence" && mkdir -p "$out"
+          "$tyr" events --strict --summary "$RUNNER_TEMP/events/*.log" || fail "tyr's own results on the commit do not all pass"
+          "$tyr" report --events "$RUNNER_TEMP/events/*.log" > "$out/tyr-evidence-$VERSION.md"
+          "$tyr" report --events "$RUNNER_TEMP/events/*.log" --format json > "$out/tyr-evidence-$VERSION.json"
+          tar -czf "$out/tyr-test-events-$VERSION.tar.gz" -C "$RUNNER_TEMP/events" .
+          ls -l "$out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-evidence
+          path: ${{ runner.temp }}/evidence/*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: publish the release
-    needs: [meta, build, self-test]
+    needs: [meta, build, self-test, evidence]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # Its protection rules (who may approve, from which tags) are the repository's settings:
@@ -185,6 +247,10 @@ jobs:
         with:
           pattern: self-test-*
           merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-evidence
           path: dist
       - uses: actions/download-artifact@v8
         with:

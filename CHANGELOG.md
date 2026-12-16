@@ -63,6 +63,9 @@ pre-release and builds from source.
   for `tyr events` with tyr's own model (as in a validation bundle).
 - `tyr events --summary` (MCP `summary`): the counts, and only the targets and items that
   do not pass.
+- Releases publish tyr's own test results on their commit: the events of every test and
+  case (`tyr-test-events-VERSION.tar.gz`), judged per requirement
+  (`tyr-evidence-VERSION.md` and `.json`); CI gates on them (ADR 0045).
 
 ### Changed
 

@@ -116,6 +116,20 @@ The known issues of tyr shall be items of type `known-issue` in `docs/known-issu
 ```
 
 ```xml tyr
+<tyr-item id="94e04b87-a1c9-4ce0-be19-f87dd7197ab8" type="sw-req" status="implemented">
+```
+
+### tyr's own results gate CI and go with a release
+
+CI shall run every test lane through `cargo xtask test-events run`, on Linux, macOS and Windows, and fail unless, over the events of every lane and system and of `tyr self-test --events`, `cargo xtask test-events --check` and `tyr events --strict` pass, keeping the files for 90 days; a release shall write the self-test's events on each target, and publish the results of its commit's CI run and its self-tests with `tyr events --strict` passed and `tyr report --events` on them.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-9</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="dab69713-72b4-4a78-bd39-9f162687e7ac" type="sw-req" status="implemented">
 ```
 

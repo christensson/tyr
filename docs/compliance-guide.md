@@ -195,6 +195,8 @@ after it, writes a `<tyr-event>` per test into its log or XML, CI gates on
 `tyr events --strict` and the baseline's report has `--events` ([Events](guide/events.md)). Running
 the tests, and keeping their files with the baseline (A16), stay with CI; an item's status
 goes one link up (a test's result on what it `verifies`), not further up `refines`.
+tyr's own releases do this with tyr's tests: each publishes the events of its commit's
+tests and cases, judged per requirement ([development-process.md](development-process.md)).
 
 | Not in tyr | What covers it |
 |---|---|

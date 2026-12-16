@@ -217,8 +217,15 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
 2. builds the binaries for Linux (static, x86_64 and aarch64), Windows (x86_64) and macOS
    (universal), with the commit built into `tyr --version`;
 3. runs `tyr self-test` on each target on a system of that kind (both slices of the macOS
-   binary); a failure stops the release;
-4. publishes the archives, `SHA256SUMS`, the self-test reports of every target, `RESULTS`
+   binary), writing its events too; a failure stops the release;
+4. takes the results of tyr's own tests that CI kept for the commit (every lane on Linux,
+   macOS and Windows; ADR 0045) with the self-tests' events, and stops unless
+   `tyr events --strict` passes on them. CI keeps them 90 days: a tag pushed later needs CI
+   run on its commit again;
+5. publishes the archives, `SHA256SUMS`, the self-test reports and events of every target,
+   `tyr-test-events-VERSION.tar.gz` (the events judged), `tyr-evidence-VERSION.md` and
+   `.json` (`tyr report --events` on them: each requirement's status from the tests and
+   cases that verify it), `RESULTS`
    (each target's `results_sha256`), `tyr-validation-VERSION.tar.gz` (the cases, their
    descriptions and index, `reqs/`, `tyr-model.yaml`, this document, the process, the
    known issues, the changelog and the licence), `known-issues.json` (the known issues as
