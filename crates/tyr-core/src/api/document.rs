@@ -1139,7 +1139,7 @@ pub struct EditDocArgs {
     /// Prose outside every item to replace, occurring once (see `line`).
     #[serde(default)]
     pub replace: Option<String>,
-    /// What takes the place of `replace` (empty: remove it).
+    /// What replaces `replace` (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
     /// With `replace`: the first place on or after this line, when it stands in several.
@@ -1156,16 +1156,15 @@ pub struct EditDocArgs {
     /// Add or move just after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Move this section of `file` (its heading's text or line, to the next heading of
-    /// its level or higher) by `before`/`after`, or to `to`.
+    /// Move the section of `file` under this heading (its text or line) by
+    /// `before`/`after`, or to `to`.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
     /// With `move`: the Markdown file it goes to (created if missing; its end without
     /// `before`/`after`).
     #[serde(default)]
     pub to: Option<String>,
-    /// With `replace`: the `hash` of its prose part as `doc` gave it: refused if changed
-    /// since.
+    /// With `replace`: its prose part's `hash` from `doc`; refused if changed.
     #[serde(default)]
     pub expected: Option<String>,
     /// Several edits with these arguments, in order, all or nothing; `file` outside applies

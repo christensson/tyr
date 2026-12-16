@@ -17,11 +17,11 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct DeleteArgs {
-    /// The items: id, id prefix or key; one or a list.
+    /// The items, one or a list.
     #[serde(alias = "item", deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
-    /// The items' `hash`es as last read, one per item in order.
+    /// The items' `hash`es as last read, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected: Vec<String>,
     /// Delete though references, lists or tables name them (they then dangle); links still

@@ -12,12 +12,12 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct ObsoleteArgs {
-    /// Item id, id prefix or key.
+    /// The item.
     pub item: String,
     /// Make it active again instead.
     #[serde(default)]
     pub undo: bool,
-    /// The item's `hash` as last read: refused if it changed since.
+    /// The item's `hash` as last read: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

@@ -34,7 +34,7 @@ pub struct RefArgs {
     /// With `query`: keep its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// The `hash` of the item `from` as last read: refused if it changed since.
+    /// `from`'s `hash` as last read: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// Add to the last `<tyr-table>` in `from` instead of a list (new one: `key, title`).

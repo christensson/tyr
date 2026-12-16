@@ -14,7 +14,7 @@ use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct SetArgs {
-    /// Item (id, id prefix or key), or a document's path for its own fields.
+    /// The item, or a document's path for its own fields.
     pub item: String,
     /// `name=value` or `{name: value}`; empty removes; `name+=v` / `name-=v` for a multiple
     /// field.
@@ -27,7 +27,7 @@ pub struct SetArgs {
     /// A piece of the item's text occurring once, replaced by `with`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replace: Option<String>,
-    /// What takes the place of `replace` (empty: remove it).
+    /// What replaces `replace` (empty: remove it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with: Option<String>,
     /// Several `{replace, with}` applied in order, all or nothing.
@@ -36,7 +36,7 @@ pub struct SetArgs {
     /// The whole new text (a heading kept unless given). Not with `replace`/`edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The item's `hash` as last read (`show`): refused if it changed since.
+    /// The item's `hash` from `show`: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }
@@ -46,7 +46,7 @@ pub struct SetArgs {
 pub struct TextEdit {
     /// A piece of the text, occurring once.
     pub replace: String,
-    /// What takes its place (empty: remove it).
+    /// What replaces it (empty: remove it).
     pub with: String,
 }
 

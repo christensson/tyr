@@ -919,7 +919,7 @@ fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct LogArgs {
-    /// One item (id, id prefix or key). Without: the project's items, or those in `paths`.
+    /// One item. Without: the project's items, or those in `paths`.
     #[serde(default)]
     pub item: Option<String>,
     /// Only items in these files, directories or globs. Not with `item`.

@@ -61,7 +61,7 @@ struct Route {
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
-const PROJECT_ARG: &str = "Run in this external: its id or last part.";
+const PROJECT_ARG: &str = "An external's id.";
 
 impl TyrServer {
     pub fn new(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> TyrServer {
@@ -656,7 +656,7 @@ const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check aft
 const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";
 
 /// Added to the instructions where the project has externals.
-const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
+const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` (an external's id or its last part) and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
 
 /// The name of the prompt that holds `tyr guide`.
 const GUIDE_PROMPT: &str = "tyr-guide";

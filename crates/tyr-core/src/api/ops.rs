@@ -634,7 +634,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "log",
             title: "History",
-            description: "The commits that changed an item (with `item`), or that changed items of the project or `paths`, newest first; `patch` adds each commit's diff. A long history is paged: call again with `next`. Needs `vcs: git`.",
+            description: "The commits that changed an item (`item`), or items of the project or `paths`, newest first; `patch` adds each commit's diff. Paged: call again with `next`. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,
@@ -652,7 +652,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template (or of a document's text: `prose`) in `file` (above the code at its `line` in a source file) or `after`/`before` an item; `items` makes several in one call. Returns the new ids and keys, `code_below` (source files), `findings`.",
+            description: "Create items from their type's template (or from a document's text: `prose`) in `file` (in a source file above the code at `line`) or `after`/`before` an item; `items` makes several at once. Returns ids, keys, `code_below` (source files) and `findings`.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -661,7 +661,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item's fields, title or text (`replace`/`with` for a piece, `edits` for several, `text` for all); values are checked before writing. `item` may be a document's path, for its own fields. Retire with `obsolete`, not a field.",
+            description: "Change an item's fields, title or text (`replace`/`with` a piece, `edits` several, `text` all); values are checked before writing. `item` may be a document's path, for its own fields. Retire with `obsolete`, not a field.",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetResult>,
@@ -705,7 +705,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item or a document's prose): a mention of its key becomes the reference, or with `list`/`table` the items join a list or table, with `query` kept up to date. `remove` takes references, lists or tables out. Not a link: it counts for no coverage.",
+            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item or a document's prose): a mention of its key becomes the reference, or `list`/`table` add the items to a list or table, with `query` kept up to date. `remove` takes them out. Not a link: no coverage.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,
@@ -714,7 +714,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "obsolete",
             title: "Mark obsolete",
-            description: "Retire an item without deleting it, or make it active again with `undo`. It keeps its id, key and links, is left out of listings and coverage, and is still checked. Returns the active items still linking to it.",
+            description: "Retire an item without deleting it (`undo`: make it active again). It keeps its id, key and links, leaves listings and coverage, and is still checked. Returns the active items still linking to it.",
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,
@@ -723,7 +723,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items never released (samples, drafts) from their files, all or nothing. Refused while another item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`.",
+            description: "Remove items never released (samples, drafts), all or nothing. Refused while an item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,

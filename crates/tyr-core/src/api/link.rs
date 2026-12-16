@@ -19,7 +19,7 @@ pub struct LinkArgs {
     /// Write the link as needing a review (no fingerprint), for a reviewed link type.
     #[serde(default)]
     pub unreviewed: bool,
-    /// The `hash` of `from` as last read: refused if it changed since.
+    /// `from`'s `hash` as last read: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// Leave out `findings` (the check after the write): for a front end that loads the
@@ -60,7 +60,7 @@ pub struct UnlinkArgs {
     pub link_type: Option<String>,
     /// Target item.
     pub to: String,
-    /// The `hash` of `from` as last read: refused if it changed since.
+    /// `from`'s `hash` as last read: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

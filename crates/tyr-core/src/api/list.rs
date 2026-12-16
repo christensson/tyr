@@ -1023,7 +1023,7 @@ pub fn mentions_obsolete(query: &str) -> bool {
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct ShowArgs {
-    /// Item id, id prefix or key.
+    /// The item.
     pub item: String,
 }
 
@@ -1427,7 +1427,7 @@ fn dangling(w: &World, r: ItemRef, dir: Direction) -> Vec<usize> {
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct TraceArgs {
-    /// Item id, id prefix or key.
+    /// The item.
     pub item: String,
     /// Only follow upstream links.
     #[serde(default)]

@@ -18,7 +18,7 @@ pub struct EditModelArgs {
     /// Text of tyr-model.yaml to replace (it must occur once), with `with`.
     #[serde(default)]
     pub replace: Option<String>,
-    /// What takes the place of `replace` (empty: remove it).
+    /// What replaces `replace` (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
     /// The whole new tyr-model.yaml, instead of `replace`.
@@ -30,7 +30,7 @@ pub struct EditModelArgs {
     /// Only validate the result (or the current file); write nothing.
     #[serde(default)]
     pub check: bool,
-    /// The file's `hash` as last read (`model` with `raw`): refused if it changed since.
+    /// The file's `hash` from `model` with `raw`: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }
