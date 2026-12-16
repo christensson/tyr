@@ -58,7 +58,10 @@ x86_64-apple-darwin`), and with `--web` the app's clippy on that Rust, native an
 (`rustup target add --toolchain 1.93.1 wasm32-unknown-unknown`), and its release build
 and its budgets (4 MB, 1.6 MB gzipped) instead of the quick build (sizes raw and gzip shown; the budgets need
 the release build on that Rust and wasm-opt of binaryen as CI pins it, AGENTS.md Pitfalls). A failing step shows
-the end of its output; all of it is in `target/verify/`.
+the end of its output; all of it is in `target/verify/`. Its last step, "test events",
+writes the tests' results as events per test item in `target/tyr-events/` and judges them
+with `tyr events` (`--strict` with `--web`): a test without an item or an item whose test
+never reported fails it (`cargo xtask test-events --check` lists them).
 Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
 agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
 It limits cargo's build jobs; each lane's tests run on 8 threads (or its jobs, if more),

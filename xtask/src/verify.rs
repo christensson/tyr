@@ -16,7 +16,11 @@
 //! the wasm's size, raw and gzipped (the budgets checked on the release build, with
 //! `--full`, which needs CI's Rust and wasm-opt; the quick build's sizes only shown) and tyr
 //! rebuilt with the app; `tyr check --strict --unscanned` and
-//! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
+//! `tyr coverage` (100 %) on the repository; "test events": the outputs of this run's
+//! test steps (their logs keep cargo's order: stdout and stderr through one pipe) and
+//! the self-test's events, the events of the test items written and checked as `cargo
+//! xtask test-events --check` does (`events.rs`), then judged by `tyr events`, with
+//! `--strict` when every lane ran (`--web`); with `--full` the dependency rule of
 //! `tyr-core` and `tyr-server` and the workspace's dependencies with the same features
 //! with dev-dependencies (else `cargo test` builds a second tyr). `--full` also adds CI's feature matrix (slim lane),
 //! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
@@ -161,7 +165,9 @@ fn jobs_env(c: &mut Command, jobs: usize, threads: Option<usize>) {
 pub fn usage() -> &'static str {
     "cargo xtask verify [--web] [--full] [--jobs N]\n  \
      fmt, clippy and test with and without default features (in parallel), then\n  \
-     `tyr check --strict --unscanned` and `tyr coverage` on the repository\n  \
+     `tyr check --strict --unscanned` and `tyr coverage` on the repository, and\n  \
+     the test results as events in target/tyr-events (`xtask test-events`), with\n  \
+     the self-test's, judged by `tyr events` (--strict with --web)\n  \
      --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
      build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
@@ -279,14 +285,19 @@ fn log_name(step: &str) -> String {
 fn run_step(step: Step) -> Done {
     let start = Instant::now();
     let (ok, output) = match step.action {
-        Action::Cmd(mut cmd) => match cmd.output() {
-            Ok(o) => {
-                let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
-                text += &String::from_utf8_lossy(&o.stderr);
-                (o.status.success(), text)
+        // Standard output and error through one pipe: the log keeps cargo's order, so
+        // that each test's line follows the `Running` line of its binary (test events).
+        Action::Cmd(cmd) => {
+            let shown = format!("{cmd:?}");
+            let mut bytes = Vec::new();
+            match crate::run_merged(cmd, |chunk| bytes.extend_from_slice(chunk)) {
+                Ok(status) => (
+                    status.success(),
+                    String::from_utf8_lossy(&bytes).into_owned(),
+                ),
+                Err(e) => (false, format!("cannot run {shown}: {e}")),
             }
-            Err(e) => (false, format!("cannot run {cmd:?}: {e}")),
-        },
+        }
         Action::Check(f) => match f() {
             Ok(text) => (true, text),
             Err(text) => (false, text),
@@ -666,6 +677,57 @@ impl Env {
         ]
     }
 
+    /// The step "test events": the outputs of this run's test steps (`lanes`: each
+    /// lane's name, command and output) as `OS-LANE.txt` in `<target>/tyr-events/`
+    /// (emptied first), the self-test's events beside them, the events of the test items
+    /// written and checked (`cargo xtask test-events --check`), then judged by
+    /// `tyr events`, with `--strict` when every lane ran (`strict`).
+    fn test_events(&self, lanes: Vec<(&'static str, String, String)>, strict: bool) -> Step {
+        let tyr = || self.cargo(&self.root, &["run", "-q", "--locked", "--bin", "tyr", "--"]);
+        let (mut self_test, list, mut judge) = (tyr(), tyr(), tyr());
+        let root = self.root.clone();
+        let dir = self.target.join("tyr-events");
+        Env::check("test events", move || {
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+            for (lane, tool, output) in lanes {
+                let source = crate::events::source_line(&root, lane, &tool)?;
+                let path = crate::events::lane_file(&dir, lane);
+                std::fs::write(&path, format!("{source}\n{output}"))
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            }
+            let cases = dir.join(format!("{}-cases.log", std::env::consts::OS));
+            self_test.args(["self-test", "--events"]).arg(&cases);
+            let o = self_test
+                .output()
+                .map_err(|e| format!("cannot run {self_test:?}: {e}"))?;
+            if !o.status.success() {
+                return Err(format!(
+                    "tyr self-test failed:\n{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                ));
+            }
+            let mapped = crate::events::map(&root, &dir, list)?;
+            if !mapped.problems.is_empty() {
+                return Err(mapped.text());
+            }
+            judge.arg("events");
+            if strict {
+                judge.arg("--strict");
+            }
+            judge.arg(dir.join("*.log"));
+            let o = judge
+                .output()
+                .map_err(|e| format!("cannot run {judge:?}: {e}"))?;
+            let text = String::from_utf8_lossy(&o.stdout).into_owned();
+            judged(&text, o.status.success(), strict)
+                .map_err(|e| format!("{e}\n{text}{}", String::from_utf8_lossy(&o.stderr)))
+        })
+        .shown()
+    }
+
     /// The dependency rule CI checks with `cargo tree`.
     fn dependency_steps(&self) -> Vec<Step> {
         let mut steps = Vec::new();
@@ -816,6 +878,41 @@ fn coverage_complete(mut cmd: Command) -> Result<String, String> {
             "{}\nrun `cargo run -q -- coverage` for the gaps",
             gaps.join("\n")
         ))
+    }
+}
+
+/// The line of the step "test events" from `tyr events`' text (`passed`: its exit
+/// status): its counts and its last line; without `strict` (not every lane ran) a failed
+/// target still fails it.
+fn judged(text: &str, passed: bool, strict: bool) -> Result<String, String> {
+    let counts = text
+        .lines()
+        .find(|l| l.contains(" targets: ") && l.contains(" items through "))
+        .map(str::trim);
+    let last = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(str::trim);
+    let (Some(counts), Some(last)) = (counts, last) else {
+        return Err("cannot read the counts of `tyr events`".into());
+    };
+    let failed = counts
+        .split([',', ';', ':'])
+        .any(|part| part.trim().ends_with(" fail"));
+    let line = format!(
+        "{}; {counts}{}",
+        last.strip_prefix("ok: ").unwrap_or(last),
+        if strict {
+            ""
+        } else {
+            " (not strict: the web lane did not run)"
+        }
+    );
+    if passed && !failed {
+        Ok(line)
+    } else {
+        Err(line)
     }
 }
 
@@ -1061,6 +1158,47 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
             report.skip(&step.name);
         }
     }
+    // This run's test results as events, from the outputs of its test steps, which the
+    // default test step must have passed.
+    let (lanes, tested) = {
+        let done = report.done.lock().unwrap();
+        let slim_tool = match opts.full {
+            true => "cargo test --no-default-features --locked",
+            false => "cargo test -p tyr --no-default-features --locked",
+        };
+        let lanes: Vec<(&'static str, String, String)> = [
+            ("test", "default", "cargo test --locked"),
+            (
+                "test --no-default-features",
+                "no-default-features",
+                slim_tool,
+            ),
+            (
+                "xtask tests",
+                "xtask",
+                "cargo test --manifest-path xtask/Cargo.toml --locked",
+            ),
+            (
+                "web: test",
+                "web",
+                "cargo test --manifest-path crates/tyr-web/Cargo.toml --locked",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(step, lane, tool)| {
+            let d = done.iter().find(|d| d.name == step)?;
+            Some((lane, tool.to_string(), d.output.clone()))
+        })
+        .collect();
+        let tested = done.iter().any(|d| d.name == "test" && d.ok);
+        (lanes, tested)
+    };
+    let events = env.test_events(lanes, opts.web);
+    if tested && compiles {
+        report.record(run_step(events));
+    } else {
+        report.skip(&events.name);
+    }
     if opts.full {
         for step in env.dependency_steps() {
             report.record(run_step(step));
@@ -1111,6 +1249,35 @@ mod tests {
         assert_eq!(threads_for(2, None), 8);
         assert_eq!(threads_for(12, None), 12);
         assert_eq!(threads_for(12, Some(3)), 3);
+    }
+
+    /// <tyr-item id="23fee2eb-7097-4ecc-b4ac-3f1b11295487" type="unittest">
+    /// The step "test events" shows the counts of `tyr events`, says when it was not
+    /// strict, and fails on its exit status, on a counts line it cannot find, and when not
+    /// strict on a failed target.
+    /// <tyr-link type="verifies" target="bbccba95-b8e4-4993-a192-ccdcb36d7c40"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn test_events_are_judged_by_tyr_events() {
+        let text = |targets: &str| {
+            format!(
+                "Test results (test-result, 9 events)\n  {targets}; 3 items through verifies: \
+                 1 none, 2 pass\nok: 9 events in 2 files; 0 errors, 0 warnings\n"
+            )
+        };
+        assert_eq!(
+            judged(&text("9 targets: 9 pass"), true, true).unwrap(),
+            "9 events in 2 files; 0 errors, 0 warnings; 9 targets: 9 pass; 3 items through \
+             verifies: 1 none, 2 pass"
+        );
+        assert!(
+            judged(&text("9 targets: 9 pass"), true, false)
+                .unwrap()
+                .ends_with("(not strict: the web lane did not run)")
+        );
+        assert!(judged(&text("9 targets: 1 fail, 8 pass"), true, false).is_err());
+        assert!(judged(&text("9 targets: 9 pass"), false, true).is_err());
+        assert!(judged("error: no such file\n", false, false).is_err());
     }
 
     /// <tyr-item id="cd183bde-8201-4fcb-b4b0-2a133bf5b302" type="unittest">

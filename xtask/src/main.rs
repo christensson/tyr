@@ -6,6 +6,9 @@
 //! `cargo xtask release-check vX.Y.Z | --dry-run` says whether a version may be released
 //! (see `release.rs`).
 //!
+//! `cargo xtask test-events` runs a lane of tyr's tests and keeps its output, and turns
+//! the outputs into events per test item, for `tyr events` (see `events.rs`).
+//!
 //! `cargo xtask bench locks` runs writers of several front ends at once against a generated
 //! project and reports their latencies and the lock's waits and holds (see `bench.rs`).
 //!
@@ -26,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod bench;
+mod events;
 mod release;
 mod verify;
 
@@ -51,6 +55,10 @@ fn main() -> ExitCode {
             Some(opts) => release::run(&root(), opts),
             None => Err(usage()),
         },
+        Some("test-events") => match events::options(&args[1..]) {
+            Some(opts) => events::run(&root(), opts),
+            None => Err(usage()),
+        },
         Some("verify") => match verify_options(&args[1..]) {
             Some(opts) => verify::verify(root(), opts),
             None => Err(usage()),
@@ -68,8 +76,9 @@ fn main() -> ExitCode {
 
 fn usage() -> String {
     format!(
-        "{USAGE}  {}  {}  {}",
+        "{USAGE}  {}  {}  {}  {}",
         verify::usage(),
+        events::usage(),
         bench::usage(),
         release::usage()
     )
@@ -195,6 +204,35 @@ pub(crate) fn wasm_rustflags(root: &Path) -> String {
         })
         .collect::<Vec<_>>()
         .join("\x1f")
+}
+
+/// Runs `cmd` with its standard output and error through one pipe, so that what it
+/// writes to each keeps its order (cargo's `Running` lines to stderr, the tests' lines to
+/// stdout), giving `each` every piece as it comes. Returns its exit status.
+pub(crate) fn run_merged(
+    mut cmd: Command,
+    mut each: impl FnMut(&[u8]),
+) -> std::io::Result<std::process::ExitStatus> {
+    use std::io::Read;
+    let (mut reader, writer) = std::io::pipe()?;
+    cmd.stdout(writer.try_clone()?).stderr(writer);
+    let mut child = cmd.spawn()?;
+    // The command holds the pipe's write ends: while they are open, the read never ends.
+    drop(cmd);
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => each(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        }
+    }
+    child.wait()
 }
 
 fn run(cmd: &mut Command) -> Result<(), String> {

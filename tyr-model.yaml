@@ -50,6 +50,10 @@ field_types:
   - name: test_status
     type: enum
     values: [passed, failed, skipped]
+  # Whether a run's work tree had uncommitted changes.
+  - name: worktree
+    type: enum
+    values: [clean, changed]
 
 items:
   - name: stakeholder-req
@@ -127,6 +131,17 @@ links:
 # The results of tyr's own runs, read by `tyr events` from the files a run writes (ADR 0044,
 # ADR 0045); never scanned.
 event_sources:
+  # One lane of `cargo xtask test-events run` (xtask/src/events.rs): a `cargo test` command on
+  # one system, at one commit.
+  - name: test-run
+    default_event: test-result
+    fields:
+      - {name: commit, type: string, required: true, role: commit}
+      - {name: worktree, type: worktree, required: true}   # uncommitted changes when run
+      - {name: lane, type: string, required: true}         # default, no-default-features, xtask, web
+      - {name: environment, type: string, required: true}  # linux-x86_64, rustc 1.93.1 (…)
+      - {name: tool, type: string}                         # the cargo test command
+      - {name: date, type: string}
   # One run of `tyr self-test --events FILE`: the binary and where it ran.
   - name: self-test
     default_event: test-result
@@ -141,11 +156,11 @@ event_sources:
 events:
   - name: test-result
     label: Test results
-    sources: [self-test]
+    sources: [test-run, self-test]
     targets: [unittest, integrationtest, case]
     fields:
       - {name: status, type: test_status, required: true}
-      - {name: test, type: string}     # the test's name, or the case's
+      - {name: test, type: string}     # the libtest name (BINARY::path) or the case's name
       - {name: note, type: string}     # why a case was not run
     outcome:
       field: status

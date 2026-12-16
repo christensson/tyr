@@ -87,12 +87,14 @@ is in `docs/architecture.md` and `docs/adr/`.
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&
   cargo test`. `xtask` (own workspace too): `web`, `verify`, `bench locks` (`bench.rs`),
-  `release-check` (`release.rs`; its tests are items, run by CI and `verify`).
+  `release-check` (`release.rs`; its tests are items, run by CI and `verify`),
+  `test-events` (`events.rs`: a lane's `cargo test` kept, then events per test item, the
+  fn below it; verify's step "test events"; ADR 0045).
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs),
   `cli.rs` `main.rs` (clap), `selftest.rs` (`tyr self-test`: the cases, which
   `build.rs` embeds, run through this binary; `selftest/built.rs` the cases built at run
   time, `selftest/report.rs` its Markdown, `selftest/known.rs` the known issues of its
-  version; ADR 0040), `render.rs` (text output: traits, `Styles`, shared helpers)
+  version, `selftest/events.rs` `--events`; ADR 0040), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
   `for_tools`), `mcp.rs`, `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),

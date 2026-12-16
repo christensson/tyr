@@ -280,10 +280,14 @@ skills in `.claude/skills/`; `skills/tyr-requirements` is the skill shipped to u
 `tyr guide`).
 
 ```sh
-cargo xtask verify                          # fmt, clippy, test, check --strict, coverage
+cargo xtask verify                          # fmt, clippy, test, check --strict, coverage,
+                                            # the test results as events
 cargo xtask verify --web --full             # also the web UI (release wasm and its size
                                             # budget) and CI's feature matrix
 cargo build -p tyr --no-default-features   # CLI only
+cargo xtask test-events run default -- --workspace --locked
+                                            # one lane of tests, kept in target/tyr-events
+cargo xtask test-events --check             # their events per test item, checked
 ```
 
 `cargo xtask verify` runs clippy and the tests with and without default features in
@@ -292,7 +296,10 @@ parallel, the latter in `target/slim`, and prints one line per step; `--jobs N` 
 each lane's tests run on 8 threads, or its jobs if more (`TYR_TEST_THREADS` to change it).
 `--web` adds the browser app's checks and quick build; `--full` adds CI's feature matrix,
 tyr-core built for wasm32, its dependency rule, and clippy on CI's pinned Rust, also for
-Windows and macOS when those targets are installed. What CI runs is in
+Windows and macOS when those targets are installed. Its last step, "test events", turns
+the output of the tests it ran and `tyr self-test --events` into events per test item in
+`target/tyr-events/` (`cargo xtask test-events`) and judges them with `tyr events`,
+strictly with `--web`, when every lane ran (ADR 0045). What CI runs is in
 [How tyr is developed](docs/development-process.md#verification). A signed tag `vX.Y.Z`
 makes a release (`.github/workflows/release.yml`; `cargo xtask release-check vX.Y.Z` first, or
 `--dry-run` for the version not tagged yet). tyr's own requirements are tyr items under

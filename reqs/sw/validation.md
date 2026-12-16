@@ -102,6 +102,20 @@ The known issues of tyr shall be items of type `known-issue` in `docs/known-issu
 ```
 
 ```xml tyr
+<tyr-item id="bbccba95-b8e4-4993-a192-ccdcb36d7c40" type="sw-req" status="implemented">
+```
+
+### tyr's own test results as events
+
+`cargo xtask test-events run LANE -- ARGS` shall run `cargo test ARGS` for every test binary also after a failure, show its output, and keep it with a `test-run` source naming the commit, whether the work tree had uncommitted changes, the lane, the system and Rust; `cargo xtask test-events` shall write for each test item (`unittest`, `integrationtest`) whose test reported a result an event with its status (`ok` passed, `FAILED` failed, `ignored` skipped) and the test's name, the test being the first function after the item, named by its crate's test binary and module path; it shall list the tests that ran without an item, the items whose test binary ran but whose test reported in no lane, the binaries that reported fewer tests than they announced and the items followed by no function, and with `--check` fail on any of them. `cargo xtask verify` shall write and check the events of the lanes it ran and of the self-test, and judge them with `tyr events`, strictly when every lane ran.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-8</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="dab69713-72b4-4a78-bd39-9f162687e7ac" type="sw-req" status="implemented">
 ```
 

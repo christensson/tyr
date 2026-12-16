@@ -147,7 +147,8 @@ def pytest_runtest_makereport(item, call):
 
 Rust: libtest prints one stable line per test (`test module::name ... ok`); a step after
 `cargo test` maps each name to its item (the `fn` below the `<tyr-item>` comment) and
-writes the events. JUnit XML from any runner works the same way: write the escaped tag
+writes the events. tyr's own tests do this:
+[`xtask/src/events.rs`](../../xtask/src/events.rs) (ADR 0045). JUnit XML from any runner works the same way: write the escaped tag
 into the test case's `<system-out>`, or a file of events beside the report.
 
 ## `tyr events`
