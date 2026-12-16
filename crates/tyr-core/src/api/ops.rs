@@ -705,7 +705,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item or a document's prose): a mention of its key becomes the reference, or `list`/`table` add the items to a list or table, with `query` kept up to date. `remove` takes them out. Not a link: no coverage.",
+            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item or a document's prose): a mention of its key becomes the reference, or `list`/`table` add the items to a list or table, with `query` kept up to date. `remove` takes references, lists or tables out. Not a link: no coverage.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,
@@ -714,7 +714,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "obsolete",
             title: "Mark obsolete",
-            description: "Retire an item without deleting it (`undo`: make it active again). It keeps its id, key and links, leaves listings and coverage, and is still checked. Returns the active items still linking to it.",
+            description: "Retire an item without deleting it (`undo`: make it active again). It keeps its id, key and links, is left out of listings and coverage, and is still checked. Returns the active items still linking to it.",
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,

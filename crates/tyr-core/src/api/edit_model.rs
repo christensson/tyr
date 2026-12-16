@@ -30,7 +30,7 @@ pub struct EditModelArgs {
     /// Only validate the result (or the current file); write nothing.
     #[serde(default)]
     pub check: bool,
-    /// The file's `hash` from `model` with `raw`: refused if it changed.
+    /// The file's `hash` as last read (`model` with `raw`): refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

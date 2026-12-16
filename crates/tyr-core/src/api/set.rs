@@ -36,7 +36,7 @@ pub struct SetArgs {
     /// The whole new text (a heading kept unless given). Not with `replace`/`edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The item's `hash` from `show`: refused if it changed.
+    /// The item's `hash` as last read (`show`): refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

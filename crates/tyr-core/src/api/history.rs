@@ -940,7 +940,8 @@ pub struct LogArgs {
     /// Diff only these parts; leave out commits that changed none of them.
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Diff only these fields; leave out commits that changed none of them.
+    /// Diff only these fields (`type`, `obsolete` count as fields); leave out commits that
+    /// changed none of them.
     #[serde(default)]
     pub fields: Vec<String>,
     /// Unchanged lines around each change of the text (default 3).

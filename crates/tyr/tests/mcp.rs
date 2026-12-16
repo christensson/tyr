@@ -1841,7 +1841,7 @@ fn ends_cleanly_when_input_closes() {
 /// `tools/list` stays small, as every session reads it: under 36 kB for the example with
 /// its externals, tool descriptions of at most 400 characters, each argument described on
 /// one line, without the schema dialect, the argument type's name, a `null` variant of an
-/// optional value, nor the argument types' own descriptions.
+/// optional value, or the argument types' own descriptions.
 /// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
 /// </tyr-item>
 #[test]
