@@ -951,13 +951,11 @@ pub struct LogArgs {
     pub ignore_whitespace: bool,
 }
 
-/// How far back a log looks.
+/// How far back a log looks: at most this many commits, or `all` of the history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum Depth {
-    /// At most this many commits of the history.
     Commits(usize),
-    /// All of the history.
     All(AllWord),
 }
 

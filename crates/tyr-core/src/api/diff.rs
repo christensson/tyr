@@ -20,11 +20,11 @@ use crate::scan::{Item, Link, canonical_id};
 use crate::vcs::{self, Commit, FileChange, Vcs};
 use crate::{ErrorKind, Result, bail};
 
-/// A part of an item that can be compared on its own.
+/// A part of an item that can be compared on its own; `fields` holds its type and whether
+/// it is obsolete too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
-    /// The item's fields, its type and whether it is obsolete.
     Fields,
     Links,
     Text,

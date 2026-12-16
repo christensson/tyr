@@ -1840,7 +1840,8 @@ fn ends_cleanly_when_input_closes() {
 /// <tyr-item id="8b747ae9-8166-46c0-9386-660e12268c7e" type="integrationtest">
 /// `tools/list` stays small, as every session reads it: under 37 kB for the example with
 /// its externals, tool descriptions of at most 400 characters, each argument described on
-/// one line, without the schema dialect or the argument type's name.
+/// one line, without the schema dialect, the argument type's name, a `null` variant of an
+/// optional value, nor the argument types' own descriptions.
 /// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1872,6 +1873,12 @@ fn tool_list_kept_small() {
             schema.get("$schema").is_none() && schema.get("title").is_none(),
             "{t}"
         );
+        assert!(!schema.to_string().contains(r#"{"type":"null"}"#), "{t}");
+        if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
+            for (name, d) in defs {
+                assert!(d.get("description").is_none(), "{}: {name}", t["name"]);
+            }
+        }
         let mut docs = Vec::new();
         args(&schema["properties"], &mut docs);
         for a in docs {

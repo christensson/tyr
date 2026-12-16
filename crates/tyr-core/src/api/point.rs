@@ -87,14 +87,12 @@ impl Place {
 }
 
 /// A kind of place: its name, what it shows, and its fields (name, JSON type, required,
-/// description), for the schema and the help.
+/// description; empty: the name says it), for the schema and the help.
 pub struct Kind {
     pub name: &'static str,
     pub about: &'static str,
     pub fields: &'static [(&'static str, &'static str, bool, &'static str)],
 }
-
-const ITEM: &str = "An item: key, id, or unique id prefix.";
 
 /// Every kind of place, in the order the help lists them.
 pub const KINDS: &[Kind] = &[
@@ -102,7 +100,7 @@ pub const KINDS: &[Kind] = &[
         name: "item",
         about: "an item, in Browse (or its document with perspective doc)",
         fields: &[
-            ("item", "string", true, ITEM),
+            ("item", "string", true, ""),
             ("perspective", "string", false, "browse (default) or doc."),
         ],
     },
@@ -110,34 +108,29 @@ pub const KINDS: &[Kind] = &[
         name: "document",
         about: "a file as a document, at a line when given",
         fields: &[
-            (
-                "file",
-                "string",
-                true,
-                "The file, relative to the project root.",
-            ),
-            ("line", "integer", false, "The line to show."),
+            ("file", "string", true, "Relative to the project root."),
+            ("line", "integer", false, ""),
         ],
     },
     Kind {
         name: "perspective",
         about: "a perspective: browse, doc, search, check, review, impact, log or model",
-        fields: &[("perspective", "string", true, "The perspective's name.")],
+        fields: &[("perspective", "string", true, "")],
     },
     Kind {
         name: "link",
         about: "a link as written on an item, in Review: its change, to mark it reviewed",
         fields: &[
             ("item", "string", true, "The item the link is written on."),
-            ("link_type", "string", true, "The link's type."),
-            ("target", "string", true, "The item it links to."),
+            ("link_type", "string", true, ""),
+            ("target", "string", true, ""),
         ],
     },
     Kind {
         name: "change",
         about: "what changed in an item since a commit (default: the last), in Impact",
         fields: &[
-            ("item", "string", true, ITEM),
+            ("item", "string", true, ""),
             (
                 "base",
                 "string",
@@ -150,13 +143,8 @@ pub const KINDS: &[Kind] = &[
         name: "problems",
         about: "the check's findings for an item or a file, in Check",
         fields: &[
-            ("item", "string", false, ITEM),
-            (
-                "file",
-                "string",
-                false,
-                "A file, relative to the project root.",
-            ),
+            ("item", "string", false, ""),
+            ("file", "string", false, "Relative to the project root."),
         ],
     },
 ];
@@ -589,14 +577,18 @@ pub fn targets_schema() -> Value {
             props.insert("kind".into(), json!({"const": k.name}));
             let mut required = vec![json!("kind")];
             for (name, ty, req, about) in k.fields {
-                props.insert((*name).into(), json!({"type": ty, "description": about}));
+                let mut p = json!({"type": ty});
+                if !about.is_empty() {
+                    p["description"] = json!(about);
+                }
+                props.insert((*name).into(), p);
                 if *req {
                     required.push(json!(name));
                 }
             }
             props.insert(
                 "note".into(),
-                json!({"type": "string", "description": "What to look for (≤ 300 characters)."}),
+                json!({"type": "string"}),
             );
             json!({"type": "object", "description": k.about, "properties": props, "required": required})
         })
@@ -604,7 +596,7 @@ pub fn targets_schema() -> Value {
     json!({
         "type": "array",
         "maxItems": MAX_PLACES,
-        "description": "The places to show, in order.",
+        "description": "The places to show, in order, each with an optional `note`: what to look for (≤ 300 characters).",
         "items": {"oneOf": kinds},
     })
 }

@@ -151,6 +151,12 @@ impl TyrServer {
                 // The tool's description says it: not the arguments' type name and doc.
                 schema.remove("title");
                 schema.remove("description");
+                // An argument type's own doc: the property using it describes it.
+                if let Some(Value::Object(defs)) = schema.get_mut("$defs") {
+                    for d in defs.values_mut().filter_map(Value::as_object_mut) {
+                        d.remove("description");
+                    }
+                }
                 if externals && o.name != "list" {
                     let props = schema.entry("properties").or_insert_with(|| json!({}));
                     if let Some(props) = props.as_object_mut() {
@@ -487,10 +493,21 @@ const CONTENT_KEYS: &[&str] = &["fields", "values", "rows", "data"];
 /// [`for_tools`] on tyr's own messages in a structured result ([`MESSAGE_KEYS`]).
 /// An argument schema as `tools/list` gives it, every agent reading it at the start of a
 /// session: without what a client needs not be told (the dialect, a default of false,
-/// none or empty, an integer's format), an optional value's type without `null`, and
-/// descriptions on one line. `tyr schema` keeps the full form.
+/// none or empty, an integer's format), an optional value's type without `null` (in
+/// `type` or `anyOf`), and descriptions on one line. `tyr schema` keeps the full form.
 fn compact(v: Value) -> Value {
     match v {
+        // `anyOf: [X, {type: null}]` is X; the property's own keys (its description) win.
+        Value::Object(mut m) if is_optional(&m) => {
+            if let Some(Value::Array(a)) = m.remove("anyOf")
+                && let Some(Value::Object(x)) = a.into_iter().find(|x| x != &null_type())
+            {
+                for (k, v) in x {
+                    m.entry(k).or_insert(v);
+                }
+            }
+            compact(Value::Object(m))
+        }
         Value::Object(m) => Value::Object(
             m.into_iter()
                 .filter(|(k, x)| match k.as_str() {
@@ -522,6 +539,15 @@ fn compact(v: Value) -> Value {
         Value::Array(a) => Value::Array(a.into_iter().map(compact).collect()),
         x => x,
     }
+}
+
+/// Whether a schema is `anyOf` one schema or `null`.
+fn is_optional(m: &JsonObject) -> bool {
+    matches!(m.get("anyOf"), Some(Value::Array(a)) if a.len() == 2 && a.contains(&null_type()))
+}
+
+fn null_type() -> Value {
+    json!({"type": "null"})
 }
 
 fn tools_in_json(v: &mut Value) {
