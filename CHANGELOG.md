@@ -59,6 +59,8 @@ pre-release and builds from source.
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.
+- `tyr self-test --events FILE`: the run's results also as events, one per case of tyr's,
+  for `tyr events` with tyr's own model (as in a validation bundle).
 
 ### Changed
 

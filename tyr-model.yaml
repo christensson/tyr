@@ -46,6 +46,10 @@ field_types:
   - name: version
     type: pattern
     regex: '\d+\.\d+\.\d+'
+  # The result of a test or a case in a run (`tyr events`, ADR 0045).
+  - name: test_status
+    type: enum
+    values: [passed, failed, skipped]
 
 items:
   - name: stakeholder-req
@@ -119,3 +123,32 @@ links:
     from: known-issue
     to: sw-req
     direction: up
+
+# The results of tyr's own runs, read by `tyr events` from the files a run writes (ADR 0044,
+# ADR 0045); never scanned.
+event_sources:
+  # One run of `tyr self-test --events FILE`: the binary and where it ran.
+  - name: self-test
+    default_event: test-result
+    fields:
+      - {name: tyr, type: version, required: true}
+      - {name: build, type: string, role: commit}          # absent for a build without TYR_BUILD_COMMIT
+      - {name: target, type: string, required: true}
+      - {name: binary_sha256, type: string, required: true}
+      - {name: system, type: string}
+      - {name: date, type: string}
+
+events:
+  - name: test-result
+    label: Test results
+    sources: [self-test]
+    targets: [unittest, integrationtest, case]
+    fields:
+      - {name: status, type: test_status, required: true}
+      - {name: test, type: string}     # the test's name, or the case's
+      - {name: note, type: string}     # why a case was not run
+    outcome:
+      field: status
+      pass: [passed]
+      fail: [failed]                   # skipped: not concluded
+      through: [verifies]

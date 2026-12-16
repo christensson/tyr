@@ -427,6 +427,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             work,
             cases,
             bless,
+            events,
         }) => {
             let cases = cases.map(|c| cwd.join(c));
             let options = selftest::Options {
@@ -434,6 +435,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 work,
                 cases,
                 bless,
+                events,
             };
             selftest::run(options, f)
         }

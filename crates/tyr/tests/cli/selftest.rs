@@ -7,10 +7,12 @@ use super::*;
 /// passing case; `--out` writes the Markdown and JSON reports and prints the head; the
 /// report names this binary's SHA-256 and the known issues of its version with the
 /// address of the current list, and a second run (`--format json`) gives the same
-/// results digest.
+/// results digest. `--events` writes the run as events that `tyr events` reads with tyr's
+/// own model: every case of tyr's passes, with no problem in the events.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
 /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
+/// <tyr-link type="verifies" target="b699eaa4-62e5-4561-99c1-5bb49cb91f03"></tyr-link>
 /// </tyr-item>
 #[test]
 fn self_test_passes_on_this_binary() {
@@ -23,7 +25,11 @@ fn self_test_passes_on_this_binary() {
         ("TYR_CONFIG", config.as_str()),
         ("TYR_PROJECTS", "regs=/nowhere"),
     ];
-    let first = tyr_env(&dir, &["self-test", "--out", "reports"], &env);
+    let first = tyr_env(
+        &dir,
+        &["self-test", "--out", "reports", "--events", "ev.log"],
+        &env,
+    );
     assert_eq!(first.code, 0, "{}{}", first.stdout, first.stderr);
     assert!(
         first.stdout.starts_with("# tyr self-test report\n"),
@@ -113,6 +119,19 @@ fn self_test_passes_on_this_binary() {
     assert!(known.iter().any(|k| k["key"] == "KI-1"), "{known:?}");
     assert!((results["known_issues_list"].as_str().unwrap()).ends_with("/docs/known-issues.md"));
     assert!(report["run"]["date"].as_str().unwrap().ends_with('Z'));
+    // The events, read with the repository's own model.
+    let root = real_path(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let log = dir.join("ev.log").to_string_lossy().into_owned();
+    let root_arg = root.to_string_lossy().into_owned();
+    let events = tyr(&dir, &["-C", &root_arg, "events", &log, "--format", "json"]);
+    assert_eq!(events.code, 0, "{}{}", events.stdout, events.stderr);
+    let events = events.json();
+    assert_eq!(events["diagnostics"], json!([]), "{events}");
+    let section = &events["types"][0];
+    assert_eq!(section["type"], "test-result");
+    let cases = results["cases"].as_array().unwrap().len();
+    assert_eq!(section["targets"].as_array().unwrap().len(), cases);
+    assert_eq!(section["counts"], json!({"pass": cases}), "{section}");
     let second = tyr_env(&dir, &["self-test", "--format", "json"], &env);
     assert_eq!(second.code, 0, "{}", second.stderr);
     assert_eq!(second.json()["results_sha256"], report["results_sha256"]);

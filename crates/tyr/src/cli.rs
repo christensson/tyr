@@ -1549,6 +1549,10 @@ pub struct SelfTestCli {
     /// that wrote one does not pass: run again without --bless to check against it.
     #[arg(long, requires = "cases")]
     pub bless: bool,
+    /// Also write the results as events to FILE: one `<tyr-event>` per case of tyr's, for
+    /// `tyr events`; written whatever the verdict.
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath)]
+    pub events: Option<PathBuf>,
 }
 
 const SELF_TEST_HELP: &str = concat!(
@@ -1556,6 +1560,7 @@ const SELF_TEST_HELP: &str = concat!(
     "  tyr self-test                     run, print the report as Markdown\n",
     "  tyr self-test --out reports       write reports/tyr-self-test-*.md and .json\n",
     "  tyr self-test --format json       the report as JSON\n",
+    "  tyr self-test --events ev.log     also write the results as events\n",
     "  tyr self-test --cases acceptance  also run your cases in acceptance/\n",
     "  tyr self-test --cases acceptance --bless\n",
     "                                    write expected.json of your new cases\n",

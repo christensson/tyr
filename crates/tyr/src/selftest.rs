@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 mod built;
 mod change;
+mod events;
 mod known;
 mod report;
 
@@ -40,6 +41,8 @@ pub(crate) struct Options {
     pub cases: Option<PathBuf>,
     /// Write the expected report of a team case that has none.
     pub bless: bool,
+    /// Also write the results as events to this file.
+    pub events: Option<PathBuf>,
 }
 
 /// The report: what was found, its digest, and the run that found it.
@@ -171,6 +174,8 @@ struct IndexRequirement {
 #[derive(Deserialize)]
 struct IndexCase {
     case: String,
+    /// The case item's id.
+    id: String,
     title: String,
     verifies: Vec<String>,
 }
@@ -1283,8 +1288,8 @@ fn utc(secs: u64) -> String {
     )
 }
 
-/// `tyr self-test`: run, print the report and with `--out` write it; exit 1 unless it
-/// passed.
+/// `tyr self-test`: run, print the report and with `--out` write it, with `--events` its
+/// events; exit 1 unless it passed.
 pub(crate) fn run(options: Options, format: crate::cli::Format) -> Result<std::process::ExitCode> {
     let (report, passed) = self_test(&options)?;
     let markdown = report::markdown(&report);
@@ -1305,6 +1310,13 @@ pub(crate) fn run(options: Options, format: crate::cli::Format) -> Result<std::p
             printed = report::head(&report);
             printed += &format!("\nwritten: {}\n         {}\n", md.display(), js.display());
         }
+    }
+    if let Some(file) = &options.events {
+        // Whatever the verdict: a failed run's events are the evidence of its failure.
+        let index: Index =
+            serde_json::from_str(embedded::INDEX).context("validation/index.json")?;
+        std::fs::write(file, events::text(&report, &index))
+            .with_context(|| format!("cannot write {}", file.display()))?;
     }
     crate::out(&printed)?;
     Ok(match passed {

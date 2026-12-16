@@ -151,6 +151,19 @@ run: run the self-test as an ordinary user, as the release's results were made. 
 permissions deny nothing, so the case of paths it cannot read is not run (the report says
 why) and the value differs.
 
+`--events FILE` also writes the results as events ([events](guide/events.md)): a
+`self-test` source naming the version, the build commit, the target, the binary's SHA-256,
+the system and the date, then a `test-result` event per case of tyr's (`passed`, `failed`,
+or `skipped` with the reason it was not run; none for the control and your own cases),
+whatever the verdict. In the unpacked validation bundle, which holds tyr's model,
+`tyr events FILE` then gives each requirement's status from the run; requirements that only
+tyr's unit tests verify show `no link` there, as the bundle has no source code.
+
+```sh
+tyr self-test --out reports --events reports/self-test-events.log
+tyr -C tyr-validation-VERSION events reports/self-test-events.log
+```
+
 Archive the report with the baseline it supports, and run it again whenever tyr, the system
 image or the way you call tyr changes.
 

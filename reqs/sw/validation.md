@@ -87,6 +87,21 @@ The known issues of tyr shall be items of type `known-issue` in `docs/known-issu
 ```
 
 ```xml tyr
+<tyr-item id="b699eaa4-62e5-4561-99c1-5bb49cb91f03" type="sw-req" status="implemented">
+```
+
+### Self-test results as events
+
+`tyr self-test --events FILE` shall also write the run to FILE as events: a `<tyr-event-source type="self-test">` naming tyr's version, the commit it was built from when it has one, the target, the binary's SHA-256, the system and the date (UTC), and for each case of tyr's that is an item (`*` and the cases built at run time included, the control case and a team's cases not) a `<tyr-event>` targeting the case item's id, with the case's name, `passed`, `failed`, or `skipped` with the reason it was not run; it shall write it whatever the verdict. tyr's model shall define the source and event types, so that `tyr events` gives each requirement's status from it.
+
+```xml tyr
+<tyr-field name="key">SW-VAL-7</tyr-field>
+<tyr-link type="refines" target="58af8d4e-f7a3-4b22-95a6-1ad932b888ef"/>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="dab69713-72b4-4a78-bd39-9f162687e7ac" type="sw-req" status="implemented">
 ```
 
