@@ -61,6 +61,8 @@ pre-release and builds from source.
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.
 - `tyr self-test --events FILE`: the run's results also as events, one per case of tyr's,
   for `tyr events` with tyr's own model (as in a validation bundle).
+- `tyr events --summary` (MCP `summary`): the counts, and only the targets and items that
+  do not pass.
 
 ### Changed
 

@@ -895,6 +895,7 @@ fn baseline(
                     paths: args.events.clone(),
                     types: Vec::new(),
                     strict: args.strict,
+                    summary: false,
                 },
             )
         })

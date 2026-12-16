@@ -33,6 +33,9 @@ pub struct EventsArgs {
     /// Fail on warnings too, and unless all pass.
     #[serde(default)]
     pub strict: bool,
+    /// The counts, and only the targets and items that do not pass.
+    #[serde(default)]
+    pub summary: bool,
 }
 
 /// How events judge a target, or a target an item: `pass`, `fail`, `not_concluded` (any
@@ -167,9 +170,13 @@ pub struct StatusRow {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Through {
     pub link: String,
+    /// With `summary`, only those that do not pass.
     pub items: Vec<StatusRow>,
     /// Items per status.
     pub counts: BTreeMap<Status, usize>,
+    /// Items that pass, left out with `summary`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left_out: usize,
 }
 
 /// The model's `outcome` of an event type.
@@ -192,8 +199,12 @@ pub struct TypeSection {
     pub outcome: Option<OutcomeRule>,
     /// The sources its events come from.
     pub sources: Vec<SourceRow>,
-    /// Each target with its events, worst outcome first.
+    /// Each target with its events, worst outcome first; with `summary`, only those that
+    /// do not pass (none of a type without an outcome).
     pub targets: Vec<TargetRow>,
+    /// Targets left out with `summary`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub left_out: usize,
     /// Through each link of `outcome.through`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub through: Vec<Through>,
@@ -208,11 +219,44 @@ impl TypeSection {
     /// Whether every outcome and status shown is pass, with at least one target (a type
     /// without an outcome shows none: its events are only listed).
     pub fn all_pass(&self) -> bool {
-        !self.targets.is_empty()
+        self.target_count() > 0
             && (self.outcome.is_none()
                 || (self.targets.iter()).all(|t| t.outcome == Some(Verdict::Pass)))
             && (self.through.iter()).all(|t| t.items.iter().all(|i| i.status == Status::Pass))
     }
+}
+
+impl TypeSection {
+    /// Its targets, those left out with `summary` counted.
+    pub fn target_count(&self) -> usize {
+        self.targets.len() + self.left_out
+    }
+
+    /// Only what does not pass: `summary`.
+    fn summarized(&mut self) {
+        let before = self.targets.len();
+        match self.outcome {
+            Some(_) => (self.targets).retain(|t| t.outcome != Some(Verdict::Pass)),
+            None => self.targets.clear(),
+        }
+        self.left_out = before - self.targets.len();
+        for x in &mut self.through {
+            let before = x.items.len();
+            x.items.retain(|i| i.status != Status::Pass);
+            x.left_out = before - x.items.len();
+        }
+    }
+}
+
+impl Through {
+    /// Its items, those left out with `summary` counted.
+    pub fn item_count(&self) -> usize {
+        self.items.len() + self.left_out
+    }
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -266,6 +310,9 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
             || result.warnings == 0
                 && !result.types.is_empty()
                 && result.types.iter().all(TypeSection::all_pass));
+    if args.summary {
+        result.types.iter_mut().for_each(TypeSection::summarized);
+    }
     Ok(result)
 }
 
@@ -873,6 +920,7 @@ impl<'a> Judged<'a> {
             }),
             sources,
             targets,
+            left_out: 0,
             through,
             events: self.read[k],
             counts,
@@ -978,6 +1026,7 @@ impl<'a> Judged<'a> {
             link: link.to_string(),
             items,
             counts,
+            left_out: 0,
         }
     }
 }
@@ -1136,10 +1185,12 @@ mod tests {
     /// source never closed; through `verifies`, a requirement fails when a test failed,
     /// passes only when every test passed, is partly passed when another test has no
     /// event, not concluded, none, or has no link, and an obsolete test that failed
-    /// judges nothing; worst first, with counts; `--strict` fails unless all pass.
+    /// judges nothing; worst first, with counts; `--strict` fails unless all pass;
+    /// `summary` keeps the counts and the verdict and lists only what does not pass.
     /// <tyr-link type="verifies" target="250ec4d5-bfdc-42d1-98c5-79ba93164237"></tyr-link>
     /// <tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"></tyr-link>
     /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+    /// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn outcomes_and_statuses() {
@@ -1218,6 +1269,22 @@ mod tests {
             [Code::EventTargetObsolete, Code::EventSourceUnclosed]
         );
         assert!(!r.ok, "an unclosed source is an error");
+        // With `summary`: the same counts and verdict, only what does not pass listed.
+        let summed = run_on(
+            &dir,
+            EventsArgs {
+                paths: vec!["run.log".into()],
+                summary: true,
+                ..Default::default()
+            },
+        );
+        let s = &summed.types[0];
+        assert_eq!((s.targets.len(), s.left_out, s.target_count()), (4, 1, 5));
+        let x = &s.through[0];
+        assert_eq!((x.items.len(), x.left_out, x.item_count()), (6, 1, 7));
+        assert!(x.items.iter().all(|i| i.status != Status::Pass));
+        assert_eq!((&s.counts, &x.counts), (&t.counts, &through.counts));
+        assert_eq!(summed.ok, r.ok);
         // Only the passes: ok, and with --strict not, since a status is not pass.
         std::fs::write(
             dir.join("pass.log"),
@@ -1350,9 +1417,11 @@ mod tests {
     /// <tyr-item id="c7bea6e0-4f47-477e-95e2-c99a4b01be50" type="unittest">
     /// A file that starts with `<` is read as XML whatever its name, so an event
     /// commented out in a `.trx` never counts; `--strict` passes an event type without an
-    /// outcome that has events (it shows no outcome to fail), and fails it without them.
+    /// outcome that has events (it shows no outcome to fail), and fails it without them;
+    /// with `summary` its targets are only counted.
     /// <tyr-link type="verifies" target="1fcbed7c-968e-4e8d-92be-cb7409a2aa8d"></tyr-link>
     /// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+    /// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn xml_by_content_and_strict_without_outcome() {
@@ -1379,6 +1448,7 @@ mod tests {
             paths: paths.iter().map(|p| p.to_string()).collect(),
             types: types.iter().map(|t| t.to_string()).collect(),
             strict,
+            summary: false,
         };
         let r = run_on(&dir, args(&["run.trx"], &[], false));
         let t = &r.types[0];
@@ -1396,6 +1466,17 @@ mod tests {
         .concat();
         std::fs::write(dir.join("find.log"), log).unwrap();
         assert!(run_on(&dir, args(&["find.log"], &["finding"], true)).ok);
+        // `summary` lists no target of a type without an outcome: they only count.
+        let summed = run_on(
+            &dir,
+            EventsArgs {
+                summary: true,
+                ..args(&["find.log"], &["finding"], true)
+            },
+        );
+        let t = &summed.types[0];
+        assert_eq!((t.targets.len(), t.left_out), (0, 1));
+        assert!(summed.ok && t.all_pass());
         assert!(
             !run_on(&dir, args(&["run.trx"], &["finding"], true)).ok,
             "no events"

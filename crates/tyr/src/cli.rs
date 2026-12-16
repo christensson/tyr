@@ -807,12 +807,16 @@ pub struct EventsCli {
     /// pass: a gate for CI.
     #[arg(long)]
     pub strict: bool,
+    /// The counts, and only the targets and items that do not pass.
+    #[arg(long)]
+    pub summary: bool,
 }
 
 const EVENTS_HELP: &str = "\
 Examples:
   tyr events build/test-results/*.log          test results of a CI run
   tyr events run.log hil.xml --strict          fail unless everything passed
+  tyr events 'logs/*.log' --strict --summary   the same gate, the failures only
   tyr events run.log --format json             the same as data
 
 A log line: <tyr-event target=\"ITEM ID\" status=\"passed\"/>, after a

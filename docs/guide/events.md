@@ -196,6 +196,10 @@ system requirement that software requirements refine gets no status from their t
 **Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a
 warning, an outcome or status that is not `pass`, or no events at all; else 0.
 
+**`--summary`** keeps the sources and the counts of everything but lists only the targets
+and items that do not pass (JSON counts the others as `left_out`): a gate over a run of a
+thousand tests then shows its failures in a few lines, with the same exit status.
+
 ## In a baseline report
 
 `tyr report --events PATH` adds the events to a baseline report: their verdict with each

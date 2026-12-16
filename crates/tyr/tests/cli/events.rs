@@ -141,3 +141,41 @@ fn report_with_events() {
     );
     assert_eq!(r.code, 2, "{}", r.stderr);
 }
+
+/// <tyr-item id="cd647d8f-9be1-4b10-99a9-c21c789897af" type="integrationtest">
+/// `--summary` on the example's run keeps the sources, the counts and the exit status,
+/// and lists only the target and the requirement that fail; in JSON the passing ones are
+/// counted as `left_out`.
+/// <tyr-link type="verifies" target="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn events_summary() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["events", "test-results/*", "--strict", "--summary"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let out = &r.stdout;
+    for want in [
+        "  sources:\n    [1] ci-run  ",
+        "  targets:\n    fail  4a31d54d test  The brake light output follows the actuator command.\n",
+        "  through verifies:\n    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail\n",
+        "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
+        "failed: 5 events in 2 files; 0 errors, 0 warnings; not all pass\n",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    assert!(!out.contains("    pass  "), "{out}");
+    let j = tyr(
+        p,
+        &["events", "test-results/*", "--summary", "--format", "json"],
+    )
+    .json();
+    let t = &j["types"][0];
+    assert_eq!(t["targets"].as_array().unwrap().len(), 1, "{t}");
+    assert_eq!(t["left_out"], 2);
+    assert_eq!(t["through"][0]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(t["through"][0]["left_out"], 3);
+    assert_eq!(t["counts"], json!({"fail": 1, "pass": 2}));
+    let whole = tyr(p, &["events", "test-results/*", "--format", "json"]).json();
+    assert!(whole["types"][0].get("left_out").is_none());
+}

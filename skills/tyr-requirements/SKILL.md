@@ -207,8 +207,8 @@ The tool descriptions are short; what they leave out is here.
 - **`tyr_events {paths}`** reads a run's files (never scanned) and gives, per event type,
   each target's outcome and each item's status through the outcome's links: `pass` only
   when every target linking to it passed; `partly`, `none`, `not_concluded`, `fail` and
-  `no_link` otherwise. A requirement whose test has no event is not passed. `tyr_report
-  {events}` adds them to a baseline.
+  `no_link` otherwise. A requirement whose test has no event is not passed; `summary`
+  lists only what does not pass. `tyr_report {events}` adds them to a baseline.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the
   type, when the item shares its comment with other text, and when it would not read the

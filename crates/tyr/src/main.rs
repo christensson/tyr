@@ -1779,6 +1779,7 @@ fn run_project(
                     paths: a.paths,
                     types: a.types,
                     strict: a.strict,
+                    summary: a.summary,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

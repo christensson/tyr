@@ -557,7 +557,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "events",
             title: "Events of a run",
-            description: "Judge a run by the `<tyr-event>`s in its files: per event type, each target's outcome and each item's status through links, fail first.",
+            description: "Judge a run by the `<tyr-event>`s in its files: per event type, each target's outcome and each item's status through links, fail first (`summary`: counts, and what does not pass).",
             kind: Kind::Read,
             args_schema: schema::<super::events::EventsArgs>,
             result_schema: schema::<super::events::EventsResult>,

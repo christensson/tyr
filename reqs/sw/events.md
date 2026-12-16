@@ -87,6 +87,20 @@ tyr shall report an event of a type the model does not define, with no source, w
 ```
 
 ```xml tyr
+<tyr-item id="c44b2a0b-1b50-41bf-84ab-7183ffd6b9b5" type="sw-req" status="implemented">
+```
+
+### The counts and what does not pass
+
+`tyr events --summary` and `summary` of `tyr_events` shall give the same sources, counts and exit status as without it, but of the targets only those whose outcome is not pass (none of an event type without an outcome) and of the items through each link only those whose status is not pass, saying in JSON how many were left out (`left_out`), so that a gate over a large run shows its failures and counts in a few lines.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-8</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="572c1f3b-5857-4a7f-b0ec-1fc6649993f4" type="sw-req"
   status="implemented"
   uses="U5, U7">

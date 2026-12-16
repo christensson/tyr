@@ -70,14 +70,14 @@ fn fields_text(
 pub fn section_counts(t: &TypeSection) -> String {
     let mut parts = Vec::new();
     if t.counts.is_empty() {
-        parts.push(count_of(t.targets.len(), "target"));
+        parts.push(count_of(t.target_count(), "target"));
     } else {
         let per: Vec<String> = (t.counts.iter())
             .map(|(v, n)| format!("{n} {}", v.word()))
             .collect();
         parts.push(format!(
             "{}: {}",
-            count_of(t.targets.len(), "target"),
+            count_of(t.target_count(), "target"),
             per.join(", ")
         ));
     }
@@ -87,7 +87,7 @@ pub fn section_counts(t: &TypeSection) -> String {
             .collect();
         parts.push(format!(
             "{} through {}: {}",
-            count_of(x.items.len(), "item"),
+            count_of(x.item_count(), "item"),
             x.link,
             if per.is_empty() {
                 "none".to_string()
