@@ -216,7 +216,7 @@ fn events_out_of_scope() {
             "  out of scope:\n",
             "    (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`\n",
             "        The rig has no light output.\n",
-            "        holds for sources [1]; 2 items out of scope\n",
+            "        holds for sources [1]; 1 item out of scope\n",
         ),
         "    not concluded  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d not concluded\n",
         "    out of scope  SYS-BRK-2 90d90628 sys_req  Brake light  ← a40ea637 out of scope (a)\n",
@@ -250,12 +250,12 @@ fn events_out_of_scope() {
             "sources": "environment == \"hil-rig-2\"",
             "reason": "The rig has no light output.",
             "applies_to": [0],
-            "items_out": 2,
+            "items_out": 1,
         })
     );
     let report = tyr(p, &["report", "--events", "test-results/hil.xml"]);
     for want in [
-        "Out of scope of this run, by the model's rules (ADR 0046):\n\n- (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`: The rig has no light output. (holds for sources [1]; 2 items out of scope)\n",
+        "Out of scope of this run, by the model's rules (ADR 0046):\n\n- (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`: The rig has no light output. (holds for sources [1]; 1 item out of scope)\n",
         "| **SYS-BRK-2** Brake light | out of scope | a40ea637 out of scope (a) |\n",
     ] {
         assert!(report.stdout.contains(want), "{want}\n{}", report.stdout);

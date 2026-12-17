@@ -124,11 +124,13 @@ pub fn letter(k: usize) -> String {
     }
 }
 
-/// A rule in words: "items `QUERY` in runs where `EXPRESSION`" (or "in every run").
+/// A rule in words: "items `QUERY` in runs where `EXPRESSION`" (or "in every run"); a
+/// backtick inside is written `'`, so that the code span holds.
 pub fn rule_words(items: &str, sources: Option<&str>) -> String {
+    let code = |t: &str| format!("`{}`", t.replace('`', "'"));
     match sources {
-        Some(x) => format!("items `{items}` in runs where `{x}`"),
-        None => format!("items `{items}` in every run"),
+        Some(x) => format!("items {} in runs where {}", code(items), code(x)),
+        None => format!("items {} in every run", code(items)),
     }
 }
 
@@ -196,8 +198,8 @@ pub struct Linking {
 pub struct StatusRow {
     pub item: ItemSummary,
     pub status: Status,
-    /// When the item itself is out of scope of the run: by this rule (an index into the
-    /// section's `out_of_scope`).
+    /// When the item itself is out of scope and its status is `out_of_scope`: by this
+    /// rule (an index into the section's `out_of_scope`); absent beside any other status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_of_scope: Option<usize>,
     pub targets: Vec<Linking>,
@@ -237,7 +239,9 @@ pub struct ScopeRule {
     pub reason: String,
     /// The sources read that it holds for: indices into the section's `sources`.
     pub applies_to: Vec<usize>,
-    /// The items it puts out of scope in this run, of every project judged.
+    /// The items it puts out of scope in this run, of every project judged: its targets
+    /// without an event, and the items whose status it made `out of scope` (a target
+    /// with an event is judged, and not counted).
     pub items_out: usize,
 }
 
@@ -922,7 +926,7 @@ impl<'a> Judged<'a> {
         // With rules, every source read that the type accepts: a run without its events
         // still expects them (ADR 0046).
         let model = &self.ws.project().model;
-        let scope = match def.out_of_scope.is_empty() {
+        let mut scope = match def.out_of_scope.is_empty() {
             true => Scope::none(),
             false => {
                 for (s, src) in self.sources.iter().enumerate() {
@@ -998,7 +1002,15 @@ impl<'a> Judged<'a> {
                 fail: o.fail.clone(),
                 through: o.through.clone(),
             }),
-            out_of_scope: scope.rules,
+            out_of_scope: {
+                let judged: std::collections::HashSet<ItemRef> = outcomes.keys().copied().collect();
+                let statuses: Vec<(String, usize)> = (through.iter())
+                    .flat_map(|t| t.items.iter())
+                    .filter_map(|i| i.out_of_scope.map(|r| (i.item.id.clone(), r)))
+                    .collect();
+                scope.count(&self.world, def, &judged, &statuses);
+                scope.rules
+            },
             sources,
             targets,
             left_out: 0,
@@ -1109,7 +1121,8 @@ impl<'a> Judged<'a> {
                 StatusRow {
                     item: self.ws.summary_ref(x),
                     status,
-                    out_of_scope: own,
+                    // Only where the rule changed the status: a fail stays a fail.
+                    out_of_scope: own.filter(|_| status == Status::OutOfScope),
                     targets,
                 }
             })

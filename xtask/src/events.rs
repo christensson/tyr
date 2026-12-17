@@ -571,7 +571,9 @@ const SYSTEMS: [&str; 3] = ["linux", "macos", "windows"];
 
 /// The systems a `#[cfg(…)]` attribute compiles its fn on, when it names systems only
 /// (`unix`, `windows`, `target_os = "…"`, and `not(…)` of one of them); `None` for any
-/// other condition (a feature).
+/// other condition (a feature, `all(…)`, `any(…)`). Only the attributes above the fn are
+/// read: a `#[cfg]` on its module or file is not seen, so put a system test's `#[cfg]`
+/// on the fn.
 fn cfg_systems(attr: &str) -> Option<BTreeSet<&'static str>> {
     let inner = attr.trim().strip_prefix("#[cfg(")?.strip_suffix(")]")?;
     let inner: String = inner.chars().filter(|c| !c.is_whitespace()).collect();

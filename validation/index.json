@@ -447,7 +447,7 @@
     },
     {
       "case": "events-out-of-scope",
-      "hash": "73c7adb4aa7655be",
+      "hash": "795a74f112617426",
       "id": "b49fd83b-3af4-43cb-ba23-34359c03f71d",
       "title": "A rule puts a test out of scope of a run, never a failure",
       "verifies": [

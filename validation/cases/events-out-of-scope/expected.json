@@ -46,7 +46,7 @@
               0
             ],
             "items": "size(runs_on) > 0 && !(\"windows\" in runs_on)",
-            "items_out": 3,
+            "items_out": 2,
             "reason": "The test needs a Unix system.",
             "sources": "system == \"windows\""
           }
@@ -281,7 +281,7 @@
                 0
               ],
               "items": "size(runs_on) > 0 && !(\"windows\" in runs_on)",
-              "items_out": 3,
+              "items_out": 2,
               "reason": "The test needs a Unix system.",
               "sources": "system == \"windows\""
             }

@@ -989,7 +989,7 @@ Fault: `T-2` runs on Linux only (`runs_on`), the rule for Windows puts it out of
 
 Near miss: `T-1` is out of scope on Windows and has no event, so `R-1` is `out of scope`; `T-3` passed and `T-4` is out of scope without an event, so `R-3` passes.
 
-Expected: `T-2` and `R-2` fail, `R-5` is `none`, `R-1` is `out of scope` with the rule, `R-3` passes; the rule shown with its reason, the source it holds for and 3 items out of scope; `events --strict` is not ok.
+Expected: `T-2` and `R-2` fail, `R-5` is `none`, `R-1` is `out of scope` with the rule, `R-3` passes; the rule shown with its reason, the source it holds for and 2 items out of scope (`T-1`, `T-4`: `T-2` ran, so it is judged); `events --strict` is not ok.
 
 Malfunction it reveals: A scope that hides a failure, or excuses an item the rule does not name.
 

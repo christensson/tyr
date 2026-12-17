@@ -190,6 +190,9 @@ events:
       - items: 'type == "case"'
         sources: 'type != "self-test"'
         reason: The cases run through a built binary, in the self-test (Linux in CI, every target in a release).
+      - items: 'type in ["unittest", "integrationtest"]'
+        sources: 'type == "self-test"'
+        reason: The self-test runs the cases only; the tests run in the test lanes.
       - items: 'size(runs_on) > 0 && !("windows" in runs_on)'
         sources: 'environment.startsWith("windows")'
         reason: The test needs what its runs_on names (a shell script, file modes, Linux's terminal).

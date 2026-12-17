@@ -75,9 +75,8 @@ impl Scope {
                     .filter(|(s, _)| holds[r][*s])
                     .map(|(_, (n, _))| *n)
                     .collect(),
-                items_out: (excused.keys())
-                    .filter(|x| matched[r].contains(x) && holds[r].iter().any(|h| *h))
-                    .count(),
+                // Counted once the statuses are known: `Scope::count`.
+                items_out: 0,
             })
             .collect();
         Scope { excused, rules }
@@ -86,6 +85,32 @@ impl Scope {
     /// The rule that puts `x` out of scope, if one does.
     pub(super) fn rule(&self, x: ItemRef) -> Option<usize> {
         self.excused.get(&x).copied()
+    }
+
+    /// Each rule's `items_out`: the targets it puts out of scope that have no event (in
+    /// `judged`, by id, those that do are judged as always), and the items whose status
+    /// it made `out of scope` (`statuses`: their ids with their own rule).
+    pub(super) fn count(
+        &mut self,
+        world: &World,
+        def: &EventType,
+        judged: &HashSet<ItemRef>,
+        statuses: &[(String, usize)],
+    ) {
+        let mut out: Vec<BTreeSet<String>> = vec![BTreeSet::new(); self.rules.len()];
+        for (&x, &r) in &self.excused {
+            let item = world.item(x);
+            let target = def.targets_type(&world.type_name(x, 0));
+            if target && !item.obsolete && !judged.contains(&x) {
+                out[r].insert(item.id.clone());
+            }
+        }
+        for (id, r) in statuses {
+            out[*r].insert(id.clone());
+        }
+        for (rule, ids) in self.rules.iter_mut().zip(out) {
+            rule.items_out = ids.len();
+        }
     }
 }
 
@@ -320,8 +345,8 @@ mod tests {
         let rules: Vec<(Vec<usize>, usize)> = (t.out_of_scope.iter())
             .map(|x| (x.applies_to.clone(), x.items_out))
             .collect();
-        // (a): T17, T18, T20 and the external T23; (b): R6.
-        assert_eq!(rules, [(vec![0], 4), (vec![0], 1)]);
+        // (a): T17, T20 and the external T23 without an event (T18 failed: judged); (b): R6.
+        assert_eq!(rules, [(vec![0], 3), (vec![0], 1)]);
         // A field a source lacks is `null`, not an error: `lane != "web"` holds for a run.
         let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
         let row = super::SourceRow {
@@ -341,8 +366,15 @@ mod tests {
         );
         // With R6's test failed: fail, never out of scope.
         let failed6 = [windows, &event(0x16, "failed")].concat();
-        let six = statuses(&judge(&dir, &failed6, false, false));
-        assert_eq!(six.iter().find(|x| x.0 == "R6").unwrap().1, Status::Fail);
+        let r6 = judge(&dir, &failed6, false, false);
+        let six = statuses(&r6);
+        let row = six.iter().find(|x| x.0 == "R6").unwrap();
+        assert_eq!(
+            (row.1, row.2),
+            (Status::Fail, None),
+            "no rule beside a failure"
+        );
+        assert_eq!(r6.types[0].out_of_scope[1].items_out, 0);
         // A source without `system` (the other accepted type): `null`, so the rule holds
         // only through `lane`; a bench in the web lane is excused as Windows is.
         let web = "<tyr-event-source type=\"bench\" lane=\"web\"/>\n";

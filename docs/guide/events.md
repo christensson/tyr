@@ -263,7 +263,7 @@ scope:
   out of scope:
     (a) items `type == "test" && "light" in needs` in runs where `environment == "hil-rig-2"`
         The rig has no light output.
-        holds for sources [1]; 2 items out of scope
+        holds for sources [1]; 1 item out of scope
   …
   through verifies:
     not concluded  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d not concluded
