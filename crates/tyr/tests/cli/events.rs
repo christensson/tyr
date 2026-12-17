@@ -179,3 +179,91 @@ fn events_summary() {
     let whole = tyr(p, &["events", "test-results/*", "--format", "json"]).json();
     assert!(whole["types"][0].get("left_out").is_none());
 }
+
+/// <tyr-item id="3e7b1d94-2a6c-4f58-9c03-8b5e7a1d6f42" type="integrationtest">
+/// With an `out_of_scope` rule in the example's model (the light tests on a rig without
+/// a light output): `tyr events` on the rig's file lists the rule with its reason, the
+/// sources it holds for and its items, shows the requirement whose only test did not
+/// run there as out of scope by that rule, keeps the light test that wrote a skipped
+/// event not concluded, and `--strict --summary` still fails on it; with the CI log
+/// too, no rule holds for its source and the statuses are as without the rule;
+/// `report --events` shows the rule and the status, and `tyr model` the rule.
+/// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+/// </tyr-item>
+#[test]
+fn events_out_of_scope() {
+    let d = example();
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml");
+    let at =
+        "      through: [verifies]          # each requirement passes when all its tests pass\n";
+    assert!(model.contains(at));
+    let rule = concat!(
+        "    out_of_scope:\n",
+        "      - items: 'type == \"test\" && title.contains(\"light\")'\n",
+        "        sources: 'environment == \"hil-rig-2\"'\n",
+        "        reason: The rig has no light output.\n",
+    );
+    write_file(
+        p,
+        "tyr-model.yaml",
+        &model.replace(at, &format!("{at}{rule}")),
+    );
+    let r = tyr(p, &["events", "test-results/hil.xml"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for want in [
+        concat!(
+            "  out of scope:\n",
+            "    (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`\n",
+            "        The rig has no light output.\n",
+            "        holds for sources [1]; 2 items out of scope\n",
+        ),
+        "    not concluded  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d not concluded\n",
+        "    out of scope  SYS-BRK-2 90d90628 sys_req  Brake light  ← a40ea637 out of scope (a)\n",
+        "4 items through verifies: 1 not concluded, 1 out of scope, 2 pass\n",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+    let strict = tyr(
+        p,
+        &["events", "test-results/hil.xml", "--strict", "--summary"],
+    );
+    assert_eq!(
+        strict.code, 1,
+        "SW-BRK-2 is not concluded: {}",
+        strict.stdout
+    );
+    assert!(!strict.stdout.contains("SYS-BRK-2"), "{}", strict.stdout);
+    let both = tyr(p, &["events", "test-results/*"]);
+    for want in [
+        "        holds for sources [1]; 0 items out of scope\n",
+        "3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
+    ] {
+        assert!(both.stdout.contains(want), "{want}\n{}", both.stdout);
+    }
+    let j = tyr(p, &["events", "test-results/hil.xml", "--format", "json"]).json();
+    let t = &j["types"][0];
+    assert_eq!(
+        t["out_of_scope"][0],
+        json!({
+            "items": "type == \"test\" && title.contains(\"light\")",
+            "sources": "environment == \"hil-rig-2\"",
+            "reason": "The rig has no light output.",
+            "applies_to": [0],
+            "items_out": 2,
+        })
+    );
+    let report = tyr(p, &["report", "--events", "test-results/hil.xml"]);
+    for want in [
+        "Out of scope of this run, by the model's rules (ADR 0046):\n\n- (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`: The rig has no light output. (holds for sources [1]; 2 items out of scope)\n",
+        "| **SYS-BRK-2** Brake light | out of scope | a40ea637 out of scope (a) |\n",
+    ] {
+        assert!(report.stdout.contains(want), "{want}\n{}", report.stdout);
+    }
+    let m = tyr(p, &["model"]);
+    assert!(
+        m.stdout.contains("      (a) items `type == \"test\" && title.contains(\"light\")` in runs where `environment == \"hil-rig-2\"`: The rig has no light output.\n"),
+        "{}",
+        m.stdout
+    );
+}

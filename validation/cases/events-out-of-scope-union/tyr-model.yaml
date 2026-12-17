@@ -1,0 +1,31 @@
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: system, type: enum, values: [linux, windows]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: runs_on, type: system, multiple: true}   # unset: every system
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - name: run
+    default_event: result
+    fields:
+      - {name: system, type: system, required: true}
+events:
+  - name: result
+    label: Test results
+    sources: [run]
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+    out_of_scope:
+      - items: 'size(runs_on) > 0 && !("windows" in runs_on)'
+        sources: 'system == "windows"'
+        reason: The test needs a Unix system.

@@ -47,6 +47,7 @@ events:
       pass: [passed]
       fail: [failed, error]         # every other value: not concluded
       through: [verifies]           # optional: the links the judgement follows
+    out_of_scope: [ … ]             # optional: what a run is not meant to judge (below)
 ```
 
 - `fields` are typed as an item's are (`string`, `enum`, a `field_types` name, …), checked
@@ -190,22 +191,97 @@ type does not list; a malformed tag in its file); a failure in it still stands.
 out): `fail` when one failed, else `not concluded` when one is not concluded, `partly`
 when some passed and the others have no event, `none` when none has an event, `pass`
 only when every one passed, and `no link` when no target links to it (the coverage gap
-of that rule). It goes one step: a
+of that rule); `out of scope` where a model rule says the run is not meant to judge it
+([below](#out-of-scope-of-a-run)). It goes one step: a
 system requirement that software requirements refine gets no status from their tests.
 
 **Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a
-warning, an outcome or status that is not `pass`, or no events at all; else 0.
+warning, an outcome or status that is not `pass` (or `out of scope`), or no events at
+all; else 0.
 
-**`--summary`** keeps the sources and the counts of everything but lists only the targets
-and items that do not pass (JSON counts the others as `left_out`): a gate over a run of a
-thousand tests then shows its failures in a few lines, with the same exit status.
+**`--summary`** keeps the sources, the rules and the counts of everything but lists only
+the targets and items that do not pass or are out of scope (JSON counts the others as
+`left_out`): a gate over a run of a thousand tests then shows its failures in a few
+lines, with the same exit status.
+
+## Out of scope of a run
+
+A run often covers part of the project by design: one system, one variant, one rig.
+Judged alone, it shows every requirement whose tests run elsewhere as `partly` or `none`.
+An event type with an `outcome` may list **`out_of_scope` rules**: which items a run is
+not meant to judge, in which runs, and why. They are project content, reviewed and
+versioned with the model, and every result shows them with their reasons; there is no
+command-line filter ([ADR 0046](../adr/0046-out-of-scope-of-a-run.md)).
+
+```yaml
+events:
+  - name: testrun
+    …
+    outcome: {field: status, pass: [passed], fail: [failed, error], through: [verifies]}
+    out_of_scope:
+      - items: 'type == "test" && "light" in needs'   # a query, as `tyr list --query`
+        sources: 'environment == "hil-rig-2"'          # over a source's fields; default: every run
+        reason: The rig has no light output.
+      - items: 'type == "sw_req" && market == "us"'
+        sources: 'variant == "eu"'
+        reason: US-only requirements; the EU variant does not have them.
+```
+
+- `items` is a query over items, as `tyr list --query` takes it, run over the items of
+  every loaded project the event type judges (its targets' and those its `through` links
+  reach). A name an item lacks makes it not match: the item stays in scope.
+- `sources` is a CEL expression over one source: its fields by name and `type` (the
+  source type). A field the source does not have is `null`, so `lane != "web"` holds for
+  a source without a lane. A name that is no field of a source type the event type
+  accepts is refused when the model is read, so a typo never holds silently.
+- `reason` is required, one line.
+
+**An item is out of scope in a run** when at least one source of a type the event type
+accepts was read and, for **every** such source, some rule matches the item and holds
+for the source. A source no rule excuses puts it back in scope: judged over the files of
+every system, a test meant to run on Linux is expected again.
+
+**A rule removes an expectation, never a result.** A target out of scope that has an
+event is judged as any other: a failure stands, and a pass counts. A target out of scope
+without an event is left out of the status of the items it links to and listed under
+them with its rule (`← 4a31d54d out of scope (a)`). An item's status becomes `out of
+scope` only where it would have been `partly`, `none` or `no link`: when the item itself
+is out of scope, or when every target linking to it is out of scope without an event.
+
+**A rule that matches tests also excuses the requirements only those tests verify.** In
+the first rule above, a requirement whose only tests need the light output is out of
+scope on that rig, although no rule names it. That is what a rule about an environment
+means. A rule meant for requirements names their type (`type == "sw_req" && …`): it
+excuses those requirements and no test, so a test that verifies such a requirement and
+another one still leaves the other one without a result.
+
+`tyr events`, `tyr report --events` and `tyr model` show each rule lettered with its
+reason; `events` and the report add the sources it held for and the items it put out of
+scope:
+
+```text
+  out of scope:
+    (a) items `type == "test" && "light" in needs` in runs where `environment == "hil-rig-2"`
+        The rig has no light output.
+        holds for sources [1]; 2 items out of scope
+  …
+  through verifies:
+    not concluded  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d not concluded
+    out of scope  SYS-BRK-2 90d90628 sys_req  Brake light  ← a40ea637 out of scope (a)
+```
+
+Here the light test on the rig wrote a `skipped` event, so it is judged (not concluded)
+although the rule names it: a runner that knows a test does not apply writes no event
+for it. Coverage is not affected: an item out of scope with no link is still a coverage
+gap.
 
 ## In a baseline report
 
 `tyr report --events PATH` adds the events to a baseline report: their verdict with each
 type's counts beside the check's and the coverage's, a section per event type headed by
 its label (the targets and each item's status), and each file with its SHA-256 in the
-manifest, so the archived baseline names the files it judged:
+manifest, so the archived baseline names the files it judged; the event type's
+`out_of_scope` rules head its section, with their reasons:
 
 ```sh
 tyr report --events 'build/test-results/*.log' > baseline.md

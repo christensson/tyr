@@ -13,6 +13,8 @@ use crate::display::{Case, Display};
 use crate::formats::{BlockComment, CommentFormat, CommentSpec, LineComment, Registry, StringRule};
 use crate::{Result, bail, err};
 
+mod out_of_scope;
+
 /// The smallest `line_width`, to catch typos. An opening tag's first line, with a UUID id and
 /// the type, is about 60 characters, so useful widths start at 80.
 const MIN_LINE_WIDTH: usize = 40;
@@ -1550,6 +1552,13 @@ fn events(
                     })
                 }
             };
+            let out_of_scope = out_of_scope::rules(
+                e.out_of_scope,
+                &what,
+                outcome.is_some(),
+                &sources_named,
+                &sources,
+            )?;
             events.push(EventType {
                 name: e.name,
                 label,
@@ -1557,6 +1566,7 @@ fn events(
                 targets,
                 fields,
                 outcome,
+                out_of_scope,
             });
             Ok(())
         })();

@@ -446,6 +446,45 @@
       ]
     },
     {
+      "case": "events-out-of-scope",
+      "hash": "73c7adb4aa7655be",
+      "id": "b49fd83b-3af4-43cb-ba23-34359c03f71d",
+      "title": "A rule puts a test out of scope of a run, never a failure",
+      "verifies": [
+        "SW-EVT-9",
+        "SW-EVT-4"
+      ]
+    },
+    {
+      "case": "events-out-of-scope-strict",
+      "hash": "3bbdae5a2051eab7",
+      "id": "4e8c5275-cd5c-4601-9ebd-d5af0e8fef1a",
+      "title": "The gate (`--strict`) accepts what a rule puts out of scope",
+      "verifies": [
+        "SW-EVT-9",
+        "SW-EVT-4"
+      ]
+    },
+    {
+      "case": "events-out-of-scope-tests",
+      "hash": "6330c0104c25e6d4",
+      "id": "c7dfaa40-1e8d-4f0d-bad8-45517adbeacc",
+      "title": "A rule on tests excuses the requirements only they verify",
+      "verifies": [
+        "SW-EVT-9",
+        "SW-EVT-4"
+      ]
+    },
+    {
+      "case": "events-out-of-scope-union",
+      "hash": "baca5057f7688691",
+      "id": "8e502881-e484-4c5c-be33-9d9df1949b0b",
+      "title": "A source no rule excuses puts the test back in scope",
+      "verifies": [
+        "SW-EVT-9"
+      ]
+    },
+    {
       "case": "events-outcomes",
       "hash": "db74fef9ea117d1d",
       "id": "81e84eea-3769-4ea9-9fc5-a74223a550b1",
@@ -1635,7 +1674,7 @@
         "events-fields",
         "events-outcomes"
       ],
-      "hash": "b5220b27f7aaf9ee",
+      "hash": "014ae85005074bbb",
       "id": "ec0e1584-383f-403a-b729-7cde8cefa507",
       "key": "SW-EVT-2",
       "title": "Event types in the model",
@@ -1663,10 +1702,13 @@
     {
       "cases": [
         "event-target-obsolete",
+        "events-out-of-scope",
+        "events-out-of-scope-strict",
+        "events-out-of-scope-tests",
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "06d6cc584eaa5199",
+      "hash": "c15bff699a51efde",
       "id": "a96df003-4b06-4a93-8c92-0d5d607a7f2d",
       "key": "SW-EVT-4",
       "title": "The status of an item through links",
@@ -1701,10 +1743,25 @@
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "51969b149c6b5838",
+      "hash": "dec56f9550d98aa4",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-out-of-scope",
+        "events-out-of-scope-strict",
+        "events-out-of-scope-tests",
+        "events-out-of-scope-union"
+      ],
+      "hash": "614e8b35fca4b704",
+      "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
+      "key": "SW-EVT-9",
+      "title": "Out of scope of a run",
       "uses": [
         "U7"
       ]
@@ -2394,6 +2451,7 @@
         "SW-EVT-4",
         "SW-EVT-5",
         "SW-EVT-6",
+        "SW-EVT-9",
         "SW-EVT-7"
       ],
       "use": "U7"

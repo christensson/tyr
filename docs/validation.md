@@ -26,7 +26,7 @@ before citing it: this document does not replace it.
 | U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
 | U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
 | U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui`, `webui`, `mcp` | no |
-| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing, every problem in the events reported | `events`, `report --events` | yes |
+| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing (unless a model rule puts it out of scope, shown with its reason), every problem in the events reported | `events`, `report --events` | yes |
 
 U1 is not marked: what tyr writes is a change to text files that the team's change review
 reads as a diff, so an error is detected where it is made. U6 produces no work product that

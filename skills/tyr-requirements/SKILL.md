@@ -103,6 +103,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
   field, the values that `pass` and `fail`, and the links it goes `through`, such as
   `verifies`). The run writes `<tyr-event target="FULL ID" status="passed"/>` into its own
   logs or XML; never add result items or fields such as `test_passed` to the project.
+  A run that covers part of the project by design (one system, variant or rig) gets
+  `out_of_scope` rules on the event type (`items` a query, `sources` over the run's
+  fields, a `reason`), never a filter: a rule on tests also excuses the requirements only
+  they verify; a rule for requirements names their type.
 
 ## Writing a requirement
 
@@ -207,8 +211,9 @@ The tool descriptions are short; what they leave out is here.
 - **`tyr_events {paths}`** reads a run's files (never scanned) and gives, per event type,
   each target's outcome and each item's status through the outcome's links: `pass` only
   when every target linking to it passed; `partly`, `none`, `not_concluded`, `fail` and
-  `no_link` otherwise. A requirement whose test has no event is not passed; `summary`
-  lists only what does not pass. `tyr_report {events}` adds them to a baseline.
+  `no_link` otherwise, or `out_of_scope` where a model rule excuses a missing result
+  (each rule shown with its reason). A requirement whose test has no event is not passed;
+  `summary` lists only what does not pass. `tyr_report {events}` adds them to a baseline.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the
   type, when the item shares its comment with other text, and when it would not read the

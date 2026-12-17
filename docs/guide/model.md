@@ -350,7 +350,8 @@ change of the target makes the link suspect: see
 `event_sources:` and `events:` type what a run says of the items, such as test results:
 the run's own fields (a field with `role: commit` names the version), the results'
 fields, the item types they annotate, and an optional `outcome` (the field that judges,
-the values that pass and fail, the links it goes through). tyr reads events only from the
+the values that pass and fail, the links it goes through) with, beside it, optional
+`out_of_scope` rules: what a run is not meant to judge, and why. tyr reads events only from the
 files `tyr events` names, never in a check: see [Events](events.md).
 
 ## Reserved names

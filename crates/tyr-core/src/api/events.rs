@@ -22,6 +22,9 @@ use crate::graph::{ItemRef, World};
 use crate::model::{EventType, FieldDef, split_qualified};
 use crate::{Result, bail, err};
 
+mod scope;
+use scope::Scope;
+
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct EventsArgs {
     /// The run's files or globs (`logs/*.log`).
@@ -65,7 +68,9 @@ impl Verdict {
 
 /// The status of an item that targets link to (`outcome.through`), from their outcomes:
 /// `fail` (one failed), `not_concluded`, `partly` (some passed, the others have no event),
-/// `none` (no target has an event), `no_link` (no target links to it), `pass` (every
+/// `none` (no target has an event), `no_link` (no target links to it), `out_of_scope`
+/// (it would be partly, none or no link, and a model rule says the run is not meant to
+/// judge it or every target linking to it without an event; ADR 0046), `pass` (every
 /// target linking to it passed). In that order, the worst first.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
@@ -77,16 +82,18 @@ pub enum Status {
     Partly,
     None,
     NoLink,
+    OutOfScope,
     Pass,
 }
 
 impl Status {
-    pub const ALL: [Status; 6] = [
+    pub const ALL: [Status; 7] = [
         Status::Fail,
         Status::NotConcluded,
         Status::Partly,
         Status::None,
         Status::NoLink,
+        Status::OutOfScope,
         Status::Pass,
     ];
 
@@ -99,7 +106,29 @@ impl Status {
             Status::Partly => "partly",
             Status::None => "none",
             Status::NoLink => "no link",
+            Status::OutOfScope => "out of scope",
         }
+    }
+
+    /// Whether `--strict` accepts it: pass, or out of scope by a model rule.
+    pub fn accepted(self) -> bool {
+        matches!(self, Status::Pass | Status::OutOfScope)
+    }
+}
+
+/// A rule's letter as text output writes it: `a` for the first, then `b`, ….
+pub fn letter(k: usize) -> String {
+    match u8::try_from(k) {
+        Ok(n) if n < 26 => char::from(b'a' + n).to_string(),
+        _ => (k + 1).to_string(),
+    }
+}
+
+/// A rule in words: "items `QUERY` in runs where `EXPRESSION`" (or "in every run").
+pub fn rule_words(items: &str, sources: Option<&str>) -> String {
+    match sources {
+        Some(x) => format!("items `{items}` in runs where `{x}`"),
+        None => format!("items `{items}` in every run"),
     }
 }
 
@@ -156,6 +185,10 @@ pub struct Linking {
     pub name: String,
     pub id: String,
     pub outcome: Verdict,
+    /// Out of scope of the run without an event, by this rule (an index into the
+    /// section's `out_of_scope`): left out of the item's status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub out_of_scope: Option<usize>,
 }
 
 /// An item that targets link to, with its status.
@@ -163,6 +196,10 @@ pub struct Linking {
 pub struct StatusRow {
     pub item: ItemSummary,
     pub status: Status,
+    /// When the item itself is out of scope of the run: by this rule (an index into the
+    /// section's `out_of_scope`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub out_of_scope: Option<usize>,
     pub targets: Vec<Linking>,
 }
 
@@ -170,11 +207,11 @@ pub struct StatusRow {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Through {
     pub link: String,
-    /// With `summary`, only those that do not pass.
+    /// With `summary`, only those that do not pass (nor are out of scope).
     pub items: Vec<StatusRow>,
     /// Items per status.
     pub counts: BTreeMap<Status, usize>,
-    /// Items that pass, left out with `summary`.
+    /// Items that pass or are out of scope, left out with `summary`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
 }
@@ -189,6 +226,21 @@ pub struct OutcomeRule {
     pub through: Vec<String>,
 }
 
+/// A rule of the model's `out_of_scope` (ADR 0046), with what it did in this run.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ScopeRule {
+    /// The query of the items a run is not meant to judge.
+    pub items: String,
+    /// The expression over a source's fields; absent: every source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sources: Option<String>,
+    pub reason: String,
+    /// The sources read that it holds for: indices into the section's `sources`.
+    pub applies_to: Vec<usize>,
+    /// The items it puts out of scope in this run, of every project judged.
+    pub items_out: usize,
+}
+
 /// The events of one type, under its label.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct TypeSection {
@@ -197,7 +249,12 @@ pub struct TypeSection {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<OutcomeRule>,
-    /// The sources its events come from.
+    /// The model's rules of what a run is not meant to judge, lettered `(a)`, `(b)` in
+    /// text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub out_of_scope: Vec<ScopeRule>,
+    /// The sources its events come from; with `out_of_scope` rules, after them every other
+    /// source read that the type accepts (a run without its events still expects them).
     pub sources: Vec<SourceRow>,
     /// Each target with its events, worst outcome first; with `summary`, only those that
     /// do not pass (none of a type without an outcome).
@@ -216,13 +273,13 @@ pub struct TypeSection {
 }
 
 impl TypeSection {
-    /// Whether every outcome and status shown is pass, with at least one target (a type
-    /// without an outcome shows none: its events are only listed).
+    /// Whether every outcome and status shown is pass (or out of scope), with at least
+    /// one target (a type without an outcome shows none: its events are only listed).
     pub fn all_pass(&self) -> bool {
         self.target_count() > 0
             && (self.outcome.is_none()
                 || (self.targets.iter()).all(|t| t.outcome == Some(Verdict::Pass)))
-            && (self.through.iter()).all(|t| t.items.iter().all(|i| i.status == Status::Pass))
+            && (self.through.iter()).all(|t| t.items.iter().all(|i| i.status.accepted()))
     }
 }
 
@@ -242,7 +299,7 @@ impl TypeSection {
         self.left_out = before - self.targets.len();
         for x in &mut self.through {
             let before = x.items.len();
-            x.items.retain(|i| i.status != Status::Pass);
+            x.items.retain(|i| !i.status.accepted());
             x.left_out = before - x.items.len();
         }
     }
@@ -862,6 +919,29 @@ impl<'a> Judged<'a> {
                 sources.push(self.sources[s].row.clone());
             }
         }
+        // With rules, every source read that the type accepts: a run without its events
+        // still expects them (ADR 0046).
+        let model = &self.ws.project().model;
+        let scope = match def.out_of_scope.is_empty() {
+            true => Scope::none(),
+            false => {
+                for (s, src) in self.sources.iter().enumerate() {
+                    let t = &src.row.source_type;
+                    if !index.contains_key(&s)
+                        && model.event_source(t).is_some()
+                        && def.from_source(t)
+                    {
+                        index.insert(s, sources.len());
+                        sources.push(src.row.clone());
+                    }
+                }
+                let read: Vec<(usize, &SourceRow)> = (sources.iter().enumerate())
+                    .filter(|(_, r)| model.event_source(&r.source_type).is_some())
+                    .filter(|(_, r)| def.from_source(&r.source_type))
+                    .collect();
+                Scope::new(&self.world, model, def, &read)
+            }
+        };
         let mut by_target: BTreeMap<ItemRef, Vec<&Ev>> = BTreeMap::new();
         for e in &mine {
             by_target.entry(e.target).or_default().push(e);
@@ -906,7 +986,7 @@ impl<'a> Judged<'a> {
         let through = match &def.outcome {
             None => Vec::new(),
             Some(o) => (o.through.iter())
-                .map(|link| self.through(def, link, &outcomes))
+                .map(|link| self.through(def, link, &outcomes, &scope))
                 .collect(),
         };
         TypeSection {
@@ -918,6 +998,7 @@ impl<'a> Judged<'a> {
                 fail: o.fail.clone(),
                 through: o.through.clone(),
             }),
+            out_of_scope: scope.rules,
             sources,
             targets,
             left_out: 0,
@@ -934,6 +1015,7 @@ impl<'a> Judged<'a> {
         def: &EventType,
         link: &str,
         outcomes: &HashMap<ItemRef, Option<Verdict>>,
+        scope: &Scope,
     ) -> Through {
         let w = &self.world;
         let ws = self.ws;
@@ -991,15 +1073,24 @@ impl<'a> Judged<'a> {
                         name: self.name(t),
                         id: w.item(t).id.clone(),
                         outcome: outcomes.get(&t).copied().flatten().unwrap_or(Verdict::None),
+                        // Out of scope without an event: left out of the status.
+                        out_of_scope: match outcomes.contains_key(&t) {
+                            true => None,
+                            false => scope.rule(t),
+                        },
                     })
                     .collect();
                 targets.sort_by(|a, b| (a.outcome, &a.name).cmp(&(b.outcome, &b.name)));
-                let has = |v: Verdict| targets.iter().any(|t| t.outcome == v);
-                let status = if targets.is_empty() {
+                let judged: Vec<&Linking> = targets
+                    .iter()
+                    .filter(|t| t.out_of_scope.is_none())
+                    .collect();
+                let has = |v: Verdict| judged.iter().any(|t| t.outcome == v);
+                let status = if judged.is_empty() {
                     Status::NoLink
                 } else if has(Verdict::Fail) {
                     Status::Fail
-                } else if targets.iter().all(|t| t.outcome == Verdict::Pass) {
+                } else if judged.iter().all(|t| t.outcome == Verdict::Pass) {
                     Status::Pass
                 } else if has(Verdict::NotConcluded) {
                     Status::NotConcluded
@@ -1008,9 +1099,17 @@ impl<'a> Judged<'a> {
                 } else {
                     Status::None
                 };
+                // Out of scope only where nothing was judged to pass or fail (ADR 0046).
+                let own = scope.rule(x);
+                let excused = own.is_some() || (!targets.is_empty() && judged.is_empty());
+                let status = match status {
+                    Status::Partly | Status::None | Status::NoLink if excused => Status::OutOfScope,
+                    s => s,
+                };
                 StatusRow {
                     item: self.ws.summary_ref(x),
                     status,
+                    out_of_scope: own,
                     targets,
                 }
             })

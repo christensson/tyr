@@ -51,5 +51,6 @@ whether it holds and which later decision amends or replaces it.
 - [0043: Releases with their validation](0043-releases-with-their-validation.md)
 - [0044: Events: records of a run that annotate items](0044-events-records-of-a-run.md)
 - [0045: tyr's own tests as events](0045-own-tests-as-events.md)
+- [0046: Out of scope of a run](0046-out-of-scope-of-a-run.md)
 
 <!-- End of the generated list -->

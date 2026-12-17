@@ -709,6 +709,19 @@ pub struct EventType {
     pub fields: Vec<FieldDef>,
     /// How its events judge their targets; `None`: listed and counted only.
     pub outcome: Option<Outcome>,
+    /// What a run is not meant to judge (ADR 0046); only with an `outcome`.
+    pub out_of_scope: Vec<ScopeRule>,
+}
+
+/// An `out_of_scope` rule of an event type (ADR 0046), checked when the model is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopeRule {
+    /// A query over items, as `tyr list --query` takes.
+    pub items: String,
+    /// A CEL expression over one source's fields and `type`; `None`: every source.
+    pub sources: Option<String>,
+    /// Why, in one line.
+    pub reason: String,
 }
 
 /// How an event type's events judge their targets.

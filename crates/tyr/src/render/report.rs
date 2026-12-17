@@ -967,6 +967,24 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                 }
             ));
         }
+        if !t.out_of_scope.is_empty() {
+            b.push_str("Out of scope of this run, by the model's rules (ADR 0046):\n\n");
+            for (k, r) in t.out_of_scope.iter().enumerate() {
+                // A list, not a table: a query may hold `|`.
+                b.push_str(&format!(
+                    "- ({}) items {} in {}: {} ({})\n",
+                    tyr_core::api::events::letter(k),
+                    code(&r.items),
+                    match &r.sources {
+                        Some(x) => format!("runs where {}", code(x)),
+                        None => "every run".to_string(),
+                    },
+                    cell(&r.reason).replace("\\|", "|"),
+                    super::events::rule_counts(r)
+                ));
+            }
+            b.push('\n');
+        }
         if !t.sources.is_empty() {
             b.push_str("| Source | Type | Fields | Place |\n|---|---|---|---|\n");
             for (k, src) in t.sources.iter().enumerate() {
@@ -1014,14 +1032,24 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                 code(&x.link)
             ));
             for i in &x.items {
+                let letter = tyr_core::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
-                    .map(|l| format!("{} {}", cell(&l.name), l.outcome.word()))
+                    .map(|l| match l.out_of_scope {
+                        Some(r) => format!("{} out of scope ({})", cell(&l.name), letter(r)),
+                        None => format!("{} {}", cell(&l.name), l.outcome.word()),
+                    })
                     .collect();
+                let status = match i.out_of_scope {
+                    Some(r) if i.status == tyr_core::api::events::Status::OutOfScope => {
+                        format!("{} ({})", i.status.word(), letter(r))
+                    }
+                    _ => i.status.word().to_string(),
+                };
                 b.push_str(&format!(
                     "| **{}** {} | {} | {} |\n",
                     cell(&qualified(&i.item)),
                     cell(&i.item.title),
-                    i.status.word(),
+                    status,
                     from.join(", ")
                 ));
             }

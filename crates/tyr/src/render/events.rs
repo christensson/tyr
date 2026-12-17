@@ -1,6 +1,6 @@
 use super::*;
 use tyr_core::api::ItemSummary;
-use tyr_core::api::events::{EventsResult, Status, TypeSection, Verdict};
+use tyr_core::api::events::{EventsResult, ScopeRule, Status, TypeSection, Verdict, letter};
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
 /// `tail` more, fits the terminal (at least 20 columns of title are kept).
@@ -43,6 +43,39 @@ fn status(s: &Styles, v: Status) -> String {
         Status::Fail => s.err(v.word()),
         _ => s.warn(v.word()),
     }
+}
+
+/// An item's status, with the rule's letter when the item itself is out of scope.
+fn status_word(s: &Styles, v: Status, rule: Option<usize>) -> String {
+    match rule {
+        Some(r) if v == Status::OutOfScope => format!("{} ({})", status(s, v), letter(r)),
+        _ => status(s, v),
+    }
+}
+
+/// A rule of `out_of_scope`: lettered, in words, its reason, the sources it holds for and
+/// the items it puts out of scope.
+fn rule_text(s: &Styles, k: usize, r: &ScopeRule, out: &mut String) {
+    let words = tyr_core::api::events::rule_words(&r.items, r.sources.as_deref());
+    out.push_str(&format!("    ({}) {words}\n", letter(k)));
+    out.push_str(&format!("        {}\n", r.reason));
+    out.push_str(&format!("        {}\n", s.dim(&rule_counts(r))));
+}
+
+/// The sources a rule holds for and the items it puts out of scope, in one line.
+pub fn rule_counts(r: &ScopeRule) -> String {
+    let sources = match r.applies_to.is_empty() {
+        true => "holds for no source read".to_string(),
+        false => {
+            let n: Vec<String> = r
+                .applies_to
+                .iter()
+                .map(|k| format!("[{}]", k + 1))
+                .collect();
+            format!("holds for sources {}", n.join(" "))
+        }
+    };
+    format!("{sources}; {} out of scope", count_of(r.items_out, "item"))
 }
 
 /// `name=value` for each field but `skip`, values as they read.
@@ -121,6 +154,12 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
             ))
         ));
     }
+    if !t.out_of_scope.is_empty() {
+        out.push_str("  out of scope:\n");
+        for (k, r) in t.out_of_scope.iter().enumerate() {
+            rule_text(s, k, r, out);
+        }
+    }
     if !t.sources.is_empty() {
         out.push_str("  sources:\n");
         for (k, src) in t.sources.iter().enumerate() {
@@ -183,14 +222,22 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
         out.push_str(&format!("  through {}:\n", x.link));
         for i in &x.items {
             let from: Vec<String> = (i.targets.iter())
-                .map(|l| format!("{} {}", l.name, l.outcome.word()))
+                .map(|l| match l.out_of_scope {
+                    Some(r) => format!("{} out of scope ({})", l.name, letter(r)),
+                    None => format!("{} {}", l.name, l.outcome.word()),
+                })
                 .collect();
             let from = if from.is_empty() {
                 String::new()
             } else {
                 format!("← {}", from.join(", "))
             };
-            let used = 4 + i.status.word().chars().count() + 2;
+            let word = status_word(s, i.status, i.out_of_scope);
+            let used = 4
+                + status_word(&Styles::PLAIN, i.status, i.out_of_scope)
+                    .chars()
+                    .count()
+                + 2;
             // The title gives way first, down to 20 columns; then the linking targets.
             let tail = if from.is_empty() {
                 0
@@ -203,7 +250,7 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
             } else {
                 format!("  {}", s.dim(&fit(&from, used + width + 2)))
             };
-            out.push_str(&format!("    {}  {line}{from}\n", status(s, i.status),));
+            out.push_str(&format!("    {word}  {line}{from}\n"));
         }
     }
     out.push_str(&format!("  {}\n", section_counts(t)));

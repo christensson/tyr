@@ -633,7 +633,7 @@ As a safety engineer archiving a baseline, and as the reviewer of a change, I ne
 
 ### The results of a run, per requirement
 
-As a safety engineer, and as the tester who runs the tests, I need the results of a run (tests passed or failed, reviews accepted or rejected, findings of a tool) to stay in the run's own files as small tags that name the item they are about, and tyr to say per item, and per requirement those items verify, whether it passed, failed or was not concluded in that run, on an identified version, so that the verification status of a release is evidence I can archive and not a table put together by hand.
+As a safety engineer, and as the tester who runs the tests, I need the results of a run (tests passed or failed, reviews accepted or rejected, findings of a tool) to stay in the run's own files as small tags that name the item they are about, and tyr to say per item, and per requirement those items verify, whether it passed, failed or was not concluded in that run, on an identified version, and, for a run that by design covers part of the project (one system, one variant, one rig), which items it was not meant to judge and why, so that the verification status of a release is evidence I can archive and not a table put together by hand.
 
 ```xml tyr
 <tyr-field name="key">STK-49</tyr-field>

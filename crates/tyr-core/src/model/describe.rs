@@ -206,6 +206,19 @@ impl Model {
                     }
                     s.push('\n');
                 }
+                if !e.out_of_scope.is_empty() {
+                    s.push_str(
+                        "    out of scope in a run when a rule holds for every source; a rule matching tests also excuses the items only they verify:\n",
+                    );
+                }
+                for (k, r) in e.out_of_scope.iter().enumerate() {
+                    s.push_str(&format!(
+                        "      ({}) {}: {}\n",
+                        crate::api::events::letter(k),
+                        crate::api::events::rule_words(&r.items, r.sources.as_deref()),
+                        r.reason
+                    ));
+                }
             }
         }
         let rules = m.obligations();
@@ -364,6 +377,7 @@ impl Model {
                             ("commit", Value::Null),
                             ("sources", json!([])),
                             ("outcome", Value::Null),
+                            ("out_of_scope", json!([])),
                         ],
                     );
                 }
@@ -483,6 +497,9 @@ impl Model {
                 "outcome": e.outcome.as_ref().map(|o| json!({
                     "field": o.field, "pass": o.pass, "fail": o.fail, "through": o.through,
                 })),
+                "out_of_scope": e.out_of_scope.iter().map(|r| json!({
+                    "items": r.items, "sources": r.sources, "reason": r.reason,
+                })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "links": self.links.iter().map(|l| json!({
                 "name": l.name,

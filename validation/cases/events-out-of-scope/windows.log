@@ -1,0 +1,3 @@
+<tyr-event-source type="run" system="windows"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000b" status="failed"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-00000000000c" status="passed"/>

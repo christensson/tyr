@@ -22,7 +22,7 @@ tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files
 
 ### Event types in the model
 
-The model shall declare event source types under `event_sources` (their fields, a `default_event`, at most one field with `role: commit`) and event types under `events` (a `label`, the `sources` they come from, the item types they `target` as a link rule's `to` names them, their fields and an optional `outcome` of a `field`, the values that `pass` and `fail`, and the link names it goes `through`), and tyr shall refuse a model whose event sections name a type, field, value or link it does not define, or give a field that cannot be an attribute.
+The model shall declare event source types under `event_sources` (their fields, a `default_event`, at most one field with `role: commit`) and event types under `events` (a `label`, the `sources` they come from, the item types they `target` as a link rule's `to` names them, their fields, an optional `outcome` of a `field`, the values that `pass` and `fail`, and the link names it goes `through`, and with it optional `out_of_scope` rules, SW-EVT-9), and tyr shall refuse a model whose event sections name a type, field, value or link it does not define, or give a field that cannot be an attribute.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-2</tyr-field>
@@ -50,7 +50,7 @@ For an event type with an `outcome`, an event shall pass when its field's value 
 
 ### The status of an item through links
 
-For each link name of an `outcome`'s `through`, each item that a target which is not obsolete links to with it, and each item of a type such a link may reach from a target, shall have a status from the outcomes of the targets linking to it: fail when one failed, pass only when every one passed, not concluded when one is, partly when some passed and the others have no event, none when none has an event, and no link when no target links to it; listed worst first.
+For each link name of an `outcome`'s `through`, each item that a target which is not obsolete links to with it, and each item of a type such a link may reach from a target, shall have a status from the outcomes of the targets linking to it: fail when one failed, pass only when every one passed, not concluded when one is, partly when some passed and the others have no event, none when none has an event, no link when no target links to it, and out of scope where a model rule says the run is not meant to judge it (SW-EVT-9); listed worst first.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-4</tyr-field>
@@ -78,7 +78,7 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### tyr events
 
-`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type` and `--strict`, and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass or when no event type has events, and with 0 otherwise.
+`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type` and `--strict`, and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-6</tyr-field>
@@ -92,10 +92,24 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### The counts and what does not pass
 
-`tyr events --summary` and `summary` of `tyr_events` shall give the same sources, counts and exit status as without it, but of the targets only those whose outcome is not pass (none of an event type without an outcome) and of the items through each link only those whose status is not pass, saying in JSON how many were left out (`left_out`), so that a gate over a large run shows its failures and counts in a few lines.
+`tyr events --summary` and `summary` of `tyr_events` shall give the same sources, counts and exit status as without it, but of the targets only those whose outcome is not pass (none of an event type without an outcome) and of the items through each link only those whose status is neither pass nor out of scope, saying in JSON how many were left out (`left_out`), so that a gate over a large run shows its failures and counts in a few lines.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-8</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f138a668-6288-43aa-b7f0-ec3b6d3060d1" type="sw-req" status="implemented" uses="U7">
+```
+
+### Out of scope of a run
+
+An event type with an `outcome` may list `out_of_scope` rules, each with `items` (a query, as `tyr list --query` takes, run over the items of every loaded project the event type judges), optionally `sources` (a CEL expression over a source's fields, `null` for a field it lacks, and `type`) and a `reason`; tyr shall refuse a rule without a reason, one on an event type without an `outcome`, an `items` or `sources` that does not compile, and a `sources` that reads a name that is no field of a source type the event type accepts. An item shall be out of scope in a run when at least one source of a type the event type accepts was read and, for every such source, some rule's `items` matches the item and its `sources` holds for that source. A target out of scope that has an event shall be judged as any other; one without an event shall be left out of the status of the items it links to. An item through a link whose status would be partly, none or no link shall be out of scope when it is out of scope itself or every target linking to it is out of scope without an event, so that a requirement is also out of scope when every target linking to it is; fail, not concluded and pass shall never be replaced. `tyr events`, `tyr model` and `tyr report --events` shall show each rule with its reason, the sources it holds for and the number of items it puts out of scope, and the items out of scope with their rule, and `tyr model` and the guide shall say beside the rules that a rule matching tests also excuses the requirements only those tests verify; `--strict` shall accept out of scope.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-9</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```

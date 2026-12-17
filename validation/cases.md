@@ -980,6 +980,89 @@ Malfunction it reveals: Events written by a test framework that escapes its outp
 ```
 
 ```xml tyr
+<tyr-item id="b49fd83b-3af4-43cb-ba23-34359c03f71d" type="case">
+```
+
+### A rule puts a test out of scope of a run, never a failure
+
+Fault: `T-2` runs on Linux only (`runs_on`), the rule for Windows puts it out of scope, but it ran there and failed; `T-5` has no `runs_on` and no event.
+
+Near miss: `T-1` is out of scope on Windows and has no event, so `R-1` is `out of scope`; `T-3` passed and `T-4` is out of scope without an event, so `R-3` passes.
+
+Expected: `T-2` and `R-2` fail, `R-5` is `none`, `R-1` is `out of scope` with the rule, `R-3` passes; the rule shown with its reason, the source it holds for and 3 items out of scope; `events --strict` is not ok.
+
+Malfunction it reveals: A scope that hides a failure, or excuses an item the rule does not name.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8e502881-e484-4c5c-be33-9d9df1949b0b" type="case">
+```
+
+### A source no rule excuses puts the test back in scope
+
+Fault: The project of `events-out-of-scope` judged on `*.log`: beside `windows.log`, a `linux.log` without `T-1's event; no rule holds for the Linux source.
+
+Near miss: The Windows file alone (`events-out-of-scope`), where `R-1` is `out of scope`.
+
+Expected: `R-1` is `none`, the rule holds for the Windows source only and puts no item out of scope; `R-2` fails on its Windows event; `events --strict` is not ok.
+
+Malfunction it reveals: A per-system scope that excuses a missing result in the union of every system.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope-union</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4e8c5275-cd5c-4601-9ebd-d5af0e8fef1a" type="case">
+```
+
+### The gate (`--strict`) accepts what a rule puts out of scope
+
+Fault: With `--strict`, on Windows `T-1` and `T-2` (Linux only) have no event, so `R-1` and `R-2` are `out of scope`.
+
+Near miss: `events-strict`, where a requirement without a test (`no link`, no rule) fails the gate.
+
+Expected: `events --strict` is ok: every status is `pass` or `out of scope`, and no diagnostic.
+
+Malfunction it reveals: A gate that fails on a declared scope, or passes one with nothing judged.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope-strict</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c7dfaa40-1e8d-4f0d-bad8-45517adbeacc" type="case">
+```
+
+### A rule on tests excuses the requirements only they verify
+
+Fault: Rule (a) matches tests (`runs_on` without Windows): `T-1` has no event on Windows, so `R-1`, which only `T-1` verifies, is `out of scope` through its test, though no rule names `R-1`.
+
+Near miss: Rule (b) names the requirement `R-3` only (`type == "req" && key == "R-3"`): `R-3` is `out of scope` by (b), while `T-3`, which verifies it, keeps no event and leaves `R-4` `none`; `R-2` (`T-2`, every system) is `none`.
+
+Expected: `R-1` out of scope through `T-1` (a), `R-3` out of scope itself (b), `R-2` and `R-4` `none`, `R-5` passes; each rule puts 1 item out of scope.
+
+Malfunction it reveals: A rule that excuses more requirements than it names without saying so, or a requirement-only rule that excuses tests.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope-tests</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c6e85e27-a3ac-4c99-8e9f-3714c9f80b25" type="case">
 ```
 

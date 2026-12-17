@@ -41,6 +41,11 @@ pre-release and builds from source.
   `event-unknown-source`, `event-unknown-type`, `event-wrong-source`, `events-fields`,
   `events-outcomes`, `events-strict` and `events-xml-forms`; `events-other-commit` is
   pinned by a unit test. The other cases' reports did not change.
+- U7: out-of-scope rules for events (SW-EVT-9, ADR 0046): an event type's `out_of_scope`
+  rules say which items a run is not meant to judge; a missing result they excuse is
+  `out of scope`, never a failed or not concluded one, and `--strict` accepts it. New
+  cases `events-out-of-scope`, `events-out-of-scope-union`, `events-out-of-scope-strict`
+  and `events-out-of-scope-tests`; no expected report of an existing case changes.
 
 ### Added
 
@@ -56,6 +61,9 @@ pre-release and builds from source.
   `events:`; `tyr events PATH…` (MCP `tyr_events`) gives each target's outcome and each
   item's status through links, `tyr report --events` puts them in a baseline with each
   file's SHA-256. See `docs/guide/events.md`.
+- `out_of_scope` rules on an event type: what a run that covers part of the project (one
+  system, variant or rig) is not meant to judge, and why, shown in `tyr events`,
+  `tyr report --events` and `tyr model` (ADR 0046).
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.

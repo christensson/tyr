@@ -414,6 +414,26 @@ pub(super) struct RawEvent {
     pub(super) fields: Vec<RawField>,
     /// Makes the events judge their targets: without it they are listed and counted.
     pub(super) outcome: Option<RawOutcome>,
+    /// What a run is not meant to judge (ADR 0046): an item is out of scope in a run when,
+    /// for every source read, a rule's `items` matches it and its `sources` holds for the
+    /// source. Needs an `outcome`.
+    #[serde(default)]
+    pub(super) out_of_scope: Vec<RawScopeRule>,
+}
+
+/// An `out_of_scope` rule: `{items: 'QUERY', sources: 'EXPRESSION', reason: …}`.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "OutOfScope")]
+pub(super) struct RawScopeRule {
+    /// A query, as `tyr list --query` takes, over the items of every loaded project: the
+    /// items (tests or requirements) a run is not meant to judge.
+    pub(super) items: String,
+    /// A CEL expression over one source's fields and `type` (a field it lacks is
+    /// `null`): the runs the rule holds for; every run when left out.
+    pub(super) sources: Option<String>,
+    /// Why, in one line: shown with the rule in every result. Required.
+    pub(super) reason: Option<String>,
 }
 
 /// `outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}`.
