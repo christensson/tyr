@@ -1,0 +1,7 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: prd_req
+    fields:
+      - {name: key, type: string, unique: true}

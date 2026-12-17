@@ -702,6 +702,15 @@
       ]
     },
     {
+      "case": "link-outside-selection",
+      "hash": "51c59e03962d1019",
+      "id": "a144ed6d-ca19-420a-ad55-d1788d2cb3ca",
+      "title": "A link into a part of a product the project does not select",
+      "verifies": [
+        "SW-CHECK-27"
+      ]
+    },
+    {
       "case": "link-to-obsolete",
       "hash": "95443fe9170a4948",
       "id": "548a0a87-8f94-4e5b-9b32-9e9bbf3a88b0",
@@ -1642,6 +1651,18 @@
     },
     {
       "cases": [
+        "link-outside-selection"
+      ],
+      "hash": "0afa700f9cdfc57e",
+      "id": "9c6bc14c-508e-48d9-9840-5c5ab0839ffe",
+      "key": "SW-CHECK-27",
+      "title": "A link outside the project's selections",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "*"
       ],
       "hash": "653abe608aead110",
@@ -2411,6 +2432,7 @@
         "SW-CHECK-20",
         "SW-CHECK-25",
         "SW-CHECK-26",
+        "SW-CHECK-27",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",

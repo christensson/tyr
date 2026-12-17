@@ -102,6 +102,55 @@ fn allowed_text(model: &crate::model::Model, from: &str, allowed: &[&str]) -> St
 
 /// `link-not-allowed`: no rule of the model allows a link of this type from the item's type
 /// to `to` (a type of this project, or qualified with another project's id).
+/// The selections of the opened project, when its model has selection types.
+fn selections_of(w: &World) -> Option<std::sync::Arc<crate::query::Selections>> {
+    if w.own().project.model.selection_types().is_empty() {
+        return None;
+    }
+    crate::query::Selections::of(w).ok()
+}
+
+/// For a link into item `t` of project `k` (`pid`): what is wrong when some selection
+/// item selects from that project and none selects `t` (`link-outside-selection`).
+fn outside_selection(
+    w: &World,
+    sel: &crate::query::Selections,
+    k: usize,
+    t: usize,
+    pid: &str,
+) -> Option<String> {
+    let r = ItemRef {
+        project: k,
+        item: t,
+    };
+    let from: Vec<&crate::query::Selecting> = (sel.items.iter())
+        .filter(|s| s.selected.iter().any(|x| x.project == k))
+        .collect();
+    if from.is_empty() || sel.any(r) {
+        return None;
+    }
+    let own = w.own();
+    let names: Vec<String> = (from.iter())
+        .map(|s| crate::graph::key_or_short(own.project, &own.project.items[s.item]))
+        .collect();
+    let mut types: Vec<&str> = (from.iter())
+        .map(|s| own.project.items[s.item].item_type.as_str())
+        .collect();
+    types.sort();
+    types.dedup();
+    let m = w.member(k)?;
+    let target = crate::graph::key_or_short(m.project, &m.project.items[t]);
+    Some(format!(
+        "to {pid}:{target}, which no selection of this project includes (selections from {pid}: {}); select it in a {} item, or link to an item they select",
+        names.join(", "),
+        types
+            .iter()
+            .map(|t| format!("`{t}`"))
+            .collect::<Vec<_>>()
+            .join(" or ")
+    ))
+}
+
 fn not_allowed(
     model: &crate::model::Model,
     it: &Item,
@@ -696,6 +745,8 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
 
     // Links
     let mut unchecked: std::collections::BTreeMap<&str, usize> = Default::default();
+    // The opened project's selections, once a link into another project asks (ADR 0047).
+    let selections = std::cell::OnceCell::new();
     for it in items {
         let mut seen: HashSet<(&str, &str, Option<&str>)> = HashSet::new();
         for l in &it.links {
@@ -815,6 +866,20 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     && model.link_rule(&l.link_type, &it.item_type, &to).is_none()
                 {
                     out.push(not_allowed(model, it, l, &to));
+                }
+                if !it.obsolete
+                    && let Some(sel) = selections.get_or_init(|| selections_of(w))
+                    && let Some(k) = w.index_of(pid)
+                    && let Some(m) = outside_selection(w, sel, k, t, pid)
+                {
+                    out.push(diag(
+                        it,
+                        l.line,
+                        l.col,
+                        Severity::Warning,
+                        Code::LinkOutsideSelection,
+                        format!("link '{}' {m}", l.link_type),
+                    ));
                 }
                 continue;
             }

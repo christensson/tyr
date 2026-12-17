@@ -1457,6 +1457,26 @@ Malfunction it reveals: A link to an obsolete item not warned, an obsolete sourc
 ```
 
 ```xml tyr
+<tyr-item id="a144ed6d-ca19-420a-ad55-d1788d2cb3ca" type="case">
+```
+
+### A link into a part of a product the project does not select
+
+Fault: `VEH-3` allocates a need to `PRD-2`, the product's rain function, which the vehicle's selection `SCOPE-ALPHA` does not select.
+
+Near miss: `VEH-1` allocates to `PRD-1`, which `SCOPE-ALPHA` selects; `VEH-2` complies with `REG-1` of a regulations project from which no selection selects.
+
+Expected: one `link-outside-selection` warning, on `VEH-3`, naming the link type `allocates`, `product:PRD-2` and `SCOPE-ALPHA`; none for `VEH-1` and `VEH-2`.
+
+Malfunction it reveals: A project whose needs are allocated to a part of the product it does not use reads clean; or a warning on every link into an external project, which teams learn to ignore.
+
+```xml tyr
+<tyr-field name="case">link-outside-selection</tyr-field>
+<tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f55507d2-6070-44fe-a5b5-99a79e5b5351" type="case">
 ```
 

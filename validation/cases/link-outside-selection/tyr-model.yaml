@@ -1,0 +1,17 @@
+id: vehicle
+externals:
+  - {id: product, path: product, readonly: true}
+  - {id: regulations, path: regulations, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: veh_req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: platform_scope
+    selection: true
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: allocates, from: veh_req, to: 'product:prd_req'}
+  - {name: complies_with, from: veh_req, to: 'regulations:reg_req'}

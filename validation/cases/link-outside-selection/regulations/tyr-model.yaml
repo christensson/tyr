@@ -1,0 +1,7 @@
+id: regulations
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: reg_req
+    fields:
+      - {name: key, type: string, unique: true}

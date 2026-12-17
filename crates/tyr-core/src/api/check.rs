@@ -1288,4 +1288,103 @@ pub(crate) mod tests {
             }
         }
     }
+
+    /// <tyr-item id="7a3e5c91-4d2b-4f68-9b1e-0c6f8a2d4e57" type="unittest">
+    /// A link into an external project that a selection item selects from, to an item no
+    /// selection item selects, is a `link-outside-selection` warning naming the link type,
+    /// the target, the selection items and their type; a link to a selected item, into an
+    /// external no selection selects from, from an obsolete item, and into an unavailable
+    /// external is not.
+    /// <tyr-link type="verifies" target="9c6bc14c-508e-48d9-9840-5c5ab0839ffe"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn link_outside_selection() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let id = |n: u8| format!("{n:08x}-0000-4000-8000-0000000000d0");
+        let item = |n: u8, ty: &str, attrs: &str, body: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"{ty}\"{attrs}>\nX{n}\n{body}</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        for (p, pid, ty) in [("ext", "demo/ext", "req"), ("lib", "demo/lib", "rule")] {
+            std::fs::create_dir_all(top.join(p)).unwrap();
+            std::fs::write(
+                top.join(p).join("tyr-model.yaml"),
+                format!("id: {pid}\nfiles:\n  - {{name: markdown, tags: hidden}}\nitems:\n  - name: {ty}\n    fields: [{{name: key, type: string, unique: true}}]\n"),
+            )
+            .unwrap();
+        }
+        let (ext, lib) = (top.join("ext"), top.join("lib"));
+        std::fs::write(
+            ext.join("e.md"),
+            item(1, "req", " key=\"PRD-1\"", "") + &item(2, "req", " key=\"PRD-2\"", ""),
+        )
+        .unwrap();
+        std::fs::write(lib.join("l.md"), item(3, "rule", " key=\"L-1\"", "")).unwrap();
+        let dir = top.join("main");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("tyr-model.yaml"),
+            concat!(
+                "id: demo/main\n",
+                "files:\n  - {name: markdown, tags: hidden}\n",
+                "externals:\n  - {id: demo/ext, path: ../ext, readonly: true}\n",
+                "  - {id: demo/lib, path: ../lib, readonly: true}\n",
+                "  - {id: demo/gone, path: ../gone, readonly: true}\n",
+                "items:\n  - name: need\n    fields: [{name: key, type: string, unique: true}]\n",
+                "  - name: scope\n    selection: true\n    fields: [{name: key, type: string, unique: true}]\n",
+                "links:\n  - {name: allocates, from: need, to: ['demo/ext:req', 'demo/lib:rule', 'demo/gone:*']}\n",
+            ),
+        )
+        .unwrap();
+        let link = |p: &str, n: u8| {
+            format!(
+                "<tyr-link type=\"allocates\" project=\"{p}\" target=\"{}\"/>\n",
+                id(n)
+            )
+        };
+        let text = [
+            item(
+                0x10,
+                "scope",
+                " key=\"SCOPE-1\"",
+                &format!(
+                    "<tyr-list>\n<tyr-ref project=\"demo/ext\" target=\"{}\"/>\n</tyr-list>\n",
+                    id(1)
+                ),
+            ),
+            item(0x11, "need", " key=\"N-1\"", &link("demo/ext", 1)),
+            item(0x12, "need", " key=\"N-2\"", &link("demo/ext", 2)),
+            item(
+                0x13,
+                "need",
+                " key=\"N-3\" obsolete=\"true\"",
+                &link("demo/ext", 2),
+            ),
+            item(0x14, "need", " key=\"N-4\"", &link("demo/lib", 3)),
+            item(0x15, "need", " key=\"N-5\"", &link("demo/gone", 9)),
+        ]
+        .concat();
+        std::fs::write(dir.join("m.md"), text).unwrap();
+        let mut ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        let r = run(&mut ws, &CheckArgs::default()).unwrap();
+        let found: Vec<(Option<&str>, &str)> = (r.diagnostics.iter().flatten())
+            .filter(|d| d.code == crate::diagnostic::Code::LinkOutsideSelection)
+            .map(|d| (d.item.as_deref(), d.message.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [(
+                Some("N-2"),
+                "link 'allocates' to demo/ext:PRD-2, which no selection of this project includes (selections from demo/ext: SCOPE-1); select it in a `scope` item, or link to an item they select"
+            )]
+        );
+        assert!(
+            (r.diagnostics.iter().flatten())
+                .any(|d| d.code == crate::diagnostic::Code::ExternalUnavailable),
+            "demo/gone is not available"
+        );
+    }
 }

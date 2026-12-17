@@ -1,0 +1,181 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "link-outside-selection",
+        "col": 1,
+        "file": "v.md",
+        "item": "VEH-3",
+        "line": 21,
+        "message": "link 'allocates' to product:PRD-2, which no selection of this project includes (selections from product: SCOPE-ALPHA); select it in a `platform_scope` item, or link to an item they select",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 3,
+    "ok": true,
+    "refs": 1,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": []
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 2,
+        "links": 2,
+        "readonly": true,
+        "refs": 1
+      },
+      {
+        "available": true,
+        "id": "regulations",
+        "items": 1,
+        "links": 1,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "platform_scope": 1,
+      "veh_req": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "allocates": 2,
+      "complies_with": 1
+    },
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 1,
+      "invalid_queries": 0,
+      "items_referred_to": 1,
+      "lists": 1,
+      "outside_items": 0,
+      "queries": 0,
+      "stale": 0,
+      "stale_queries": 0,
+      "total": 1
+    }
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "v.md",
+          "hash": "446d64866e3666be",
+          "id": "bbbbbbbb-0000-4000-8000-000000000001",
+          "key": "SCOPE-ALPHA",
+          "line": 1,
+          "title": "The vehicle uses the product's wiping at two speeds, without a rain sensor.",
+          "type": "platform_scope"
+        },
+        {
+          "file": "v.md",
+          "hash": "f30524f3301a34c5",
+          "id": "bbbbbbbb-0000-4000-8000-000000000011",
+          "key": "VEH-1",
+          "line": 9,
+          "title": "The driver shall be able to choose the wiping speed.",
+          "type": "veh_req"
+        },
+        {
+          "file": "v.md",
+          "hash": "0ecf7e2444a84a2a",
+          "id": "bbbbbbbb-0000-4000-8000-000000000012",
+          "key": "VEH-2",
+          "line": 14,
+          "title": "The vehicle shall keep its windscreen clear.",
+          "type": "veh_req"
+        },
+        {
+          "file": "v.md",
+          "hash": "91f333362e4318e1",
+          "id": "bbbbbbbb-0000-4000-8000-000000000013",
+          "key": "VEH-3",
+          "line": 19,
+          "title": "The wiper shall start by itself in rain.",
+          "type": "veh_req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "10537238c4e871b5e4dad747ed3903a6ce3c0610a1ead13417400679c15df2bf"
+          }
+        },
+        {
+          "id": "regulations",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "be86a3a8fd3af02cf2ab45c1fc9e4cad65618be84796c5588b0386cf361b0b3e"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "a4bb672693c44d27d12106fbb96fb4c77012116e625e8b508867d109fe269d55"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "link-outside-selection",
+            "col": 1,
+            "file": "v.md",
+            "item": "VEH-3",
+            "line": 21,
+            "message": "link 'allocates' to product:PRD-2, which no selection of this project includes (selections from product: SCOPE-ALPHA); select it in a `platform_scope` item, or link to an item they select",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      }
+    }
+  }
+}

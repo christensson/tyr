@@ -54,6 +54,9 @@ pre-release and builds from source.
   the items its lists and tables name, and `selected("TYPE")` in an `out_of_scope` rule
   puts what a project does not select out of scope; a failure stays a failure. New case
   `events-selection`; no expected report of an existing case changes.
+- U2: a new warning `link-outside-selection` (SW-CHECK-27): a link into a project that
+  the opened project's selections select from, to an item none selects. New case
+  `link-outside-selection`; no expected report of an existing case changes.
 
 ### Added
 
