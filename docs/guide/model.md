@@ -115,6 +115,8 @@ items:
     one_requirement: true                 # optional: --strict wants one sentence with a required word
                                           # (`tyr model` shows each type's rules; check --strict
                                           #  notes the types with none)
+    selection: false                      # optional: its items select the items their lists and
+                                          # tables name, for selected("TYPE") (items.md, Selections)
     fields:
       - name: key
         type: sw_key

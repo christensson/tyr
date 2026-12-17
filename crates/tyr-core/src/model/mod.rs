@@ -578,6 +578,8 @@ pub struct ItemType {
     pub required_paragraphs: Vec<String>,
     /// `tyr check --strict` refuses more than one sentence holding a required word.
     pub one_requirement: bool,
+    /// Its items select others: the items their lists and tables name (ADR 0047).
+    pub selection: bool,
     /// Its derived fields (indices into `fields`), in the order they are computed.
     pub derived: Vec<usize>,
     /// The autolinks its `autolinks:` names for the item's text (indices into the model's,
@@ -586,6 +588,14 @@ pub struct ItemType {
 }
 
 impl Model {
+    /// The item types marked `selection: true`, in the model's order (ADR 0047).
+    pub fn selection_types(&self) -> Vec<&str> {
+        (self.items.iter())
+            .filter(|t| t.selection)
+            .map(|t| t.name.as_str())
+            .collect()
+    }
+
     /// Whether any item type or the documents have a derived field (ADR 0026).
     pub fn derives(&self) -> bool {
         !self.documents.derived.is_empty() || self.items.iter().any(|t| !t.derived.is_empty())

@@ -171,7 +171,8 @@ The tool descriptions are short; what they leave out is here.
   market`, `size(market) > 1`; unset: `[]`); the links of a type are counted by
   `size(links.filter(l, l.type == "verifies"))`. Functions: `reaches(item[, link])`,
   `reached_by(item[, link])`, `related(item)` (a direct link either way), `links_to(link)`,
-  `linked_from(link)`.
+  `linked_from(link)`, `selected("TYPE")` (in the selection of an item of a type marked
+  `selection: true` in this project's model: the items its lists and tables name).
   Obsolete items are left out unless the query uses `obsolete`. `type: ["tyr-doc"]`
   lists the documents, by `key` (the path), `name`, `dir`, `title` and their fields.
 - **`select`** takes `key`, `id`, `short_id`, `type`, `title`, `file`, `line`, `end_line`,

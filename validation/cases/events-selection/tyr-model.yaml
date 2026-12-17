@@ -1,0 +1,24 @@
+id: vehicle
+externals:
+  - {id: product, path: product, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: platform_scope
+    selection: true            # its tables name the vehicle's part of the product
+    fields:
+      - {name: key, type: string, unique: true}
+event_sources:
+  - name: rig
+    default_event: result
+events:
+  - name: result
+    label: Test results
+    sources: [rig]
+    targets: [product:test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [product:verifies]}
+    out_of_scope:
+      - items: 'type == "prd_req" && !selected("platform_scope")'
+        reason: Not in the vehicle's part of the product (SCOPE-1).

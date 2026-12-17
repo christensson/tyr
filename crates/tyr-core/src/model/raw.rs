@@ -505,6 +505,11 @@ pub(super) struct RawItem {
     /// asks for do not count.
     #[serde(default)]
     pub(super) one_requirement: bool,
+    /// Its items select others: the items the lists and tables written in them name (their
+    /// references, and the items their queries find in any loaded project) are their
+    /// selection, which `selected("TYPE")` in a query reads (ADR 0047).
+    #[serde(default)]
+    pub(super) selection: bool,
     /// The names of the model's `autolinks` that apply to the item's text, in order of
     /// precedence; `[]` for none. Absent: every rule.
     pub(super) autolinks: Option<Vec<String>>,

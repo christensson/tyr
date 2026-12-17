@@ -7,13 +7,15 @@ use crate::{Result, bail};
 /// The rules of the event type `what`, checked: refused on a type without an outcome,
 /// without a reason, with an `items` or `sources` that does not compile, and with a
 /// `sources` that reads a name that is no field of a source type the type accepts
-/// (`accepted`, empty: every type of `sources`) nor `type`.
+/// (`accepted`, empty: every type of `sources`) nor `type`, and an `items` that names in
+/// `selected("TYPE")` a type that is none of `selection_types` of `project`.
 pub(super) fn rules(
     raw: Vec<RawScopeRule>,
     what: &str,
     has_outcome: bool,
     accepted: &[String],
     sources: &[EventSourceType],
+    (project, selection_types): (&str, &[&str]),
 ) -> Result<Vec<ScopeRule>> {
     if raw.is_empty() {
         return Ok(Vec::new());
@@ -47,8 +49,19 @@ pub(super) fn rules(
                 "{what}: items: give a query, as `tyr list --query` takes"
             );
         }
-        if let Err(e) = crate::query::Query::compile(&items) {
-            bail!(Model, "{what}: items: {e}");
+        let query = match crate::query::Query::compile(&items) {
+            Ok(q) => q,
+            Err(e) => bail!(Model, "{what}: items: {e}"),
+        };
+        // A typo in `selected("TYPE")` would put every item out of scope (ADR 0047).
+        for ty in query.selected_names().into_iter().flatten() {
+            if !selection_types.contains(&ty.as_str()) {
+                bail!(
+                    Model,
+                    "{what}: items: selected: {}",
+                    crate::query::unknown_type(&ty, project, selection_types)
+                );
+            }
         }
         let sources = match r.sources.as_deref().map(str::trim) {
             None => None,
@@ -180,5 +193,41 @@ mod tests {
             let e = refused(text.clone());
             assert!(e.contains(want), "{text}: {e}");
         }
+    }
+
+    /// <tyr-item id="2f7c9e1a-5b3d-4a86-b0e4-6d1a8c3f5e92" type="unittest">
+    /// An `out_of_scope` rule's `items` that calls `selected("TYPE")` with a type that is
+    /// no selection type of the model is refused when the model is read, naming the
+    /// selection types; a selection type is accepted.
+    /// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn selected_in_a_rule_names_a_selection_type() {
+        let model = |q: &str| {
+            format!(
+                "id: demo/v\n{}  - {{name: scope, selection: true}}\n{}{OUTCOME}    out_of_scope:\n      - {{items: '{q}', reason: Not ours.}}\n",
+                "items:\n  - name: test\n  - name: req\n",
+                BASE.trim_start_matches("items:\n  - name: test\n  - name: req\n")
+            )
+        };
+        assert!(load(&model("type == \"req\" && !selected(\"scope\")")).is_ok());
+        for (q, want) in [
+            (
+                "type == \"req\" && !selected(\"scop\")",
+                "out_of_scope (a): items: selected: 'scop' is no selection type of demo/v; selection types: scope; did you mean 'scope'?",
+            ),
+            ("!selected(\"req\")", "'req' is no selection type"),
+        ] {
+            let e = load(&model(q)).unwrap_err().to_string();
+            assert!(e.contains(want), "{q}: {e}");
+        }
+        let none = BASE.to_string()
+            + OUTCOME
+            + "    out_of_scope: [{items: '!selected(\"x\")', reason: y}]\n";
+        let e = load(&none).unwrap_err().to_string();
+        assert!(
+            e.contains("'x' is no selection type of this project; the model marks no item type `selection: true`"),
+            "{e}"
+        );
     }
 }

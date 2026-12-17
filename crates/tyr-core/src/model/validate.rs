@@ -912,6 +912,7 @@ impl Model {
                     forbidden_words,
                     required_paragraphs,
                     one_requirement: it.one_requirement,
+                    selection: it.selection,
                     derived: Vec::new(),
                     autolinks: text_links,
                 });
@@ -989,6 +990,7 @@ impl Model {
             forbidden_words: Vec::new(),
             required_paragraphs: Vec::new(),
             one_requirement: false,
+            selection: false,
             derived: Vec::new(),
             autolinks: None,
         };
@@ -1170,6 +1172,7 @@ impl Model {
             &items,
             &externals,
             &links,
+            id.as_deref(),
             &mut errors,
         );
 
@@ -1392,6 +1395,7 @@ fn events(
     items: &[ItemType],
     externals: &[ExternalDecl],
     links: &[LinkRule],
+    id: Option<&str>,
     errors: &mut Vec<crate::Error>,
 ) -> (Vec<EventSourceType>, Vec<EventType>) {
     let name_ok = |what: &str, name: &str| -> Result<()> {
@@ -1448,6 +1452,11 @@ fn events(
         }
     }
     let mut events: Vec<EventType> = Vec::new();
+    let selection_types: Vec<&str> = (items.iter())
+        .filter(|t| t.selection)
+        .map(|t| t.name.as_str())
+        .collect();
+    let project = id.unwrap_or("this project");
     for e in raw_events {
         let r: Result<()> = (|| {
             let what = format!("events '{}'", e.name);
@@ -1580,6 +1589,7 @@ fn events(
                 outcome.is_some(),
                 &sources_named,
                 &sources,
+                (project, &selection_types),
             )?;
             events.push(EventType {
                 name: e.name,

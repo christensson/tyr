@@ -101,6 +101,9 @@ impl Model {
             if let Some(l) = &i.autolinks {
                 s.push_str(&format!("  autolinks: {}", m.autolink_names(l)));
             }
+            if i.selection {
+                s.push_str("  selection (the items its lists and tables name)");
+            }
             s.push('\n');
             describe_fields(&mut s, &i.fields, m);
             if let Some(w) = wording(i) {
@@ -299,6 +302,7 @@ impl Model {
                     ("forbidden_words", json!([])),
                     ("required_paragraphs", json!([])),
                     ("one_requirement", json!(false)),
+                    ("selection", json!(false)),
                 ],
             );
             for f in o
@@ -463,6 +467,7 @@ impl Model {
                 "forbidden_words": i.forbidden_words,
                 "required_paragraphs": i.required_paragraphs,
                 "one_requirement": i.one_requirement,
+                "selection": i.selection,
                 });
                 if let Some(l) = &i.autolinks {
                     v["autolinks"] = json!(self.autolink_list(l));

@@ -349,3 +349,17 @@ A `<tyr-table>`'s headings, written into files and shown in every view, shall be
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3712e218-401c-4529-ab1a-1a09c6b71712" type="sw-req" status="implemented">
+```
+
+### Queries over an external project, written
+
+`tyr ref --query QUERY --query-project ID` and `query_project` of `tyr_ref` shall write the query with `project` set to the whole id of the external project ID names (its id, or the id's last part), refuse an ID that is no external of the opened project, naming its externals, and refuse `query_project` without a query.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-26</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```

@@ -1083,6 +1083,27 @@ Malfunction it reveals: An external requirement judged from the wrong links, or 
 ```
 
 ```xml tyr
+<tyr-item id="afa2af03-2a6c-4210-968d-a86a915e9cb4" type="case">
+```
+
+### A project's selection of a product puts the rest out of scope, never a failure
+
+Fault: `PRD-6` is in the vehicle's selection (`SCOPE-1`: wiping and washing, with a heated nozzle) and its test has no event; `PRD-2` needs the rain sensor, which the vehicle does not select, but its test ran and failed.
+
+Near miss: `PRD-5` is in a document all of which needs the rain sensor, so no query of `SCOPE-1` selects it, and its test has no event; the rule `type == "prd_req" && !selected("platform_scope")` puts it out of scope.
+
+Expected: `PRD-2` fails and `PRD-6` is `none`; `PRD-5` is `out of scope` with the rule and its reason, 1 item out of scope; `PRD-1`, `PRD-3` and `PRD-4` pass.
+
+Malfunction it reveals: A selection that hides a failure, or that excuses a requirement the project selected.
+
+```xml tyr
+<tyr-field name="case">events-selection</tyr-field>
+<tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"/>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c6e85e27-a3ac-4c99-8e9f-3714c9f80b25" type="case">
 ```
 

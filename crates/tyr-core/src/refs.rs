@@ -849,6 +849,22 @@ pub fn check_queries(
             code,
             message,
         };
+        // A selection defined by selections could loop (ADR 0047).
+        if let Some(i) = q.item
+            && let Some(t) = own.model.item_type(&own.items[i].item_type)
+            && t.selection
+            && crate::query::calls_selected(&q.spec.q)
+        {
+            out.push(d(
+                Severity::Error,
+                Code::InvalidQuery,
+                format!(
+                    "<tyr-query q='{}'>: a query in a selection item ({}) cannot call selected(): it selects nothing",
+                    q.spec.q, t.name
+                ),
+            ));
+            continue;
+        }
         let rows = match query_rows(w, 0, &q.spec) {
             Ok(rows) => rows,
             Err(QueryError::Unavailable(p)) => {
@@ -1047,12 +1063,26 @@ pub fn ref_tag(id: &str, project: Option<&str>, show: Show) -> String {
 /// The `<tyr-query>` tag for `q`: single-quoted (CEL strings are double-quoted), with `&`,
 /// `<`, `>` and `'` written as entities, which tyr decodes when it reads the attribute.
 pub fn query_tag(q: &str, sort: Option<&str>, limit: Option<usize>, show: Option<Show>) -> String {
+    query_tag_in(q, None, sort, limit, show)
+}
+
+/// [`query_tag`] for a query over the external project `project` (by its whole id).
+pub fn query_tag_in(
+    q: &str,
+    project: Option<&str>,
+    sort: Option<&str>,
+    limit: Option<usize>,
+    show: Option<Show>,
+) -> String {
     let q = q
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('\'', "&apos;");
     let mut tag = format!("<tyr-query q='{q}'");
+    if let Some(p) = project {
+        tag.push_str(&format!(" project=\"{p}\""));
+    }
     if let Some(s) = sort {
         tag.push_str(&format!(" sort=\"{s}\""));
     }

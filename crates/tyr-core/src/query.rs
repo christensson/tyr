@@ -22,6 +22,9 @@ use cel::{Context, Env, ExecutionError, Program, Value};
 use crate::graph::{Graph, ItemRef, World, key_or_short};
 use crate::scan::Project;
 
+mod selection;
+pub use selection::{Selecting, Selections, calls_selected, unknown_type};
+
 /// What the queries over the projects of one state find and share, kept by the snapshot
 /// (ADR 0005): a query may read every project of it, and a rescan keeps the graphs of the
 /// projects that did not change, so none of it is kept by a graph. A world made on its own
@@ -33,6 +36,8 @@ pub struct Memo {
     pub(crate) answers: std::sync::Mutex<Answers>,
     /// By project: what every query over it shares.
     prepared: std::sync::Mutex<HashMap<usize, Arc<Prepared>>>,
+    /// The opened project's selections, once a query asked (ADR 0047).
+    selections: std::sync::Mutex<Option<Arc<Selections>>>,
 }
 
 /// The answers of queries, by project, query and whether sorted by key.
@@ -122,12 +127,13 @@ fn doc_map(doc: &crate::scan::Document, def: &crate::model::ItemType) -> Value {
 }
 
 /// Names of functions tyr adds to CEL.
-pub const FUNCTIONS: [&str; 5] = [
+pub const FUNCTIONS: [&str; 6] = [
     "reaches",
     "reached_by",
     "related",
     "links_to",
     "linked_from",
+    "selected",
 ];
 
 /// How a search box reads what was typed: nothing, words for titles, keys and text
@@ -268,6 +274,19 @@ impl Query {
         self.program.references().has_variable(name)
     }
 
+    /// Whether the query calls the function `name` (such as `selected`).
+    pub fn calls(&self, name: &str) -> bool {
+        self.program.references().has_function(name)
+    }
+
+    /// The selection types the query names in `selected("TYPE")`, as written; `None` for
+    /// an argument that is no string literal.
+    pub fn selected_names(&self) -> Vec<Option<String>> {
+        let mut out = Vec::new();
+        selection::selected_names(self.program.expression(), &mut out);
+        out
+    }
+
     pub fn source(&self) -> &str {
         &self.source
     }
@@ -348,6 +367,29 @@ impl Query {
             .filter(|name| !FUNCTIONS.contains(name) && reads(name))
             .collect();
         let calls = everything || FUNCTIONS.iter().any(|f| refs.has_function(f));
+        // The opened project's selections, for `selected`: a type that is none of them is
+        // refused before any item is read, so that `!selected("typo")` never matches all.
+        let selections = match everything || refs.has_function("selected") {
+            false => None,
+            true => match Selections::of(world) {
+                Ok(s) => Some(s),
+                Err(_) if !refs.has_function("selected") => None,
+                Err(e) => return Err(err!(InvalidInput, "query failed: {e}")),
+            },
+        };
+        if let Some(s) = &selections {
+            for ty in self.selected_names().into_iter().flatten() {
+                if let Err(e) = s.contains(
+                    &ty,
+                    ItemRef {
+                        project: k,
+                        item: 0,
+                    },
+                ) {
+                    return Err(err!(InvalidInput, "query failed: selected: {e}"));
+                }
+            }
+        }
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
@@ -444,6 +486,16 @@ impl Query {
             }
             if calls {
                 add_functions(&mut ctx, shared.clone(), i)?;
+            }
+            if let Some(sel) = &selections {
+                add_selected(
+                    &mut ctx,
+                    sel.clone(),
+                    ItemRef {
+                        project: k,
+                        item: i,
+                    },
+                )?;
             }
 
             match self.program.execute(&ctx) {
@@ -981,6 +1033,21 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
         .map_err(decl)?;
     }
     Ok(())
+}
+
+/// `selected("TYPE")`: whether the item is in the selection of an item of TYPE of the
+/// opened project (ADR 0047).
+fn add_selected(ctx: &mut Context, s: Arc<Selections>, me: ItemRef) -> Result<()> {
+    ctx.add_function(
+        "selected",
+        move |Arguments(a): Arguments| -> Result<bool, ExecutionError> {
+            arity(&a, "selected", 1, 1)?;
+            let ty = str_arg(&a, 0, "selected")?.unwrap_or_default();
+            s.contains(&ty, me)
+                .map_err(|e| ExecutionError::function_error("selected", e))
+        },
+    )
+    .map_err(|e| err!(Internal, "{e:?}"))
 }
 
 fn json_to_cel(v: &serde_json::Value) -> Value {

@@ -239,3 +239,17 @@ A derived field's value shall be read wherever a stored field's is: in queries, 
 <tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a1b83ea4-db0f-47f9-afb2-e1032b3038c9" type="sw-req" status="implemented" uses="U7">
+```
+
+### Selections
+
+An item type may be marked `selection: true`; the items named by the lists and tables written in its items (the targets of their references and the items their queries find, in any loaded project, as the queries find them now) are their selection, and `tyr model` shall say which types select. `selected("TYPE")` in a query shall be true for an item in the selection of a non-obsolete item of TYPE of the opened project, whichever loaded project the query runs over. tyr shall refuse a TYPE that is no selection type of the opened model, naming the selection types, in a query (before any item is read) and in an `out_of_scope` rule's `items` when the model is read; `tyr check` shall report a query in a selection item that calls `selected` (`invalid-query`), which selects nothing. Each project's selections shall be computed once per state of the files.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-15</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```

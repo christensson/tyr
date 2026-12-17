@@ -340,6 +340,35 @@ is held, by the list's `layout="…"` or else the document's, and a table's rows
 now; `tyr doc --containing ITEM`
 also lists the documents that only refer to ITEM.
 
+### Selections
+
+An item type marked `selection: true` in the model selects items: the lists and tables
+written in its items name its selection, the targets of their references and the items
+their queries find, in any loaded project (`project="…"` on a query). A project that uses
+part of a configurable product states that part in such an item, with a query per product
+document and the project's features, and the rows written below it show what it selects:
+
+```markdown
+<tyr-item type="platform_scope" key="SCOPE-1">
+The vehicle uses the platform's wiping and washing, with a heated nozzle.
+
+<tyr-table columns="key, title, needs">
+<tyr-query project="demo/wiper-platform" q='doc.key == "requirements/wash.md" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'/>
+…
+</tyr-table>
+</tyr-item>
+```
+
+`selected("platform_scope")` in a query is true for an item that some item of that type
+in the opened project selects, whichever project the query runs over: lists, tables,
+`tyr list --project ID -q 'selected("platform_scope")'` and the `out_of_scope` rules of
+[events](events.md#out-of-scope-of-a-run) read it. The queries run live, never from the
+rows written; an obsolete selection item selects nothing. A type that is no selection
+type of the opened model is refused, naming the selection types, so `!selected("typo")`
+never matches every item; a query in a selection item may not call `selected` itself
+(`invalid-query`). `tyr ref ITEM --table -q QUERY --query-project ID` writes such a
+query. [Product lines](product-lines.md) tells the whole story with an example pair.
+
 ## Referring to items
 
 Commands accept, in this order: a full id, the value of a **unique** field (a requirement

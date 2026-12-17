@@ -1119,6 +1119,10 @@ pub struct RefCli {
     /// With --query: keep its first N items.
     #[arg(long, value_name = "N", requires = "query")]
     pub limit: Option<usize>,
+    /// With --query: the project it queries, an external's id or its last part (default:
+    /// this one), written as the query's `project`.
+    #[arg(long, value_name = "ID", requires = "query")]
+    pub query_project: Option<String>,
     /// Add the items (and the query) to a `<tyr-table>`: the last one in FROM, else a new
     /// one with the columns key and title.
     #[arg(long, conflicts_with = "mention")]
@@ -1613,6 +1617,8 @@ Query language (CEL, https://cel.dev). Per item:
   links_to(link)              has an outgoing link of this type
   linked_from(link)           has an incoming link of this type, also one written in
                               another loaded project (with --project)
+  selected(\"TYPE\")            in the selection of an item of TYPE, a type marked
+                              `selection: true`: the items its lists and tables name
   text, data                  the item's text as read (references as their text, no
                               tags, ids or link addresses); as written
   doc                         its document (doc.title, its fields)

@@ -444,6 +444,8 @@ pub struct TypeCard {
     pub wording: Option<String>,
     /// `autolinks: a, b` when the type names its own.
     pub autolinks: Option<String>,
+    /// `selection: true`: its items select the items their lists and tables name.
+    pub selection: bool,
     pub fields: Vec<FieldRow>,
 }
 
@@ -549,6 +551,7 @@ pub fn type_cards(m: &Value) -> Vec<TypeCard> {
                 template: t["template"].as_str().map(str::to_string),
                 wording: (!wording.is_empty()).then(|| wording.join("; ")),
                 autolinks: t.get("autolinks").map(autolink_names),
+                selection: t["selection"] == true,
                 fields: field_rows(&t["fields"], &display),
                 name,
             }

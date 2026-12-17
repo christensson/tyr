@@ -550,6 +550,9 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         if let Some(w) = wording(t) {
             detail.push(format!("wording (--strict): {w}"));
         }
+        if t.selection {
+            detail.push("selection: the items its lists and tables name".into());
+        }
         for line in detail {
             push(
                 &mut d,

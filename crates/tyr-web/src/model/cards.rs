@@ -185,6 +185,9 @@ fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref) {
     if let Some(a) = &t.autolinks {
         fact("Text", &|o| o.push_str(&escape(a)));
     }
+    if t.selection {
+        fact("Selection", &|o| o.push_str("the items its lists and tables name"));
+    }
     if !facts.is_empty() {
         o.push_str(&format!("<dl class=\"mt-facts\">{facts}</dl>"));
     }

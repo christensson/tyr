@@ -507,6 +507,16 @@
       ]
     },
     {
+      "case": "events-selection",
+      "hash": "d714a886869a927a",
+      "id": "afa2af03-2a6c-4210-968d-a86a915e9cb4",
+      "title": "A project's selection of a product puts the rest out of scope, never a failure",
+      "verifies": [
+        "SW-LIST-15",
+        "SW-EVT-9"
+      ]
+    },
+    {
       "case": "events-strict",
       "hash": "0d45cbaac8b5ea11",
       "id": "54c240c6-ee15-4135-944f-aaeb9b987e26",
@@ -1765,7 +1775,8 @@
         "events-out-of-scope",
         "events-out-of-scope-strict",
         "events-out-of-scope-tests",
-        "events-out-of-scope-union"
+        "events-out-of-scope-union",
+        "events-selection"
       ],
       "hash": "614e8b35fca4b704",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
@@ -2270,6 +2281,18 @@
     },
     {
       "cases": [
+        "events-selection"
+      ],
+      "hash": "615593609319784d",
+      "id": "a1b83ea4-db0f-47f9-afb2-e1032b3038c9",
+      "key": "SW-LIST-15",
+      "title": "Selections",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "dangling-ref",
         "ref-to-obsolete",
         "stale-ref"
@@ -2474,7 +2497,8 @@
         "SW-EVT-6",
         "SW-EVT-9",
         "SW-EVT-10",
-        "SW-EVT-7"
+        "SW-EVT-7",
+        "SW-LIST-15"
       ],
       "use": "U7"
     }

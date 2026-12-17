@@ -34,6 +34,9 @@ pub struct RefArgs {
     /// With `query`: keep its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// With `query`: the project it queries, an external's id (default: this one).
+    #[serde(default)]
+    pub query_project: Option<String>,
     /// `from`'s `hash` as last read: refused if it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
@@ -341,10 +344,12 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             "a mention becomes one reference; give one item, or `list` to list several"
         );
     }
-    if args.query.is_none() && (args.sort.is_some() || args.limit.is_some()) {
+    if args.query.is_none()
+        && (args.sort.is_some() || args.limit.is_some() || args.query_project.is_some())
+    {
         bail!(
             InvalidInput,
-            "`sort` and `limit` shape a query; give `query` too"
+            "`sort`, `limit` and `query_project` shape a query; give `query` too"
         );
     }
     if let Some(s) = &args.sort
@@ -459,6 +464,39 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             if let Some(s) = &args.sort {
                 attrs.push(("sort", s));
             }
+            // The project it queries, by its whole id: an external of this one.
+            let project = match args.query_project.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(name) => {
+                    let known = || {
+                        (ws.project().model.externals.iter())
+                            .map(|x| x.id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    match ws.project_index(name)? {
+                        Some(0) => None,
+                        Some(k)
+                            if ws
+                                .project()
+                                .model
+                                .externals
+                                .iter()
+                                .any(|x| Some(x.id.as_str()) == w.ids[k]) =>
+                        {
+                            w.ids[k].map(str::to_string)
+                        }
+                        _ => bail!(
+                            NotFound,
+                            "query_project: '{name}' is no external project of this one (externals: {})",
+                            known()
+                        ),
+                    }
+                }
+            };
+            if let Some(p) = &project {
+                attrs.push(("project", p));
+            }
             let spec = crate::refs::QuerySpec::from_attrs(attrs)
                 .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
             let found = match crate::refs::query_rows(&w, 0, &spec) {
@@ -466,8 +504,9 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),
             };
             let found = args.limit.map_or(found, |n| found.min(n));
-            let tag = crate::refs::query_tag(
+            let tag = crate::refs::query_tag_in(
                 q,
+                project.as_deref(),
                 args.sort.as_deref(),
                 args.limit,
                 args.show.as_ref().map(|_| show),

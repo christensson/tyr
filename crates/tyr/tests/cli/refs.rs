@@ -1502,6 +1502,79 @@ fn writing_queries_and_tables() {
     assert_eq!(read(p, f), before);
 }
 
+/// <tyr-item id="5e8a1c3f-7b2d-4e96-a4f0-1c9d7b3e5a82" type="integrationtest">
+/// `tyr ref --query QUERY --query-project ID` writes the query with the external
+/// project's whole id, given by the id's last part, and its rows are that project's
+/// items; an ID that is no external is refused naming the externals, and
+/// `--query-project` without `--query` is refused, before anything is written.
+/// <tyr-link type="verifies" target="3712e218-401c-4529-ab1a-1a09c6b71712"></tyr-link>
+/// </tyr-item>
+#[test]
+fn query_over_an_external_project() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/notes.md";
+    write_file(p, f, "# Notes\n");
+    let q = "type == \"customer_req\"";
+    let n = tyr(
+        p,
+        &[
+            "list",
+            "--project",
+            "brake-customer-reqs",
+            "-q",
+            q,
+            "--count",
+        ],
+    );
+    assert_eq!(n.code, 0, "{}", n.stderr);
+    let n: usize = n.stdout.split_whitespace().next().unwrap().parse().unwrap();
+    assert!(n > 0);
+    let r = tyr(
+        p,
+        &[
+            "ref",
+            f,
+            "--table",
+            "-q",
+            q,
+            "--query-project",
+            "brake-customer-reqs",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains(&format!("query {q}: {n} items")),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, f);
+    assert!(
+        text.contains(&format!(
+            "<tyr-query q='{q}' project=\"tyr/brake-customer-reqs\"/>"
+        )),
+        "{text}"
+    );
+    assert_eq!(text.matches("| [CUS-").count(), n, "{text}");
+    assert!(tyr(p, &["check"]).stdout.contains(" 0 errors, 0 warnings"));
+    let before = read(p, f);
+    for (args, msg) in [
+        (
+            vec!["ref", f, "-q", q, "--query-project", "nope"],
+            "'nope' is no external project of this one (externals: tyr/brake-customer-reqs)",
+        ),
+        (
+            vec!["ref", f, "SW-BRK-1", "--query-project", "x"],
+            "--query",
+        ),
+    ] {
+        let r = tyr(p, &args);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, f), before);
+}
+
 /// `j` without the items' `end_line`, which text written inside an item moves.
 fn without_end_lines(mut j: Value) -> Value {
     match &mut j {
