@@ -115,6 +115,74 @@ fn editor_from_user_config() {
     assert_ne!(run(&["config", "--init"]).0, 0);
 }
 
+/// <tyr-item id="6d1f3a8c-4b2e-4f97-a5c0-8e3b7d9f2a14" type="integrationtest">
+/// On Windows, with TYR_CONFIG naming a tyr-config.yml whose editor is a `.cmd` script,
+/// `tyr edit` and `tyr create --edit` run it with the item's file, line and column.
+/// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"></tyr-link>
+/// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"></tyr-link>
+/// </tyr-item>
+#[cfg(windows)]
+#[test]
+fn editor_from_user_config_on_windows() {
+    let d = example();
+    let cfg_dir = tempfile::tempdir().unwrap();
+    let log = cfg_dir.path().join("args.txt");
+    let script = cfg_dir.path().join("fake-editor.cmd");
+    // The redirection first, so that echo writes no space before it.
+    std::fs::write(
+        &script,
+        format!("@echo off\r\n>>\"{}\" echo %*\r\n", log.display()),
+    )
+    .unwrap();
+    let cfg = cfg_dir.path().join("tyr-config.yml");
+    std::fs::write(
+        &cfg,
+        format!(
+            "editor:\n  command: ['{}', '{{file}}', '+{{line}}', 'c{{column}}']\n",
+            script.display()
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = tyr_core::vcs::command_outside_repository(EXE)
+            .args(args)
+            .current_dir(d.path())
+            .env("NO_COLOR", "1")
+            .env("TYR_CONFIG", &cfg)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    // The lines the script wrote, quotes left out (cmd keeps those it was given).
+    let lines = || -> Vec<String> {
+        (std::fs::read_to_string(&log).unwrap().lines())
+            .map(|l| l.replace('"', "").trim_end().to_string())
+            .collect()
+    };
+    let (code, out) = run(&["edit", "SW-BRK-2"]);
+    assert_eq!(code, 0, "{out}");
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let want = |f: &std::path::Path, line: usize| {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        move |l: &String| l.ends_with(&format!("{name} +{line} c1"))
+    };
+    let first = lines();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first.iter().all(want(&file, 35)), "{first:?}");
+    assert!(out.contains("ok: 3 items"), "{out}");
+
+    let (code, out) = run(&["create", "note", "notes.md", "--title", "N", "--edit"]);
+    assert_eq!(code, 0, "{out}");
+    let both = lines();
+    assert!(
+        both.last().is_some_and(want(&d.path().join("notes.md"), 2)),
+        "{both:?}"
+    );
+}
+
 /// <tyr-item id="c54a9559-3102-4b88-97e3-f7dc9956d3ae" type="integrationtest">
 /// The logo stands above the top-level help, for `tyr` alone, `--help` and `-h`: without
 /// colour codes when piped or with `--color never`, with them for `--color always`, in
