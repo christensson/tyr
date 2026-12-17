@@ -8,7 +8,8 @@ use super::*;
 /// report names this binary's SHA-256 and the known issues of its version with the
 /// address of the current list, and a second run (`--format json`) gives the same
 /// results digest. `--events` writes the run as events that `tyr events` reads with tyr's
-/// own model: every case of tyr's passes, with no problem in the events.
+/// own model: every case of tyr's passes, but one not run on this system (on Windows,
+/// those of symbolic links and file modes) is not concluded; no problem in the events.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
 /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
@@ -129,9 +130,16 @@ fn self_test_passes_on_this_binary() {
     assert_eq!(events["diagnostics"], json!([]), "{events}");
     let section = &events["types"][0];
     assert_eq!(section["type"], "test-result");
-    let cases = results["cases"].as_array().unwrap().len();
-    assert_eq!(section["targets"].as_array().unwrap().len(), cases);
-    assert_eq!(section["counts"], json!({"pass": cases}), "{section}");
+    // A case not run on this system (on Windows: symbolic links, unreadable files) is a
+    // `skipped` event, not concluded; every other case passes.
+    let cases = results["cases"].as_array().unwrap();
+    let not_run = (cases.iter()).filter(|c| c["verdict"] == "not run").count();
+    assert_eq!(section["targets"].as_array().unwrap().len(), cases.len());
+    let mut counts = json!({"pass": cases.len() - not_run});
+    if not_run > 0 {
+        counts["not_concluded"] = json!(not_run);
+    }
+    assert_eq!(section["counts"], counts, "{section}");
     let second = tyr_env(&dir, &["self-test", "--format", "json"], &env);
     assert_eq!(second.code, 0, "{}", second.stderr);
     assert_eq!(second.json()["results_sha256"], report["results_sha256"]);
