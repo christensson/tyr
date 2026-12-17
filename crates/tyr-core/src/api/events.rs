@@ -24,6 +24,7 @@ use crate::{Result, bail, err};
 
 mod external;
 mod scope;
+mod stale;
 use scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -362,6 +363,15 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
         judged.file(path)?;
     }
     let mut result = judged.finish();
+    // A selection its rules read, out of date (ADR 0047).
+    let shown: Vec<&EventType> = (result.types.iter())
+        .filter_map(|t| model.event_type(&t.event_type))
+        .collect();
+    let world = ws.snapshot().world();
+    result
+        .diagnostics
+        .extend(stale::stale_selections(&world, &shown));
+    sort_diagnostics(&mut result.diagnostics);
     result.errors = (result.diagnostics.iter())
         .filter(|d| d.severity == Severity::Error)
         .count();

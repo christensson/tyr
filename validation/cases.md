@@ -1104,6 +1104,26 @@ Malfunction it reveals: A selection that hides a failure, or that excuses a requ
 ```
 
 ```xml tyr
+<tyr-item id="89956a5e-3adf-4415-8374-e01dd83839cf" type="case">
+```
+
+### A change of the product that moves the project's scope is not missed
+
+Fault: since `SCOPE-1`'s rows were written, the product gained `PRD-7` in a selected document, and `PRD-6` now also needs the rain sensor, which the vehicle does not select; the rows were not written again.
+
+Near miss: `events-selection`: the same project with its rows current gives no warning.
+
+Expected: `stale-selection` on `SCOPE-1` naming `+PRD-7` and `−PRD-6`, and `stale-table` in check; the run is judged by the selection as it is now: `PRD-7` is `none`, `PRD-6` `out of scope`; `events --strict` is not ok.
+
+Malfunction it reveals: A product change that moves a requirement into or out of a project's gate unseen.
+
+```xml tyr
+<tyr-field name="case">events-selection-stale</tyr-field>
+<tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c6e85e27-a3ac-4c99-8e9f-3714c9f80b25" type="case">
 ```
 

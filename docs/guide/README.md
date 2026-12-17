@@ -16,10 +16,12 @@ working day, from writing items to reviewing and sharing them.
    run writes, each requirement's status, events in a baseline report.
 6. [Several projects](several-projects.md): linking into other tyr projects, in the same
    repository or another, with worktrees and several agents.
-7. [Terminal UI](terminal-ui.md): `tyr tui`, its perspectives and keys.
-8. [Web UI](web-ui.md): `tyr webui`, its perspectives, editing, reviewing and keys.
-9. [MCP server](mcp-server.md): tyr for AI assistants, over stdio or HTTP.
-10. [Your configuration, pins and environment](configuration.md): your editor and
+7. [Product lines](product-lines.md): one configurable product, several projects, each
+   stating its part of it and judged on the product's results for that part.
+8. [Terminal UI](terminal-ui.md): `tyr tui`, its perspectives and keys.
+9. [Web UI](web-ui.md): `tyr webui`, its perspectives, editing, reviewing and keys.
+10. [MCP server](mcp-server.md): tyr for AI assistants, over stdio or HTTP.
+11. [Your configuration, pins and environment](configuration.md): your editor and
     settings, pinned items, how tyr writes beside other writers, environment variables.
 
 Reference elsewhere: the [diagnostic codes](../diagnostics.md) `tyr check` reports, the

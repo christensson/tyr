@@ -52,5 +52,6 @@ whether it holds and which later decision amends or replaces it.
 - [0044: Events: records of a run that annotate items](0044-events-records-of-a-run.md)
 - [0045: tyr's own tests as events](0045-own-tests-as-events.md)
 - [0046: Out of scope of a run](0046-out-of-scope-of-a-run.md)
+- [0047: Projects that use part of a product](0047-projects-that-use-part-of-a-product.md)
 
 <!-- End of the generated list -->

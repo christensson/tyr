@@ -1,0 +1,177 @@
+# Product lines: one product, several projects
+
+A configurable product is specified once, with every option (the "150 %" model). Each
+project that uses it (a vehicle, a customer) takes part of it, by component and by
+option, and has its own requirements. Tests verify the product, so a project's evidence
+is the product's test results, judged against the part of the product that project
+uses: every requirement of its part must pass, and a requirement outside it is not
+expected. tyr does this with what it already has, and four additions (ADR 0047):
+
+- the product marks where a requirement applies with a **field of features**;
+- the project states its part of the product in **selection items**: an item type
+  marked `selection: true`, whose tables and lists name what it selects;
+- `selected("TYPE")` in an `out_of_scope` rule puts the rest of the product out of the
+  project's scope when its events are judged, with the reason;
+- events on the product's tests follow the **product's own links** (`through:
+  [PROJECT:LINK]`).
+
+The example pair `examples/wiper-platform` (the product) and `examples/wiper-vehicle` (a
+vehicle using it) shows it end to end.
+
+## The product: features on items and documents
+
+The product's model has a feature list and a multiple field that says which features a
+requirement needs, on items and on documents (a whole document for one option). An unset
+`needs` means every configuration:
+
+```yaml
+# examples/wiper-platform/tyr-model.yaml
+field_types:
+  - {name: feature, type: enum, values: [rain, heated_nozzle]}
+items:
+  - name: prd_req
+    fields:
+      - {name: key, type: prd_key, required: true, unique: true, show: true}
+      - {name: needs, type: feature, multiple: true}   # applies only with all of these
+documents:
+  fields:
+    - {name: needs, type: feature, multiple: true}     # the whole document
+```
+
+```markdown
+<tyr-doc needs="rain"/>
+
+# Rain sensor
+…
+```
+
+A query reads both: `(needs + doc.needs).all(f, f in ["heated_nozzle"])` is true for a
+requirement that applies to a configuration with a heated nozzle and no rain sensor.
+"Or" and "not" are modelled as features of their own (`market_eu`) or as two
+requirements.
+
+The product's CI runs its tests on rigs, each with a configuration, and writes it into
+the run's source: `<tyr-event-source type="rig-run" commit="…" rig="bench-1"
+features="heated_nozzle"/>`. One `out_of_scope` rule per feature gives each rig's run its
+own view (a rule's `items` and `sources` are separate expressions):
+
+```yaml
+    out_of_scope:
+      - items: 'type == "prd_req" && "rain" in (needs + doc.needs)'
+        sources: '!("rain" in features)'
+        reason: The rig has no rain sensor.
+```
+
+## The project: a selection item
+
+The project lists the product as an external project (read-only), marks an item type as
+a selection, and writes one selection item: why it uses that part (its item definition),
+and a table with one query per product document, with the project's features. tyr writes
+the rows below the queries (`tyr check --fix`), so what the project selects is in its
+file, reviewed and diffed:
+
+```yaml
+# examples/wiper-vehicle/tyr-model.yaml
+externals:
+  - {id: tyr/wiper-platform, path: ../wiper-platform, readonly: true}
+items:
+  - name: platform_scope
+    files: [markdown]
+    selection: true          # the items its lists and tables name are its selection
+```
+
+```markdown
+<tyr-item type="platform_scope" key="SCOPE-1">
+The vehicle uses the platform's wiping and washing, without a rain sensor and with a
+heated nozzle.
+
+<tyr-table columns="key, title">
+<tyr-query project="tyr/wiper-platform" q='doc.key == "requirements/wipe.md" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'/>
+<tyr-query project="tyr/wiper-platform" q='doc.key == "requirements/wash.md" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'/>
+
+| Key | Title |
+| --- | ----- |
+…
+</tyr-table>
+</tyr-item>
+```
+
+`tyr ref SCOPE-1 --table -q 'QUERY' --query-project wiper-platform` writes such a query;
+a `<tyr-ref>` in the table adds one requirement by hand. A table's columns are the
+project's own fields and the built-in ones (`key`, `title`, …), not the product's.
+
+Several selection types keep several kinds of scope apart in one project (the platform's,
+a supplier's component). `selected("platform_scope")` reads one of them anywhere a query
+is written:
+
+```sh
+tyr list --project wiper-platform -q 'selected("platform_scope")'                     # the vehicle's part
+tyr list --project wiper-platform -q 'type == "prd_req" && !selected("platform_scope")' # what it leaves out
+tyr list --project wiper-platform -q 'linked_from("allocates") && !selected("platform_scope")'
+```
+
+A type that is no selection type is refused, so a typo never selects everything.
+
+## Judging the product's results
+
+The project's event type targets the product's tests and goes through the product's
+`verifies` links, and one rule puts what the selection leaves out of scope:
+
+```yaml
+events:
+  - name: testrun
+    sources: [rig-run]
+    targets: [tyr/wiper-platform:test]
+    fields:
+      - {name: status, type: verdict, required: true}
+    outcome:
+      field: status
+      pass: [passed]
+      fail: [failed, error]
+      through: [tyr/wiper-platform:verifies]   # the product's links, by its rules
+    out_of_scope:
+      - items: 'type == "prd_req" && !selected("platform_scope")'
+        reason: Not in the vehicle's part of the wiper platform (SCOPE-1).
+```
+
+Name the requirement type in the rule: a rule that also matches tests excuses the
+requirements only those tests verify, so without `type == "prd_req"` a selected
+requirement whose test did not run would read `out of scope` instead of `none`.
+
+```sh
+cd examples/wiper-vehicle
+tyr events ../wiper-platform/test-results/rig-base.log --strict
+```
+
+Every selected requirement is listed with its status, and the rain requirements as `out
+of scope (a)` with the rule and its reason. A rule removes an expectation, never a
+result: an unselected requirement whose test failed still fails. A run's `commit` is
+compared with the product's last commit, since the targets are the product's.
+
+## When the product changes
+
+The selection's queries run live: a requirement the product adds to a selected document
+is expected at once (it must be verified), and one whose `needs` changed leaves the scope
+at once. Neither goes unseen: `tyr check` warns that the table's rows are out of date
+(`stale-table`), and `tyr events` and `tyr report --events` warn `stale-selection`, naming
+the requirements added and removed (`+PRD-WASH-5, −PRD-WASH-4`), so a gate with
+`--strict` fails until the project has reviewed the change and written the rows again
+(`tyr check --fix`).
+
+A link from the project into a part of the product it does not select (a need allocated
+to the rain function of a vehicle without a rain sensor) is a `link-outside-selection`
+warning in `tyr check`: the item definition or the selection has a gap.
+
+## In CI and in an assessment
+
+Pin the product's version where versions belong (a submodule, or a checkout of a tag):
+every report's stamp names each external's model and commit. Fetch the product's event
+files of that commit, run `tyr events --strict` in each project, and archive `tyr report
+--events` per project. In the terms assessors use: the selection item is the project's
+item definition of its use of the product (ISO 26262-3 clause 5), the feature field the
+presence condition of each requirement, the project's features its configuration, the
+selected rows the derived "100 %" set; each run's configuration is in its source's
+fields, and which configuration's evidence counts for a project is the reuse argument of
+its verification plan (ISO 26262-6 Annex C, ISO 26262-8 clause 9, ASPICE SYS.5 and
+SWE.6). Coverage per scope is not computed: a project's coverage rules cover its own
+items and their links.

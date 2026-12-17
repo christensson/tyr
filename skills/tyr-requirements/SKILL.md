@@ -107,6 +107,17 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `out_of_scope` rules on the event type (`items` a query, `sources` over the run's
   fields, a `reason`), never a filter: a rule on tests also excuses the requirements only
   they verify; a rule for requirements names their type.
+- **A configurable product and the projects that use it** (product lines): in the
+  product, a multiple enum field of features (`needs`) on items and documents says where
+  a requirement applies (unset: everywhere). Each project lists the product under
+  `externals` and states its part in an item of a type marked `selection: true`: a
+  `<tyr-table>` with one `<tyr-query project="…">` per product document and the
+  project's features (`(needs + doc.needs).all(f, f in ["heated_nozzle"])`), never a
+  link per product requirement. Its event type targets the product's tests, `through:
+  [PRODUCT:verifies]`, with the rule `items: 'type == "prd_req" &&
+  !selected("platform_scope")'` and its reason. `stale-selection` and
+  `link-outside-selection` say when the product or the project's links moved away from
+  the selection.
 
 ## Writing a requirement
 

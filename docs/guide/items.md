@@ -353,7 +353,7 @@ document and the project's features, and the rows written below it show what it 
 The vehicle uses the platform's wiping and washing, with a heated nozzle.
 
 <tyr-table columns="key, title, needs">
-<tyr-query project="demo/wiper-platform" q='doc.key == "requirements/wash.md" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'/>
+<tyr-query project="tyr/wiper-platform" q='doc.key == "requirements/wash.md" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'/>
 …
 </tyr-table>
 </tyr-item>

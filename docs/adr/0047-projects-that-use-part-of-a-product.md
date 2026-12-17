@@ -1,0 +1,61 @@
+# ADR 0047: Projects that use part of a product
+
+Status: accepted (2026-12). Builds on ADR 0009 (external projects), 0015 (references),
+0044 (events) and 0046 (out of scope of a run).
+
+## Context
+
+A configurable product is specified once, with every option (a "150 %" model); each
+project that uses it takes part of it, by component and by option. Tests verify the
+product. A project's verification report must judge the product's results against the
+project's part only, and say why the rest is left out (ISO 26262-8 clause 9, -6 Annex C;
+ASPICE SYS.5, SWE.6). A link from the project to each product requirement is the work
+product lines exist to avoid.
+
+## Decision
+
+- **Applicability is data of the product.** A multiple enum field of features on items
+  and documents (`needs`), read by queries; tyr has no variability concept of its own.
+- **A project's part is a requirement of the project.** Item types marked `selection:
+  true` select the items their lists and tables name: a query per product document with
+  the project's features, and references for single items. The rows are written into
+  the file, so a change of scope is a diff, and a product change that alters a selection
+  is reported until the project writes it again (`stale-table` in `check`,
+  `stale-selection` in `events` for a selection its rules read). The judgement uses the
+  selection as its queries find it now: a new product requirement is expected at once.
+- **`selected("TYPE")`** makes each kind of selection usable by every query: lists,
+  tables and the `out_of_scope` rules of ADR 0046, which remain the only way to leave an
+  item out of a judgement, with their reason. The type is always named: a project may
+  hold several kinds of scope, and a name that is no selection type is refused, in a
+  query before any item is read and in a rule when the model is read, so a typo can
+  never put every item out of scope. Only the opened project's selection items count,
+  whichever project a query runs over, and a query in a selection item may not call
+  `selected` (a selection never depends on another).
+- **A link outside every selection is a warning** (`link-outside-selection`): a
+  project that allocates a need to a part of the product it does not select has a gap in
+  its item definition or its selection; `check` says so for links into a project that
+  the selections select from, and nothing changes for other externals.
+- **Events on an external's items** follow that project's links (`through:
+  [PROJECT:LINK]`, the items none reaches found by its link rules) and compare a run's
+  commit with that project's.
+
+## Alternatives turned down
+
+- Links to product documents with a feature field (documents are not linkable, ADR 0024;
+  tyr would have to know what a feature means).
+- Variant names on product requirements (the product would list every project).
+- A scope in the project's model (not a reviewed requirement of the project).
+- A selection type every unselected item falls out of without a rule (a hidden rule
+  without a reason).
+- Accepting only runs of the project's configuration (left to the project's files and
+  reuse argument for now; every source's fields are in every result).
+
+## Consequences
+
+- References and queries in a selection item mean something; elsewhere they still do
+  not (ADR 0015).
+- New warning codes `stale-selection` (events) and `link-outside-selection` (check); U7
+  gains cases for external targets and selections, U2 one for the link.
+- A rule that names no item type also excuses the requirements only its tests verify
+  (ADR 0046): the guide writes selection rules as `type == "prd_req" && …`.
+- `examples/wiper-platform` and `examples/wiper-vehicle` show it end to end.

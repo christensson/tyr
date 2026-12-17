@@ -129,6 +129,7 @@ codes! {
     EventTargetType = "event-target-type": "A <tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded.",
     EventTargetObsolete = "event-target-obsolete": "A <tyr-event>'s target is obsolete (a warning): it is listed, and judges no item through its links.",
     EventsOtherCommit = "events-other-commit": "With `vcs: git`, a <tyr-event-source>'s field with `role: commit` names another commit than the project's last one: its events were made on another version (a warning).",
+    StaleSelection = "stale-selection": "`tyr events`: a selection item (of an item type marked `selection: true`, ADR 0047) that an `out_of_scope` rule reads with `selected(\"TYPE\")` has lists or tables not written as its queries find them now: the product it selects from changed, and the run is judged by the selection as it is now (a warning). Review the change it names, then `tyr check --fix` writes it.",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     ForbiddenWord = "forbidden-word": "With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate).",

@@ -61,11 +61,12 @@ events:
   tests, judged in a project that uses it), the commit is compared with that project's
   last commit, and the warning names it.
 - `through` may name a link type of an external project as `project:link` when a target
-  type is of that project (`targets: [demo/wiper-platform:test]`, `through:
-  [demo/wiper-platform:verifies]`): tyr follows that project's links of that type, and
+  type is of that project (`targets: [tyr/wiper-platform:test]`, `through:
+  [tyr/wiper-platform:verifies]`): tyr follows that project's links of that type, and
   lists the items none reaches by that project's link rules, so the opened model needs no
   link rule of its own for them. A link type that project lacks is an
   `unknown-link-type` error in `tyr check`. A plain name is a link type of this model.
+  [Product lines](product-lines.md) shows a project judged on a product's tests.
 - Without `outcome`, the events are listed and counted per target (audit records,
   findings). Several event types can share one source type, and a model can hold, say,
   `testrun` (through `verifies`), `review` (on the requirements themselves) and `finding`
@@ -264,6 +265,13 @@ means. A rule meant for requirements names their type (`type == "sw_req" && …`
 excuses those requirements and no test, so a test that verifies such a requirement and
 another one still leaves the other one without a result.
 
+**A project's part of a product.** `selected("TYPE")` reads a selection of the opened
+project (see [Selections](items.md#selections)): `items: 'type == "prd_req" &&
+!selected("platform_scope")'` puts every product requirement the project does not select
+out of scope. When the selection's written rows are not what its queries find now, `tyr
+events` warns `stale-selection` and judges by what it selects now
+([Product lines](product-lines.md)).
+
 `tyr events`, `tyr report --events` and `tyr model` show each rule lettered with its
 reason; `events` and the report add the sources it held for and the items it put out of
 scope:
@@ -314,6 +322,7 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `events-other-commit` | The source's commit is not the project's (a warning) |
+| `stale-selection` | A selection a rule reads with `selected("TYPE")` is not written as its queries find it now: the items added and removed are named (a warning; [Product lines](product-lines.md#when-the-product-changes)) |
 
 Fields of sources and events give `unknown-field`, `invalid-field-value` and
 `missing-field`, as items do.

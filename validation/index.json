@@ -517,6 +517,15 @@
       ]
     },
     {
+      "case": "events-selection-stale",
+      "hash": "1970a7166f6eb861",
+      "id": "89956a5e-3adf-4415-8374-e01dd83839cf",
+      "title": "A change of the product that moves the project's scope is not missed",
+      "verifies": [
+        "SW-EVT-11"
+      ]
+    },
+    {
       "case": "events-strict",
       "hash": "0d45cbaac8b5ea11",
       "id": "54c240c6-ee15-4135-944f-aaeb9b987e26",
@@ -1821,6 +1830,18 @@
     },
     {
       "cases": [
+        "events-selection-stale"
+      ],
+      "hash": "9edb369cb48d5cd9",
+      "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
+      "key": "SW-EVT-11",
+      "title": "A selection out of date",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "events-outcomes"
       ],
       "hash": "15aaf8a7b2f99da8",
@@ -2519,6 +2540,7 @@
         "SW-EVT-6",
         "SW-EVT-9",
         "SW-EVT-10",
+        "SW-EVT-11",
         "SW-EVT-7",
         "SW-LIST-15"
       ],

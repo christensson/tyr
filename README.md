@@ -239,6 +239,8 @@ Next: the [user guide](docs/guide/README.md).
   `<tyr-event>` tags in a run's logs, each requirement's status, in a baseline report.
 - [Several projects](docs/guide/several-projects.md): linking into other tyr projects,
   in the same repository or another, with worktrees and several agents.
+- [Product lines](docs/guide/product-lines.md): one configurable product, several
+  projects, each stating its part and judged on the product's results for that part.
 - [Terminal UI](docs/guide/terminal-ui.md) and [Web UI](docs/guide/web-ui.md): the
   perspectives, the keys, editing and reviewing.
 - [MCP server](docs/guide/mcp-server.md): tyr for AI assistants, over stdio or HTTP;

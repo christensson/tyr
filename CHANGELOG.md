@@ -57,6 +57,10 @@ pre-release and builds from source.
 - U2: a new warning `link-outside-selection` (SW-CHECK-27): a link into a project that
   the opened project's selections select from, to an item none selects. New case
   `link-outside-selection`; no expected report of an existing case changes.
+- U7: a selection out of date (SW-EVT-11): `tyr events` and `tyr report --events` warn
+  `stale-selection` for a selection a rule reads whose rows are not written as its
+  queries find them now, naming the items added and removed. New case
+  `events-selection-stale`; no expected report of an existing case changes.
 
 ### Added
 
@@ -81,6 +85,8 @@ pre-release and builds from source.
 - Selections: an item type marked `selection: true` selects the items its lists and
   tables name, and `selected("TYPE")` in a query reads it (ADR 0047). `tyr ref
   --query-project ID` writes a query over an external project.
+- `docs/guide/product-lines.md`: one configurable product, several projects, each
+  judged on its part.
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.

@@ -76,6 +76,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `event-target-type` | A &lt;tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded. |
 | `event-target-obsolete` | A &lt;tyr-event>'s target is obsolete (a warning): it is listed, and judges no item through its links. |
 | `events-other-commit` | With `vcs: git`, a &lt;tyr-event-source>'s field with `role: commit` names another commit than the project's last one: its events were made on another version (a warning). |
+| `stale-selection` | `tyr events`: a selection item (of an item type marked `selection: true`, ADR 0047) that an `out_of_scope` rule reads with `selected("TYPE")` has lists or tables not written as its queries find them now: the product it selects from changed, and the run is judged by the selection as it is now (a warning). Review the change it names, then `tyr check --fix` writes it. |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `forbidden-word` | With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate). |
 | `missing-paragraph` | With --strict: no paragraph or list item of the item's text starts with an entry of its type's `required_paragraphs` (such as `Acceptance:`). |

@@ -129,6 +129,20 @@ An event type's `outcome.through` may name a link type of a listed external proj
 ```
 
 ```xml tyr
+<tyr-item id="e97dbbdd-2ed5-4d08-b739-b12a33c290a2" type="sw-req" status="implemented" uses="U7">
+```
+
+### A selection out of date
+
+`tyr events` and `tyr report --events` shall warn (`stale-selection`) for each selection item of a type that an `out_of_scope` rule of an event type shown reads with `selected("TYPE")`, when its lists or tables are not written as its queries find them now, naming the items added and removed since they were written; the run shall be judged by the selection as its queries find it now, and `--strict` shall fail on the warning, so that a change of the product never moves a requirement into or out of a project's gate unseen.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-11</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="572c1f3b-5857-4a7f-b0ec-1fc6649993f4" type="sw-req"
   status="implemented"
   uses="U5, U7">
