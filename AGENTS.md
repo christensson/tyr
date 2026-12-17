@@ -115,7 +115,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `crates/tyr/tests/cli/<topic>.rs` (one binary `cli`; a module per command or theme,
   shared helpers and the `mod` lines in `cli/main.rs`), `crates/tyr/tests/{mcp,webui}.rs`
   (webui: servers started as the user starts them), with `tests/common` (`example()`, `tyr()`).
-  `examples/`: brake (+ brake-customer-reqs), tractor (+ tractor-regulations), markdown.
+  `examples/`: brake (+ brake-customer-reqs), tractor (+ tractor-regulations), markdown,
+  wiper-vehicle (+ wiper-platform: a product line, ADR 0047).
   `validation/cases/<code or shape>/`: a tiny project per diagnostic code and coverage
   rule shape, its fault beside a near miss, and `expected.json` (`args` and `codes` by
   hand, the `check`/`coverage`/`info` reports compared whole, `review` for a reviewing

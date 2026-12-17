@@ -56,13 +56,17 @@ fn markdown_under(dir: &str) -> Vec<String> {
 }
 
 /// The documents whose links are checked: README, the changelog, AGENTS.md, the shipped
-/// skills and `docs/`.
+/// skills, `docs/` and each example's README.
 fn documents() -> Vec<String> {
     let mut out: Vec<String> = ["README.md", "CHANGELOG.md", "AGENTS.md"]
         .map(String::from)
         .into();
     out.extend(markdown_under("skills"));
     out.extend(markdown_under("docs"));
+    out.extend(
+        (markdown_under("examples").into_iter())
+            .filter(|f| f.matches('/').count() == 2 && f.ends_with("/README.md")),
+    );
     out
 }
 

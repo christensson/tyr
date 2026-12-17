@@ -1,0 +1,73 @@
+# Example tyr model: a configurable wiper platform, specified once with every option.
+# Projects that use it (examples/wiper-vehicle) select their part of it; see
+# docs/guide/product-lines.md.
+name: Wiper platform
+version: 1
+id: tyr/wiper-platform
+
+field_types:
+  - name: prd_key
+    type: pattern
+    regex: 'PRD-[A-Z]+-\d+'
+  # The platform's options. A requirement or a whole document `needs` some of them.
+  - name: feature
+    type: enum
+    values: [rain, heated_nozzle]
+  - name: verdict
+    type: enum
+    values: [passed, failed, error, skipped]
+
+items:
+  - name: prd_req
+    files: [markdown]
+    paths: [requirements/**]
+    fields:
+      - {name: key, type: prd_key, required: true, unique: true, show: true}
+      - {name: needs, type: feature, multiple: true}   # applies only with all of these; unset: always
+    required_words: [shall]
+  - name: test
+    files: [py]
+
+links:
+  - name: verifies
+    from: test
+    to: prd_req
+    direction: up
+    require_incoming: true      # every requirement is verified by a test
+
+# A document that holds the requirements of one option says so once: <tyr-doc needs="rain"/>.
+documents:
+  fields:
+    - {name: needs, type: feature, multiple: true}
+
+# The tests run on rigs, each with some of the options: a run names its rig and its
+# features, <tyr-event-source type="rig-run" commit="…" rig="…" features="…"/>.
+event_sources:
+  - name: rig-run
+    default_event: testrun
+    fields:
+      - {name: commit, type: string, required: true, role: commit}
+      - {name: rig, type: string, required: true}
+      - {name: features, type: feature, multiple: true}   # the options the rig has
+events:
+  - name: testrun
+    label: Test results
+    sources: [rig-run]
+    targets: [test]
+    fields:
+      - {name: status, type: verdict, required: true}
+      - {name: note, type: string}
+    outcome:
+      field: status
+      pass: [passed]
+      fail: [failed, error]        # skipped: not concluded
+      through: [verifies]
+    # A rig without an option is not meant to judge the requirements that need it: one
+    # rule per option gives each rig's run its own view.
+    out_of_scope:
+      - items: 'type == "prd_req" && "rain" in (needs + doc.needs)'
+        sources: '!("rain" in features)'
+        reason: The rig has no rain sensor.
+      - items: 'type == "prd_req" && "heated_nozzle" in (needs + doc.needs)'
+        sources: '!("heated_nozzle" in features)'
+        reason: The rig has no heated nozzle.

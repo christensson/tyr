@@ -87,6 +87,8 @@ pre-release and builds from source.
   --query-project ID` writes a query over an external project.
 - `docs/guide/product-lines.md`: one configurable product, several projects, each
   judged on its part.
+- Examples `wiper-platform` and `wiper-vehicle`: a configurable product with test
+  results of two rigs, and a vehicle judged on its part of it.
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.

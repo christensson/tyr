@@ -59,6 +59,23 @@ pub fn example() -> Example {
     }
 }
 
+/// A temporary copy of the examples `names`, side by side as in the repository; its
+/// `path()` is the first of them.
+pub fn examples(names: &[&str]) -> Example {
+    let tmp = tempfile::tempdir().unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in names {
+        copy_dir(&examples.join(name), &tmp.path().join(name));
+    }
+    let top = real_path(tmp.path());
+    let root = top.join(names[0]);
+    Example {
+        _tmp: tmp,
+        top,
+        root,
+    }
+}
+
 /// The brake example without review: no `review: true` or `suspect: false` in its model,
 /// and no `reviewed` attribute on its links, as every project is before it opts in.
 pub fn example_without_review() -> Example {

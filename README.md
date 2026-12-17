@@ -214,7 +214,10 @@ tyr tui                      # or tyr webui, in your browser
 `examples/markdown` a specification of how tyr shows Markdown, each requirement written in
 the syntax it describes. `examples/tractor` is the top of a larger requirements set, a model
 and 47 stakeholder requirements that an AI assistant wrote through `tyr mcp`, linking into a
-regulations library, `examples/tractor-regulations`.
+regulations library, `examples/tractor-regulations`. `examples/wiper-platform` is a
+configurable product whose requirements name the options they need, and
+`examples/wiper-vehicle` a vehicle that states its part of it and is judged on the
+product's test results for that part ([Product lines](docs/guide/product-lines.md)).
 
 tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
 root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software

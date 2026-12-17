@@ -555,7 +555,9 @@ fn examples_check_clean() {
             "brake-customer-reqs",
             "markdown",
             "tractor",
-            "tractor-regulations"
+            "tractor-regulations",
+            "wiper-platform",
+            "wiper-vehicle"
         ]
     );
     // The Markdown specification: one requirement per feature, each refining MD-0.

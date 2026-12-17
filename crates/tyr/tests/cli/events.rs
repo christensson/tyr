@@ -267,3 +267,140 @@ fn events_out_of_scope() {
         m.stdout
     );
 }
+
+/// <tyr-item id="d7a41c9e-2f58-4b63-9e07-5c1a8b3f6d24" type="integrationtest">
+/// The example pair `wiper-platform` and `wiper-vehicle`, the counts taken from queries
+/// rather than written down: both check clean; the vehicle judges the platform's run on
+/// bench 1 through the platform's `verifies` links, every requirement its selection
+/// holds passing and every other one out of scope by its rule, `--strict` ok; a
+/// requirement the platform adds to a selected document is a `stale-table` in check and
+/// a `stale-selection` in events naming it, expected at once (`no link`, without a
+/// test yet; `--strict` exits 1), until `tyr check --fix` writes the rows again; a link from the vehicle to a
+/// requirement its selection leaves out is a `link-outside-selection` warning.
+/// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"></tyr-link>
+/// <tyr-link type="verifies" target="535a76ff-a8bd-4a13-b79b-d7f964efd213"></tyr-link>
+/// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn wiper_example_end_to_end() {
+    let d = examples(&["wiper-vehicle", "wiper-platform"]);
+    let vehicle = d.path();
+    let platform = d.top().join("wiper-platform");
+    for dir in [vehicle, platform.as_path()] {
+        let r = tyr(dir, &["check", "--strict"]);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+        assert!(r.stdout.contains("0 errors, 0 warnings"), "{}", r.stdout);
+    }
+    let count = |q: &str| -> usize {
+        let r = tyr(
+            vehicle,
+            &["list", "--project", "wiper-platform", "-q", q, "--count"],
+        );
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout.split_whitespace().next().unwrap().parse().unwrap()
+    };
+    let all = count(r#"type == "prd_req""#);
+    let selected = count(r#"type == "prd_req" && selected("platform_scope")"#);
+    assert!(0 < selected && selected < all, "{selected} of {all}");
+    let log = "../wiper-platform/test-results/rig-base.log";
+    let events = |strict: bool| {
+        let mut args = vec!["events", log, "--format", "json"];
+        if strict {
+            args.push("--strict");
+        }
+        let r = tyr(vehicle, &args);
+        let v: Value =
+            serde_json::from_str(&r.stdout).unwrap_or_else(|_| panic!("{}{}", r.stdout, r.stderr));
+        (r.code, v)
+    };
+    let statuses = |v: &Value| -> Vec<(String, String)> {
+        (v["types"][0]["through"][0]["items"]
+            .as_array()
+            .unwrap()
+            .iter())
+        .map(|i| {
+            let key = i["item"]["key"].as_str().unwrap().to_string();
+            (key, i["status"].as_str().unwrap().to_string())
+        })
+        .collect()
+    };
+    let n = |v: &[(String, String)], s: &str| v.iter().filter(|(_, x)| x == s).count();
+    let (code, v) = events(true);
+    assert_eq!(code, 0, "{v}");
+    let st = statuses(&v);
+    assert_eq!(st.len(), all, "{st:?}");
+    assert_eq!(n(&st, "pass"), selected, "{st:?}");
+    assert_eq!(n(&st, "out_of_scope"), all - selected, "{st:?}");
+    assert_eq!(
+        v["types"][0]["through"][0]["link"],
+        "tyr/wiper-platform:verifies"
+    );
+
+    // The platform adds a requirement to a document the vehicle selects.
+    let r = tyr(
+        &platform,
+        &[
+            "create",
+            "prd_req",
+            "requirements/wash.md",
+            "--title",
+            "Fluid level",
+            "-f",
+            "key=PRD-WASH-9",
+            "--text",
+            "The washer shall warn when its fluid runs low.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(vehicle, &["check"]);
+    assert!(
+        r.stdout.contains("warning[stale-table]: SCOPE-1"),
+        "{}",
+        r.stdout
+    );
+    let (code, v) = events(true);
+    assert_eq!(code, 1, "{v}");
+    let warned: Vec<&str> = (v["diagnostics"].as_array().unwrap().iter())
+        .filter(|d| d["code"] == "stale-selection")
+        .map(|d| d["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(warned.len(), 1, "{v}");
+    assert!(warned[0].contains("(+PRD-WASH-9)"), "{}", warned[0]);
+    let st = statuses(&v);
+    assert!(
+        st.contains(&("PRD-WASH-9".into(), "no_link".into())),
+        "{st:?}"
+    );
+    assert_eq!(count(r#"selected("platform_scope")"#), selected + 1);
+    let r = tyr(vehicle, &["check", "--fix"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let (_, v) = events(false);
+    assert!(
+        !(v["diagnostics"].as_array().unwrap().iter()).any(|d| d["code"] == "stale-selection"),
+        "{v}"
+    );
+
+    // A link to a requirement the selection leaves out.
+    let r = tyr(
+        vehicle,
+        &[
+            "list",
+            "--project",
+            "wiper-platform",
+            "-q",
+            r#"type == "prd_req" && !selected("platform_scope")"#,
+            "--format",
+            "json",
+        ],
+    );
+    let out: Value = serde_json::from_str(&r.stdout).unwrap();
+    let left_out = out["items"][0]["id"].as_str().unwrap().to_string();
+    let r = tyr(vehicle, &["link", "VEH-1", "allocates", &left_out]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(vehicle, &["check"]);
+    assert!(
+        r.stdout.contains("warning[link-outside-selection]: VEH-1"),
+        "{}",
+        r.stdout
+    );
+}

@@ -1,0 +1,17 @@
+# The tests on bench 1: wiper motor, washer pump and a heated nozzle; no rain sensor.
+<tyr-event-source type="rig-run" commit="5d2c8e1a" rig="bench-1" features="heated_nozzle"/>
+tests/test_wipe.py::test_two_speeds PASSED
+<tyr-event target="84605d62-ab61-42d9-92b1-8c5aec1e7c36" status="passed"/>
+tests/test_wipe.py::test_park_position PASSED
+<tyr-event target="58ed76f3-755b-4b74-9747-6b6dc0839774" status="passed"/>
+tests/test_wipe.py::test_interval PASSED
+<tyr-event target="51d578f9-da66-4381-9588-14f912670717" status="passed"/>
+tests/test_wash.py::test_spray_per_press PASSED
+<tyr-event target="d386fb40-0795-4848-b5cc-7356fd0fdc5c" status="passed"/>
+tests/test_wash.py::test_spray_limit PASSED
+<tyr-event target="0f58ed0e-344a-49f9-a0c6-b7ef6ffa0b9e" status="passed"/>
+tests/test_wash.py::test_wipe_after_washing PASSED
+<tyr-event target="09c2d702-7e5a-4838-838a-26ee1a330436" status="passed"/>
+tests/test_wash.py::test_nozzle_heater PASSED
+<tyr-event target="fa38fcaf-e786-47a5-a1dd-45af06c6e182" status="passed"/>
+7 passed
