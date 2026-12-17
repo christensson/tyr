@@ -966,6 +966,26 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         }
                     }
                 }
+                // `through: [PROJECT:LINK]` names a link type of that project (ADR 0047).
+                for ev in &model.events {
+                    let through = ev.outcome.iter().flat_map(|o| o.through.iter());
+                    for l in through {
+                        if let Some((p, name)) = crate::model::split_qualified(l)
+                            && p == x.id
+                            && !m.project.model.has_link(name)
+                        {
+                            out.push(model_diag(
+                                model,
+                                e,
+                                Code::UnknownLinkType,
+                                format!(
+                                    "events '{}': outcome: through '{l}': project '{p}' has no link type '{name}'",
+                                    ev.name
+                                ),
+                            ));
+                        }
+                    }
+                }
             }
         }
     }

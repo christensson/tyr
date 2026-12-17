@@ -19,9 +19,10 @@ use serde_json::Value;
 use super::{ItemSummary, Workspace};
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, World};
-use crate::model::{EventType, FieldDef, split_qualified};
+use crate::model::{EventType, FieldDef};
 use crate::{Result, bail, err};
 
+mod external;
 mod scope;
 use scope::Scope;
 
@@ -501,8 +502,9 @@ struct Judged<'a> {
     /// Events read per type, with a target or not.
     read: Vec<usize>,
     diagnostics: Vec<Diagnostic>,
-    /// The project's last commit, once asked for; `None` inside: no version control.
-    commit: Option<Option<String>>,
+    /// The last commit of each project asked for, by its index in the world; `None`:
+    /// no version control.
+    commits: HashMap<usize, Option<String>>,
 }
 
 impl<'a> Judged<'a> {
@@ -516,7 +518,7 @@ impl<'a> Judged<'a> {
             events: Vec::new(),
             read: vec![0; ws.project().model.events.len()],
             diagnostics: Vec::new(),
-            commit: None,
+            commits: HashMap::new(),
         }
     }
 
@@ -550,15 +552,27 @@ impl<'a> Judged<'a> {
         });
     }
 
-    /// The project's last commit, when it has version control that can be read.
-    fn commit(&mut self) -> Option<String> {
-        if self.commit.is_none() {
-            let c = (self.ws.vcs().ok())
-                .and_then(|v| v.revision().ok())
-                .and_then(|r| r.commit);
-            self.commit = Some(c);
-        }
-        self.commit.clone().flatten()
+    /// The last commit of project `k` of the world (0: the opened one), when it has
+    /// version control that can be read; an external's as `tyr report`'s stamp reads it.
+    fn commit(&mut self, k: usize) -> Option<String> {
+        let ws = self.ws;
+        let world = &self.world;
+        (self.commits.entry(k))
+            .or_insert_with(|| {
+                let vcs = match k {
+                    0 => ws.vcs().ok(),
+                    _ => {
+                        let own = ws.project().model.vcs.or(ws.home_vcs);
+                        let model = &world.member(k)?.project.model;
+                        if model.vcs.is_none() && own.is_none() {
+                            return None;
+                        }
+                        crate::vcs::open_in(own, model).ok().flatten()
+                    }
+                };
+                vcs?.revision().ok()?.commit
+            })
+            .clone()
     }
 
     /// Read the file at `path`.
@@ -680,16 +694,24 @@ impl<'a> Judged<'a> {
                 .get(c)
                 .and_then(Value::as_str)
                 .map(str::to_string)
-            && let Some(head) = self.commit()
+            && let Some(k) = external::commit_project(&self.world, model, &def.name)
+            && let Some(head) = self.commit(k)
             && !same_commit(&v, &head)
         {
+            let short = &head[..head.len().min(12)];
+            let whose = match k {
+                0 => format!("the project's last commit {short}"),
+                _ => format!(
+                    "the last commit {short} of {}",
+                    self.world.ids[k].unwrap_or_default()
+                ),
+            };
             self.diagnostic(
                 at,
                 Severity::Warning,
                 Code::EventsOtherCommit,
                 format!(
-                    "field '{c}' names commit '{v}', not the project's last commit {}: these events were made on another version",
-                    &head[..head.len().min(12)]
+                    "field '{c}' names commit '{v}', not {whose}: these events were made on another version"
                 ),
                 None,
             );
@@ -1031,7 +1053,9 @@ impl<'a> Judged<'a> {
     ) -> Through {
         let w = &self.world;
         let ws = self.ws;
-        let model = &ws.project().model;
+        // The link, and the types it may reach from a target, by the rules of the model
+        // it is of: this one, or for `PROJECT:LINK` that project's (ADR 0047).
+        let via = external::Via::new(w, &ws.project().model, def, link);
         let mut linking: BTreeMap<ItemRef, Vec<ItemRef>> = BTreeMap::new();
         for (k, m) in w.members.iter().enumerate() {
             let Some(m) = m else { continue };
@@ -1044,7 +1068,7 @@ impl<'a> Judged<'a> {
                     continue;
                 }
                 for e in w.edges(r).iter().filter(|e| e.outgoing) {
-                    if w.link(e).link_type == link && !w.item(e.other).obsolete {
+                    if via.meets(r, &w.link(e).link_type) && !w.item(e.other).obsolete {
                         let list = linking.entry(e.other).or_default();
                         if !list.contains(&r) {
                             list.push(r);
@@ -1053,12 +1077,6 @@ impl<'a> Judged<'a> {
                 }
             }
         }
-        // The types such links may reach from a target, for the items none reaches.
-        let reach: Vec<&str> = (model.links.iter())
-            .filter(|l| l.name == link)
-            .filter(|l| l.from.is_empty() || l.from.iter().any(|f| def.targets_type(f)))
-            .flat_map(|l| l.to.iter().map(String::as_str))
-            .collect();
         for (k, m) in w.members.iter().enumerate() {
             let Some(m) = m else { continue };
             for (i, it) in m.project.items.iter().enumerate() {
@@ -1066,14 +1084,7 @@ impl<'a> Judged<'a> {
                     project: k,
                     item: i,
                 };
-                let ty = w.type_name(r, 0);
-                let reached = reach.iter().any(|t| {
-                    *t == ty
-                        || split_qualified(t).is_some_and(|(p, x)| {
-                            x == "*" && split_qualified(&ty).is_some_and(|(q, _)| q == p)
-                        })
-                });
-                if reached && !it.obsolete && !m.graph.is_copy(i) {
+                if via.reaches(&w.type_name(r, 0)) && !it.obsolete && !m.graph.is_copy(i) {
                     linking.entry(r).or_default();
                 }
             }

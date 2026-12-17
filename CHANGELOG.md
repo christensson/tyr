@@ -46,6 +46,10 @@ pre-release and builds from source.
   `out of scope`, never a failed or not concluded one, and `--strict` accepts it. New
   cases `events-out-of-scope`, `events-out-of-scope-union`, `events-out-of-scope-strict`
   and `events-out-of-scope-tests`; no expected report of an existing case changes.
+- U7: events on an external project's items (SW-EVT-10, ADR 0047): `through:
+  [PROJECT:LINK]` follows that project's links and finds by its rules the items none
+  reaches; a run's commit is compared with that project's. New case `events-external`;
+  no expected report of an existing case changes.
 
 ### Added
 
@@ -64,6 +68,9 @@ pre-release and builds from source.
 - `out_of_scope` rules on an event type: what a run that covers part of the project (one
   system, variant or rig) is not meant to judge, and why, shown in `tyr events`,
   `tyr report --events` and `tyr model` (ADR 0046).
+- Events on another project's items: `through: [PROJECT:LINK]` judges an external's
+  requirements by its tests and links, and a run's commit is compared with that
+  project's last commit (ADR 0047).
 - `--strict` on `tyr coverage` and `tyr review --list`: exit status 1 while coverage is
   incomplete or links wait for review, for CI (KI-4). `tyr review --list` in a model that
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.

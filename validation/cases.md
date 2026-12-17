@@ -1063,6 +1063,26 @@ Malfunction it reveals: A rule that excuses more requirements than it names with
 ```
 
 ```xml tyr
+<tyr-item id="29fed57e-5901-4234-b1b9-f8d74f0ca7b3" type="case">
+```
+
+### Events judge an external project's items by its own links
+
+Fault: the vehicle's model has no link rule of its own; the product's test `T-2` failed and `PRD-3` has no test.
+
+Near miss: `T-1` passed, so `PRD-1`, which it verifies in the product, passes through `product:verifies`.
+
+Expected: `PRD-2` fails, `PRD-3` has no link, `PRD-1` passes, under the heading `through product:verifies`; no diagnostic.
+
+Malfunction it reveals: An external requirement judged from the wrong links, or missing from the list because the opened model has no rule that reaches it.
+
+```xml tyr
+<tyr-field name="case">events-external</tyr-field>
+<tyr-link type="verifies" target="535a76ff-a8bd-4a13-b79b-d7f964efd213"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c6e85e27-a3ac-4c99-8e9f-3714c9f80b25" type="case">
 ```
 

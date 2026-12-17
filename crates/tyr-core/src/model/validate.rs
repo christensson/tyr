@@ -1540,7 +1540,29 @@ fn events(
                     }
                     let through = o.through.into_vec();
                     for l in &through {
-                        if !links.iter().any(|x| x.name == *l) {
+                        // `PROJECT:LINK`: a link type of an external whose items it targets.
+                        if let Some((p, name)) = split_qualified(l) {
+                            if !externals.iter().any(|x| x.id == p) {
+                                bail!(
+                                    Model,
+                                    "{what}: outcome: through '{l}': '{p}' is not listed under externals"
+                                );
+                            }
+                            if !is_name(name) {
+                                bail!(
+                                    Model,
+                                    "{what}: outcome: through '{l}': '{name}' is not a link name"
+                                );
+                            }
+                            if !(targets.iter())
+                                .any(|t| split_qualified(t).is_some_and(|(q, _)| q == p))
+                            {
+                                bail!(
+                                    Model,
+                                    "{what}: outcome: through '{l}': no target type is of '{p}'; its links start at its own items (targets: {p}:TYPE)"
+                                );
+                            }
+                        } else if !links.iter().any(|x| x.name == *l) {
                             bail!(Model, "{what}: outcome: through: '{l}' is not a link name");
                         }
                     }

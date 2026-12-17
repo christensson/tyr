@@ -435,6 +435,15 @@
       ]
     },
     {
+      "case": "events-external",
+      "hash": "540a36cc9dc4eda1",
+      "id": "29fed57e-5901-4234-b1b9-f8d74f0ca7b3",
+      "title": "Events judge an external project's items by its own links",
+      "verifies": [
+        "SW-EVT-10"
+      ]
+    },
+    {
       "case": "events-fields",
       "hash": "7d2477437d509e38",
       "id": "2832a441-e8e3-4fde-8a9a-fbe8fa18c86a",
@@ -1674,7 +1683,7 @@
         "events-fields",
         "events-outcomes"
       ],
-      "hash": "014ae85005074bbb",
+      "hash": "dd9388a2125871d6",
       "id": "ec0e1584-383f-403a-b729-7cde8cefa507",
       "key": "SW-EVT-2",
       "title": "Event types in the model",
@@ -1762,6 +1771,18 @@
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-external"
+      ],
+      "hash": "22fac2b87a5f3381",
+      "id": "535a76ff-a8bd-4a13-b79b-d7f964efd213",
+      "key": "SW-EVT-10",
+      "title": "Events on another project's items",
       "uses": [
         "U7"
       ]
@@ -2200,7 +2221,7 @@
         "fingerprint-across-projects",
         "unknown-project"
       ],
-      "hash": "2b2a41a6140274f7",
+      "hash": "beb912b7dbf7f252",
       "id": "41cd19df-ec94-4065-8f4c-f046727e0e6e",
       "key": "SW-PROJ-4",
       "title": "Links into external projects",
@@ -2452,6 +2473,7 @@
         "SW-EVT-5",
         "SW-EVT-6",
         "SW-EVT-9",
+        "SW-EVT-10",
         "SW-EVT-7"
       ],
       "use": "U7"

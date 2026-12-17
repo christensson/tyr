@@ -639,3 +639,16 @@ As a safety engineer, and as the tester who runs the tests, I need the results o
 <tyr-field name="key">STK-49</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc" type="stakeholder-req" priority="should">
+```
+
+### One product, several projects, each judged on its part
+
+As a safety engineer of a project that uses a configurable product, I need my project to state which part of the product it uses (by document and by the product's features), without a link per product requirement, so that the product's own test results are judged against that part only, every requirement of it shown as passed, failed or not verified, and every product requirement left out shown with the reason; and a change in the product that changes my part must not go unnoticed.
+
+```xml tyr
+<tyr-field name="key">STK-50</tyr-field>
+</tyr-item>
+```

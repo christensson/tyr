@@ -22,7 +22,7 @@ tyr shall read `<tyr-event>` and `<tyr-event-source>` tags anywhere in the files
 
 ### Event types in the model
 
-The model shall declare event source types under `event_sources` (their fields, a `default_event`, at most one field with `role: commit`) and event types under `events` (a `label`, the `sources` they come from, the item types they `target` as a link rule's `to` names them, their fields, an optional `outcome` of a `field`, the values that `pass` and `fail`, and the link names it goes `through`, and with it optional `out_of_scope` rules, SW-EVT-9), and tyr shall refuse a model whose event sections name a type, field, value or link it does not define, or give a field that cannot be an attribute.
+The model shall declare event source types under `event_sources` (their fields, a `default_event`, at most one field with `role: commit`) and event types under `events` (a `label`, the `sources` they come from, the item types they `target` as a link rule's `to` names them, their fields, an optional `outcome` of a `field`, the values that `pass` and `fail`, and the link names it goes `through`, `PROJECT:LINK` for a link type of an external project, SW-EVT-10, and with it optional `out_of_scope` rules, SW-EVT-9), and tyr shall refuse a model whose event sections name a type, field, value or link it does not define, or give a field that cannot be an attribute.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-2</tyr-field>
@@ -111,6 +111,20 @@ An event type with an `outcome` may list `out_of_scope` rules, each with `items`
 ```xml tyr
 <tyr-field name="key">SW-EVT-9</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="535a76ff-a8bd-4a13-b79b-d7f964efd213" type="sw-req" status="implemented" uses="U7">
+```
+
+### Events on another project's items
+
+An event type's `outcome.through` may name a link type of a listed external project as `PROJECT:LINK` when one of its target types is of that project; tyr shall refuse it for a project not listed or without such a target type, and `tyr check` shall report a link type that project's model lacks (`unknown-link-type`). tyr shall follow the links of that type written in that project, and find the items none reaches by that project's link rules, so that the opened model needs no link rule of its own for them. A source's `role: commit` field shall be compared with the last commit of the project the targets of the event types accepting it are in when that is one external project (none, when it is not loaded), and the `events-other-commit` warning shall name that project.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-10</tyr-field>
+<tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
 </tyr-item>
 ```
 

@@ -46,7 +46,7 @@ events:
       field: status
       pass: [passed]
       fail: [failed, error]         # every other value: not concluded
-      through: [verifies]           # optional: the links the judgement follows
+      through: [verifies]           # optional: the links the judgement follows (`project:link` too)
     out_of_scope: [ … ]             # optional: what a run is not meant to judge (below)
 ```
 
@@ -56,7 +56,16 @@ events:
 - `role: commit` on a source's field marks the version the events were made on. With
   `vcs: git`, a commit other than the project's last one is a warning
   (`events-other-commit`); seven characters or more of it name it. Without version
-  control it is only shown. It is the only meaning tyr gives a field.
+  control it is only shown. It is the only meaning tyr gives a field. When every target
+  type of the event types that accept the source is of one external project (a product's
+  tests, judged in a project that uses it), the commit is compared with that project's
+  last commit, and the warning names it.
+- `through` may name a link type of an external project as `project:link` when a target
+  type is of that project (`targets: [demo/wiper-platform:test]`, `through:
+  [demo/wiper-platform:verifies]`): tyr follows that project's links of that type, and
+  lists the items none reaches by that project's link rules, so the opened model needs no
+  link rule of its own for them. A link type that project lacks is an
+  `unknown-link-type` error in `tyr check`. A plain name is a link type of this model.
 - Without `outcome`, the events are listed and counted per target (audit records,
   findings). Several event types can share one source type, and a model can hold, say,
   `testrun` (through `verifies`), `review` (on the requirements themselves) and `finding`
