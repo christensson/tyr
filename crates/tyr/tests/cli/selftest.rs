@@ -8,8 +8,8 @@ use super::*;
 /// report names this binary's SHA-256 and the known issues of its version with the
 /// address of the current list, and a second run (`--format json`) gives the same
 /// results digest. `--events` writes the run as events that `tyr events` reads with tyr's
-/// own model: every case of tyr's passes, but one not run on this system (on Windows,
-/// those of symbolic links and file modes) is not concluded; no problem in the events.
+/// own model: every case of tyr's passes, but on Windows the cases of symbolic links and
+/// file modes are not run and their events are not concluded; no problem in the events.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>
 /// <tyr-link type="verifies" target="5823107c-48c2-4a00-a398-883acb6ff23e"></tyr-link>
 /// <tyr-link type="verifies" target="5a329f26-be7f-4500-bfe6-656ca9917729"></tyr-link>
@@ -130,10 +130,25 @@ fn self_test_passes_on_this_binary() {
     assert_eq!(events["diagnostics"], json!([]), "{events}");
     let section = &events["types"][0];
     assert_eq!(section["type"], "test-result");
-    // A case not run on this system (on Windows: symbolic links, unreadable files) is a
-    // `skipped` event, not concluded; every other case passes.
+    // On Windows the cases of symbolic links and file modes are not run: `skipped`
+    // events, not concluded. Every other case passes, and every case elsewhere.
     let cases = results["cases"].as_array().unwrap();
-    let not_run = (cases.iter()).filter(|c| c["verdict"] == "not run").count();
+    let mut not_run: Vec<&str> = (cases.iter())
+        .filter(|c| c["verdict"] == "not run")
+        .map(|c| c["case"].as_str().unwrap())
+        .collect();
+    not_run.sort();
+    let expected: &[&str] = if cfg!(windows) {
+        &["run-time/symbolic-links", "run-time/unreadable"]
+    } else {
+        &[]
+    };
+    let reasons: Vec<String> = (cases.iter())
+        .filter(|c| c["verdict"] == "not run")
+        .map(|c| format!("{}: {}", c["case"], c["reason"]))
+        .collect();
+    assert_eq!(not_run, expected, "not run: {reasons:#?}");
+    let not_run = not_run.len();
     assert_eq!(section["targets"].as_array().unwrap().len(), cases.len());
     let mut counts = json!({"pass": cases.len() - not_run});
     if not_run > 0 {
