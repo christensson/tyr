@@ -195,6 +195,21 @@ jobs:
           target/debug/tyr events 'target/tyr-events/*.log' > target/tyr-events/events.txt || true
           target/debug/tyr events 'target/tyr-events/*.log' --format json > target/tyr-events/events.json || true
           target/debug/tyr events --strict --summary 'target/tyr-events/*.log'
+      # Each system on its own files too (ADR 0046): the model's `out_of_scope` rules say
+      # what a system's lanes are not meant to judge (the web app's and xtask's tests
+      # outside their lanes, the cases outside the self-test, a test whose `runs_on` leaves
+      # the system out), so a test cut out on one system by mistake fails here, where the
+      # gate over every system above still finds its result on another.
+      - name: The gate per system (tyr events --strict per system)
+        shell: bash
+        run: |
+          status=0
+          for os in linux macos windows; do
+            echo "== $os"
+            target/debug/tyr events "target/tyr-events/$os-*.log" > "target/tyr-events/events-$os.txt" || true
+            target/debug/tyr events --strict --summary "target/tyr-events/$os-*.log" || status=1
+          done
+          exit $status
       - name: Keep the evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

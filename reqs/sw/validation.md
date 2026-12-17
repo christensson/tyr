@@ -121,7 +121,7 @@ The known issues of tyr shall be items of type `known-issue` in `docs/known-issu
 
 ### tyr's own results gate CI and go with a release
 
-CI shall run every test lane through `cargo xtask test-events run`, on Linux, macOS and Windows, and fail unless, over the events of every lane and system and of `tyr self-test --events`, `cargo xtask test-events --check` and `tyr events --strict` pass, keeping the files for 90 days; a release shall write the self-test's events on each target, and publish the results of its commit's CI run and its self-tests with `tyr events --strict` passed and `tyr report --events` on them.
+CI shall run every test lane through `cargo xtask test-events run`, on Linux, macOS and Windows, and fail unless, over the events of every lane and system and of `tyr self-test --events`, `cargo xtask test-events --check` and `tyr events --strict` pass, and, per system, `tyr events --strict` over that system's files, keeping the files for 90 days; a release shall write the self-test's events on each target, and publish the results of its commit's CI run and its self-tests with `tyr events --strict` passed and `tyr report --events` on them.
 
 ```xml tyr
 <tyr-field name="key">SW-VAL-9</tyr-field>

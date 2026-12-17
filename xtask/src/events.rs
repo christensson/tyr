@@ -1541,8 +1541,8 @@ mod tests {
     /// <tyr-item id="7b20d2db-a77b-4726-8947-9e0f745dc5fe" type="unittest">
     /// CI runs every test lane through `cargo xtask test-events run` (no bare `cargo test`
     /// in the test and web jobs) and keeps its output; its evidence job, after both,
-    /// writes the self-test's events, runs `--check` and `tyr events --strict`, and keeps
-    /// the files 90 days. A release writes the self-test's events on each target, judges
+    /// writes the self-test's events, runs `--check` and `tyr events --strict` over every
+    /// file and per system over its own, and keeps the files 90 days. A release writes the self-test's events on each target, judges
     /// them with CI's in a job that `publish` needs, and reports them.
     /// <tyr-link type="verifies" target="94e04b87-a1c9-4ce0-be19-f87dd7197ab8"></tyr-link>
     /// </tyr-item>
@@ -1578,6 +1578,8 @@ mod tests {
             "self-test --events target/tyr-events/",
             "cargo xtask test-events --check --tyr target/debug/tyr",
             "tyr events --strict --summary 'target/tyr-events/*.log'",
+            "for os in linux macos windows; do",
+            "tyr events --strict --summary \"target/tyr-events/$os-*.log\" || status=1",
             "name: tyr-events\n",
             "retention-days: 90",
         ] {

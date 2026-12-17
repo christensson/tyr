@@ -45,6 +45,10 @@ the means to say it per requirement, from a run's files.
 ## Consequences
 
 - `--no-fail-fast` in CI. An `#[ignore]`d test fails the gate (not concluded).
+- Since ADR 0046 the gate also runs per system: the model's `out_of_scope` rules (the web
+  app's and xtask's tests outside their lanes, the cases outside the self-test, `runs_on`)
+  say what each system is not meant to judge, which the gate per system turned down above
+  lacked.
 - The version under test judges its own results (U7): a failed test fails CI through
   cargo's exit status regardless, and xtask's counts are made without tyr's code, so a
   fault in U7 could only hide a missing result. docs/development-process.md says so.

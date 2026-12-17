@@ -81,7 +81,9 @@ procedure describes what a change must contain and how it is checked, whoever wr
   fails on a test without an item, an item whose test reported in no lane or a binary that
   stopped early (`cargo xtask test-events --check`), and runs `tyr events --strict` over
   all of them, so that every software requirement passes only when every test and case
-  verifying it passed. The files and the judgement are kept 90 days (the artifact
+  verifying it passed; then per system over its own files, with the model's
+  `out_of_scope` rules saying what a system's lanes are not meant to judge (ADR 0046), so
+  that a test cut out on one system by mistake fails the gate. The files and the judgement are kept 90 days (the artifact
   `tyr-events` of the CI run); a release publishes those of its commit
   (`tyr-test-events-VERSION.tar.gz`) with its targets' self-test events, judged
   (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
