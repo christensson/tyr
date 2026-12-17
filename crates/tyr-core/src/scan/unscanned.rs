@@ -339,7 +339,7 @@ mod tests {
         );
     }
 
-    /// <tyr-item id="d814b168-aa0f-4979-a22e-04103f1be960" type="unittest">
+    /// <tyr-item id="d814b168-aa0f-4979-a22e-04103f1be960" type="unittest" runs_on="linux, macos">
     /// `check --unscanned` also searches behind symbolic links, which the scan does not
     /// follow: a link to a file of any type outside the root, and the files of a directory
     /// outside the root it links to (not a target inside, read at its own path); and the files of a directory

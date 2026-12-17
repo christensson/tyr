@@ -566,12 +566,44 @@ fn modules(root: &Path) -> BTreeMap<String, Vec<(String, Vec<String>)>> {
     out
 }
 
+/// Every system a test may run on, as `runs_on` names them.
+const SYSTEMS: [&str; 3] = ["linux", "macos", "windows"];
+
+/// The systems a `#[cfg(…)]` attribute compiles its fn on, when it names systems only
+/// (`unix`, `windows`, `target_os = "…"`, and `not(…)` of one of them); `None` for any
+/// other condition (a feature).
+fn cfg_systems(attr: &str) -> Option<BTreeSet<&'static str>> {
+    let inner = attr.trim().strip_prefix("#[cfg(")?.strip_suffix(")]")?;
+    let inner: String = inner.chars().filter(|c| !c.is_whitespace()).collect();
+    let one = |c: &str| -> Option<BTreeSet<&'static str>> {
+        Some(match c {
+            "unix" => BTreeSet::from(["linux", "macos"]),
+            "windows" | "target_os=\"windows\"" => BTreeSet::from(["windows"]),
+            "target_os=\"linux\"" => BTreeSet::from(["linux"]),
+            "target_os=\"macos\"" => BTreeSet::from(["macos"]),
+            _ => return None,
+        })
+    };
+    match inner.strip_prefix("not(").and_then(|r| r.strip_suffix(')')) {
+        Some(c) => {
+            let not = one(c)?;
+            Some(SYSTEMS.into_iter().filter(|s| !not.contains(s)).collect())
+        }
+        None => one(&inner),
+    }
+}
+
+/// The `fn` after an item: its line, its name, whether a `#[cfg(…)]` compiles it on some
+/// systems only, and the systems those that name systems leave (`None`: every one).
+type FnAfter = (usize, String, bool, Option<BTreeSet<&'static str>>);
+
 /// The name of the `fn` that follows line `after` (0-based: the line after the item's
-/// last), past blank lines, comments and attributes, its line, and whether a `#[cfg(…)]`
-/// among them compiles it on some systems only.
-fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String, bool)> {
+/// last), past blank lines, comments and attributes, its line, whether a `#[cfg(…)]`
+/// among them compiles it on some systems only, and on which.
+fn fn_after(lines: &[&str], after: usize) -> Option<FnAfter> {
     let mut i = after;
     let mut cfg = false;
+    let mut systems: Option<BTreeSet<&'static str>> = None;
     while i < lines.len() {
         let t = lines[i].trim();
         if t.is_empty() || t.starts_with("//") {
@@ -580,6 +612,12 @@ fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String, bool)> {
         }
         if t.starts_with("#[") || t.starts_with("#![") {
             cfg |= t.starts_with("#[cfg(") && !t.starts_with("#[cfg(test)]");
+            if let Some(on) = cfg_systems(t) {
+                systems = Some(match systems {
+                    Some(before) => before.intersection(&on).copied().collect(),
+                    None => on,
+                });
+            }
             // An attribute may span lines: to its closing bracket.
             let mut depth = 0i32;
             loop {
@@ -603,17 +641,19 @@ fn fn_after(lines: &[&str], after: usize) -> Option<(usize, String, bool)> {
         }
         let rest = rest.strip_prefix("fn ")?;
         let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
-        return (end > 0).then(|| (i, rest[..end].to_string(), cfg));
+        return (end > 0).then(|| (i, rest[..end].to_string(), cfg, systems));
     }
     None
 }
 
-/// A test item: its id, file and last line, as `tyr list` gives them.
+/// A test item: its id, file and last line, and the systems of its `runs_on` (empty:
+/// every one), as `tyr list` gives them.
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     id: String,
     file: String,
     end_line: usize,
+    runs_on: Vec<String>,
 }
 
 /// Where each item's test is.
@@ -649,7 +689,7 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
             continue;
         };
         let lines: Vec<&str> = text.lines().collect();
-        let Some((at, name, cfg)) = fn_after(&lines, item.end_line) else {
+        let Some((at, name, cfg, systems)) = fn_after(&lines, item.end_line) else {
             tests.problems.push(format!(
                 "no fn: the item {} at {}:{} is followed by no fn",
                 item.id, item.file, item.end_line
@@ -665,6 +705,38 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
             continue;
         };
         tests.on_some_systems[n] = cfg;
+        // `runs_on` says what the fn's `#[cfg]` does, both ways.
+        let written: BTreeSet<&str> = item.runs_on.iter().map(String::as_str).collect();
+        let compiled: BTreeSet<&str> = systems.unwrap_or_else(|| SYSTEMS.into());
+        let said: BTreeSet<&str> = match written.is_empty() {
+            true => SYSTEMS.into(),
+            false => written,
+        };
+        if said != compiled {
+            let all = compiled.len() == SYSTEMS.len();
+            let fix = match all {
+                true => format!("`tyr set {} runs_on=`", item.id),
+                false => format!(
+                    "`tyr set {} runs_on={}`",
+                    item.id,
+                    compiled.iter().copied().collect::<Vec<_>>().join(",")
+                ),
+            };
+            tests.problems.push(format!(
+                "runs_on: the item {} at {}:{} says {}, but its fn {name} is compiled on {}: {fix}",
+                item.id,
+                item.file,
+                item.end_line,
+                match item.runs_on.is_empty() {
+                    true => "every system".to_string(),
+                    false => item.runs_on.join(", "),
+                },
+                match all {
+                    true => "every system".to_string(),
+                    false => compiled.iter().copied().collect::<Vec<_>>().join(", "),
+                },
+            ));
+        }
         let open = inline
             .entry(&item.file)
             .or_insert_with(|| inline_mods(&lines));
@@ -691,12 +763,13 @@ fn locate(root: &Path, items: &[Item]) -> Tests {
     tests
 }
 
-/// The test items, from `tyr list`'s `id`, `file` and `end_line` (tab-separated).
+/// The test items, from `tyr list`'s `id`, `file`, `end_line` and `runs_on`
+/// (tab-separated; `runs_on`'s values joined with `, `).
 fn items_of(list: &str) -> Result<Vec<Item>, String> {
     let mut items = Vec::new();
     for line in list.lines().filter(|l| !l.trim().is_empty()) {
         let cells: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();
-        let [id, file, end] = cells[..] else {
+        let [id, file, end, runs_on] = cells[..] else {
             return Err(format!("cannot read this line of `tyr list`: {line}"));
         };
         let end_line = end
@@ -707,6 +780,10 @@ fn items_of(list: &str) -> Result<Vec<Item>, String> {
             id: id.to_string(),
             file: file.replace('\\', "/"),
             end_line,
+            runs_on: (runs_on.split(','))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect(),
         });
     }
     Ok(items)
@@ -781,7 +858,7 @@ pub fn map(root: &Path, dir: &Path, mut tyr: Command) -> Result<Mapped, String> 
         "-t",
         "integrationtest",
         "--select",
-        "id,file,end_line",
+        "id,file,end_line,runs_on",
     ]);
     let o = tyr
         .output()
@@ -1119,10 +1196,15 @@ mod tests {
             id: id.into(),
             file: file.into(),
             end_line,
+            runs_on: Vec::new(),
+        };
+        let unix = Item {
+            runs_on: vec!["linux".into(), "macos".into()],
+            ..item("2", "crates/tyr/src/main.rs", 12)
         };
         vec![
             item("1", "crates/tyr/src/main.rs", 6),
-            item("2", "crates/tyr/src/main.rs", 12),
+            unix,
             item("3", "crates/tyr/src/main.rs", 23),
             item("4", "crates/tyr/src/main.rs", 25),
             item("5", "crates/tyr/src/main.rs", 30),
@@ -1187,6 +1269,68 @@ mod tests {
             "only the #[cfg(unix)] test"
         );
         assert!(tests.on_some_systems[1]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// <tyr-item id="0e8b4c2d-9a7f-4d16-b3e5-6f1a2c9d7e48" type="unittest">
+    /// A test item's `runs_on` says what its fn's `#[cfg(…)]` does, both ways: `unix`,
+    /// `windows`, `target_os = "…"` and `not(…)` of one name systems (two attributes, the
+    /// systems both leave), a feature names none; an item whose `runs_on` is unset over a
+    /// `#[cfg(unix)]` fn, or set over a fn on every system, is a problem naming the
+    /// `tyr set` that fixes it; `tyr list`'s fourth column gives `runs_on`.
+    /// <tyr-link type="verifies" target="bbccba95-b8e4-4993-a192-ccdcb36d7c40"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn runs_on_follows_cfg() {
+        let set = |s: &[&'static str]| Some(s.iter().copied().collect::<BTreeSet<_>>());
+        assert_eq!(cfg_systems("#[cfg(unix)]"), set(&["linux", "macos"]));
+        assert_eq!(cfg_systems("#[cfg(windows)]"), set(&["windows"]));
+        assert_eq!(cfg_systems("#[cfg(not(unix))]"), set(&["windows"]));
+        assert_eq!(
+            cfg_systems("#[cfg(not(windows))]"),
+            set(&["linux", "macos"])
+        );
+        assert_eq!(
+            cfg_systems("#[cfg(target_os = \"linux\")]"),
+            set(&["linux"])
+        );
+        assert_eq!(cfg_systems("#[cfg(feature = \"tui\")]"), None);
+        assert_eq!(cfg_systems("#[cfg(any(unix, windows))]"), None);
+        let lines = [
+            "#[cfg(unix)]",
+            "#[cfg(not(target_os = \"macos\"))]",
+            "#[test]",
+            "fn only_linux() {}",
+        ];
+        let (_, name, cfg, systems) = fn_after(&lines, 0).unwrap();
+        assert_eq!((name.as_str(), cfg), ("only_linux", true));
+        assert_eq!(systems, set(&["linux"]));
+        assert_eq!(fn_after(&["#[test]", "fn x() {}"], 0).unwrap().3, None);
+
+        let root = scratch("runs-on");
+        let file = "crates/tyr/src/main.rs";
+        std::fs::create_dir_all(root.join("crates/tyr/src")).unwrap();
+        std::fs::write(
+            root.join(file),
+            concat!(
+                "#[cfg(test)]\nmod tests {\n",
+                "    // 1\n    #[cfg(unix)]\n    #[test]\n    fn a() {}\n",
+                "    // 2\n    #[test]\n    fn b() {}\n",
+                "    // 3\n    #[cfg(windows)]\n    #[test]\n    fn c() {}\n}\n",
+            ),
+        )
+        .unwrap();
+        let list = "1\tcrates/tyr/src/main.rs\t3\t\n2\tcrates/tyr/src/main.rs\t7\tlinux\n3\tcrates/tyr/src/main.rs\t10\twindows\n";
+        let items = items_of(list).unwrap();
+        assert_eq!(items[1].runs_on, ["linux"]);
+        let tests = locate(&root, &items);
+        assert_eq!(
+            tests.problems,
+            [
+                "runs_on: the item 1 at crates/tyr/src/main.rs:3 says every system, but its fn a is compiled on linux, macos: `tyr set 1 runs_on=linux,macos`",
+                "runs_on: the item 2 at crates/tyr/src/main.rs:7 says linux, but its fn b is compiled on every system: `tyr set 2 runs_on=`",
+            ]
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

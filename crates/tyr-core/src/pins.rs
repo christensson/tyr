@@ -766,7 +766,7 @@ mod tests {
         }
     }
 
-    /// <tyr-item id="3a370051-807f-4e0f-8b93-b5eb19c3e2e1" type="unittest">
+    /// <tyr-item id="3a370051-807f-4e0f-8b93-b5eb19c3e2e1" type="unittest" runs_on="linux, macos">
     /// A pin into a state directory that cannot be written fails as an I/O error saying
     /// to set `TYR_STATE_DIR`, and keeps the file as it was.
     /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>

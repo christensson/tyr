@@ -802,7 +802,7 @@ mod tests {
     }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// <tyr-item id="ef0976c8-8d0e-4cc3-b24f-8e8fcf149acc" type="unittest">
+    /// <tyr-item id="ef0976c8-8d0e-4cc3-b24f-8e8fcf149acc" type="unittest" runs_on="linux, macos">
     /// A runtime directory others can write is refused with the `chmod 700` command that
     /// makes it private; a private one is taken.
     /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
@@ -821,7 +821,7 @@ mod tests {
         private_dir(&dir).unwrap();
     }
 
-    /// <tyr-item id="92f53d5a-ec89-40e1-8185-009615df4d53" type="unittest">
+    /// <tyr-item id="92f53d5a-ec89-40e1-8185-009615df4d53" type="unittest" runs_on="linux, macos">
     /// The state directory may be a link and writable by the user's group (umask 002),
     /// which the runtime directory may not; one everyone may write is refused for both.
     /// <tyr-link type="verifies" target="dd32091d-e870-4753-9c53-bc6d466b5eaa"></tyr-link>

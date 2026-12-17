@@ -1484,7 +1484,7 @@ pub(crate) mod tests {
         crate::api::check::tests::assert_as_fresh(&ws, "template");
     }
 
-    /// <tyr-item id="dd2caf17-b367-4504-a57d-30aa02c6d471" type="unittest">
+    /// <tyr-item id="dd2caf17-b367-4504-a57d-30aa02c6d471" type="unittest" runs_on="linux, macos">
     /// A long-running workspace reports a directory its walk cannot read as a fresh check
     /// does, an `unreadable` error, and drops it once the directory is readable again.
     /// <tyr-link type="verifies" target="91e9c913-8c07-44fb-b99d-dbb07c6777b8"></tyr-link>

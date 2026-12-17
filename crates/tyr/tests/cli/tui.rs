@@ -265,7 +265,7 @@ fn tui_needs_a_terminal() {
     }
 }
 
-/// <tyr-item id="a3d56dd9-93b5-484f-b488-891c05630d0b" type="integrationtest">
+/// <tyr-item id="a3d56dd9-93b5-484f-b488-891c05630d0b" type="integrationtest" runs_on="linux">
 /// On Linux, with `script` installed: `tyr tui` on a pseudo-terminal, SIGHUP ignored,
 /// stops within a few seconds once the terminal goes away (`script` killed), instead of
 /// reading its ended input forever.

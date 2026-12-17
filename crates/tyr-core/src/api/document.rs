@@ -740,7 +740,7 @@ mod tests {
         assert_eq!(document_of(&p, "c.md"), None);
     }
 
-    /// <tyr-item id="0b6f1d52-7a43-4c8e-9e1f-5d2a8c3b7e91" type="unittest">
+    /// <tyr-item id="0b6f1d52-7a43-4c8e-9e1f-5d2a8c3b7e91" type="unittest" runs_on="linux, macos">
     /// A document is read by name only when its real path lies inside the project: a link
     /// to a file outside is refused as not allowed, one to a file inside is read.
     /// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>

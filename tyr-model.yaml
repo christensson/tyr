@@ -23,6 +23,11 @@ field_types:
   - name: status
     type: enum
     values: [draft, approved, implemented]
+  # The systems a test is compiled on, as its fn's `#[cfg(…)]` says (`cargo xtask
+  # test-events --check` holds the two together); unset: every system.
+  - name: system
+    type: enum
+    values: [linux, macos, windows]
   # The uses of tyr a team may classify when it qualifies the tool (STK-47, SW-VAL-1):
   # U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from
   # events. U1 (writes) and U6 (reading, the UIs, MCP) are not marked: a reviewed diff or
@@ -76,9 +81,13 @@ items:
   - name: unittest
     files: [rust]
     paths: [crates/*/src/**, xtask/src/**]
+    fields:
+      - {name: runs_on, type: system, multiple: true}
   - name: integrationtest
     files: [rust]
     paths: [crates/*/tests/**]
+    fields:
+      - {name: runs_on, type: system, multiple: true}
   # A case of validation/cases: its fault, its expected report and the malfunction it
   # reveals, named by its directory (`*` for what is checked over every case,
   # `run-time/NAME` for one `tyr self-test` builds when it runs).
@@ -167,3 +176,26 @@ events:
       pass: [passed]
       fail: [failed]                   # skipped: not concluded
       through: [verifies]
+    # What a run of some lanes or one system is not meant to judge (ADR 0046): CI gates
+    # each system on its own files with these, and on every file together, where a lane
+    # that ran a test brings it back in scope. A rule on tests also excuses the
+    # requirements only those tests verify.
+    out_of_scope:
+      - items: 'file.startsWith("crates/tyr-web/")'
+        sources: 'lane != "web"'
+        reason: The web app is WebAssembly, the same on every system; its tests run in the web lane, on Linux.
+      - items: 'file.startsWith("xtask/")'
+        sources: 'lane != "xtask"'
+        reason: Development tooling; its tests run in the xtask lane, on Linux.
+      - items: 'type == "case"'
+        sources: 'type != "self-test"'
+        reason: The cases run through a built binary, in the self-test (Linux in CI, every target in a release).
+      - items: 'size(runs_on) > 0 && !("windows" in runs_on)'
+        sources: 'environment.startsWith("windows")'
+        reason: The test needs what its runs_on names (a shell script, file modes, Linux's terminal).
+      - items: 'size(runs_on) > 0 && !("macos" in runs_on)'
+        sources: 'environment.startsWith("macos")'
+        reason: The test needs what its runs_on names (Linux's terminal, Windows' scripts).
+      - items: 'size(runs_on) > 0 && !("linux" in runs_on)'
+        sources: 'environment.startsWith("linux")'
+        reason: The test needs what its runs_on names (Windows' scripts).

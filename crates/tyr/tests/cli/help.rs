@@ -42,7 +42,7 @@ fn completion() {
     }
 }
 
-/// <tyr-item id="a36dc1dd-427d-44fe-b3e3-a40e9ecd79ed" type="integrationtest">
+/// <tyr-item id="a36dc1dd-427d-44fe-b3e3-a40e9ecd79ed" type="integrationtest" runs_on="linux, macos">
 /// With TYR_CONFIG naming a tyr-config.yml, `tyr edit` and `tyr create --edit` run the
 /// configured editor with the item's file, line and column, and `tyr config` shows it.
 /// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"></tyr-link>
@@ -115,7 +115,7 @@ fn editor_from_user_config() {
     assert_ne!(run(&["config", "--init"]).0, 0);
 }
 
-/// <tyr-item id="6d1f3a8c-4b2e-4f97-a5c0-8e3b7d9f2a14" type="integrationtest">
+/// <tyr-item id="6d1f3a8c-4b2e-4f97-a5c0-8e3b7d9f2a14" type="integrationtest" runs_on="windows">
 /// On Windows, with TYR_CONFIG naming a tyr-config.yml whose editor is a `.cmd` script,
 /// `tyr edit` and `tyr create --edit` run it with the item's file, line and column.
 /// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"></tyr-link>
@@ -367,7 +367,7 @@ fn commands_doc_follows_help() {
     }
 }
 
-/// <tyr-item id="4f734c10-b9de-43dd-a5c9-d21cfb742930" type="integrationtest">
+/// <tyr-item id="4f734c10-b9de-43dd-a5c9-d21cfb742930" type="integrationtest" runs_on="linux, macos">
 /// tyr runs its commands on a thread with a stack of its own size: with the main thread
 /// limited to 256 KB, help, check, a query and the MCP server's start still work.
 /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"></tyr-link>

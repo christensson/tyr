@@ -798,7 +798,7 @@ mod tests {
         assert_passed(&run_cases(change, change).0);
     }
 
-    /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest">
+    /// <tyr-item id="c4eabd75-bb31-4082-8197-d23f633ee3c2" type="unittest" runs_on="linux, macos">
     /// The cases that cannot be committed, built at run time (Unix): a symbolic link to a
     /// file is not followed; and, not as root, a file the scan cannot read and a directory
     /// it cannot enter are each an `unreadable` error at their path's first line.

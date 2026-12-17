@@ -216,7 +216,7 @@ fn self_test_runs_and_blesses_a_teams_cases() {
     assert_eq!(read(&dir, "acc/new/expected.json"), original);
 }
 
-/// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest">
+/// <tyr-item id="dcfa1809-a486-4f61-b74b-25342e8727f5" type="integrationtest" runs_on="linux, macos">
 /// Self-test passes without git: where git cannot be run, the change cases are listed as
 /// not run, with their requirements, and the verdict still passes.
 /// <tyr-link type="verifies" target="2e2285ef-2b00-4062-bbc8-534952059b86"></tyr-link>

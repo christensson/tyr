@@ -828,7 +828,7 @@ fn creates_soon(dir: &std::path::Path, title: &str) -> bool {
     }
 }
 
-/// <tyr-item id="e779507a-0c90-4cca-b32a-8f82fe13b614" type="integrationtest">
+/// <tyr-item id="e779507a-0c90-4cca-b32a-8f82fe13b614" type="integrationtest" runs_on="linux, macos">
 /// A command waiting for its standard input (`--text -`) or for the editor
 /// (`create --edit`) does not hold the project's write lock: another writer goes on
 /// meanwhile, and the first then writes what it was given.
