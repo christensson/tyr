@@ -182,7 +182,9 @@ pub fn calls_selected(source: &str) -> bool {
 pub(super) fn selected_names(e: &cel::IdedExpr, out: &mut Vec<Option<String>>) {
     match &e.expr {
         Expr::Call(c) => {
-            if c.func_name == "selected" && c.target.is_none() {
+            if c.func_name == "selected" && c.target.is_some() {
+                out.push(None);
+            } else if c.func_name == "selected" {
                 out.push(match c.args.first().map(|a| &a.expr) {
                     Some(Expr::Literal(LiteralValue::String(s))) => Some(s.inner().to_string()),
                     _ => None,

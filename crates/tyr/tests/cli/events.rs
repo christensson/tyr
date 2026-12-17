@@ -275,8 +275,10 @@ fn events_out_of_scope() {
 /// holds passing and every other one out of scope by its rule, `--strict` ok; a
 /// requirement the platform adds to a selected document is a `stale-table` in check and
 /// a `stale-selection` in events naming it, expected at once (`no link`, without a
-/// test yet; `--strict` exits 1), until `tyr check --fix` writes the rows again; a link from the vehicle to a
-/// requirement its selection leaves out is a `link-outside-selection` warning.
+/// test yet; `--strict` exits 1), until `tyr check --fix` writes the rows again, while a
+/// changed title is only a `stale-table`; a link from the vehicle to a requirement its
+/// selection leaves out is a `link-outside-selection` warning, a link to a platform test
+/// is not.
 /// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"></tyr-link>
 /// <tyr-link type="verifies" target="535a76ff-a8bd-4a13-b79b-d7f964efd213"></tyr-link>
 /// <tyr-link type="verifies" target="e97dbbdd-2ed5-4d08-b739-b12a33c290a2"></tyr-link>
@@ -335,6 +337,21 @@ fn wiper_example_end_to_end() {
         v["types"][0]["through"][0]["link"],
         "tyr/wiper-platform:verifies"
     );
+
+    // A title changed: the rows are out of date, the selection is not.
+    let r = tyr(
+        &platform,
+        &["set", "PRD-WASH-2", "--title", "Spray time limit"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(vehicle, &["check"]);
+    assert!(
+        r.stdout.contains("warning[stale-table]: SCOPE-1"),
+        "{}",
+        r.stdout
+    );
+    let (code, v) = events(true);
+    assert_eq!(code, 0, "{v}");
 
     // The platform adds a requirement to a document the vehicle selects.
     let r = tyr(
@@ -400,6 +417,36 @@ fn wiper_example_end_to_end() {
     let r = tyr(vehicle, &["check"]);
     assert!(
         r.stdout.contains("warning[link-outside-selection]: VEH-1"),
+        "{}",
+        r.stdout
+    );
+    // A link to a test of the platform is no matter of the selection.
+    let r = tyr(
+        vehicle,
+        &[
+            "list",
+            "--project",
+            "wiper-platform",
+            "-q",
+            r#"type == "test""#,
+            "--format",
+            "json",
+        ],
+    );
+    let out: Value = serde_json::from_str(&r.stdout).unwrap();
+    let test = out["items"][0]["id"].as_str().unwrap().to_string();
+    // Written by hand: no rule allows it (`link-not-allowed`).
+    let file = vehicle.join("requirements/vehicle.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let key = "<tyr-field name=\"key\">VEH-2</tyr-field>\n";
+    assert!(text.contains(key));
+    let link = format!(
+        "{key}<tyr-link type=\"allocates\" target=\"{test}\" project=\"tyr/wiper-platform\"/>\n"
+    );
+    std::fs::write(&file, text.replace(key, &link)).unwrap();
+    let r = tyr(vehicle, &["check"]);
+    assert!(
+        !r.stdout.contains("warning[link-outside-selection]: VEH-2"),
         "{}",
         r.stdout
     );

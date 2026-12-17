@@ -365,7 +365,8 @@ in the opened project selects, whichever project the query runs over: lists, tab
 [events](events.md#out-of-scope-of-a-run) read it. The queries run live, never from the
 rows written; an obsolete selection item selects nothing. A type that is no selection
 type of the opened model is refused, naming the selection types, so `!selected("typo")`
-never matches every item; a query in a selection item may not call `selected` itself
+never matches every item (an `out_of_scope` rule must give the type in quotes, so that
+it is checked when the model is read); a query in a selection item may not call `selected` itself
 (`invalid-query`). `tyr ref ITEM --table -q QUERY --query-project ID` writes such a
 query. [Product lines](product-lines.md) tells the whole story with an example pair.
 

@@ -34,7 +34,8 @@ pub struct RefArgs {
     /// With `query`: keep its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// With `query`: the project it queries, an external's id (default: this one).
+    /// With `query`: the project it queries, an external's id or its last part (default:
+    /// this one), written as the query's `project`.
     #[serde(default)]
     pub query_project: Option<String>,
     /// `from`'s `hash` as last read: refused if it changed.
@@ -488,8 +489,11 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                         }
                         _ => bail!(
                             NotFound,
-                            "query_project: '{name}' is no external project of this one (externals: {})",
-                            known()
+                            "query_project: '{name}' is no external project of this one ({}); `tyr projects` lists them",
+                            match known() {
+                                k if k.is_empty() => "it lists none".to_string(),
+                                k => format!("externals: {k}"),
+                            }
                         ),
                     }
                 }

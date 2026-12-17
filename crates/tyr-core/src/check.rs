@@ -129,6 +129,19 @@ fn outside_selection(
     if from.is_empty() || sel.any(r) {
         return None;
     }
+    // Only an item of a type the selections select from that project: a link to a test
+    // of the product is no part of the project's scope.
+    let ty = &w.member(k)?.project.items[t].item_type;
+    let selects_type = (from.iter())
+        .flat_map(|s| s.selected.iter())
+        .filter(|x| x.project == k)
+        .any(|x| {
+            w.member(k)
+                .is_some_and(|m| &m.project.items[x.item].item_type == ty)
+        });
+    if !selects_type {
+        return None;
+    }
     let own = w.own();
     let names: Vec<String> = (from.iter())
         .map(|s| crate::graph::key_or_short(own.project, &own.project.items[s.item]))
@@ -868,6 +881,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     out.push(not_allowed(model, it, l, &to));
                 }
                 if !it.obsolete
+                    && !target.obsolete
                     && let Some(sel) = selections.get_or_init(|| selections_of(w))
                     && let Some(k) = w.index_of(pid)
                     && let Some(m) = outside_selection(w, sel, k, t, pid)

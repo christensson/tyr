@@ -37,24 +37,35 @@ pub(super) fn stale_selections(world: &World, defs: &[&EventType]) -> Vec<Diagno
             .filter(|(_, l)| l.item == Some(s.item))
             .map(|(li, _)| li)
             .collect();
-        // What is written: a table's rows, a query's lines.
+        // What is written: the key (or id) cells of a table's rows; else the text of its
+        // rows and of a query's lines, read for keys as words.
+        let mut cells: HashSet<String> = HashSet::new();
         let mut written = String::new();
         let mut stale = false;
         let mut projects: HashSet<usize> = s.selected.iter().map(|r| r.project).collect();
         for &li in &lists {
             let l = &own.lists[li];
-            if l.columns.as_ref().is_some_and(|c| !c.is_empty()) {
+            if let Some(columns) = l.columns.as_ref().filter(|c| !c.is_empty()) {
                 stale |= !table_current(world, li);
-                written.extend(l.content.iter().map(|x| format!("{x}\n")));
+                match columns
+                    .iter()
+                    .position(|c| c.trim() == "key" || c.trim() == "id")
+                {
+                    Some(ix) => cells.extend(l.content.iter().filter_map(|x| key_cell(x, ix))),
+                    None => written.extend(l.content.iter().map(|x| format!("{x}\n"))),
+                }
             }
             for c in crate::refs::children(own, li) {
                 let Child::Query(q) = c else { continue };
                 let q = &own.queries[q];
-                if let Some(p) = q.spec.project.as_deref().and_then(|p| world.index_of(p)) {
-                    projects.insert(p);
+                match q.spec.project.as_deref() {
+                    None => {
+                        projects.insert(0);
+                    }
+                    Some(p) => projects.extend(world.index_of(p)),
                 }
                 let Some(content) = &q.content else {
-                    if !l.columns.as_ref().is_some_and(|c| !c.is_empty())
+                    if l.columns.as_ref().is_none_or(|c| c.is_empty())
                         && q.valid
                         && let Ok(rows) = query_rows(world, 0, &q.spec)
                     {
@@ -85,7 +96,7 @@ pub(super) fn stale_selections(world: &World, defs: &[&EventType]) -> Vec<Diagno
                     item: i,
                 };
                 let key = key_or_short(m.project, x);
-                if names(&written, &key) {
+                if cells.contains(&key) || cells.contains(&x.id) || names(&written, &key) {
                     named.insert(r);
                 }
                 keys.push((key, r));
@@ -120,13 +131,14 @@ pub(super) fn stale_selections(world: &World, defs: &[&EventType]) -> Vec<Diagno
             .collect();
         added.sort_by(|a, b| crate::refs::natural_cmp(a, b));
         removed.sort_by(|a, b| crate::refs::natural_cmp(a, b));
+        // Rows rewritten for another reason (a title changed) are `stale-table` in check.
+        if added.is_empty() && removed.is_empty() {
+            continue;
+        }
         let changes: Vec<String> = (added.iter().map(|k| format!("+{k}")))
             .chain(removed.iter().map(|k| format!("−{k}")))
             .collect();
-        let what = match changes.is_empty() {
-            true => String::new(),
-            false => format!(" ({})", changes.join(", ")),
-        };
+        let what = format!(" ({})", changes.join(", "));
         let key = key_or_short(own, it);
         out.push(Diagnostic {
             file: it.file.clone(),
@@ -143,14 +155,27 @@ pub(super) fn stale_selections(world: &World, defs: &[&EventType]) -> Vec<Diagno
     out
 }
 
+/// The cell `ix` of a table row `line`, without the link around it (`[KEY](…)`).
+fn key_cell(line: &str, ix: usize) -> Option<String> {
+    let row = line.trim().strip_prefix('|')?;
+    let cell = row.split('|').nth(ix)?.trim();
+    let cell = match cell.strip_prefix('[').and_then(|c| c.split_once("](")) {
+        Some((text, _)) => text,
+        None => cell,
+    };
+    Some(cell.replace('\\', ""))
+}
+
 /// Whether `text` names `key` as a word of its own: not as the start of a longer key
-/// (`PRD-1` in `PRD-10`) nor the end of one.
+/// (`PRD-1` in `PRD-10` or `PRD-1.2`) nor the end of one.
 fn names(text: &str, key: &str) -> bool {
     let part = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
     text.match_indices(key).any(|(i, _)| {
         let before = text[..i].chars().next_back();
-        let after = text[i + key.len()..].chars().next();
-        !before.is_some_and(part) && !after.is_some_and(part)
+        let mut after = text[i + key.len()..].chars();
+        let next = after.next();
+        let dotted = next == Some('.') && after.next().is_some_and(char::is_alphanumeric);
+        !before.is_some_and(part) && !next.is_some_and(part) && !dotted
     })
 }
 
@@ -230,5 +255,11 @@ mod tests {
         assert!(super::names("| [PRD-1](p.md) |", "PRD-1"));
         assert!(!super::names("| [PRD-10](p.md) |", "PRD-1"));
         assert!(!super::names("XPRD-1", "PRD-1"));
+        assert!(!super::names("PRD-1.2", "PRD-1"));
+        assert!(super::names("PRD-1.", "PRD-1"));
+        assert_eq!(
+            super::key_cell("| [PRD-1](p.md#a) | Replaces PRD-3 |", 0).as_deref(),
+            Some("PRD-1")
+        );
     }
 }
