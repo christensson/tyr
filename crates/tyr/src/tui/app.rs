@@ -370,6 +370,16 @@ pub enum WizardKind {
     FromText,
 }
 
+impl WizardKind {
+    /// Whether it makes new items: an error then keeps the answers given.
+    pub(super) fn creates(&self) -> bool {
+        matches!(
+            self,
+            WizardKind::Child | WizardKind::Sibling | WizardKind::FromText
+        )
+    }
+}
+
 /// Where the open document shows an item it does not hold ([`App::shown_in_doc`]).
 #[derive(Debug, Clone)]
 struct DocShown {
@@ -423,6 +433,8 @@ pub struct Wizard {
     pub origin: String,
     pub answers: Vec<String>,
     pub prompt: Prompt,
+    /// Why the last answer, or the write after it, was refused; the prompt stays open.
+    pub error: Option<String>,
 }
 
 /// The prompt for the tree filter: a CEL query, as in `tyr list`.
@@ -1496,7 +1508,12 @@ impl App {
             }
             Mode::Wizard(mut w) => {
                 match key.code {
-                    KeyCode::Esc => self.status = "cancelled".into(),
+                    KeyCode::Esc => {
+                        self.status = match w.kind.creates() {
+                            true => "cancelled: nothing written".into(),
+                            false => "cancelled".into(),
+                        }
+                    }
                     KeyCode::Enter => {
                         let answer = match &w.prompt {
                             Prompt::Pick(p) => p.answer(),
@@ -1520,6 +1537,7 @@ impl App {
                         }
                     }
                     _ => {
+                        w.error = None;
                         match &mut w.prompt {
                             Prompt::Pick(p) => picker_key(p, key),
                             Prompt::Input(i) => input_key(&mut i.value, key),

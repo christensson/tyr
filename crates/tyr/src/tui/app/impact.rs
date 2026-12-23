@@ -130,6 +130,7 @@ impl App {
             kind: WizardKind::ImpactBase,
             origin: String::new(),
             answers: Vec::new(),
+            error: None,
             prompt: Prompt::Input(Input {
                 title: "Impact: changes since".into(),
                 hint: "a branch, tag or commit; empty: the last commit".into(),

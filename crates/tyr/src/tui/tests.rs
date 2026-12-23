@@ -9590,3 +9590,142 @@ fn n_writes_nothing_away_from_the_selected_row() {
     let now = std::fs::read_to_string(d.path().join(sw)).unwrap();
     assert_eq!(now, format!("{text}\n## Empty chapter\n"));
 }
+
+/// The open question of a wizard: its title, what is typed or chosen, and its error.
+fn question(app: &App) -> (String, String, Option<String>) {
+    let Mode::Wizard(w) = &app.mode else {
+        panic!("no wizard: {}", app.status)
+    };
+    let (title, value) = match &w.prompt {
+        app::Prompt::Pick(p) => (
+            p.title.clone(),
+            p.current().map(|o| o.value.clone()).unwrap_or_default(),
+        ),
+        app::Prompt::Input(i) => (i.title.clone(), i.value.clone()),
+    };
+    (title, value, w.error.clone())
+}
+
+/// <tyr-item id="8efe9cd3-7235-4eed-b329-7973b99c6dc9" type="unittest">
+/// An error keeps the answers for a new item: a key that is taken, or not of the model's
+/// form, is refused at its own question, which stays open with what was typed and the
+/// reason, whole at 70 columns, until something is typed; a write that fails (the lock
+/// held by another) reopens the last question with the reason, and Enter there writes the
+/// item with its title. Esc cancels everything and says that nothing was written.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_error_keeps_the_answers_for_a_new_item() {
+    let (d, mut app) = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "SW-BRK-1");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "My long typed title");
+    for (key, why) in [
+        (
+            "SW-BRK-2",
+            "field 'key' must be unique, but 'SW-BRK-2' is already used by",
+        ),
+        ("brake 3", "field 'key': "),
+    ] {
+        answer(&mut app, key);
+        let (title, value, error) = question(&app);
+        assert_eq!((title.as_str(), value.as_str()), ("Key (sw_req)", key));
+        assert!(
+            error.as_ref().is_some_and(|e| e.starts_with(why)),
+            "{error:?}"
+        );
+        let s = screen(&app, 70, 30);
+        assert!(
+            s.contains("field 'key'") && s.contains("esc: cancel"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(question(&app).2, None);
+    }
+    answer(&mut app, "SW-BRK-7");
+    assert!(question(&app).0.starts_with("Asil"), "{:?}", question(&app));
+    typed(&mut app, "C");
+    app.lock_wait = std::time::Duration::from_millis(100);
+    let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert!(title.starts_with("Asil") && value == "C", "{title} {value}");
+    assert!(error.is_some_and(|e| e.contains("write lock")));
+    let s = screen(&app, 70, 30);
+    assert!(
+        s.contains("│lock for the ") && s.contains("│after SW-BRK-1 "),
+        "{s}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    drop(held);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.starts_with("created SW-BRK-7 in "),
+        "{}",
+        app.status
+    );
+    let now = std::fs::read_to_string(&file).unwrap();
+    assert!(now.contains("My long typed title"), "{now}");
+
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Another");
+    answer(&mut app, "SW-BRK-7");
+    assert!(question(&app).2.is_some());
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.status, "cancelled: nothing written");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), now);
+}
+
+/// <tyr-item id="30cf8dc1-cd90-4388-b579-a5e64abe4c5d" type="unittest">
+/// Making items of a document's text, a key that is taken, or one key for two items, is
+/// refused at the key's question, which stays open with the reason.
+/// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_taken_key_for_a_documents_text_is_asked_again() {
+    let (d, mut app) = example();
+    let file = "requirements/software/legacy.md";
+    let text = "# Legacy\n\nThe lamp shall light.\n\nThe horn shall sound.\n";
+    std::fs::write(d.path().join(file), text).unwrap();
+    app.reload().unwrap();
+    app.open_document(file);
+    let choose = |app: &mut App, both: bool| {
+        screen(app, 120, 40);
+        press(app, KeyCode::Char('V'));
+        press(app, KeyCode::Char('j'));
+        if both {
+            press(app, KeyCode::Char('J'));
+        }
+        press(app, KeyCode::Char('c'));
+        while !question(app).0.starts_with("Key") {
+            if question(app).0 == "Make" {
+                typed(app, "per paragraph");
+            }
+            press(app, KeyCode::Enter);
+        }
+    };
+    choose(&mut app, false);
+    answer(&mut app, "SW-BRK-1");
+    let (title, value, error) = question(&app);
+    assert_eq!(
+        (title.as_str(), value.as_str()),
+        ("Key (sw_req)", "SW-BRK-1")
+    );
+    assert!(error.is_some_and(|e| e.contains("must be unique")));
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.status, "cancelled: nothing written");
+    press(&mut app, KeyCode::Esc);
+    choose(&mut app, true);
+    answer(&mut app, "SW-BRK-8");
+    let (_, _, error) = question(&app);
+    assert_eq!(
+        error.as_deref(),
+        Some("each of the 2 items needs its own key: end it with #, which counts up")
+    );
+    answer(&mut app, "SW-BRK-#");
+    assert!(question(&app).0.starts_with("Asil"));
+}

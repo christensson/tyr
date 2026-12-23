@@ -281,6 +281,122 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     }
 }
 
+/// One field given to a new item, checked: its name, its value (none for a multiple field
+/// given no value), and the value tyr chose for `PREFIX#`.
+struct Given {
+    name: String,
+    value: Option<String>,
+    assigned: Option<String>,
+}
+
+/// Check one `NAME=VALUE` of a new item of type `def`: a field of the type, a value it
+/// takes, and for a unique field one no item has, nor any made in the same write (`taken`).
+fn given_field(
+    ws: &Workspace,
+    def: &ItemType,
+    f: &str,
+    taken: &[(String, String)],
+) -> Result<Given> {
+    let mut assigned = None;
+    let (k, op, mut v) = super::split_field_op(def, f)?;
+    let multiple = def.field(&k).is_some_and(|f| f.multiple);
+    if op == crate::model::FieldOp::Remove && multiple {
+        bail!(
+            InvalidInput,
+            "a new item has no values to remove from '{k}': give {k}=VALUE"
+        );
+    }
+    // `PREFIX#`: the next free number after PREFIX.
+    if let Some(prefix) = v.trim().strip_suffix('#') {
+        v = next_free_past(ws.project(), &k, prefix, taken);
+        assigned = Some(v.clone());
+    }
+    let fd = def.field(&k).ok_or_else(|| {
+        err!(
+            InvalidInput,
+            "unknown field '{k}' for {} (known: {})",
+            def.name,
+            def.fields
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })?;
+    crate::derive::refuse_write(fd)?;
+    // `+=` on a new item is `=`; a multiple field is written in its fixed order.
+    let v = match fd
+        .apply(op, None, &v)
+        .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?
+    {
+        Some(v) => v,
+        None if fd.multiple => {
+            return Ok(Given {
+                name: k,
+                value: None,
+                assigned,
+            });
+        }
+        None => v,
+    };
+    // Checked with the others, before anything is written.
+    if fd.kind.is_long()
+        && let Some(m) = crate::edit::long_value_problem(
+            &crate::model::long_value(&v),
+            matches!(fd.kind, crate::model::FieldKind::Markdown),
+        )
+    {
+        crate::bail!(InvalidInput, "field '{k}': {m}");
+    }
+    let typed = fd
+        .parse(&v)
+        .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?;
+    if fd.unique {
+        let text = value_text(&typed);
+        if let Some(other) = ws
+            .project()
+            .items
+            .iter()
+            .find(|it| it.fields.get(&k).map(value_text).as_deref() == Some(text.as_str()))
+        {
+            bail!(
+                Conflict,
+                "field '{k}' must be unique, but '{text}' is already used by {} at {}",
+                other.short_id(),
+                other.location()
+            );
+        }
+        if taken.iter().any(|(f, v)| *f == k && *v == text) {
+            bail!(
+                Conflict,
+                "field '{k}' must be unique, but '{text}' is given to another item of this call"
+            );
+        }
+    }
+    Ok(Given {
+        name: k,
+        value: Some(v),
+        assigned,
+    })
+}
+
+/// Why `create` would refuse `field` (`NAME=VALUE`) of a new item of type `item_type`, if it
+/// would: for a front end that asks one field at a time.
+pub fn check_field(ws: &Workspace, item_type: &str, field: &str) -> Result<()> {
+    let model = &ws.project().model;
+    let def = (model.item_type(item_type))
+        .ok_or_else(|| err!(InvalidInput, "unknown item type '{item_type}'"))?;
+    let given = given_field(ws, def, field, &[])?;
+    if given.value.is_none() && def.field(&given.name).is_some_and(|f| f.required) {
+        bail!(
+            InvalidInput,
+            "field '{}' is required: give it a value",
+            given.name
+        );
+    }
+    Ok(())
+}
+
 /// Check a new item before anything is written: its type, where it goes, its fields (next
 /// free keys counting past `taken`, the values of items made in the same write) and links.
 pub(crate) fn prepare<'w>(
@@ -408,75 +524,12 @@ pub(crate) fn prepare<'w>(
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut assigned: BTreeMap<String, String> = BTreeMap::new();
     for f in &args.fields {
-        let (k, op, mut v) = super::split_field_op(def, f)?;
-        let multiple = def.field(&k).is_some_and(|f| f.multiple);
-        if op == crate::model::FieldOp::Remove && multiple {
-            bail!(
-                InvalidInput,
-                "a new item has no values to remove from '{k}': give {k}=VALUE"
-            );
+        let g = given_field(ws, def, f, taken)?;
+        let k = g.name;
+        if let Some(a) = g.assigned {
+            assigned.insert(k.clone(), a);
         }
-        // `PREFIX#`: the next free number after PREFIX.
-        if let Some(prefix) = v.trim().strip_suffix('#') {
-            v = next_free_past(ws.project(), &k, prefix, taken);
-            assigned.insert(k.clone(), v.clone());
-        }
-        let fd = def.field(&k).ok_or_else(|| {
-            err!(
-                InvalidInput,
-                "unknown field '{k}' for {} (known: {})",
-                def.name,
-                def.fields
-                    .iter()
-                    .map(|f| f.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        })?;
-        crate::derive::refuse_write(fd)?;
-        // `+=` on a new item is `=`; a multiple field is written in its fixed order.
-        let v = match fd
-            .apply(op, None, &v)
-            .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?
-        {
-            Some(v) => v,
-            None if fd.multiple => continue,
-            None => v,
-        };
-        // Checked with the others, before anything is written.
-        if fd.kind.is_long()
-            && let Some(m) = crate::edit::long_value_problem(
-                &crate::model::long_value(&v),
-                matches!(fd.kind, crate::model::FieldKind::Markdown),
-            )
-        {
-            crate::bail!(InvalidInput, "field '{k}': {m}");
-        }
-        let typed = fd
-            .parse(&v)
-            .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?;
-        if fd.unique {
-            let text = value_text(&typed);
-            if let Some(other) = ws
-                .project()
-                .items
-                .iter()
-                .find(|it| it.fields.get(&k).map(value_text).as_deref() == Some(text.as_str()))
-            {
-                bail!(
-                    Conflict,
-                    "field '{k}' must be unique, but '{text}' is already used by {} at {}",
-                    other.short_id(),
-                    other.location()
-                );
-            }
-            if taken.iter().any(|(f, v)| *f == k && *v == text) {
-                bail!(
-                    Conflict,
-                    "field '{k}' must be unique, but '{text}' is given to another item of this call"
-                );
-            }
-        }
+        let Some(v) = g.value else { continue };
         if fields.insert(k.clone(), v.trim().to_string()).is_some() {
             bail!(
                 InvalidInput,

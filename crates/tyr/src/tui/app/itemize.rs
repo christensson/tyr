@@ -289,6 +289,7 @@ impl App {
             kind: WizardKind::FromText,
             origin: String::new(),
             answers: Vec::new(),
+            error: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
                 hint: String::new(),
@@ -493,6 +494,16 @@ impl App {
                         })));
                     }
                     fields.push(format!("{}={}", f.name, a[i]));
+                    // Answered just now: a taken key is refused at this question.
+                    if a.len() == i + 1 {
+                        if n > 1 && !a[i].ends_with('#') {
+                            anyhow::bail!(
+                                "each of the {n} items needs its own {}: end it with #, which counts up",
+                                f.name
+                            );
+                        }
+                        create::check_field(&self.ws, &item_type, &fields[fields.len() - 1])?;
+                    }
                     i += 1;
                 }
                 kind => {
@@ -509,7 +520,11 @@ impl App {
                             })));
                         }
                         if !a[i].is_empty() {
-                            per_item[k].push(format!("{}={}", f.name, a[i]));
+                            let given = format!("{}={}", f.name, a[i]);
+                            if a.len() == i + 1 {
+                                create::check_field(&self.ws, &item_type, &given)?;
+                            }
+                            per_item[k].push(given);
                         }
                         i += 1;
                     }

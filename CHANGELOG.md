@@ -193,3 +193,6 @@ pre-release and builds from source.
   open, wrote the new item after the item focused before, in another chapter or file. It now
   writes nothing and says what to do instead, as `space`, `a` and `c` do on such a row, and
   the questions for a new item say where it goes.
+- An error threw away every answer given for a new item in the terminal UI. A key that is
+  taken, or a value the model refuses, is now refused at its own question, and any other
+  error reopens the last question with the reason, where `Enter` tries again.

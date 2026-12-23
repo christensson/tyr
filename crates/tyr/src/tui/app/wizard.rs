@@ -37,6 +37,7 @@ impl App {
             kind,
             origin,
             answers: Vec::new(),
+            error: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
                 hint: String::new(),
@@ -145,21 +146,45 @@ impl App {
         self.ws.graph().by_id.get(&w.origin).copied()
     }
 
-    /// Ask the next question, or run the wizard when all answers are in.
+    /// Ask the next question, or run the wizard when all answers are in. A wizard that makes
+    /// items keeps its answers on an error: the question answered last stays open with it.
     pub(super) fn advance(&mut self, mut w: Wizard) {
-        match self.next_prompt(&w) {
+        let e = match self.next_prompt(&w) {
             Ok(Some(p)) => {
                 w.prompt = p;
+                w.error = None;
                 self.mode = Mode::Wizard(w);
+                return;
             }
             Ok(None) => {
-                let msg = match self.locked(|app| app.finish(&w)) {
-                    Ok(msg) => msg,
-                    Err(e) => format!("error: {e:#}"),
-                };
-                self.status = self.after_write(msg);
+                // What was written, when reading the project again after it failed: trying
+                // again would write it twice.
+                let mut wrote = None;
+                let done = self.locked(|app| {
+                    let msg = app.finish(&w)?;
+                    wrote = Some(msg.clone());
+                    Ok(msg)
+                });
+                match (done, wrote) {
+                    (Ok(msg), _) => {
+                        self.status = self.after_write(msg);
+                        return;
+                    }
+                    (Err(e), Some(msg)) => {
+                        self.status = self.after_write(format!("{msg} · error: {e:#}"));
+                        return;
+                    }
+                    (Err(e), None) => e,
+                }
             }
-            Err(e) => self.status = format!("error: {e:#}"),
+            Err(e) => e,
+        };
+        if w.kind.creates() && w.answers.pop().is_some() {
+            w.error = Some(format!("{e:#}"));
+            self.mode = Mode::Wizard(w);
+            self.status = self.said.take().unwrap_or_default();
+        } else {
+            self.status = self.after_write(format!("error: {e:#}"));
         }
     }
 
@@ -591,6 +616,11 @@ impl App {
                 }
                 let required: Vec<_> = def.fields.iter().filter(|f| f.required).collect();
                 let k = a.len() - base - 1;
+                // The field answered last: refused at its own question, a taken key above all.
+                if let Some(f) = k.checked_sub(1).and_then(|k| required.get(k)) {
+                    let given = format!("{}={}", f.name, a[a.len() - 1]);
+                    create::check_field(&self.ws, &def.name, &given)?;
+                }
                 if let Some(f) = required.get(k) {
                     return Ok(Some(match &f.kind {
                         FieldKind::Enum(values) if f.multiple => Prompt::Pick(Picker::checklist(
@@ -1008,41 +1038,61 @@ impl App {
                     args.fields.push(format!("{}={v}", f.name));
                 }
                 let r = create::run(&self.ws, &args)?;
-                let mut findings = r.findings.clone();
-                if let Some(lt) = link_down {
-                    self.ws.refresh_written()?;
-                    let l = link::link(
-                        &self.ws,
-                        &LinkArgs {
-                            from: w.origin.clone(),
-                            link_type: Some(lt),
-                            to: r.id.clone(),
-                            quiet: false,
-                            unreviewed: false,
-                            expected: None,
-                        },
-                    )?;
+                let created = format!(
+                    "created {} in {}:{}",
+                    (r.key.clone()).unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string()),
+                    r.file.clone().unwrap_or_default(),
+                    r.line.unwrap_or(0)
+                );
+                // The item is written: an error from here on is said beside it, not asked
+                // about, since answering again would write it twice.
+                Ok(match self.after_create(w, &r, link_down) {
+                    Ok(findings) => with_findings(created, &findings),
+                    Err(e) => format!("{created} · error: {e:#}"),
+                })
+            }
+        }
+    }
+
+    /// After the write of a new item: the link `down` from the focused item to it, if that
+    /// is the item that writes it, and the project read again with the new item focused.
+    /// What `check` finds in them.
+    fn after_create(
+        &mut self,
+        w: &Wizard,
+        r: &create::CreateResult,
+        down: Option<String>,
+    ) -> Result<Vec<String>> {
+        let mut findings = r.findings.clone();
+        let mut linked = Ok(());
+        if let Some(lt) = down {
+            self.ws.refresh_written()?;
+            let l = link::link(
+                &self.ws,
+                &LinkArgs {
+                    from: w.origin.clone(),
+                    link_type: Some(lt),
+                    to: r.id.clone(),
+                    quiet: false,
+                    unreviewed: false,
+                    expected: None,
+                },
+            );
+            match l {
+                Ok(l) => {
                     for f in l.findings {
                         if !findings.contains(&f) {
                             findings.push(f);
                         }
                     }
                 }
-                self.reload_written()?;
-                self.focus_id(&r.id, true);
-                Ok(with_findings(
-                    format!(
-                        "created {} in {}:{}",
-                        r.key
-                            .clone()
-                            .unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string()),
-                        r.file.unwrap_or_default(),
-                        r.line.unwrap_or(0)
-                    ),
-                    &findings,
-                ))
+                Err(e) => linked = Err(e),
             }
         }
+        self.reload_written()?;
+        self.focus_id(&r.id, true);
+        linked?;
+        Ok(findings)
     }
 
     /// A field's name as pickers show it: in plain words, or as written with text as

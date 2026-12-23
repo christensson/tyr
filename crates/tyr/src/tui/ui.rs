@@ -121,10 +121,13 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
-            Prompt::Pick(p) => draw_picker_at(f, area, p, app.wizard_place(w).as_deref()),
+            Prompt::Pick(p) => {
+                let place = app.wizard_place(w);
+                draw_picker_at(f, area, p, place.as_deref(), w.error.as_deref())
+            }
             Prompt::Input(i) => {
                 let place = app.wizard_place(w);
-                draw_input_at(f, area, i, place.as_deref(), None)
+                draw_input_at(f, area, i, place.as_deref(), w.error.as_deref())
             }
         },
         Mode::Filter(fp) => draw_input(
@@ -2960,11 +2963,12 @@ pub(super) fn popup(area: Rect, w: u16, h: u16) -> Rect {
 }
 
 pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
-    draw_picker_at(f, area, p, None);
+    draw_picker_at(f, area, p, None, None);
 }
 
-/// [`draw_picker`] with a line above what is typed that says where the new item goes.
-fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, place: Option<&str>) {
+/// [`draw_picker`] with, above what is typed, where the new item goes and why the last
+/// answer was refused.
+fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, place: Option<&str>, error: Option<&str>) {
     let r = popup(
         area,
         (area.width * 4 / 5).max(40),
@@ -2977,7 +2981,8 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, place: Option<&str>) {
     );
     let inner = outer.inner(r);
     f.render_widget(outer, r);
-    let head = place_lines(place, inner.width);
+    let mut head = place_lines(place, inner.width);
+    head.extend(error_lines(error, inner.width));
     let [above, input, list] = Layout::vertical([
         Constraint::Length(head.len() as u16),
         Constraint::Length(1),
@@ -3225,6 +3230,14 @@ fn place_lines(place: Option<&str>, width: u16) -> Vec<Line<'static>> {
     })
 }
 
+/// Why an answer was refused, in red, wrapped to `width`.
+fn error_lines(error: Option<&str>, width: u16) -> Vec<Line<'static>> {
+    let red = Style::new().fg(Color::Red);
+    error.map_or(Vec::new(), |e| {
+        super::document::plain_lines(e, width as usize, red)
+    })
+}
+
 /// The popup of one typed answer: where the new item goes, what is typed, why it was
 /// refused, and the keys, each over as many lines as it needs.
 fn draw_input_at(
@@ -3248,10 +3261,7 @@ fn draw_input_at(
     if let Some(last) = lines.last_mut() {
         last.push_span(Span::styled("█", Style::new().fg(ACCENT)));
     }
-    if let Some(e) = error {
-        let red = Style::new().fg(Color::Red);
-        lines.extend(super::document::plain_lines(e, inner as usize, red));
-    }
+    lines.extend(error_lines(error, inner));
     let faint = Style::new().fg(Color::DarkGray);
     let keys = "enter: ok  esc: cancel";
     let hints = if i.hint.is_empty() {

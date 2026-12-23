@@ -171,6 +171,11 @@ after asking, remove the list or table whose query finds it (`space` `d`, as
 `tyr ref --remove` does), review its links
 (see [Reviewed links](review-and-history.md#reviewed-links)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
+The questions for a new item (`n`, `c`, and `c` on chosen text) keep your answers when something
+is refused: a key that is taken, or a value the model does not allow, at its own question, and any
+other error of the write at the last one, where `Enter` tries again. `Esc` cancels everything:
+nothing is written.
+
 The item pane shows a derived value as `ref = BRK-CHS-007` and a value of several lines by
 its first 4 lines, then how many more there are; Document shows one the layout places before
 or after the text as a block under its name.
