@@ -629,6 +629,15 @@
       ]
     },
     {
+      "case": "events-out-of-scope-unset",
+      "hash": "c61a1c0d946f4973",
+      "id": "1b9dfc16-fac1-472f-987b-7dc61abe0a15",
+      "title": "A rule excuses no item without a value for the field it reads",
+      "verifies": [
+        "SW-EVT-9"
+      ]
+    },
+    {
       "case": "events-outcomes",
       "hash": "db74fef9ea117d1d",
       "id": "81e84eea-3769-4ea9-9fc5-a74223a550b1",
@@ -830,6 +839,24 @@
       "title": "An obsolete attribute other than true or false is an error",
       "verifies": [
         "SW-OBS-1"
+      ]
+    },
+    {
+      "case": "invalid-out-of-scope",
+      "hash": "6408c711cba3bf8e",
+      "id": "58ffcf72-0e03-4fc8-98d1-622f630d8d40",
+      "title": "An out-of-scope rule that names no value of the enum is refused",
+      "verifies": [
+        "SW-EVT-9"
+      ]
+    },
+    {
+      "case": "invalid-out-of-scope-external",
+      "hash": "4ecc076dc0785dcf",
+      "id": "5a317c34-9c4c-4dea-8f86-32f5602dad1f",
+      "title": "A misspelled rule over another project's items excuses nothing",
+      "verifies": [
+        "SW-EVT-9"
       ]
     },
     {
@@ -2029,9 +2056,12 @@
         "events-out-of-scope-strict",
         "events-out-of-scope-tests",
         "events-out-of-scope-union",
-        "events-selection"
+        "events-out-of-scope-unset",
+        "events-selection",
+        "invalid-out-of-scope",
+        "invalid-out-of-scope-external"
       ],
-      "hash": "d26b2d77e9617dd6",
+      "hash": "4d39d51ecf9364b9",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",

@@ -1,0 +1,17 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: system, type: enum, values: [linux, windows]}
+  - {name: market, type: enum, values: [eu, us]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: sold_in, type: market}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: runs_on, type: system, multiple: true}
+links:
+  - {name: verifies, from: test, to: req}

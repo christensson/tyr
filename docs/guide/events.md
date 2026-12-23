@@ -240,7 +240,16 @@ events:
 
 - `items` is a query over items, as `tyr list --query` takes it, run over the items of
   every loaded project the event type judges (its targets' and those its `through` links
-  reach). A name an item lacks makes it not match: the item stays in scope.
+  reach). An item without a value for a field that decides the query does not match and
+  stays in scope. Here a field of several values that is not set has no value, where
+  `tyr list --query` reads an empty list: `!("windows" in runs_on)` puts no test out of
+  scope that does not say where it runs. To name those too, ask for them:
+  `!has(fields.runs_on) || !("windows" in runs_on)`. Read two such fields with `||`
+  (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
+  them has none.
+- A name in `items` that is no field, or a value its enum does not have, is refused when the
+  model is read. When the event type judges another project's items, `tyr check` and `tyr
+  events` report it instead (`invalid-query`, an error), and the rule excuses nothing.
 - `sources` is a CEL expression over one source: its fields by name and `type` (the
   source type). A field the source does not have is `null`, so `lane != "web"` holds for
   a source without a lane. A name that is no field of a source type the event type

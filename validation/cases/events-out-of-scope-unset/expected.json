@@ -1,0 +1,539 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "windows.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 8,
+    "links": 4,
+    "notes": [
+      "no wording rules for 'req', 'test': --strict checks only that their items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "windows.log",
+        "sha256": "710509fe491a48506688239a949ed5791c1c08c3871013b1d1b48ea7129762d8",
+        "sources": 1
+      }
+    ],
+    "ok": false,
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"test\" && !(\"windows\" in runs_on)",
+            "items_out": 1,
+            "reason": "The test needs a Unix system.",
+            "sources": "system == \"windows\""
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {
+              "system": "windows"
+            },
+            "file": "windows.log",
+            "line": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "windows.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 35,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+              "key": "T-4",
+              "line": 32,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000d",
+              "title": "The fourth test, on both systems.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "none": 2,
+              "out_of_scope": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "A requirement whose one test does not say where it runs.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "A requirement whose one test names no system in its list.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "A requirement whose one test runs only on Linux.",
+                  "type": "req"
+                },
+                "status": "out_of_scope",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "out_of_scope": 0,
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 15,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "A requirement whose one test runs on both systems.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                    "name": "T-4",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 8,
+    "items_by_type": {
+      "req": 4,
+      "test": 4
+    },
+    "links": 4,
+    "links_by_type": {
+      "verifies": 4
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "windows.log",
+          "sha256": "710509fe491a48506688239a949ed5791c1c08c3871013b1d1b48ea7129762d8",
+          "sources": 1
+        }
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"test\" && !(\"windows\" in runs_on)",
+              "items_out": 1,
+              "reason": "The test needs a Unix system.",
+              "sources": "system == \"windows\""
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {
+                "system": "windows"
+              },
+              "file": "windows.log",
+              "line": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "windows.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 35,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                "key": "T-4",
+                "line": 32,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                "title": "The fourth test, on both systems.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "none": 2,
+                "out_of_scope": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "A requirement whose one test does not say where it runs.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "A requirement whose one test names no system in its list.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "A requirement whose one test runs only on Linux.",
+                    "type": "req"
+                  },
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "out_of_scope": 0,
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 15,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "A requirement whose one test runs on both systems.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+                      "name": "T-4",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 8,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "6f4f3b959e0f743f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A requirement whose one test runs only on Linux.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "3f931c2538da8bf3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "A requirement whose one test does not say where it runs.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "4b444ebd3042c7d0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "A requirement whose one test names no system in its list.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "dc33df101db90b5e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "A requirement whose one test runs on both systems.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "e06bab0e552a309a",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 17,
+          "title": "The first test, on Linux only.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "728955b6a1020397",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 22,
+          "title": "The second test, which does not say where it runs.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "b0f038206939031e",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 27,
+          "title": "The third test, with a list that names no system.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "0d5a846519f3521f",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000d",
+          "key": "T-4",
+          "line": 32,
+          "title": "The fourth test, on both systems.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "windows.log",
+          "sha256": "710509fe491a48506688239a949ed5791c1c08c3871013b1d1b48ea7129762d8"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "89ae68f63ec15a74bc68db41d88db1dcc3bb3e9fd3e5555ab2b56e99371dc4cb"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "none": 2,
+                "out_of_scope": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

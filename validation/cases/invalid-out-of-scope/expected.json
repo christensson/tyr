@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: events 'result': out_of_scope (a): items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?"
+  }
+}

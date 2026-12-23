@@ -238,6 +238,15 @@ impl Query {
         out
     }
 
+    /// What is wrong with what it reads, for a rule: [`Query::check_multiple`], then
+    /// [`Query::mistake`].
+    pub fn misread(&self, types: &[&ItemType], docs: &[&ItemType]) -> Option<String> {
+        match self.check_multiple(types.iter().copied()) {
+            Err(e) => Some(e.to_string()),
+            Ok(()) => self.mistake(types, docs),
+        }
+    }
+
     /// The first name it reads that is neither a variable nor a field of any of `types`
     /// (for `doc`, of any of `docs`), or value it compares an enum field with that none of
     /// them has, in words with the likely one; `None` when it can match.

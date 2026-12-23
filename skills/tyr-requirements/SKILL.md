@@ -117,7 +117,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   A run that covers part of the project by design (one system, variant or rig) gets
   `out_of_scope` rules on the event type (`items` a query, `sources` over the run's
   fields, a `reason`), never a filter: a rule on tests also excuses the requirements only
-  they verify; a rule for requirements names their type.
+  they verify; a rule for requirements names their type. An item without a value for a
+  field the query needs stays in scope (`!has(fields.NAME)` asks for those).
 - **A configurable product and the projects that use it** (product lines): in the
   product, a multiple enum field of features (`needs`) on items and documents says where
   a requirement applies (unset: everywhere). Each project lists the product under

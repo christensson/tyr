@@ -532,7 +532,7 @@ fn check_fields(
 }
 
 /// A diagnostic about the model itself, reported at the model file.
-fn model_diag(
+pub(crate) fn model_diag(
     model: &crate::model::Model,
     sev: Severity,
     code: Code,
@@ -986,6 +986,10 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
 
     // Exceptions from a required link that cannot work: they excuse nothing (ADR 0049).
     for p in crate::exceptions::problems(w) {
+        out.push(model_diag(model, e, Code::InvalidQuery, p));
+    }
+    // Rules of what a run is not meant to judge that name nothing there (ADR 0046).
+    for p in crate::api::events::scope::problems(w, &model.events) {
         out.push(model_diag(model, e, Code::InvalidQuery, p));
     }
 

@@ -6,13 +6,13 @@
 //! `sources` holds for the source. A rule only removes an expectation: what it does with
 //! an item's status is in `Judged::through`.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 
 use super::{ScopeRule, SourceRow};
 use crate::graph::{ItemRef, World};
-use crate::model::{EventType, Model, split_qualified};
+use crate::model::{EventType, ItemType, Model};
 use crate::query::{Query, ValueExpr};
 
 /// The rules of one event type in one run.
@@ -46,8 +46,13 @@ impl Scope {
         let members = judged_projects(world, model, def);
         let mut matched: Vec<HashSet<ItemRef>> = Vec::new();
         let mut holds: Vec<Vec<bool>> = Vec::new();
-        for rule in &def.out_of_scope {
-            matched.push(matching(world, &members, &rule.items));
+        let mistakes = mistakes(world, def);
+        for (r, rule) in def.out_of_scope.iter().enumerate() {
+            // A rule with a typo may match the wrong items: it excuses none.
+            matched.push(match mistakes.contains_key(&r) {
+                true => HashSet::new(),
+                false => matching(world, &members, &rule.items),
+            });
             holds.push(match &rule.sources {
                 None => vec![true; sources.len()],
                 Some(x) => holding(model, x, sources),
@@ -117,29 +122,60 @@ impl Scope {
 /// The loaded projects whose items `def` judges: the opened one, those its targets are
 /// in, and those its `through` links reach.
 fn judged_projects(world: &World, model: &Model, def: &EventType) -> Vec<usize> {
-    let mut ids: BTreeSet<&str> = BTreeSet::new();
-    let through = def.outcome.iter().flat_map(|o| o.through.iter());
-    let reach = (model.links.iter())
-        .filter(|l| {
-            def.outcome
-                .as_ref()
-                .is_some_and(|o| o.through.contains(&l.name))
-        })
-        .flat_map(|l| l.to.iter());
-    for t in def.targets.iter().chain(through).chain(reach) {
-        if let Some((p, _)) = split_qualified(t) {
-            ids.insert(p);
-        }
-    }
+    let ids = def.other_projects(&model.links);
     (0..world.members.len())
         .filter(|&k| k == 0 || world.ids[k].is_some_and(|id| ids.contains(id)))
         .filter(|&k| world.member(k).is_some())
         .collect()
 }
 
+/// The rules of `def`, of the opened project's model, that name a field or a value that no
+/// type of the projects it judges has, by their places, with what is wrong. The model
+/// refuses such a rule itself unless one of the projects is another (ADR 0046); told only
+/// when all of those are loaded.
+fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, String> {
+    let model = &world.own().project.model;
+    let others = def.other_projects(&model.links);
+    if def.out_of_scope.is_empty() || others.is_empty() {
+        return BTreeMap::new();
+    }
+    let loaded = |p: &str| world.index_of(p).is_some_and(|k| world.member(k).is_some());
+    if !others.iter().all(|p| loaded(p)) {
+        return BTreeMap::new();
+    }
+    let members = judged_projects(world, model, def);
+    let models = || {
+        members
+            .iter()
+            .filter_map(|&k| world.member(k))
+            .map(|m| &m.project.model)
+    };
+    let types: Vec<&ItemType> = models().flat_map(|m| m.items.iter()).collect();
+    let docs: Vec<&ItemType> = models().map(|m| &m.documents).collect();
+    (def.out_of_scope.iter().enumerate())
+        .filter_map(|(r, x)| Some((r, Query::compile(&x.items).ok()?.misread(&types, &docs)?)))
+        .collect()
+}
+
+/// [`mistakes`] of `defs` in words, for `tyr check` and `tyr events`.
+pub(crate) fn problems<'a>(
+    world: &World,
+    defs: impl IntoIterator<Item = &'a EventType>,
+) -> Vec<String> {
+    (defs.into_iter())
+        .flat_map(|def| {
+            (mistakes(world, def).into_iter()).map(|(r, m)| {
+                let (name, rule) = (&def.name, super::letter(r));
+                format!("events '{name}': out_of_scope ({rule}): items: {m}")
+            })
+        })
+        .collect()
+}
+
 /// The items of `members` that the query `items` matches, obsolete ones and copies
-/// aside. A query that fails over a project matches nothing there: the items stay in
-/// scope, the safe side.
+/// aside. An item without a value for a field the query reads, also one of several values,
+/// does not match, and a query that fails over a project matches nothing there: the items
+/// stay in scope, the safe side.
 fn matching(world: &World, members: &[usize], items: &str) -> HashSet<ItemRef> {
     let Ok(q) = Query::compile(items) else {
         return HashSet::new();
@@ -150,7 +186,7 @@ fn matching(world: &World, members: &[usize], items: &str) -> HashSet<ItemRef> {
         let candidates: Vec<usize> = (0..m.project.items.len())
             .filter(|&i| !m.project.items[i].obsolete && !m.graph.is_copy(i))
             .collect();
-        if let Ok(found) = q.filter(world, k, m.graph, &candidates) {
+        if let Ok((found, None)) = q.filter_with_values(world, k, m.graph, &candidates) {
             out.extend(found.into_iter().map(|item| ItemRef { project: k, item }));
         }
     }
@@ -417,5 +453,196 @@ mod tests {
         let x = &summed.types[0].through[0];
         assert_eq!((x.items.len(), x.left_out), (0, 6));
         assert_eq!(x.counts[&Status::OutOfScope], 3);
+    }
+
+    /// Two projects: `ext`, with three tests and an event type of its own if `events` takes
+    /// it, and `main`, with the event type `events`.
+    fn beside(events: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let (dir, ext) = (top.join("main"), top.join("ext"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&ext).unwrap();
+        let result = concat!(
+            "event_sources:\n  - {name: run, default_event: result, fields: [{name: system, type: string}]}\n",
+            "events:\n  - name: result\n    sources: [run]\n    targets: test\n",
+            "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+            "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+            "    out_of_scope:\n      - {items: 'type == \"test\" && !(\"windows\" in runs_on)', reason: Theirs.}\n",
+        );
+        let theirs = match events.contains("from: demo/ext") {
+            true => EXT.to_string() + result,
+            false => EXT.to_string(),
+        };
+        std::fs::write(ext.join("tyr-model.yaml"), theirs).unwrap();
+        std::fs::write(
+            ext.join("e.md"),
+            items(
+                &[
+                    (0x11, "linux, windows", &[0x01]),
+                    (0x12, "linux", &[0x02]),
+                    (0x13, "", &[0x03]),
+                ],
+                &[1, 2, 3],
+            ),
+        )
+        .unwrap();
+        let ours = format!(
+            "id: demo/main\nfiles:\n  - {{name: markdown, tags: hidden}}\nexternals:\n  - {{id: demo/ext, path: ../ext, uses: {{event_sources: [run]}}}}\nitems:\n  - name: note\n{events}"
+        );
+        let ours = match events.contains("from: demo/ext") {
+            true => ours,
+            false => ours.replace(", uses: {event_sources: [run]}", ""),
+        };
+        std::fs::write(dir.join("tyr-model.yaml"), ours).unwrap();
+        (d, dir)
+    }
+
+    const TAKEN: &str = "events:\n  - name: result\n    from: demo/ext\n    out_of_scope:\n      - {items: 'RULE', reason: Ours.}\n";
+
+    /// <tyr-item id="3c9da2b4-0dc7-48e3-a65e-bdfd6030e222" type="unittest">
+    /// A rule over another project's items that names a value or a field no type of the
+    /// projects judged has is an `invalid-query` error of `tyr check` and of `tyr events`,
+    /// at the model file, and puts nothing out of scope, also one added to an event type
+    /// taken from that project; the rules spelled right beside it still hold. With the
+    /// project not there, nothing is told of the rule.
+    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_mistake_over_another_project_excuses_nothing() {
+        let windows = "<tyr-event-source type=\"run\" system=\"windows\"/>\n".to_string()
+            + &event(0x13, "passed");
+        let told = |ds: &[crate::diagnostic::Diagnostic]| -> Vec<String> {
+            (ds.iter())
+                .filter(|d| d.code == crate::diagnostic::Code::InvalidQuery)
+                .map(|d| format!("{}: {:?}: {}", d.file, d.severity, d.message))
+                .collect()
+        };
+        for (rule, want) in [
+            (
+                "!(\"winodws\" in runs_on)",
+                Some(
+                    "items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?",
+                ),
+            ),
+            (
+                "size(run_on) == 0 || true",
+                Some("items: 'run_on' is no field of note or test or req"),
+            ),
+            ("runs_on != \"windows\"", Some("\"windows\" in runs_on")),
+            ("type == \"req\" && title == \"R1\"", None),
+        ] {
+            let (_d, dir) = beside(&TAKEN.replace("RULE", rule));
+            let r = judge(&dir, &windows, false, false);
+            let out: Vec<Status> = statuses(&r).into_iter().map(|s| s.1).collect();
+            let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+            let check = crate::check::check(&ws.snapshot().world());
+            match want {
+                Some(want) => {
+                    assert_eq!(
+                        out,
+                        [Status::None, Status::OutOfScope, Status::Pass],
+                        "{rule}: theirs holds"
+                    );
+                    assert!(!r.ok);
+                    for ds in [&r.diagnostics, &check] {
+                        let told = told(ds);
+                        assert_eq!(told.len(), 1, "{rule}: {told:?}");
+                        assert!(
+                            told[0].starts_with(
+                                "tyr-model.yaml: Error: events 'result': out_of_scope (a): "
+                            ) && told[0].contains(want),
+                            "{told:?}"
+                        );
+                    }
+                }
+                None => {
+                    assert_eq!(
+                        out,
+                        [Status::OutOfScope, Status::OutOfScope, Status::Pass],
+                        "{rule}"
+                    );
+                    assert!(told(&r.diagnostics).is_empty() && told(&check).is_empty());
+                }
+            }
+        }
+        // The other project is not there: what its types have is not known.
+        let own = concat!(
+            "event_sources:\n  - {name: run, default_event: result}\n",
+            "events:\n  - name: result\n    targets: [\"demo/ext:test\"]\n",
+            "    fields: [{name: status, type: {type: enum, values: [passed]}}]\n",
+            "    outcome: {field: status, pass: [passed], through: \"demo/ext:verifies\"}\n",
+            "    out_of_scope: [{items: '\"winodws\" in runs_on', reason: Ours.}]\n",
+        );
+        let (d, dir) = beside(own);
+        let check = |dir: &Path| {
+            let ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+            told(&crate::check::check(&ws.snapshot().world()))
+        };
+        assert_eq!(check(&dir).len(), 1);
+        std::fs::remove_dir_all(d.path().join("ext")).unwrap();
+        assert!(check(&dir).is_empty());
+    }
+
+    /// <tyr-item id="c7c1becf-1be8-4dbf-b604-671c4f80bc80" type="unittest">
+    /// An item without a value for a field that decides a rule's query stays in scope: a
+    /// field of several values that is not set or lists none is no empty list, with `!`,
+    /// `size` and in a sum with the document's; the query names such items with
+    /// `!has(fields.NAME)`, reads two fields with `||`, and holds where the field does not
+    /// decide it. A query that fails on one item of a project matches none there.
+    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_missing_value_stays_in_scope() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = crate::store::canonical(d.path()).unwrap();
+        let model = concat!(
+            "files:\n  - {name: markdown, tags: hidden}\n",
+            "items:\n  - name: test\n    fields: [{name: runs_on, type: {type: enum, values: [linux, windows]}, multiple: true}]\n  - name: req\n",
+            "links:\n  - {name: verifies, from: test, to: req}\n",
+            "documents: {fields: [{name: runs_on, type: {type: enum, values: [linux, windows]}, multiple: true}]}\n",
+        );
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+        let tests: &[(u8, &str, &[u8])] = &[
+            (0x11, "linux", &[]),
+            (0x12, "linux, windows", &[]),
+            (0x13, "", &[]),
+            (0x14, ",", &[]),
+        ];
+        std::fs::write(dir.join("t.md"), items(tests, &[])).unwrap();
+        std::fs::write(
+            dir.join("d.md"),
+            format!(
+                "<tyr-doc runs_on=\"linux\"/>\n\n{}",
+                items(&[(0x15, "", &[])], &[])
+            ),
+        )
+        .unwrap();
+        let ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        let world = ws.snapshot().world();
+        for (q, want) in [
+            ("!(\"windows\" in runs_on)", &["T17"][..]),
+            ("size(runs_on) < 2", &["T17"]),
+            ("\"linux\" in (runs_on + doc.runs_on)", &[]),
+            (
+                "\"linux\" in runs_on || \"linux\" in doc.runs_on",
+                &["T17", "T18", "T21"],
+            ),
+            (
+                "!has(fields.runs_on) || !(\"windows\" in runs_on)",
+                &["T17", "T19", "T20", "T21"],
+            ),
+            (
+                "type == \"test\" || size(runs_on) > 5",
+                &["T17", "T18", "T19", "T20", "T21"],
+            ),
+            ("title == \"T18\" ? impacts(\"nothing\") : true", &[]),
+        ] {
+            let mut found: Vec<&str> = (super::matching(&world, &[0], q).into_iter())
+                .map(|x| world.item(x).title.as_str())
+                .collect();
+            found.sort();
+            assert_eq!(found, want, "{q}");
+        }
     }
 }

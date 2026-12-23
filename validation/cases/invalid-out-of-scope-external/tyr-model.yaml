@@ -1,0 +1,26 @@
+id: rig
+externals:
+  - {id: product, path: product, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: note
+event_sources:
+  - name: run
+    default_event: result
+    fields:
+      - {name: system, type: {type: enum, values: [linux, windows]}, required: true}
+events:
+  - name: result
+    label: Test results
+    sources: [run]
+    targets: ['product:test']
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed, skipped]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: ['product:verifies']}
+    out_of_scope:
+      - items: 'type == "test" && !("winodws" in runs_on)'
+        sources: 'system == "windows"'
+        reason: The test needs a Unix system.
+      - items: 'type == "req" && sold_in == "us"'
+        reason: The rig is for the European market.

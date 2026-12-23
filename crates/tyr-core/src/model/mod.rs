@@ -1,6 +1,6 @@
 //! The tyr model: which file types, item types, fields and links a project allows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -799,6 +799,18 @@ impl EventType {
     /// Whether events of this type may come from a source of type `source`.
     pub fn from_source(&self, source: &str) -> bool {
         self.sources.is_empty() || self.sources.iter().any(|s| s == source)
+    }
+
+    /// The other projects whose items its events judge: those of its targets, of its
+    /// `through` links and of what the project's own `links` of those names reach.
+    pub fn other_projects<'a>(&'a self, links: &'a [LinkRule]) -> BTreeSet<&'a str> {
+        let through = || self.outcome.iter().flat_map(|o| o.through.iter());
+        let reach = (links.iter())
+            .filter(|l| through().any(|t| *t == l.name))
+            .flat_map(|l| l.to.iter());
+        (self.targets.iter().chain(through()).chain(reach))
+            .filter_map(|t| Some(split_qualified(t)?.0))
+            .collect()
     }
 
     /// Whether an item of `item_type` (qualified with its project when external) may be

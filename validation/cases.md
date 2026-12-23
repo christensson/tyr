@@ -1392,6 +1392,66 @@ Malfunction it reveals: A rule that excuses more requirements than it names with
 ```
 
 ```xml tyr
+<tyr-item id="1b9dfc16-fac1-472f-987b-7dc61abe0a15" type="case">
+```
+
+### A rule excuses no item without a value for the field it reads
+
+Fault: The rule for Windows is `!("windows" in runs_on)`; `T-2` has no `runs_on` and `T-3` one that names no system, so nobody said where they run, and neither has an event.
+
+Near miss: `T-1` runs on Linux only, so it is out of scope on Windows, and `R-1` with it; `T-4` runs on both and passed.
+
+Expected: `R-2` and `R-3` are `none`, `R-1` is `out of scope`, `R-4` passes; the rule puts 1 item out of scope; `events --strict` is not ok.
+
+Malfunction it reveals: A list that is not set read as an empty one, so that a test nobody decided on leaves the gate without a word.
+
+```xml tyr
+<tyr-field name="case">events-out-of-scope-unset</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="58ffcf72-0e03-4fc8-98d1-622f630d8d40" type="case">
+```
+
+### An out-of-scope rule that names no value of the enum is refused
+
+Fault: A rule compares `runs_on` with `winodws`, which is none of its values; with `!`, it would put every test out of scope.
+
+Near miss: `events-out-of-scope-unset`, the same rule spelled right.
+
+Expected: Every command fails with the model error, which names the values and `windows`.
+
+Malfunction it reveals: A misspelled rule that excuses every missing result, or none, taken without a word.
+
+```xml tyr
+<tyr-field name="case">invalid-out-of-scope</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5a317c34-9c4c-4dea-8f86-32f5602dad1f" type="case">
+```
+
+### A misspelled rule over another project's items excuses nothing
+
+Fault: Rule (a), over the tests of `product`, compares `runs_on` with `winodws`, which is none of its values there; `T-1` runs on Windows and has no event.
+
+Near miss: Rule (b) reads `sold_in`, a field of `product` only, with one of its values: `PRD-2` is `out of scope` by it. `PRD-3` passes.
+
+Expected: `check` and `events` report `invalid-query` at the model file, naming `windows`; rule (a) puts nothing out of scope, so `PRD-1` is `none`; `events --strict` is not ok.
+
+Malfunction it reveals: A mistake that cannot be seen when the model is read never told, and a gate that passes on it.
+
+```xml tyr
+<tyr-field name="case">invalid-out-of-scope-external</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="29fed57e-5901-4234-b1b9-f8d74f0ca7b3" type="case">
 ```
 

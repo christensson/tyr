@@ -53,11 +53,13 @@ requirements.
 The product's CI runs its tests on rigs, each with a configuration, and writes it into
 the run's source: `<tyr-event-source type="rig-run" commit="…" rig="bench-1"
 features="heated_nozzle"/>`. One `out_of_scope` rule per feature gives each rig's run its
-own view (a rule's `items` and `sources` are separate expressions):
+own view (a rule's `items` and `sources` are separate expressions). It asks the item and its
+document apart, since in a rule `needs + doc.needs` has no value where one of them is not set
+([Events](events.md#out-of-scope-of-a-run)):
 
 ```yaml
     out_of_scope:
-      - items: 'type == "prd_req" && "rain" in (needs + doc.needs)'
+      - items: 'type == "prd_req" && ("rain" in needs || "rain" in doc.needs)'
         sources: '!("rain" in features)'
         reason: The rig has no rain sensor.
 ```

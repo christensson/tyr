@@ -5,10 +5,11 @@ use super::super::{Exception, ItemType, split_qualified};
 use crate::query::Query;
 use crate::{Result, bail};
 
-/// What the exceptions of a requirement may read.
+/// What the queries of a requirement's exceptions, or of an event type's `out_of_scope`
+/// rules, may read.
 pub(super) struct Scope<'a> {
-    /// The types the requirement is about; `None` when one is of another project, whose
-    /// fields are not known here: `tyr check` looks at them once it is loaded.
+    /// The types they are about; `None` when one is of another project, whose fields are
+    /// not known here: `tyr check` looks at them once it is loaded.
     types: Option<Vec<&'a ItemType>>,
     documents: &'a ItemType,
 }
@@ -29,6 +30,20 @@ impl<'a> Scope<'a> {
             }),
             documents,
         }
+    }
+
+    /// For rules over items of every type; `known`: all of them are types of this model.
+    pub(super) fn every(known: bool, items: &'a [ItemType], documents: &'a ItemType) -> Scope<'a> {
+        Scope {
+            types: known.then(|| items.iter().collect()),
+            documents,
+        }
+    }
+
+    /// What is wrong with the names and values `query` reads: a field of several values
+    /// treated as one, a field no type has, a value its enum does not have.
+    pub(super) fn mistake(&self, query: &Query) -> Option<String> {
+        query.misread(self.types.as_ref()?, &[self.documents])
     }
 }
 
@@ -76,13 +91,8 @@ pub(super) fn exceptions(
                 "{what}: items: selected: what a project selects of a product is for `out_of_scope` rules of an event type; an exception holds wherever the item is used"
             );
         }
-        if let Some(types) = &scope.types {
-            if let Err(e) = query.check_multiple(types.iter().copied()) {
-                bail!(Model, "{what}: items: {e}");
-            }
-            if let Some(m) = query.mistake(types, &[scope.documents]) {
-                bail!(Model, "{what}: items: {m}");
-            }
+        if let Some(m) = scope.mistake(&query) {
+            bail!(Model, "{what}: items: {m}");
         }
         out.push(Exception {
             items,

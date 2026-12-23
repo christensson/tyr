@@ -1212,6 +1212,8 @@ impl Model {
                 names_set,
             },
             &items,
+            &documents,
+            !broken.is_empty(),
             &externals,
             &links,
             id.as_deref(),
@@ -1434,13 +1436,16 @@ fn attribute_fields(
 }
 
 /// The model's `event_sources:` and `events:`, checked (ADR 0044); each problem is added
-/// to `errors`, and the type it is about left out.
+/// to `errors`, and the type it is about left out. `broken`: some item type or field type
+/// failed, so that its fields are not known.
 #[allow(clippy::too_many_arguments)]
 fn events(
     raw_sources: Vec<RawEventSource>,
     raw_events: Vec<RawEvent>,
     cx: &FieldContext,
     items: &[ItemType],
+    documents: &ItemType,
+    broken: bool,
     externals: &[ExternalDecl],
     links: &[LinkRule],
     id: Option<&str>,
@@ -1631,23 +1636,31 @@ fn events(
                     })
                 }
             };
-            let out_of_scope = out_of_scope::rules(
-                e.out_of_scope,
-                &what,
-                outcome.is_some(),
-                &sources_named,
-                &sources,
-                (project, &selection_types),
-            )?;
-            events.push(EventType {
+            let mut def = EventType {
                 name: e.name,
                 label,
                 sources: sources_named,
                 targets,
                 fields,
                 outcome,
-                out_of_scope,
+                out_of_scope: Vec::new(),
+            };
+            let known = !broken && def.other_projects(links).is_empty();
+            def.out_of_scope = out_of_scope::rules(
+                e.out_of_scope,
+                &what,
+                &def,
+                &except::Scope::every(known, items, documents),
+                &sources,
+                (project, &selection_types),
+            )
+            .unwrap_or_else(|e| {
+                // Told on its own: the type stays, so that a `default_event` naming it is
+                // not reported too.
+                errors.push(e);
+                Vec::new()
             });
+            events.push(def);
             Ok(())
         })();
         if let Err(e) = r {

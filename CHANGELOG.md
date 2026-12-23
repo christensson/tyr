@@ -85,6 +85,15 @@ pre-release and builds from source.
   `events-except-off`, `events-except-two-rules`, `events-except-shared` and
   `events-except-failing`; no expected
   report of an existing case changes.
+- U7: two silent faults of `out_of_scope` rules (SW-EVT-9, ADR 0046), found before the first
+  release. A misspelled field or enum value in `items` excused nothing, or with `!`
+  everything; now the model is refused, and over another project's items `tyr check` and
+  `tyr events` report `invalid-query` and the rule excuses nothing. An item without a value
+  for a field of several values read as an empty list, so that `!("x" in field)` excused it;
+  now it stays in scope, and `field + doc.field` has no value where one of them is not set
+  (write `"x" in field || "x" in doc.field`). New cases `invalid-out-of-scope`,
+  `invalid-out-of-scope-external` and `events-out-of-scope-unset`; no expected report of an
+  existing case changes.
 
 ### Added
 

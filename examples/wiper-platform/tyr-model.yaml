@@ -65,9 +65,9 @@ events:
     # A rig without an option is not meant to judge the requirements that need it: one
     # rule per option gives each rig's run its own view.
     out_of_scope:
-      - items: 'type == "prd_req" && "rain" in (needs + doc.needs)'
+      - items: 'type == "prd_req" && ("rain" in needs || "rain" in doc.needs)'
         sources: '!("rain" in features)'
         reason: The rig has no rain sensor.
-      - items: 'type == "prd_req" && "heated_nozzle" in (needs + doc.needs)'
+      - items: 'type == "prd_req" && ("heated_nozzle" in needs || "heated_nozzle" in doc.needs)'
         sources: '!("heated_nozzle" in features)'
         reason: The rig has no heated nozzle.

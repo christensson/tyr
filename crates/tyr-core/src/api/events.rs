@@ -23,7 +23,7 @@ use crate::model::{EventType, FieldDef};
 use crate::{Result, bail, err};
 
 mod external;
-mod scope;
+pub(crate) mod scope;
 mod stale;
 use scope::Scope;
 
@@ -405,6 +405,11 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
     result
         .diagnostics
         .extend(stale::stale_selections(&world, &shown));
+    // A rule with a typo over another project's items: `check` says it too.
+    result.diagnostics.extend(
+        (scope::problems(&world, shown.iter().copied()).into_iter())
+            .map(|p| crate::check::model_diag(model, Severity::Error, Code::InvalidQuery, p)),
+    );
     sort_diagnostics(&mut result.diagnostics);
     result.errors = (result.diagnostics.iter())
         .filter(|d| d.severity == Severity::Error)

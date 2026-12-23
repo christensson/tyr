@@ -465,7 +465,8 @@ pub(super) struct RawEvent {
 #[schemars(rename = "OutOfScope")]
 pub(super) struct RawScopeRule {
     /// A query, as `tyr list --query` takes, over the items of every loaded project: the
-    /// items (tests or requirements) a run is not meant to judge.
+    /// items (tests or requirements) a run is not meant to judge. An item without a value
+    /// for a field that decides it (also a field of several values) stays in scope.
     pub(super) items: String,
     /// A CEL expression over one source's fields and `type` (a field it lacks is
     /// `null`): the runs the rule holds for; every run when left out.

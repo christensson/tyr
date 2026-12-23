@@ -1,33 +1,35 @@
 //! An event type's `out_of_scope` rules, checked (ADR 0046).
 
 use super::super::raw::RawScopeRule;
-use super::super::{EventSourceType, ScopeRule};
+use super::super::{EventSourceType, EventType, ScopeRule};
+use super::except::Scope;
 use crate::{Result, bail};
 
-/// The rules of the event type `what`, checked: refused on a type without an outcome,
-/// without a reason, with an `items` or `sources` that does not compile, and with a
-/// `sources` that reads a name that is no field of a source type the type accepts
-/// (`accepted`, empty: every type of `sources`) nor `type`, and an `items` that names in
-/// `selected("TYPE")` a type that is none of `selection_types` of `project`.
+/// The rules of the event type `def` (`what` in messages), checked: refused on a type
+/// without an outcome, without a reason, with an `items` or `sources` that does not
+/// compile, with an `items` that names a field or a value of an enum that `scope` does not
+/// have, or in `selected("TYPE")` a type that is none of `selection_types` of `project`, and
+/// with a `sources` that reads a name that is no field of a source type the type accepts
+/// nor `type`.
 pub(super) fn rules(
     raw: Vec<RawScopeRule>,
     what: &str,
-    has_outcome: bool,
-    accepted: &[String],
+    def: &EventType,
+    scope: &Scope,
     sources: &[EventSourceType],
     (project, selection_types): (&str, &[&str]),
 ) -> Result<Vec<ScopeRule>> {
     if raw.is_empty() {
         return Ok(Vec::new());
     }
-    if !has_outcome {
+    if def.outcome.is_none() {
         bail!(
             Model,
             "{what}: out_of_scope: needs an `outcome`: without one the events judge nothing"
         );
     }
     let types: Vec<&EventSourceType> = (sources.iter())
-        .filter(|s| accepted.is_empty() || accepted.contains(&s.name))
+        .filter(|s| def.from_source(&s.name))
         .collect();
     let mut out = Vec::new();
     for (k, r) in raw.into_iter().enumerate() {
@@ -68,6 +70,10 @@ pub(super) fn rules(
                     crate::query::unknown_type(&ty, project, selection_types)
                 );
             }
+        }
+        // A typo would excuse nothing, or with `!` everything, without a word.
+        if let Some(m) = scope.mistake(&query) {
+            bail!(Model, "{what}: items: {m}");
         }
         let sources = match r.sources.as_deref().map(str::trim) {
             None => None,
@@ -238,5 +244,60 @@ mod tests {
             e.contains("'x' is no selection type of this project; the model marks no item type `selection: true`"),
             "{e}"
         );
+    }
+
+    /// <tyr-item id="805630f0-8f8c-4b4d-9d88-e3cf0c6b6ac5" type="unittest">
+    /// An `out_of_scope` rule's `items` is refused when the model is read when it names a
+    /// field no item type has (or documents, for `doc`), a value its enum does not have, or
+    /// treats a field of several values as one, each once and with what to write; a field of
+    /// any item type is accepted, the names of another project's items are left to `check`,
+    /// and beside an item type that failed only that is told.
+    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn names_in_items_are_checked() {
+        let base = BASE.replace(
+            "  - name: test\n",
+            "  - name: test\n    fields: [{name: runs_on, type: {type: enum, values: [linux, windows]}, multiple: true}]\n",
+        );
+        let base = base.replace(
+            "event_sources:\n",
+            "documents: {fields: [{name: state, type: string}]}\nevent_sources:\n",
+        );
+        // The source type's default event names the type whose rule is refused.
+        let base = base.replace("{name: run, ", "{name: run, default_event: result, ");
+        let model = |base: &str, q: &str| {
+            format!("{base}{OUTCOME}    out_of_scope: [{{items: '{q}', reason: x}}]\n")
+        };
+        for (q, want) in [
+            (
+                "!(\"winodws\" in runs_on)",
+                "events 'result': out_of_scope (a): items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?",
+            ),
+            (
+                "\"linux\" in run_on",
+                "out_of_scope (a): items: 'run_on' is no field of test or req (fields: runs_on); did you mean 'runs_on'?",
+            ),
+            ("doc.stat == \"x\"", "'stat' is no field of documents"),
+            ("runs_on == \"linux\"", "\"linux\" in runs_on"),
+        ] {
+            let e = load(&model(&base, q)).unwrap_err().to_string();
+            assert!(e.contains(want), "{q}: {e}");
+            assert!(!e.contains("problems"), "told once: {e}");
+        }
+        for q in [
+            "size(runs_on) > 0 && !(\"windows\" in runs_on)",
+            "!has(fields.runs_on) && doc.state == \"x\"",
+        ] {
+            load(&model(&base, q)).unwrap();
+        }
+        let other = "id: demo/main\nexternals: [{id: demo/ext, path: ../ext}]\n".to_string()
+            + &base.replace("targets: test", "targets: [test, \"demo/ext:test\"]");
+        load(&model(&other, "sold_in == \"eu\"")).unwrap();
+        let broken = base.replace("type: enum, values: [linux, windows]", "type: nonsense");
+        let e = load(&model(&broken, "\"linux\" in runs_on"))
+            .unwrap_err()
+            .to_string();
+        assert!(!e.contains("out_of_scope"), "{e}");
     }
 }
