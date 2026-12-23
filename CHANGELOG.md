@@ -20,7 +20,7 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-8, of which KI-4 and KI-8 are fixed in this version.
+  KI-1 to KI-10, of which KI-4 and KI-8 are fixed in this version.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
@@ -91,6 +91,17 @@ pre-release and builds from source.
   taken is left out and shown by `tyr model`, never dropped unseen. Models that take none
   are checked as before. New cases `shared-link-type` and `shared-link-type-split`; no
   expected report of an existing case changes.
+- U3, U5: links written in the projects that use this one count for its required links
+  (SW-PROJ-11, ADR 0048): `check`, `coverage`, `info` and `report` take a link from a loaded
+  project the model lists as met when that project has taken the link type and the item type
+  from this model, by where they are defined. Before, every such item was reported as missing
+  its link. While a listed project that the model's own rules do not name is not available, an
+  item without the link is `not checked`, no longer missing (SW-PROJ-12): plain `tyr check`
+  then passes with a warning where it reported an error; `--strict` and `--require-externals`
+  fail. A missing link's message names a link of another project that does not count, with the
+  reason. New cases `coverage-from-users`, `coverage-from-users-unavailable`
+  and `coverage-from-users-library`; no expected report of an existing
+  case changes.
 - U7: a taken event type whose target type is taken too judges this project's items, through
   this project's links (SW-MODEL-29, ADR 0048); without the target type the other project's,
   as before. New case `events-shared-own`; no expected report of an existing case changes.
@@ -156,6 +167,9 @@ pre-release and builds from source.
 - Link types taken from another project with `uses: {links: [verifies]}`: its rules, read for
   this project's items, and more rules written here under the same name (ADR 0048). An event
   type taken with its target type and links judges this project's tests.
+- Coverage in a project that others use: `check`, `coverage`, `info`, `report` and both UIs
+  count the links written in the projects it lists that take its types, and say which project
+  covers how many items (`covered_from` in JSON).
 - `tyr model` and the Model perspective of both UIs show where a taken item type and link
   rule come from, the fields added here, and what was left out of a taken link type.
 - `tyr self-test`: the validation cases built into the binary and run against it, with a

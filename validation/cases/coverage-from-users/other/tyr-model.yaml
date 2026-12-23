@@ -1,0 +1,11 @@
+id: other
+externals:
+  - {id: product, path: ..}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: satisfies, from: req, to: 'product:prd_req'}

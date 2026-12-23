@@ -57,7 +57,9 @@ Rejected alternatives:
   two models never need to agree on link names.
 - `check` validates the opened project only. Of an external project it reads what links
   need: whether the target exists, its type, whether it is obsolete. Coverage counts
-  external items only where a `require_incoming` rule names their type.
+  external items only where a `require_incoming` rule names their type. Links from an
+  external into this project's items count too, where it takes this model's types (ADR 0048,
+  amended 2026-12).
 - An unavailable project gives one `external-unavailable` warning with the number of
   unchecked links; `--require-externals` makes it an error. A `require_outgoing` link
   into an unavailable project counts as given: the warning already says it was not checked.

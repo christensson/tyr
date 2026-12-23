@@ -7,7 +7,9 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
-use tyr_core::api::coverage::{Excused, exception_lines};
+use tyr_core::api::coverage::{
+    Excused, covered_from_line, exception_lines, not_checked_words,
+};
 
 use crate::api;
 use crate::icons::{Icon, icon};
@@ -52,19 +54,21 @@ fn list(v: &Value) -> Vec<String> {
 /// What a coverage rule (a `RuleCoverage` row) could not check, in `tyr coverage`'s words:
 /// "not checked: links into P from 2 items (not available)"; None when it checked all.
 pub fn not_checked(row: &Value) -> Option<String> {
-    let unavailable = list(&row["unavailable"]);
-    if unavailable.is_empty() {
-        return None;
-    }
-    let from = match row["unchecked"].as_u64().unwrap_or(0) {
-        0 => String::new(),
-        1 => " from 1 item".into(),
-        n => format!(" from {n} items"),
-    };
-    Some(format!(
-        "not checked: links into {}{from} (not available)",
-        unavailable.join(", ")
-    ))
+    let words = not_checked_words(
+        &list(&row["unavailable"]),
+        row["unchecked"].as_u64().unwrap_or(0) as usize,
+        row["direction"] == "incoming",
+        &list(&row["item_types"]),
+    )?;
+    Some(format!("not checked: {words} (not available)"))
+}
+
+/// Which projects' links cover a rule's items, in `tyr coverage`'s words; None without.
+pub fn covered_from(row: &Value) -> Option<String> {
+    let rows: Vec<(&str, usize)> = (row["covered_from"].as_array().into_iter().flatten())
+        .filter_map(|c| Some((c["project"].as_str()?, c["items"].as_u64()? as usize)))
+        .collect();
+    covered_from_line(&rows)
 }
 
 /// What a coverage rule's exceptions excuse, in `tyr coverage`'s lines; none without
@@ -325,9 +329,12 @@ mod tests {
 
     /// <tyr-item id="bfa54c69-ea0d-460d-900a-9f4f09a2e664" type="unittest">
     /// A coverage rule that could not check links into a project that is not available
-    /// says so in `tyr coverage`'s words, with the items left out; one that checked all
-    /// says nothing.
+    /// says so in `tyr coverage`'s words, with the items left out, also where that project
+    /// may hold the links items here lack; one that checked all says nothing. The projects
+    /// whose links cover items are named with how many.
     /// <tyr-link type="verifies" target="ff826de4-29e9-4d40-833f-e30b578626fb"></tyr-link>
+    /// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
+    /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
     /// </tyr-item>
     #[test]
     fn coverage_not_checked() {
@@ -343,5 +350,17 @@ mod tests {
             not_checked(&json!({"covered": 1, "total": 1, "percent": 100.0})),
             None
         );
+        let row = json!({"direction": "incoming", "item_types": ["req", "up:need"],
+            "unavailable": ["up", "user"], "unchecked": 1,
+            "covered_from": [{"project": "a", "items": 1}, {"project": "b", "items": 2}]});
+        assert_eq!(
+            not_checked(&row).as_deref(),
+            Some("not checked: links into up; links from user to 1 item (not available)")
+        );
+        assert_eq!(
+            covered_from(&row).as_deref(),
+            Some("covered by links in a (1 item), b (2 items)")
+        );
+        assert_eq!(covered_from(&json!({})), None);
     }
 }

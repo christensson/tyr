@@ -76,6 +76,20 @@ its versions identified.
   requirement without a word.
   A definition taken through a third project reads as that project has it: a type that
   project takes, and this one does not, is that project's.
+- **What the source sees** (amended 2026-12). A link written in a project that uses the
+  source counts for the source's `require_incoming` as one of its own when the source lists
+  that project itself and it is loaded; link type and item type are the source's, by where
+  they are defined (the same test as for a taken rule); a rule of the source allows the link;
+  and the item is not obsolete, has a valid id of its own and may have the link by its own
+  model. Taking the types is the declaration: there is no key for it. Everything in doubt
+  does not count, since a requirement wrongly shown as covered is the error nobody finds, and
+  `check` says why a link does not. `users.rs` decides it for every reader; coverage names
+  the projects.
+- **A using project that is not available** leaves the items without a link open: neither
+  covered nor missing, the project named, `check` with its `external-unavailable` warning and
+  `--strict` failing, as for a link into such a project (ADR 0009). A project that the
+  source's own rules name is one the source uses, not one that uses it: a library not at hand
+  must not hide a missing link.
 - **Not yet.** Taking every definition of a kind.
 
 ## Alternatives turned down
@@ -104,6 +118,14 @@ its versions identified.
 - Reading the source's whole project (its items, its externals): loading one project would
   load a product line, and mutual externals would load each other.
 
+- A key on the external (`counts: true`) for the links to count: a second declaration beside
+  the taken types, and a requirement would stay missing until somebody finds the key.
+- Counting a link by its name: any project's `satisfies` would cover a requirement.
+- Reporting the items as missing while a using project is not available: whoever has only the
+  source checked out would get an error for every requirement.
+- Reading all of a using project's findings before its links count: checking one project
+  would check the product line. Its own `check` does that.
+
 ## Consequences
 
 - A project's CI must have the source too, or every tyr command fails there; each
@@ -112,8 +134,10 @@ its versions identified.
 - New validation cases `shared-field-type`, `events-shared`, `shared-unavailable` and
   `shared-circle` (U2, U7), `shared-item-type` and `shared-item-type-missing` (U2), and
   `shared-link-type` and `shared-link-type-split` (U3), and `events-shared-own` (U7).
-- The source's own coverage does not count links written in the projects that take from it
-  (ADR 0009): that each of its requirements is satisfied by some project is a query there.
+- The source's `check` depends on the projects it lists: a change in one can open a gap in
+  the source, and the source's CI needs them all, with `--strict` or `--require-externals`.
+- New validation cases `coverage-from-users`, `coverage-from-users-unavailable` and
+  `coverage-from-users-library` (U3).
 - An item type the source renames stops every project that takes it until the old name is
   back or their models follow: the source adds the new name, the projects move their items,
   the source removes the old one.

@@ -1,6 +1,6 @@
 //! Validation of a scanned project against its model.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{ItemRef, Member, World, value_text};
@@ -997,6 +997,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     link_cycles(project, graph, &mut out);
 
     // External projects that could not be loaded, and rules naming types they lack.
+    let coverage = coverage(w);
     for x in &model.externals {
         let Some(k) = w.index_of(&x.id) else { continue };
         match w.member(k) {
@@ -1021,16 +1022,33 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     format!("{} and {last}", parts.join(", "))
                 };
                 let r = r + q;
+                // Items whose missing link that project may hold (ADR 0048).
+                let open: BTreeSet<usize> = (coverage.iter())
+                    .filter(|c| c.incoming && c.unavailable.contains(&x.id))
+                    .flat_map(|c| c.unchecked.iter().copied())
+                    .collect();
+                let open = match open.len() {
+                    0 => None,
+                    1 => Some("whether it links to the 1 item here that lacks a link".to_string()),
+                    n => Some(format!(
+                        "whether it links to the {n} items here that lack a link"
+                    )),
+                };
+                let verb = if n + r == 1 { "was" } else { "were" };
+                let what = match open {
+                    None => format!("{what} into it {verb} not checked"),
+                    Some(open) if n + r == 0 => format!("{open} was not checked"),
+                    Some(open) => format!("{what} into it {verb} not checked, nor {open}"),
+                };
                 out.push(model_diag(
                     model,
                     Severity::Warning,
                     Code::ExternalUnavailable,
                     format!(
-                        "project '{}' is not available ({}); {what} into it {} not checked \
+                        "project '{}' is not available ({}); {what} \
                          (see `tyr projects`)",
                         x.id,
                         w.problems[k].unwrap_or("not loaded"),
-                        if n + r == 1 { "was" } else { "were" },
                     ),
                 ));
             }
@@ -1094,7 +1112,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 })
             })
             .collect();
-    for c in coverage(w) {
+    for c in &coverage {
         let meets = |ty: &str| c.link == ty || c.any_of.iter().any(|a| a == ty);
         let keyed_from = |i: usize| keyed.iter().any(|&(s, _, ty)| s == i && meets(ty));
         let keyed_to = |r: ItemRef| keyed.iter().any(|&(_, t, ty)| t == r && meets(ty));
@@ -1107,9 +1125,10 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 (
                     Code::MissingIncomingLink,
                     format!(
-                        "needs at least one incoming {} link{}",
+                        "needs at least one incoming {} link{}{}",
                         c.links_quoted(),
-                        from_text(&c.other_types)
+                        from_text(&c.other_types),
+                        refused_text(w, c, i)
                     ),
                 )
             } else {
@@ -1854,6 +1873,26 @@ fn plain_keys(project: &Project) -> Vec<Diagnostic> {
     out
 }
 
+/// The links from other projects into item `i`, which lacks the link of `c`, that do not
+/// count, for the end of its message: the first with the reason.
+fn refused_text(w: &World, c: &Coverage, i: usize) -> String {
+    let Some((_, links)) = c.refused.iter().find(|(k, _)| *k == i) else {
+        return String::new();
+    };
+    let Some((r, why)) = links.first() else {
+        return String::new();
+    };
+    let more = match links.len() {
+        1 => String::new(),
+        n => format!(" (nor do {} more)", n - 1),
+    };
+    format!(
+        "; the link from {}:{} does not count{more}: {why}",
+        w.ids[r.project].unwrap_or_default(),
+        crate::linktext::text_for(w, *r)
+    )
+}
+
 /// An exception of a rule, and the items it excuses from the link (ADR 0049).
 #[derive(Debug, Clone)]
 pub struct NotNeeded {
@@ -1886,12 +1925,20 @@ pub struct Coverage {
     pub missing: Vec<usize>,
     /// Items of external projects that lack a link from this project.
     pub missing_external: Vec<ItemRef>,
-    /// External projects whose items the rule covers, or into which an `unchecked` item's
-    /// link goes, but that are not loaded.
+    /// External projects whose items the rule covers, into which an `unchecked` item's link
+    /// goes or in which its missing link may be written, but that are not loaded.
     pub unavailable: Vec<String>,
-    /// Items of this project whose only link the rule counts goes into a project that is not
-    /// loaded: taken as given by `check`, but not counted as covered (nor in `total`).
+    /// Items of this project that nobody can judge while a project is not loaded: their only
+    /// link the rule counts goes into it, or they lack the link here and it may hold it
+    /// ([`crate::users`]). `check` does not report them as missing it, but they are not
+    /// counted as covered (nor in `total`).
     pub unchecked: Vec<usize>,
+    /// Items of `missing` that have a link of the rule's names in another project all the
+    /// same, each with those items and why the link does not count (ADR 0048).
+    pub refused: Vec<(usize, Vec<(ItemRef, String)>)>,
+    /// The other projects whose links cover items of this one, each with how many it covers
+    /// (ADR 0048).
+    pub covered_from: Vec<(String, usize)>,
     /// The items the rule's exceptions excuse, by exception (none without `except`): not in
     /// `total`, `missing` nor `unchecked`.
     pub not_needed: Vec<NotNeeded>,
@@ -1954,6 +2001,10 @@ pub fn coverage(w: &World) -> Vec<Coverage> {
 /// `require_incoming`, those external items are subjects too when `externals` is set: each
 /// needs a link from this project. With `require_outgoing`, a link into an external
 /// project counts; one into a project that is not loaded is taken as given.
+///
+/// An item of this project that needs an incoming link may have it from a project that uses
+/// this one ([`crate::users`]). While such a project is not loaded, an item without the
+/// link here is not judged.
 pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) -> Vec<Coverage> {
     coverage_with(w, keep, externals, false)
 }
@@ -1969,6 +2020,7 @@ pub fn coverage_with(
     let Member { project, graph } = w.own();
     let model = &project.model;
     let items = &project.items;
+    let users = crate::users::Users::new(w);
     let mut out = Vec::new();
     for rule in &model.links {
         for incoming in [true, false] {
@@ -2011,6 +2063,9 @@ pub fn coverage_with(
             let mut unavailable: Vec<String> = Vec::new();
             let mut unchecked = Vec::new();
             let mut covers: Vec<(ItemRef, Vec<ItemRef>)> = Vec::new();
+            // How many items each other project covers, by its place in the world.
+            let mut refused = Vec::new();
+            let mut from: BTreeMap<usize, usize> = BTreeMap::new();
             // The items excepted, asked for all at once, and those found with the link.
             let external_subjects: Vec<usize> = (rule.external_projects().into_iter())
                 .filter(|_| incoming && externals)
@@ -2057,7 +2112,7 @@ pub fn coverage_with(
                 if let Some(&n) = excepted.by.get(&ItemRef::local(i)) {
                     let n = &mut not_needed[n];
                     n.subjects.push(ItemRef::local(i));
-                    if !covering_of(w, incoming, i, &counts).is_empty() {
+                    if !covering_of(w, &users, incoming, i, &counts).is_empty() {
                         n.linked.push(ItemRef::local(i));
                     }
                     continue;
@@ -2119,11 +2174,37 @@ pub fn coverage_with(
                         continue;
                     }
                 }
+                if incoming {
+                    let theirs: BTreeSet<usize> =
+                        (users.linking(i, &counts).iter().map(|r| r.project)).collect();
+                    ok |= !theirs.is_empty();
+                    for k in theirs {
+                        *from.entry(k).or_default() += 1;
+                    }
+                    // A project that may hold the link is not loaded: nobody knows.
+                    if !ok && !users.unknown.is_empty() {
+                        total -= 1;
+                        unchecked.push(i);
+                        continue;
+                    }
+                }
                 if !ok {
                     missing.push(i);
+                    if incoming {
+                        let why = users.not_counted(i, &counts);
+                        if !why.is_empty() {
+                            refused.push((i, why));
+                        }
+                    }
                 } else if covering {
-                    covers.push((ItemRef::local(i), covering_of(w, incoming, i, &counts)));
+                    covers.push((
+                        ItemRef::local(i),
+                        covering_of(w, &users, incoming, i, &counts),
+                    ));
                 }
+            }
+            if incoming && !unchecked.is_empty() {
+                unavailable.extend(users.unknown.iter().map(|p| p.to_string()));
             }
             if incoming {
                 for p in rule.external_projects() {
@@ -2205,6 +2286,10 @@ pub fn coverage_with(
                 missing_external,
                 unavailable,
                 unchecked,
+                refused,
+                covered_from: (from.into_iter())
+                    .filter_map(|(k, n)| Some((w.ids[k]?.to_string(), n)))
+                    .collect(),
                 not_needed,
                 covering: covers,
             });
@@ -2214,10 +2299,12 @@ pub fn coverage_with(
 }
 
 /// The items whose links cover item `i` of this project (`incoming`: links
-/// into it, else out of it, also into other projects), each once, in link order. `counts`
-/// tells whether a link of a name between two types counts for the rule.
+/// into it, also from the projects that use this one, else out of it, also into other
+/// projects), each once, in link order. `counts` tells whether a link of a name between two
+/// types counts for the rule.
 fn covering_of(
     w: &World,
+    users: &crate::users::Users,
     incoming: bool,
     i: usize,
     counts: &dyn Fn(&str, &str, &str) -> bool,
@@ -2245,7 +2332,9 @@ fn covering_of(
             }
         }
     }
-    if !incoming {
+    if incoming {
+        out.extend(users.linking(i, counts));
+    } else {
         let r = ItemRef::local(i);
         for &(li, t) in w.cross.outgoing.get(&r).into_iter().flatten() {
             if !w.item(t).obsolete

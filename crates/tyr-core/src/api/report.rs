@@ -279,6 +279,10 @@ pub struct CoverageVerdict {
     /// Rules nothing of which could be checked (their projects are not available).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_checked: usize,
+    /// Items without a link that a project using this one, not available, may hold (ADR
+    /// 0048), over all rules: neither met nor a gap.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub open: usize,
 }
 
 /// What the change did, in counts.
@@ -383,7 +387,8 @@ pub struct RuleTrace {
     pub total: usize,
     /// Items without the link the rule requires.
     pub gaps: Rows<Named>,
-    /// Items whose link goes into a project that is not available.
+    /// Items whose link goes into a project that is not available, or that lack the link
+    /// while such a project may hold it.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub unchecked: Rows<Named>,
     /// The items that do not need the link, by the rule's exceptions (ADR 0049); not in
@@ -853,17 +858,20 @@ fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
     CoverageVerdict {
         ok: !rules
             .iter()
-            .any(|r| r.severity == Severity::Error && r.covered < r.total),
+            .any(|r| r.severity == Severity::Error && (r.covered < r.total || r.open())),
         rules: rules.len(),
         met: rules
             .iter()
-            .filter(|r| r.total > 0 && r.covered == r.total)
+            .filter(|r| r.total > 0 && r.covered == r.total && !r.open())
             .count(),
         gaps: rules.iter().map(|r| r.total - r.covered).sum(),
         no_items: rules.iter().filter(|r| r.no_items()).count(),
         none_needed: rules.iter().filter(|r| r.none_needed()).count(),
         excepted: rules.iter().map(RuleCoverage::excepted).sum(),
         not_checked: rules.iter().filter(|r| r.not_checked()).count(),
+        open: (rules.iter().filter(|r| r.open()))
+            .map(|r| r.unchecked)
+            .sum(),
     }
 }
 

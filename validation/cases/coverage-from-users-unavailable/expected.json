@@ -1,0 +1,225 @@
+{
+  "args": [
+    "--strict"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'away' is not available (<case>/missing does not exist); whether it links to the 1 item here that lacks a link was not checked (see `tyr projects`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 0,
+    "notes": [
+      "no wording rules for 'prd_req': --strict checks only that its items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": false,
+    "warnings": 1
+  },
+  "codes": [
+    "external-unavailable"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "covered_from": [
+          {
+            "items": 1,
+            "project": "part"
+          }
+        ],
+        "direction": "incoming",
+        "item_types": [
+          "prd_req"
+        ],
+        "link": "satisfies",
+        "other_types": [
+          "req"
+        ],
+        "percent": 100.0,
+        "rule": "prd_req ← satisfies from req",
+        "sentence": "Every prd_req needs a satisfies link from req",
+        "total": 1,
+        "unavailable": [
+          "away"
+        ],
+        "unchecked": 1
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "part",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      },
+      {
+        "available": false,
+        "id": "away",
+        "links": 0,
+        "problem": "<case>/missing does not exist",
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "prd_req": 2
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "p.md",
+          "hash": "8fdbd209089ebbb1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "PRD-1",
+          "line": 1,
+          "title": "Satisfied by a requirement of the part.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "c9426c308d10a375",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "PRD-2",
+          "line": 5,
+          "title": "Satisfied by nothing that can be read.",
+          "type": "prd_req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "edee568e699466036a1309f1c448d99326908a0c169933de8ff8d4545e3b0bcb"
+          }
+        },
+        {
+          "id": "away",
+          "problem": "<case>/missing does not exist"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "85ae0d70e261566fb0620163397fce3a437d9868e822213039f858e661d0fcb1"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'away' is not available (<case>/missing does not exist); whether it links to the 1 item here that lacks a link was not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 0
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "name": "part:R-1",
+                "title": "Satisfies a product requirement."
+              },
+              "linked": [
+                "PRD-1"
+              ]
+            }
+          ]
+        },
+        "rule": "prd_req ← satisfies from req",
+        "sentence": "Every prd_req needs a satisfies link from req",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "PRD-1",
+                "title": "Satisfied by a requirement of the part."
+              },
+              "linked": [
+                "part:R-1"
+              ]
+            }
+          ]
+        },
+        "total": 1,
+        "unchecked": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "PRD-2",
+              "title": "Satisfied by nothing that can be read."
+            }
+          ]
+        }
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": false,
+        "strict": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": false,
+        "open": 1,
+        "rules": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-1",
+        "line": 1,
+        "message": "needs at least one incoming 'satisfies' link from req",
+        "severity": "error"
+      },
+      {
+        "code": "external-unavailable",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "project 'norm' is not available (<case>/missing does not exist); 0 links into it were not checked (see `tyr projects`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 3,
+    "links": 1,
+    "ok": false,
+    "warnings": 1
+  },
+  "codes": [
+    "external-unavailable",
+    "missing-incoming-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "prd_req"
+        ],
+        "link": "satisfies",
+        "other_types": [
+          "req"
+        ],
+        "percent": 50.0,
+        "rule": "prd_req ← satisfies from req",
+        "sentence": "Every prd_req needs a satisfies link from req",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 3,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "key": "PRD-1",
+            "line": 1,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "title": "Satisfied by nothing.",
+            "type": "prd_req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": false,
+        "id": "norm",
+        "links": 0,
+        "problem": "<case>/missing does not exist",
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 3,
+    "items_by_type": {
+      "prd_req": 2,
+      "req": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "satisfies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 3,
+      "rows": [
+        {
+          "file": "p.md",
+          "hash": "85453e4c9ca20ece",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "PRD-1",
+          "line": 1,
+          "title": "Satisfied by nothing.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "a84ec130c6707092",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "PRD-2",
+          "line": 5,
+          "title": "Satisfied here.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "55eeaa92144995f4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-1",
+          "line": 9,
+          "title": "Satisfies a product requirement.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "norm",
+          "problem": "<case>/missing does not exist"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "bf26debd33cddd7b3ab798fda31bfb063fe850ce0e5473066d2d85ff768481e1"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-1",
+            "line": 1,
+            "message": "needs at least one incoming 'satisfies' link from req",
+            "severity": "error"
+          },
+          {
+            "code": "external-unavailable",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "project 'norm' is not available (<case>/missing does not exist); 0 links into it were not checked (see `tyr projects`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000001",
+              "name": "PRD-1",
+              "title": "Satisfied by nothing."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-1",
+                "title": "Satisfies a product requirement."
+              },
+              "linked": [
+                "PRD-2"
+              ]
+            }
+          ]
+        },
+        "rule": "prd_req ← satisfies from req",
+        "sentence": "Every prd_req needs a satisfies link from req",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "PRD-2",
+                "title": "Satisfied here."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

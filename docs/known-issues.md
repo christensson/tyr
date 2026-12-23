@@ -143,3 +143,37 @@ When two items share an id (an item copied with its tag), the later is reported 
 <tyr-link type="affects" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="998de2f8-6529-4126-a9a4-30abaac2a4b1" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U3">
+```
+
+### An exception's query counts links of other projects by name
+
+A link requirement's exception whose query asks for links, such as `linked_from("reviews")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's (SW-PROJ-11). So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == "review"`).
+
+```xml tyr
+<tyr-field name="key">KI-9</tyr-field>
+<tyr-link type="affects" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b3ae9a2b-f18f-410c-b08a-f8ff92cc6d1c" type="known-issue"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U3">
+```
+
+### Links from a project not available that this model links into read as missing
+
+When a project is not available, `check` and `coverage` leave an item without its incoming link open, since that project may hold it (SW-PROJ-12), but not when this model's own rules name the project (a link rule or an event type into it): it is then taken for one this project only uses, and the item is reported as missing the link even where that project also links to it. Nothing is wrongly shown as covered. Notice it by the `external-unavailable` warning beside the missing links. Workaround: make the project available (`tyr projects`).
+
+```xml tyr
+<tyr-field name="key">KI-10</tyr-field>
+<tyr-link type="affects" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"/>
+</tyr-item>
+```

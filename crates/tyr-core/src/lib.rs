@@ -36,6 +36,7 @@ pub mod review;
 pub mod scan;
 pub mod store;
 pub mod template;
+pub mod users;
 pub mod vcs;
 
 pub use error::{Context, Error, ErrorKind, Result};

@@ -22,7 +22,7 @@ before citing it: this document does not replace it.
 |---|---|---|---|
 | U1 writes | items, links and fields written as asked | `create`, `set`, `link`, `edit`, the UIs | no |
 | U2 structure and fields | every item read, its type, fields and links checked against the model | `check` | yes |
-| U3 coverage | every item that needs a link found without one, the items a model rule excepts counted apart with its reason | `coverage`, `check`'s missing-link diagnostics | yes |
+| U3 coverage | every item that needs a link found without one, the items a model rule excepts counted apart with its reason; a link written in another project counted only when that project is listed and loaded and the link type and item type are this model's own | `coverage`, `check`'s missing-link diagnostics | yes |
 | U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
 | U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
 | U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui`, `webui`, `mcp` | no |

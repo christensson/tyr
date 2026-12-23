@@ -433,11 +433,16 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                         sentence: rule.sentence.clone(),
                         query: (rule.uncovered_query.clone()).or_else(|| o.uncovered_query()),
                         missing: rule.total - rule.covered,
-                        unchecked: rule.not_checked().then(|| rule.unavailable.join(", ")),
+                        unchecked: (rule.not_checked()
+                            || (rule.open() && rule.covered == rule.total))
+                            .then(|| rule.unavailable.join(", ")),
                     },
                     Block::Rule(k),
                 );
-                for line in rule.exception_lines() {
+                let open = rule.open().then(|| rule.not_checked_words()).flatten();
+                let open = open.map(|w| format!("not checked: {w} (not available)"));
+                let lines = open.into_iter().chain(rule.covered_from_line());
+                for line in lines.chain(rule.exception_lines()) {
                     push(&mut d, s, exception(line));
                 }
                 d.rules.push(rule);
@@ -821,10 +826,14 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
         return out;
     }
     let short = if warn { Color::Yellow } else { Color::Red };
-    let full = r.covered == r.total;
+    let full = r.covered == r.total && !r.open();
     out.push(Span::styled(
         format!("{}/{} ", r.covered, r.total),
-        Style::new().fg(if full { Color::Green } else { short }),
+        Style::new().fg(match full {
+            true => Color::Green,
+            false if r.covered == r.total => Color::Yellow,
+            false => short,
+        }),
     ));
     let on = if full {
         cells
@@ -833,7 +842,7 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
     };
     out.push(Span::styled("█".repeat(on), Style::new().fg(Color::Green)));
     out.push(Span::styled("░".repeat(cells - on), Style::new().fg(short)));
-    if !full {
+    if r.covered < r.total {
         out.push(Span::styled(
             format!(" {} not covered", r.total - r.covered),
             Style::new().fg(short),

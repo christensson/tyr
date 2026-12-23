@@ -99,6 +99,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   that a missing or new value stays a gap. `coverage` counts them apart (`not_needed`).
   `severity: off` with `except` requires nothing and only `tyr_events` reads it. Ask the
   user before excepting anything: it is their claim.
+  In a project whose types others take, links written in those it lists under `externals`
+  count too (`covered_from`); an `unavailable` one leaves items `unchecked`, not covered.
 - **A separate project** for what has its own owner and life: regulations, standards, a
   customer's specification, a platform shared by products. Give it an `id`, list it under
   `externals` with a `path`, and link to it as `<id>:<type>` in a rule's `to`.

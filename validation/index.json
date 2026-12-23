@@ -167,6 +167,33 @@
       ]
     },
     {
+      "case": "coverage-from-users",
+      "hash": "3e3c01dbbe8b8c4f",
+      "id": "468b956a-3c09-4f0d-b7da-c6ae36cb9488",
+      "title": "Only links of this project's own types count from the projects that use it",
+      "verifies": [
+        "SW-PROJ-11"
+      ]
+    },
+    {
+      "case": "coverage-from-users-library",
+      "hash": "b74c57b76db9d5e2",
+      "id": "a141c9ce-7813-4bbb-8297-df0bdcb1677e",
+      "title": "A library that is not available hides no missing link",
+      "verifies": [
+        "SW-PROJ-12"
+      ]
+    },
+    {
+      "case": "coverage-from-users-unavailable",
+      "hash": "6d4cc0c3e97c6a0b",
+      "id": "dca0d52c-3ff0-419f-9cc6-04acc1f50316",
+      "title": "A using project that is not available leaves items open",
+      "verifies": [
+        "SW-PROJ-12"
+      ]
+    },
+    {
       "case": "coverage-incoming",
       "hash": "5f6089cec245fb56",
       "id": "77b4dd04-c460-47a7-bfb4-774170e4254a",
@@ -1733,6 +1760,36 @@
         "U2",
         "U3"
       ]
+    },
+    {
+      "affects": [
+        "SW-CHECK-28"
+      ],
+      "found_in": "0.2.0",
+      "hash": "31602a8a3eb68c23",
+      "id": "998de2f8-6529-4126-a9a4-30abaac2a4b1",
+      "key": "KI-9",
+      "kind": "limit",
+      "text": "A link requirement's exception whose query asks for links, such as `linked_from(\"reviews\")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's (SW-PROJ-11). So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == \"review\"`).",
+      "title": "An exception's query counts links of other projects by name",
+      "uses": [
+        "U3"
+      ]
+    },
+    {
+      "affects": [
+        "SW-PROJ-12"
+      ],
+      "found_in": "0.2.0",
+      "hash": "ca761a476c4473ca",
+      "id": "b3ae9a2b-f18f-410c-b08a-f8ff92cc6d1c",
+      "key": "KI-10",
+      "kind": "limit",
+      "text": "When a project is not available, `check` and `coverage` leave an item without its incoming link open, since that project may hold it (SW-PROJ-12), but not when this model's own rules name the project (a link rule or an event type into it): it is then taken for one this project only uses, and the item is reported as missing the link even where that project also links to it. Nothing is wrongly shown as covered. Notice it by the `external-unavailable` warning beside the missing links. Workaround: make the project available (`tyr projects`).",
+      "title": "Links from a project not available that this model links into read as missing",
+      "uses": [
+        "U3"
+      ]
     }
   ],
   "requirements": [
@@ -1823,7 +1880,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "9b6079e5f2cd9da6",
+      "hash": "144e2a8f3c900e22",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
@@ -2870,6 +2927,31 @@
     },
     {
       "cases": [
+        "coverage-from-users"
+      ],
+      "hash": "7b05b77bd17ca0b6",
+      "id": "f5a19bae-7fb4-4622-81e0-5bdbfb06f992",
+      "key": "SW-PROJ-11",
+      "title": "Links written in the projects that use this one",
+      "uses": [
+        "U3"
+      ]
+    },
+    {
+      "cases": [
+        "coverage-from-users-library",
+        "coverage-from-users-unavailable"
+      ],
+      "hash": "f14e9f066a9297a4",
+      "id": "9c76c9c8-6477-4789-acdc-577ff77c0ba0",
+      "key": "SW-PROJ-12",
+      "title": "A project that uses this one and is not available",
+      "uses": [
+        "U3"
+      ]
+    },
+    {
+      "cases": [
         "events-selection"
       ],
       "hash": "90158e49f9690c6c",
@@ -3049,7 +3131,9 @@
         "SW-MODEL-25",
         "SW-OBS-3",
         "SW-PROJ-6",
-        "SW-PROJ-10"
+        "SW-PROJ-10",
+        "SW-PROJ-11",
+        "SW-PROJ-12"
       ],
       "use": "U3"
     },

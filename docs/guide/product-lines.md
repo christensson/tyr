@@ -203,4 +203,5 @@ selected rows the derived "100 %" set; each run's configuration is in its source
 fields, and which configuration's evidence counts for a project is the reuse argument of
 its verification plan (ISO 26262-6 Annex C, ISO 26262-8 clause 9, ASPICE SYS.5 and
 SWE.6). Coverage per scope is not computed: a project's coverage rules cover its own
-items and their links.
+items, by its own links and by those of the projects that use it
+([Coverage in the project that others use](several-projects.md#coverage-in-the-project-that-others-use)).

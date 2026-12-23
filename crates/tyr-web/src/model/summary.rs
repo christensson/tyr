@@ -318,6 +318,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                     (r.url(), q)
                 });
                 let unchecked = super::not_checked(&row);
+                let whole = unchecked.is_none();
                 let unneeded = super::not_needed(&row);
                 let none = if unneeded.is_empty() { "none written yet" } else { "no item needs it" };
                 let required = o.severity_word() == "required";
@@ -337,7 +338,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                                 None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_default()}</span> }.into_any(),
                                 Some(pct) => view! {
                                     <span class="mt-num">{format!("{covered}/{total}")}</span>
-                                    <div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div>
+                                    <div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0 && whole} style=format!("width:{pct}%")></div></div>
                                 }.into_any(),
                             }}
                             {(missing > 0).then(|| match to {
@@ -346,6 +347,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                             })}
                             {unchecked.filter(|_| pct.is_some()).map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
+                        {super::covered_from(&row).map(|t| view! { <div class="muted">{t}</div> })}
                         {not_needed_view(unneeded)}
                     </li>
                 }

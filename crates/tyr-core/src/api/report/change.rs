@@ -325,7 +325,7 @@ pub(super) fn change(
         (Some(b), Some(bw)) => findings_delta(&head_ws, &head.findings, bw, &b.findings),
         _ => (Vec::new(), Vec::new(), 0),
     };
-    let excepts = head.rules.iter().any(|r| !r.not_needed.is_empty());
+    let excepts = (head.rules.iter()).any(|r| !r.not_needed.is_empty() || r.open());
     let (gaps, needed) = match (&base, &base_ws) {
         (Some(b), Some(bw)) => {
             let (then, now) = match excepts {
@@ -417,6 +417,8 @@ pub(super) fn change(
 /// Whom a coverage rule asks for its link, each as `PROJECT:ID`.
 struct Asked {
     needing: BTreeSet<String>,
+    /// Those that lack it here while a project that may hold it is not available.
+    open: BTreeSet<String>,
     /// The items its exceptions excuse.
     excepted: BTreeMap<String, Named>,
 }
@@ -439,6 +441,9 @@ fn asked(ws: &Workspace, paths: &[String]) -> Result<Vec<Asked>> {
                     .chain(c.missing_external.iter().copied())
                     .chain(c.covering.iter().map(|(r, _)| *r))
                     .map(key)
+                    .collect(),
+                open: (c.unchecked.iter().filter(|_| c.incoming))
+                    .map(|&i| key(ItemRef::local(i)))
                     .collect(),
                 excepted: (c.not_needed.iter())
                     .flat_map(|n| n.subjects.iter())
@@ -508,6 +513,8 @@ fn gap_changes(
         };
         let closed: Vec<Named> = (bi.iter())
             .filter(|(k, _)| !hi.contains_key(*k) && !now_excepted.contains_key(*k))
+            // Nobody knows whether the head has the link.
+            .filter(|(k, _)| excused.is_none_or(|now| !now.open.contains(*k)))
             .map(|(_, n)| n.clone())
             .collect();
         let before = b.map(|b| [b.covered, b.total]);

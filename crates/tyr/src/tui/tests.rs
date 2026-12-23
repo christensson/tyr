@@ -3029,6 +3029,56 @@ fn coverage_not_checked_in_check() {
     );
 }
 
+/// <tyr-item id="51a99929-f2d2-4eed-804c-423bd99c2e61" type="unittest">
+/// In a product whose requirements other projects satisfy, the Check's coverage and the
+/// Model name the projects whose links cover its items; with one of them not available, the
+/// rule has no ✓ though nothing is known to be missing, and both say what was not checked;
+/// Enter on the rule in the Model does not say that every item has its link.
+/// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
+/// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_from_users_in_check_and_model() {
+    use super::check::Options;
+    let cases = tyr_core::store::canonical(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+        .unwrap()
+        .join("../../validation/cases/coverage-from-users-unavailable");
+    let ws = Workspace::open(&cases, tyr_core::api::Access::ReadOnly).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    begin(
+        &mut app,
+        Start::Check(Options {
+            coverage: true,
+            ..Options::default()
+        }),
+    );
+    let s = screen(&app, 160, 30);
+    let line = s.lines().find(|l| l.contains("Every prd_req")).unwrap();
+    assert!(line.contains("1/1 (not all checked)"), "{s}");
+    let says = |s: &str| {
+        assert!(
+            s.contains("not checked: links from away to 1 item (no"),
+            "{s}"
+        );
+        assert!(s.contains("covered by links in part (1 item)"), "{s}");
+        assert!(!s.contains('✓') && !s.contains("0 not covered"), "{s}");
+    };
+    says(&s);
+    app.handle_key(key(KeyCode::Char('8')));
+    says(&screen(&app, 160, 60));
+    for _ in 0..20 {
+        app.handle_key(key(KeyCode::Enter));
+        if app.status.contains("away") {
+            break;
+        }
+        app.handle_key(key(KeyCode::Down));
+    }
+    assert_eq!(
+        app.status,
+        "not checked: away is not available (`tyr projects` says why)"
+    );
+}
+
 /// <tyr-item id="54cffd51-0e2e-4271-a234-936742582357" type="unittest">
 /// The views commands open with --tui: `list`'s flags as one query that finds what
 /// `tyr list` finds; the tree with obsolete items and a list selected (`trace --up`);

@@ -81,7 +81,9 @@ an item of another project is marked with its project id. `list`, `coverage` and
 are about this project, with two exceptions that the rules ask for: `check` verifies
 every link into an available project (the target exists, is not obsolete, and the link is
 allowed), and a `require_incoming` rule on an external type counts that project's items,
-so `check` and `coverage` report those that nothing here links to.
+so `check` and `coverage` report those that nothing here links to. The other way round, links
+written in a project that uses this one's types count for the items here
+([below](#coverage-in-the-project-that-others-use)).
 
 When a project is not available, `check` gives one `external-unavailable` warning with the
 number of links it could not check (`--strict` fails on it). `coverage` and `info` do not
@@ -215,7 +217,7 @@ For the link types:
   rule is left, the model is refused, and the error says which item type to take.
 - What the rules ask of your items is asked here, also a link into the other project
   (`require_outgoing`). What they ask of the other project's items (`require_incoming`) is
-  that project's to check, and `tyr events` reads those items as `no link needed`.
+  that project's to check ([below](#coverage-in-the-project-that-others-use)), and `tyr events` reads those items as `no link needed`.
 - **A taken event type judges your tests when you take their type.** With `events: [testrun]`
   alone, a run is judged on the pump's tests. With `items: [test]` and `links: [verifies]`
   too, it is judged on yours, through your links. `tyr model` shows the targets, and a result
@@ -225,7 +227,42 @@ For the link types:
   `any_of` or in an exception (`linked_from("analyses")`), and that you don't take, also when
   you have one of your own of that name.
 
-The pump's own coverage doesn't count links written in the projects that use it. To see there
-which product requirements no project satisfies, list those projects under its `externals` and
-run `tyr list -q 'type == "prd_req" && !linked_from("satisfies")'`; leave `require_incoming`
-out of that rule, or `tyr check` reports every product requirement.
+### Coverage in the project that others use
+
+In the pump's own project, a rule such as "every `prd_req` needs a `satisfies` link from
+`sw_req`" is met by the projects that use it. List them under its `externals`, and `tyr
+check`, `coverage`, `info` and `report` there, and both UIs, count the links written in them:
+
+```yaml
+# acme/pump
+externals:
+  - {id: acme/controller, path: ../controller}
+  - {id: acme/display, path: ../display}
+links:
+  - {name: satisfies, from: sw_req, to: prd_req, require_incoming: true}
+```
+
+```
+  Every prd_req needs a satisfies link from sw_req: 2/3 (67%)
+    covered by links in acme/controller (1 item), acme/display (1 item)
+    missing: PRD-3 a0000003 prd_req  Need 3  p.md:15
+```
+
+- **What counts:** a link in a project the pump lists itself, whose link type and item type
+  that project has taken from the pump (or both from the same third project), and that the
+  pump's rule allows. `tyr report` names each linking item, as `acme/controller:CTL-SW-1`.
+- **What doesn't:** a link type or an item type of the other project's own, also when it has
+  the same name; an item type that project added to the rules; an obsolete item; an item with
+  no valid id, with the id of an earlier item, or with a link its own project doesn't allow;
+  a project only another one lists. `tyr check` says why such a link doesn't count.
+- Other faults of the linking item, and a review its link waits for, are told by `tyr check` in
+  its own project, not here: run it there too.
+- **While such a project is not available**, an item without the link may have it there. It is
+  neither missing nor covered: it is left out of the count, with `not checked: links from
+  acme/display to 2 items (not available)`, and `tyr check` gives the `external-unavailable`
+  warning instead of an error for the item. `tyr check --strict` and `--require-externals`, and
+  `tyr coverage --strict`, fail then: use one of them in CI. A project that the pump's own
+  rules name (`to: acme/norms:clause`) is one it uses: without that project, an item that
+  lacks a link is reported as missing it.
+- `tyr coverage --strict` also fails for a rule without items, such as the pump's rules on
+  `sw_req` when it has none itself: use `tyr coverage --strict --type prd_req`.

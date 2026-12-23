@@ -141,3 +141,32 @@ Listing the links to review (`review --list`, `tyr review` without arguments, MC
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f5a19bae-7fb4-4622-81e0-5bdbfb06f992" type="sw-req" status="implemented" uses="U3">
+```
+
+### Links written in the projects that use this one
+
+Where a `require_incoming` rule asks an item of this project for a link, one written in another project shall count as one written here when all of this holds: the opened model lists that project under its `externals` and it is loaded; the link's type and the type of the item it is written on are the opened model's own, by the project that defines them and never by their name alone; a rule of the opened model allows the link; and the item is not obsolete, has a valid id that no earlier item there has, and may have the link by its own project's model. One rule in the core shall decide this for `check`, `coverage`, `info`, `report`, both UIs and `events`. Coverage shall name each such project with the number of items its links cover (`covered_from` in JSON), and a report's trace each linking item with its project. The message of a missing link shall name a link of another project that looks as if it met the rule and does not count, with the reason; it shall change no other result.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-11</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9c76c9c8-6477-4789-acdc-577ff77c0ba0" type="sw-req" status="implemented" uses="U3">
+```
+
+### A project that uses this one and is not available
+
+While a project the opened model lists is not available, an item that lacks an incoming link here may have it there. It shall be neither missing nor covered: left out of the rule's covered and total items (`unchecked` in JSON), the project named (`unavailable`, `not checked: links from PROJECT to N items (not available)`) and no `missing-incoming-link` reported, but the `external-unavailable` warning shall say how many items are open, so that `check --strict` and `check --require-externals` fail, as `coverage --strict` shall. A report shall not count such a rule as met nor its coverage as ok, and shall say how many items are open; a change report shall not count such an item as a gap closed. A project that the opened model's own rules name (a link rule's target, an event type's target or link) is one this project uses: while it is not available, an item without the link shall be reported as missing it.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-12</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

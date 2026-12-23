@@ -846,3 +846,152 @@ items:
     assert_ne!(r.code, 0);
     has(r.stderr, "t/p has no item type 'test'");
 }
+
+/// <tyr-item id="1aec7bcd-4a86-46e3-ab72-0b499fdcd5ff" type="integrationtest">
+/// A product and four projects that list each other as externals: the product's `coverage`,
+/// `info`, `check` and `report` count the requirements the projects satisfy, name each
+/// project and linking item, and find only the one nothing satisfies; the projects' own
+/// checks stay as they were. With one project gone, what only it satisfies is not checked
+/// and named, `check` passes with a warning, and `check --strict`, `--require-externals`
+/// and `coverage --strict` fail. A change report has a link dropped in a project as a gap
+/// introduced, and an item left open by a project newly listed as no gap closed.
+/// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
+/// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_by_links_from_users() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let p = top.join("p");
+    let model = PRODUCT.replace(
+        "to: prd_req, require_outgoing: true",
+        "to: prd_req, require_incoming: true",
+    );
+    let model = format!("vcs: git\n{model}");
+    write_file(&top, "p/tyr-model.yaml", &model);
+    let id = |n: u32| format!("aaaaaaaa-0000-4000-8000-{n:012}");
+    let needs: String = (1..=4)
+        .map(|n| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"prd_req\" key=\"PRD-{n}\">\nIt shall.\n</tyr-item>\n\n",
+                id(n)
+            )
+        })
+        .collect();
+    write_file(&top, "p/p.md", &needs);
+    // PRD-1 by all four, PRD-2 by B alone, PRD-3 by C and D, PRD-4 by none.
+    for (k, (name, to)) in [
+        ("a", &[1][..]),
+        ("b", &[1, 2]),
+        ("c", &[1, 3]),
+        ("d", &[1, 3]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        write_file(
+            &top,
+            &format!("{name}/tyr-model.yaml"),
+            &format!(
+                "id: t/{name}\nexternals:\n  - id: t/p\n    path: ../p\n    uses: {{items: [sw_req], links: [satisfies]}}\nfiles:\n  - {{name: markdown, tags: hidden}}\n"
+            ),
+        );
+        let links: String = (to.iter())
+            .map(|n| {
+                format!(
+                    "<tyr-link type=\"satisfies\" project=\"t/p\" target=\"{}\"/>\n",
+                    id(*n)
+                )
+            })
+            .collect();
+        write_file(
+            &top,
+            &format!("{name}/r.md"),
+            &format!(
+                "<tyr-item id=\"bbbbbbbb-0000-4000-8000-00000000000{k}\" type=\"sw_req\" key=\"SW-{k}\" level=\"low\">\nIt shall.\n{links}</tyr-item>\n"
+            ),
+        );
+        let r = tyr(&top.join(name), &["check", "--strict"]);
+        assert_eq!(r.code, 0, "{name}: {}{}", r.stdout, r.stderr);
+    }
+    assert!(git(&top, &["init", "-q"]) && git(&top, &["add", "-A"]));
+    assert!(git(&top, &["commit", "-qm", "base"]));
+
+    let r = tyr(&p, &["coverage", "--type", "prd_req"]);
+    assert!(
+        r.stdout.starts_with(concat!(
+            "  Every prd_req needs a satisfies link from sw_req: 3/4 (75%)\n",
+            "    covered by links in t/a (1 item), t/b (2 items), t/c (2 items), t/d (2 items)\n",
+            "    missing: PRD-4 "
+        )),
+        "{}",
+        r.stdout
+    );
+    let info = tyr(&p, &["info"]).stdout;
+    assert!(info.contains("covered by links in t/a (1 item)"), "{info}");
+    let r = tyr(&p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert_eq!(r.stdout.matches("missing-incoming-link").count(), 1);
+    assert!(r.stdout.contains("PRD-4: needs"), "{}", r.stdout);
+    let report = tyr(&p, &["report"]).stdout;
+    assert!(
+        report.contains("| **PRD-3** It shall. | t/c:SW-2, t/d:SW-3 |"),
+        "{report}"
+    );
+
+    // B drops its link to PRD-2.
+    let b = std::fs::read_to_string(top.join("b/r.md")).unwrap();
+    let dropped: String = (b.split_inclusive('\n'))
+        .filter(|l| !l.contains(&id(2)))
+        .collect();
+    write_file(&top, "b/r.md", &dropped);
+    let j = tyr(&p, &["report", "--base", "HEAD", "--format", "json"]).json();
+    let gaps = &j["gaps"][0];
+    assert_eq!(gaps["introduced"]["rows"][0]["name"], "PRD-2", "{j}");
+    assert_eq!(gaps["before"], serde_json::json!([3, 4]), "{gaps}");
+    write_file(&top, "b/r.md", &b);
+
+    // Without B.
+    std::fs::rename(top.join("b"), top.join("gone")).unwrap();
+    let r = tyr(&p, &["coverage", "--type", "prd_req"]);
+    assert_eq!(
+        r.stdout,
+        concat!(
+            "  Every prd_req needs a satisfies link from sw_req: 2/2 (100%)\n",
+            "    not checked: links from t/b to 2 items (not available)\n",
+            "    covered by links in t/a (1 item), t/c (2 items), t/d (2 items)\n",
+            "not all checked: 1 rule, no item known to miss a link; ",
+            "not checked: links from t/b (not available)\n"
+        )
+    );
+    assert_eq!(
+        tyr(&p, &["coverage", "--strict", "--type", "prd_req"]).code,
+        1
+    );
+    let r = tyr(&p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("whether it links to the 2 items here that lack a link was not checked"),
+        "{}",
+        r.stdout
+    );
+    for flag in ["--strict", "--require-externals"] {
+        assert_eq!(tyr(&p, &["check", flag]).code, 1, "{flag}");
+    }
+    let j = tyr(&p, &["report", "--format", "json"]).json();
+    let c = &j["verdict"]["coverage"];
+    assert_eq!(
+        (&c["ok"], &c["met"], &c["open"]),
+        (&false.into(), &0.into(), &2.into())
+    );
+    std::fs::rename(top.join("gone"), top.join("b")).unwrap();
+
+    // A project newly listed that is not available leaves PRD-4 open, not closed.
+    let more = model.replace("files:\n", "  - {id: t/e, path: ../e}\nfiles:\n");
+    write_file(&top, "p/tyr-model.yaml", &more);
+    let j = tyr(&p, &["report", "--base", "HEAD", "--format", "json"]).json();
+    let gaps = &j["gaps"][0];
+    assert_eq!(gaps["after"], serde_json::json!([3, 3]), "{j}");
+    assert_eq!(gaps["closed"]["count"], 0, "{gaps}");
+}

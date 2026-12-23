@@ -139,6 +139,7 @@ fn coverage_view(v: Value) -> AnyView {
                 let pct = r["percent"].as_f64();
                 let missing = r["uncovered"].as_array().cloned().unwrap_or_default();
                 let unchecked = crate::model::not_checked(&r);
+                let whole = unchecked.is_none();
                 let unneeded = crate::model::not_needed(&r);
                 let none = if unneeded.is_empty() { "none written yet" } else { "no item needs it" };
                 view! {
@@ -147,7 +148,7 @@ fn coverage_view(v: Value) -> AnyView {
                         {match pct {
                             Some(pct) => view! {
                                 <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
-                                <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
+                                <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0 && whole} style=format!("width:{pct}%")></div></div></td>
                             }.into_any(),
                             None if unchecked.is_none() => view! { <td class="num muted">{none}</td><td></td> }.into_any(),
                             None => view! { <td class="num warn">"not checked"</td><td></td> }.into_any(),
@@ -155,6 +156,7 @@ fn coverage_view(v: Value) -> AnyView {
                         <td>
                             {missing.iter().map(|m| item_chip(name_of(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}
                             {unchecked.map(|t| view! { <span class="muted">{t}</span> })}
+                            {crate::model::covered_from(&r).map(|t| view! { <div class="muted">{t}</div> })}
                             {crate::model::summary::not_needed_view(unneeded)}
                         </td>
                     </tr>

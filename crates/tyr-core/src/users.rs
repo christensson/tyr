@@ -1,0 +1,275 @@
+//! Links into the opened project's items written in the projects that use it, and which of
+//! them meet its required links (ADR 0048). The only place that decides it: `check`,
+//! `coverage`, `info`, `report`, both UIs and `tyr events` ask here.
+//!
+//! A product owns requirements that the projects using it satisfy, each in files of its
+//! own. Such a link counts when the project is a loaded one that the opened model lists
+//! itself, when its link type and the item type it is written on are the very ones of the
+//! opened model, by where they are defined and never by name alone, and when the item is
+//! neither obsolete nor one whose links its own project refuses. Any doubt counts nothing:
+//! a requirement wrongly shown as covered is the error to avoid.
+
+use std::collections::BTreeSet;
+
+use crate::graph::{ItemRef, World};
+use crate::model::shared::Kind;
+use crate::model::{Model, split_qualified};
+
+/// Whether a link of a type between two item types counts for a rule: its name, the type it
+/// is from and the type it is to, as the opened model names them.
+pub type Counts<'c> = &'c dyn Fn(&str, &str, &str) -> bool;
+
+/// The projects that may use the opened one: those its model lists under `externals`.
+pub struct Users<'w, 'a> {
+    w: &'w World<'a>,
+    /// The listed projects that are loaded, by their place in the world.
+    loaded: BTreeSet<usize>,
+    /// The listed projects that are not available and may hold links into this one's items:
+    /// what lacks a link here may have it there.
+    ///
+    /// One that this model's own rules name (`to: PROJECT:TYPE`, an event type's targets)
+    /// is listed because this project uses it: it is left out, as a library that is not at
+    /// hand would otherwise hide what is missing here.
+    pub unknown: Vec<&'a str>,
+}
+
+impl<'w, 'a> Users<'w, 'a> {
+    pub fn new(w: &'w World<'a>) -> Users<'w, 'a> {
+        let model = &w.own().project.model;
+        let mut out = Users {
+            w,
+            loaded: BTreeSet::new(),
+            unknown: Vec::new(),
+        };
+        // Without an id no other project can name this one.
+        let Some(own) = model.id.as_deref() else {
+            return out;
+        };
+        for x in model.externals.iter().filter(|x| x.id != own) {
+            match w.index_of(&x.id).filter(|&k| w.member(k).is_some()) {
+                Some(k) => {
+                    out.loaded.insert(k);
+                }
+                None if names(model, &x.id) => {}
+                None => out.unknown.push(&x.id),
+            }
+        }
+        out
+    }
+
+    /// The items of other projects whose links meet a rule for item `i` of this project,
+    /// each once, in the order of the projects.
+    pub fn linking(&self, i: usize, counts: Counts) -> Vec<ItemRef> {
+        let mut out: Vec<ItemRef> = Vec::new();
+        let to = ItemRef::local(i);
+        for &(src, li) in self.w.cross.incoming.get(&to).into_iter().flatten() {
+            if !out.contains(&src) && self.refused(src, li, to, counts).is_none() {
+                out.push(src);
+            }
+        }
+        out
+    }
+
+    /// Why the link `li` of `src`, in another project, into `to` of this one does not meet
+    /// a rule, in words after "does not count: "; `None` when it does.
+    fn refused(&self, src: ItemRef, li: usize, to: ItemRef, counts: Counts) -> Option<String> {
+        let w = self.w;
+        let model = &w.own().project.model;
+        let (Some(m), Some(id)) = (w.member(src.project), w.ids[src.project]) else {
+            return Some("its project is not loaded".into());
+        };
+        let theirs = &m.project.model;
+        let from = w.item(src);
+        let link = &from.links[li].link_type;
+        if !self.loaded.contains(&src.project) {
+            return Some(format!(
+                "{id} is not among the `externals` of this project's model"
+            ));
+        }
+        for (kind, name) in [(Kind::Link, link), (Kind::Item, &from.item_type)] {
+            if !same(model, theirs, kind, name) {
+                return Some(format!(
+                    "the {} '{name}' there is not this project's, which `uses:` takes",
+                    kind.word()
+                ));
+            }
+        }
+        if from.obsolete {
+            return Some("it is obsolete".into());
+        }
+        // Faults of the item that leave open which item it is, or whether it may have the
+        // link; every other one is for its own project's check, as here.
+        let valid_id = (from.raw_id.as_deref())
+            .is_some_and(|raw| uuid::Uuid::parse_str(raw.trim()).is_ok())
+            && !m.graph.is_copy(src.item);
+        let target = w.type_name(to, src.project);
+        let allowed = (theirs.links.iter())
+            .any(|r| r.name == *link && r.allows_from(&from.item_type) && r.allows_to(&target));
+        if !valid_id || !allowed {
+            return Some(format!(
+                "it has an error there (`tyr --project {id} check`)"
+            ));
+        }
+        (!counts(link, &from.item_type, &w.item(to).item_type))
+            .then(|| "no rule of this model allows it".into())
+    }
+
+    /// Links into item `i` that look as if they met a rule and do not, by a source type and
+    /// link name `counts` allows, said for a message: each source once, with the reason.
+    pub fn not_counted(&self, i: usize, counts: Counts) -> Vec<(ItemRef, String)> {
+        let to = ItemRef::local(i);
+        let mut out: Vec<(ItemRef, String)> = Vec::new();
+        for &(src, li) in self.w.cross.incoming.get(&to).into_iter().flatten() {
+            let from = self.w.item(src);
+            let link = &from.links[li].link_type;
+            if !counts(link, &from.item_type, &self.w.item(to).item_type)
+                || out.iter().any(|(s, _)| *s == src)
+            {
+                continue;
+            }
+            if let Some(why) = self.refused(src, li, to, counts) {
+                out.push((src, why));
+            }
+        }
+        out
+    }
+}
+
+/// Whether `name` is one definition in both models: the same project defines it.
+fn same(own: &Model, theirs: &Model, kind: Kind, name: &str) -> bool {
+    let home = home(own, kind, name);
+    home.is_some() && home == self::home(theirs, kind, name)
+}
+
+/// The project that defines `kind` `name` of `model`: the one it is taken from, in the end,
+/// else its own.
+fn home<'m>(model: &'m Model, kind: Kind, name: &str) -> Option<&'m str> {
+    if let Some(t) = model.taken(kind, name) {
+        return Some(&t.home);
+    }
+    let defined = match kind {
+        Kind::Item => model.item_type(name).is_some(),
+        Kind::Link => model.has_link(name),
+        _ => false,
+    };
+    model.id.as_deref().filter(|_| defined)
+}
+
+/// Whether the rules of `model` name item types or links of project `id`.
+fn names(model: &Model, id: &str) -> bool {
+    let of = |t: &String| split_qualified(t).is_some_and(|(p, _)| p == id);
+    (model.links.iter()).any(|r| r.to.iter().any(of))
+        || (model.events.iter()).any(|e| {
+            e.targets.iter().any(of) || (e.outcome.iter()).any(|o| o.through.iter().any(of))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use crate::api::{Access, Workspace};
+
+    const ID: &str = "0000-4000-8000-000000000001";
+
+    /// What covers the product's one requirement by the rules of `product`, and the names of
+    /// the projects that leave it open, with `user` as the model of the project `u`, whose
+    /// item of type `req` links to it.
+    fn counted(top: &Path, product: &str, user: &str) -> (Vec<(String, usize)>, Vec<String>) {
+        let write = |p: &str, text: &str| {
+            let p = top.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("p/tyr-model.yaml", product);
+        write(
+            "p/p.md",
+            &format!("<tyr-item id=\"aaaaaaaa-{ID}\" type=\"need\">\nN\n</tyr-item>\n"),
+        );
+        write("u/tyr-model.yaml", user);
+        write(
+            "u/r.md",
+            &format!(
+                "<tyr-item id=\"bbbbbbbb-{ID}\" type=\"req\">\nR\n<tyr-link type=\"meets\" project=\"p\" target=\"aaaaaaaa-{ID}\"/>\n</tyr-item>\n"
+            ),
+        );
+        let ws = Workspace::open(&top.join("p"), Access::ReadOnly).unwrap();
+        let c = crate::check::coverage(&ws.snapshot().world());
+        (c[0].covered_from.clone(), c[0].unavailable.clone())
+    }
+
+    /// <tyr-item id="4766e116-3910-4c2c-9ba6-ce1a630235e0" type="unittest">
+    /// A link from another project counts when its link type and item type are this model's
+    /// by where they are defined: taken from it, from it through a third project, or by both
+    /// from the same one. With either type the other project's own, of the same name, or taken
+    /// from elsewhere, it does not, nor when only a third project lists the other one. While a
+    /// listed project is not available the item is open, unless a rule here names that project.
+    /// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
+    /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_of_the_same_definition_count() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let write = |p: &str, text: &str| {
+            std::fs::create_dir_all(top.join(p).parent().unwrap()).unwrap();
+            std::fs::write(top.join(p), text).unwrap();
+        };
+        let files = "files:\n  - {name: markdown, tags: hidden}\n";
+        let types = "items:\n  - name: need\n  - name: req\n";
+        let rule = "links:\n  - {name: meets, from: req, to: need, require_incoming: true}\n";
+        let product = |ext: &str| format!("id: p\nexternals:\n{ext}{files}{types}{rule}");
+        let user = |uses: &str, more: &str| {
+            format!("id: u\nexternals:\n  - {{id: p, path: ../p{uses}}}\n{more}{files}")
+        };
+        let lists = "  - {id: u, path: ../u}\n";
+        let yes = vec![("u".to_string(), 1)];
+        let own_link = "links:\n  - {name: meets, from: req, to: 'p:need'}\n";
+
+        let both = user(", uses: {items: [req], links: [meets]}", "");
+        assert_eq!(counted(&top, &product(lists), &both), (yes.clone(), vec![]));
+        // Only one of the two is the product's, or none.
+        let item_only = user(", uses: {items: [req]}", "") + own_link;
+        assert_eq!(counted(&top, &product(lists), &item_only).0, []);
+        let none = user("", "") + "items:\n  - name: req\n" + own_link;
+        assert_eq!(counted(&top, &product(lists), &none).0, []);
+        // Through a third project that takes them in turn.
+        write(
+            "m/tyr-model.yaml",
+            &format!(
+                "id: m\nexternals:\n  - {{id: p, path: ../p, uses: {{items: [req], links: [meets]}}}}\n{files}"
+            ),
+        );
+        let through = user(
+            "",
+            "  - {id: m, path: ../m, uses: {items: [req], links: [meets]}}\n",
+        );
+        assert_eq!(counted(&top, &product(lists), &through).0, yes);
+        // Listed by a third project only.
+        write(
+            "m/tyr-model.yaml",
+            &format!("id: m\nexternals:\n{lists}{files}items:\n  - name: note\n"),
+        );
+        let by_m = product("  - {id: m, path: ../m}\n");
+        assert_eq!(counted(&top, &by_m, &both), (vec![], vec![]));
+        // Both take them from the same project.
+        write(
+            "base/tyr-model.yaml",
+            &format!("id: base\n{files}{types}{rule}"),
+        );
+        let from_base =
+            "  - {id: base, path: ../base, uses: {items: [need, req], links: [meets]}}\n";
+        let taking = format!("id: p\nexternals:\n{lists}{from_base}{files}");
+        let shared = user("", from_base) + "links:\n  - {name: meets, from: req, to: 'p:need'}\n";
+        assert_eq!(counted(&top, &taking, &shared).0, yes);
+        // The product's own types, where the other project has them from elsewhere.
+        assert_eq!(counted(&top, &product(lists), &shared).0, []);
+
+        // Not available.
+        let gone = "  - {id: away, path: ../away}\n";
+        let open = |product: &str| counted(&top, product, &none).1;
+        assert_eq!(open(&product(gone)), ["away"]);
+        let named = product(gone) + "  - {name: cites, from: need, to: 'away:clause'}\n";
+        assert_eq!(open(&named), [""; 0]);
+    }
+}

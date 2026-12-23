@@ -477,6 +477,12 @@ impl Text for ReportResult {
                     count(v.coverage.not_checked, "rule")
                 ));
             }
+            if v.coverage.open > 0 {
+                out.push_str(&format!(
+                    ", {} not checked for links from projects not available",
+                    count(v.coverage.open, "item")
+                ));
+            }
             if let (Some(sus), Some(un)) = (v.suspect, v.unreviewed) {
                 out.push_str(&format!(
                     " · **Review:** {} suspect, {} unreviewed",

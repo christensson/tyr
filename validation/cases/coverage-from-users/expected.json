@@ -1,0 +1,498 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-2",
+        "line": 5,
+        "message": "needs at least one incoming 'satisfies' link from req; the link from part:R-2 does not count: it is obsolete",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-3",
+        "line": 9,
+        "message": "needs at least one incoming 'satisfies' link from req; the link from other:R-1 does not count: the link type 'satisfies' there is not this project's, which `uses:` takes",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-4",
+        "line": 13,
+        "message": "needs at least one incoming 'satisfies' link from req",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-5",
+        "line": 17,
+        "message": "needs at least one incoming 'satisfies' link from req; the link from stranger:R-1 does not count: stranger is not among the `externals` of this project's model",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-6",
+        "line": 21,
+        "message": "needs at least one incoming 'satisfies' link from req; the link from part:R-3 does not count: it has an error there (`tyr --project part check`)",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-7",
+        "line": 25,
+        "message": "needs at least one incoming 'satisfies' link from req",
+        "severity": "error"
+      }
+    ],
+    "errors": 6,
+    "files_scanned": 2,
+    "items": 9,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "missing-incoming-link",
+    "missing-incoming-link",
+    "missing-incoming-link",
+    "missing-incoming-link",
+    "missing-incoming-link",
+    "missing-incoming-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 2,
+        "covered_from": [
+          {
+            "items": 1,
+            "project": "part"
+          }
+        ],
+        "direction": "incoming",
+        "item_types": [
+          "prd_req"
+        ],
+        "link": "satisfies",
+        "other_types": [
+          "req"
+        ],
+        "percent": 25.0,
+        "rule": "prd_req ← satisfies from req",
+        "sentence": "Every prd_req needs a satisfies link from req",
+        "total": 8,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "PRD-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Satisfied by an obsolete requirement only.",
+            "type": "prd_req"
+          },
+          {
+            "end_line": 11,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "PRD-3",
+            "line": 9,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "Linked from another project by a link type and an item type of its own, of the same names.",
+            "type": "prd_req"
+          },
+          {
+            "end_line": 15,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "PRD-4",
+            "line": 13,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "Linked from an item type the part added to the link type's rules.",
+            "type": "prd_req"
+          },
+          {
+            "end_line": 19,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "PRD-5",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "title": "Satisfied in a project the product does not list.",
+            "type": "prd_req"
+          },
+          {
+            "end_line": 23,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "PRD-6",
+            "line": 21,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "Satisfied by the copy of a requirement's id only.",
+            "type": "prd_req"
+          },
+          {
+            "end_line": 27,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "key": "PRD-7",
+            "line": 25,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "title": "Satisfied by nothing.",
+            "type": "prd_req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 6,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "part",
+        "items": 3,
+        "links": 0,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "other",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      },
+      {
+        "available": true,
+        "id": "stranger",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 9,
+    "items_by_type": {
+      "prd_req": 8,
+      "req": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "satisfies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 9,
+      "rows": [
+        {
+          "file": "p.md",
+          "hash": "7aca3b52088797a8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "PRD-1",
+          "line": 1,
+          "title": "Satisfied by R-1 of the part.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "7dd1506cb6fc607c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "PRD-2",
+          "line": 5,
+          "title": "Satisfied by an obsolete requirement only.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "e22f7601954ab162",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "PRD-3",
+          "line": 9,
+          "title": "Linked from another project by a link type and an item type of its own, of the same names.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "8a487375c3d038a5",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "PRD-4",
+          "line": 13,
+          "title": "Linked from an item type the part added to the link type's rules.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "d444383c8b14d7fd",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "PRD-5",
+          "line": 17,
+          "title": "Satisfied in a project the product does not list.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "d8181eba9a18322c",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "PRD-6",
+          "line": 21,
+          "title": "Satisfied by the copy of a requirement's id only.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "2598c2d5775deb11",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "PRD-7",
+          "line": 25,
+          "title": "Satisfied by nothing.",
+          "type": "prd_req"
+        },
+        {
+          "file": "p.md",
+          "hash": "7ff72971f6f6ffa7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000008",
+          "key": "R-0",
+          "line": 29,
+          "title": "A requirement of the product itself.",
+          "type": "req"
+        },
+        {
+          "file": "p.md",
+          "hash": "7adc9bf59ed31ab0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000009",
+          "key": "PRD-8",
+          "line": 34,
+          "title": "Satisfied in the product itself.",
+          "type": "prd_req"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "d3985e93f5529ffa47b3bc1c07ac2e9b9a471ac6506f83da44ec04f1ec3a791c"
+          }
+        },
+        {
+          "id": "other",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "fcce593b3dfc14aa7b22783527a00d6d4a8df7b8a6af4850ac1dde3c2299cbf7"
+          }
+        },
+        {
+          "id": "stranger",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "7cb544dec1aa2deaba6a26923521f3f7819fb184f002f5bda3502d147032af8f"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "812f88ffd667956267b4e5e91a0b4c6f10ee5811b22181013bcba29036eee990"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 6,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-2",
+            "line": 5,
+            "message": "needs at least one incoming 'satisfies' link from req; the link from part:R-2 does not count: it is obsolete",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-3",
+            "line": 9,
+            "message": "needs at least one incoming 'satisfies' link from req; the link from other:R-1 does not count: the link type 'satisfies' there is not this project's, which `uses:` takes",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-4",
+            "line": 13,
+            "message": "needs at least one incoming 'satisfies' link from req",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-5",
+            "line": 17,
+            "message": "needs at least one incoming 'satisfies' link from req; the link from stranger:R-1 does not count: stranger is not among the `externals` of this project's model",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-6",
+            "line": 21,
+            "message": "needs at least one incoming 'satisfies' link from req; the link from part:R-3 does not count: it has an error there (`tyr --project part check`)",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-7",
+            "line": 25,
+            "message": "needs at least one incoming 'satisfies' link from req",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 6,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "PRD-2",
+              "title": "Satisfied by an obsolete requirement only."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "PRD-3",
+              "title": "Linked from another project by a link type and an item type of its own, of the same names."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "PRD-4",
+              "title": "Linked from an item type the part added to the link type's rules."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "PRD-5",
+              "title": "Satisfied in a project the product does not list."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "name": "PRD-6",
+              "title": "Satisfied by the copy of a requirement's id only."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000007",
+              "name": "PRD-7",
+              "title": "Satisfied by nothing."
+            }
+          ]
+        },
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000008",
+                "name": "R-0",
+                "title": "A requirement of the product itself."
+              },
+              "linked": [
+                "PRD-8"
+              ]
+            },
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "name": "part:R-1",
+                "title": "Satisfies a product requirement."
+              },
+              "linked": [
+                "PRD-1"
+              ]
+            }
+          ]
+        },
+        "rule": "prd_req ← satisfies from req",
+        "sentence": "Every prd_req needs a satisfies link from req",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "PRD-1",
+                "title": "Satisfied by R-1 of the part."
+              },
+              "linked": [
+                "part:R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000009",
+                "name": "PRD-8",
+                "title": "Satisfied in the product itself."
+              },
+              "linked": [
+                "R-0"
+              ]
+            }
+          ]
+        },
+        "total": 8
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 6,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 6,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}
