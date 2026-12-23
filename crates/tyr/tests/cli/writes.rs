@@ -466,6 +466,50 @@ fn move_items() {
     assert!(!p.join("src/x.rs").exists());
 }
 
+/// <tyr-item id="3cd7383c-ec36-4897-a1df-75f4def07fb6" type="integrationtest">
+/// A line `# …` in a code block of an item is no heading, whether `~~~` or a longer fence
+/// opens the block: `tyr doc --move` takes the chapter's items along and
+/// `tyr doc --add --after HEADING` writes after them; an item whose title is a heading of
+/// the chapter's level still ends the chapter, a deeper one in its text does not.
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_code_comment_ends_no_section() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+    };
+    let f = "requirements/software/chapters.md";
+    let item = |n: usize, title: &str, code: &str| {
+        format!(
+            "<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-CHP-{n}\" asil=\"B\">\n\n{title}\n\nThe software shall run this.\n\n{code}\n\n</tyr-item>\n\n"
+        )
+    };
+    let first = item(
+        1,
+        "### Tilde",
+        "~~~sh\n# a comment\nrun\n~~~\n\n## Notes\n\nMore.",
+    );
+    let second = item(2, "### Longer", "````md\n```\n# a comment\n```\n````");
+    let own = item(3, "## Own chapter", "Its text.");
+    let full = format!("## Full\n\nIts prose.\n\n{first}{second}");
+    let rest = "## Last\n\nThe end.\n";
+    std::fs::write(p.join(f), format!("# Software\n\n{full}{own}{rest}")).unwrap();
+    ok(&["doc", f, "--add", "Added.", "--after", "Full"]);
+    assert_eq!(
+        read(p, f),
+        format!("# Software\n\n{full}Added.\n\n{own}{rest}")
+    );
+    std::fs::write(p.join(f), format!("# Software\n\n{full}{own}{rest}")).unwrap();
+    ok(&["doc", f, "--move", "Full", "--after", "Last"]);
+    assert_eq!(
+        read(p, f),
+        format!("# Software\n\n{own}{rest}\n{}\n", full.trim_end())
+    );
+}
+
 /// <tyr-item id="7347c72c-f1cf-4b56-a5de-c63904462d0a" type="integrationtest">
 /// `tyr doc FILE --move HEADING` moves a section with what it holds before or after a
 /// heading, to another document and back, and leaves the documents as they were; setext

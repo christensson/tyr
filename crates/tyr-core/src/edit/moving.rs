@@ -286,78 +286,44 @@ pub enum SectionTo {
     End,
 }
 
-/// An ATX heading line's level and text (`## Brakes` → 2, "Brakes").
-fn heading_of(line: &str) -> Option<(usize, &str)> {
-    let t = line.trim_start();
-    let level = t.chars().take_while(|&c| c == '#').count();
-    if !(1..=6).contains(&level) || line.len() - t.len() > 3 {
-        return None;
-    }
-    let rest = &t[level..];
-    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
-        return None;
-    }
-    Some((level, rest.trim().trim_end_matches('#').trim_end()))
-}
-
 /// The section of `heading` in a Markdown document: from its line to the next heading of
 /// the same or a higher level outside items and code, or to the start of an item whose
-/// title is such a heading. `heading` is the heading's text, or its whole line with `#`s;
-/// it must name one heading outside items.
+/// title (its first heading) is such a heading. `heading` is the heading's text, or its
+/// whole line with `#`s; it must name one heading outside items.
 pub(super) fn section_span(model: &Model, doc: &Doc, heading: &str) -> Result<Range<usize>> {
     let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
     let in_item = |p: usize| items.iter().find(|r| r.contains(&p)).cloned();
     let want = heading.trim();
-    let mut lines = Vec::new();
-    let mut ls = 0;
-    let mut fence = false;
-    // Front matter (`---` on the first line up to the next `---`) holds no heading.
-    let mut front = doc.text.trim_start_matches('\u{feff}').starts_with("---");
-    // The paragraph so far (its start and text), which a setext underline (`===`, `---`)
-    // makes a heading.
-    let mut para: Option<(usize, String)> = None;
-    while ls < doc.text.len() {
-        let le = doc.line_end(ls);
-        let line = doc.text[ls..le].trim_end_matches('\r');
-        let line = if ls == 0 {
-            line.trim_start_matches('\u{feff}')
-        } else {
-            line
-        };
-        let t = line.trim_start();
-        let indent = line.len() - t.len();
-        let outside = in_item(ls).is_none();
-        let u = t.trim_end();
-        if front {
-            if ls > 0 && u == "---" {
-                front = false;
-            }
-        } else if outside && (t.starts_with("```") || t.starts_with("~~~")) {
-            fence = !fence;
-            para = None;
-        } else if fence {
-        } else if let Some((level, text)) = heading_of(line) {
-            lines.push((ls, level, text.to_string(), line.trim().to_string()));
-            para = None;
-        } else if !outside || u.is_empty() || indent > 3 {
-            para = None;
-        } else if let Some((ps, text)) = para
-            .take()
-            .filter(|_| u.chars().all(|c| c == '=') || u.chars().all(|c| c == '-'))
+    // `markdown::headings` knows code blocks and front matter; its lines as offsets here.
+    let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
+    let text = &doc.text[bom..];
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(p, _)| p + 1));
+    // (offset, level, text, its whole line; a setext heading's with its underline)
+    let mut lines: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut titled: Option<usize> = None;
+    for (k, level, title) in crate::markdown::headings(text) {
+        // A section starting on the first line takes the byte order mark along.
+        let at = if k == 0 { 0 } else { bom + starts[k] };
+        // Of an item only the first counts: its title. The others are its text.
+        if let Some(item) = in_item(at)
+            && titled.replace(item.start) == Some(item.start)
         {
-            let level = if u.starts_with('=') { 1 } else { 2 };
-            lines.push((ps, level, text.clone(), format!("{text}\n{u}")));
-        } else if let Some((_, text)) = &mut para {
-            text.push(' ');
-            text.push_str(u);
-        } else if !(u.starts_with(['-', '*', '+', '>', '|', '<'])
-            || u.trim_start_matches(|c: char| c.is_ascii_digit()).len() < u.len()
-                && u.trim_start_matches(|c: char| c.is_ascii_digit())
-                    .starts_with(['.', ')']))
-        {
-            para = Some((ls, u.to_string()));
+            continue;
         }
-        ls = le + 1;
+        let line = |k: usize| {
+            let end = starts.get(k + 1).map_or(text.len(), |e| e - 1);
+            text[starts[k]..end].trim()
+        };
+        let whole = if crate::markdown::heading(line(k)).is_some() {
+            line(k).to_string()
+        } else {
+            let under = (k + 1..starts.len())
+                .map(line)
+                .find(|l| crate::markdown::setext_underline(l).is_some());
+            format!("{title}\n{}", under.unwrap_or_default())
+        };
+        lines.push((at, level, title, whole));
     }
     let found: Vec<&(usize, usize, String, String)> = (lines.iter())
         .filter(|(at, _, text, whole)| in_item(*at).is_none() && (text == want || whole == want))

@@ -184,3 +184,6 @@ pre-release and builds from source.
   (it said "unknown revision").
 - `tyr log` lists a commit of a repository that two external projects share once, also when
   another commit has the same date; after a commit, the web UI's Log chooses the new one.
+- `tyr doc --move HEADING` left the chapter's items behind, and `tyr doc --add` and
+  `tyr ref` with `--after HEADING` wrote before them, when a code block of an item held a
+  line such as `# comment`: it was read as a heading that ends the chapter.
