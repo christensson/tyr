@@ -1861,8 +1861,9 @@ fn ends_cleanly_when_input_closes() {
 
 /// <tyr-item id="8b747ae9-8166-46c0-9386-660e12268c7e" type="integrationtest">
 /// `tools/list` stays small, as every session reads it: under 36 kB for the example with
-/// its externals, tool descriptions of at most 400 characters, each argument described on
-/// one line, without the schema dialect, the argument type's name, a `null` variant of an
+/// its externals, 1 kB of it kept in reserve, and each tool within 450 bytes and 115 per
+/// argument; tool descriptions of at most 400 characters, each argument described on one
+/// line, without the schema dialect, the argument type's name, a `null` variant of an
 /// optional value, `$defs` or `oneOf`.
 /// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
 /// </tyr-item>
@@ -1872,7 +1873,26 @@ fn tool_list_kept_small() {
     let mut c = Client::start(d.path(), false);
     let list = c.request("tools/list", json!({}));
     let size = list.to_string().len();
-    assert!(size < 36_000, "tools/list is {size} bytes");
+    // The cap is SW-MCP-6's. The reserve makes the test fail while there is still room:
+    // shorten texts then, or ask the maintainer before using the reserve.
+    const CAP: usize = 36_000;
+    const RESERVE: usize = 1_000;
+    assert!(
+        size <= CAP - RESERVE,
+        "tools/list is {size} bytes: {} into the reserve of {RESERVE} under the cap of {CAP}. Shorten the texts of the largest tools (`tyr schema TOOL`); using the reserve is the maintainer's decision",
+        size - (CAP - RESERVE)
+    );
+    /// Every argument of a schema, those of nested objects too.
+    fn arguments(v: &Value) -> usize {
+        match v {
+            Value::Object(m) => {
+                let own = m.get("properties").and_then(Value::as_object);
+                own.map_or(0, |p| p.len()) + m.values().map(arguments).sum::<usize>()
+            }
+            Value::Array(a) => a.iter().map(arguments).sum(),
+            _ => 0,
+        }
+    }
     fn args(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
@@ -1899,6 +1919,13 @@ fn tool_list_kept_small() {
         for word in [r#""$defs""#, r##""#/$defs"##, r#""oneOf""#] {
             assert!(!schema.to_string().contains(word), "{}: {word}", t["name"]);
         }
+        let (bytes, n) = (t.to_string().len(), arguments(schema));
+        let budget = 450 + 115 * n;
+        assert!(
+            bytes <= budget,
+            "{} takes {bytes} bytes, over its budget of {budget} (450 and 115 for each of its {n} arguments): shorten its texts",
+            t["name"]
+        );
         let mut docs = Vec::new();
         args(&schema["properties"], &mut docs);
         for a in docs {

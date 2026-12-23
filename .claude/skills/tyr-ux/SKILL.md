@@ -85,6 +85,9 @@ all of them at once, and do not count it as done until each one has it.
   commands in text output are backticked, so MCP rewrites them.
 - The tool description and the command's long help say the same thing. Write it once in
   the operation's description and doc comments; the CLI help adds examples.
+- `tools/list` has a budget (SW-MCP-6, test `tool_list_kept_small`): 450 bytes a tool and
+  115 an argument, 35,000 in all. Say in an argument's text what its name does not; shorten
+  before asking the maintainer for the reserve of 1,000 above that.
 - The TUI layout follows the `frontend-design` skill when it is installed; its words, data
   and behaviour follow this one.
 
