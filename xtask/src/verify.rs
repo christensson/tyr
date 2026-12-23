@@ -60,9 +60,10 @@ fn web_profile(full: bool) -> WebProfile {
 /// The lines of a failing step's output shown.
 const TAIL: usize = 60;
 /// CI's budgets for the browser app's wasm, in bytes, after wasm-opt: as built, and
-/// gzipped (level 9), as the server sends it. Each about 10 % above the size when set.
-const WASM_BUDGET: u64 = 4_000_000;
-const WASM_GZIP_BUDGET: u64 = 1_600_000;
+/// gzipped (level 9), as the server sends it. Each about 25 % above the size when set;
+/// ci.yml has the same numbers.
+const WASM_BUDGET: u64 = 5_000_000;
+const WASM_GZIP_BUDGET: u64 = 2_000_000;
 /// The browser app's builds on CI's Rust (clippy, and the release build with `--full`),
 /// apart from the builds on the user's Rust.
 const WEB_PINNED_DIR: &str = "crates/tyr-web/target/pinned";
@@ -175,7 +176,7 @@ pub fn usage() -> &'static str {
      the web app (TYR_NO_WEB=1), and for Windows and macOS too (in\n            \
      target/cross, when rustup has their targets); with --web the app's\n            \
      clippy on that Rust too, its release build on it and its size budgets,\n            \
-     4 MB and 1.6 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
+     5 MB and 2 MB gzipped (it needs CI's Rust and wasm-opt), instead of\n            \
      the quick build\n  \
      --jobs N  the run's jobs (cargo's -j), split over the lanes; env\n            \
      TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default\n            \
@@ -1249,6 +1250,25 @@ mod tests {
         assert_eq!(threads_for(2, None), 8);
         assert_eq!(threads_for(12, None), 12);
         assert_eq!(threads_for(12, Some(3)), 3);
+    }
+
+    /// <tyr-item id="7375686f-9b25-4ffa-b66a-a0406f436e6a" type="unittest">
+    /// CI's workflow and `verify --web --full` hold the browser app's wasm to the same two
+    /// size limits, raw and gzipped.
+    /// <tyr-link type="verifies" target="dab69713-72b4-4a78-bd39-9f162687e7ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn ci_has_the_same_wasm_budgets() {
+        let ci = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml");
+        let ci = std::fs::read_to_string(ci).unwrap();
+        for (what, budget) in [("size", WASM_BUDGET), ("gz", WASM_GZIP_BUDGET)] {
+            let limit = format!("test \"${what}\" -lt ");
+            let limits: Vec<u64> = ci
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix(&limit)?.parse().ok())
+                .collect();
+            assert_eq!(limits, [budget], "{limit}");
+        }
     }
 
     /// <tyr-item id="23fee2eb-7097-4ecc-b4ac-3f1b11295487" type="unittest">

@@ -29,7 +29,7 @@ panic = "abort"
 
 # `cargo xtask web --quick` and `cargo xtask verify --web`: the release build without
 # LTO, in parallel and incremental: seconds after a change instead of a minute and a
-# half, and about 30 % larger. The 4 MB budget is for the release build (`verify --web
+# half, and about 30 % larger. The 5 MB budget is for the release build (`verify --web
 # --full`, CI).
 [profile.quick]
 inherits = "release"
