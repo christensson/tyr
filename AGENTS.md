@@ -89,7 +89,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `panes.rs` (pane widths, rails, drawers),
   `tree.rs` (the navigator's rows and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (Document's form:
-  items of a chosen text; `itemize/new_item.rs` New item under a heading, from the server's
+  items of a chosen text; `itemize/form.rs` the form, `itemize/new_item.rs` New item under a heading, from the server's
   `ops/places`, ADR 0051), `rich.rs` `wysiwyg.rs`
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
