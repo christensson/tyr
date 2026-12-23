@@ -86,10 +86,14 @@ pub struct Taken {
     /// The project that defines it: `from`, or one that project takes it from in turn.
     pub home: String,
     pub how: How,
-    /// The definition as taken, additions included, as the model would write it: what
-    /// `diff` and `log` compare.
+    /// The definition as taken, additions included, as the model would write it. `diff` and
+    /// `log` compare it without this model's own (`added`).
     #[serde(skip)]
     pub value: Value,
+    /// How many `out_of_scope` rules of `value` this model's own entry adds; they come
+    /// first.
+    #[serde(skip)]
+    pub added: usize,
 }
 
 impl Taken {
@@ -99,6 +103,15 @@ impl Taken {
             .chain(&self.also)
             .map(String::as_str)
             .collect()
+    }
+
+    /// The definition without what this model adds to it.
+    fn theirs(&self) -> Value {
+        let mut v = self.value.clone();
+        if let Some(rules) = v.get_mut("out_of_scope").and_then(Value::as_array_mut) {
+            rules.drain(..self.added.min(rules.len()));
+        }
+        v
     }
 }
 
@@ -1019,6 +1032,12 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 continue;
             }
             unqualify(&mut entry, &own);
+            let added = match (&entry, &how) {
+                (Entry::Event(e), How::From) => (raw.events.iter())
+                    .find(|x| x.name == e.name)
+                    .map_or(0, |x| x.out_of_scope.len()),
+                _ => 0,
+            };
             let t = Taken {
                 kind: match &entry {
                     Entry::FieldType(_) => Kind::FieldType,
@@ -1035,6 +1054,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 home: home.clone(),
                 how,
                 value: entry.value(),
+                added,
             };
             let label = format!("{} '{}'", t.kind.word(), t.name);
             add(&mut out, t, entry, &mut errors);
@@ -1186,6 +1206,8 @@ pub fn said_once(notes: &mut Vec<String>) {
 
 /// The changes between the definitions two versions of a model take, one line each, as
 /// [`super::model_changes`] writes them: `events[testrun] (from tyr/p).outcome.fail: …`.
+/// The rules the model itself adds to a definition are left out: they are in its file, whose
+/// changes say so.
 pub fn taken_changes(old: &[Taken], new: &[Taken]) -> Vec<String> {
     let mut out = Vec::new();
     let key = |t: &Taken| format!("{}[{}] (from {})", t.kind.key(), t.name, t.home);
@@ -1201,7 +1223,7 @@ pub fn taken_changes(old: &[Taken], new: &[Taken]) -> Vec<String> {
             )),
             Some(o) => {
                 let mut lines = Vec::new();
-                super::changes::walk(&key(t), &o.value, &t.value, &mut lines);
+                super::changes::walk(&key(t), &o.theirs(), &t.theirs(), &mut lines);
                 out.extend(lines);
             }
         }

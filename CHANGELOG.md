@@ -157,3 +157,5 @@ pre-release and builds from source.
   the first change and says so in both UIs; the web UI waited for the item.
 - `tyr diff -c COMMIT` shows the changes of definitions taken from another project, as
   `tyr diff --base` does.
+- A rule this project adds to an event type taken from another project is no longer shown
+  a second time as the other project's change, by `diff` and `report --base`.

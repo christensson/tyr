@@ -506,3 +506,69 @@ items:
         .unwrap();
     assert_eq!(v.value["values"], serde_json::json!(["passed", "failed"]));
 }
+
+/// <tyr-item id="68ca149f-cf9d-4a14-97aa-eee33618e05b" type="unittest">
+/// The changes of a taken event type leave out the rules the model itself adds to it, also
+/// where only one version adds any; a rule of the source's is still its change, and so is
+/// one that a project on the way adds.
+/// <tyr-link type="verifies" target="2b24334e-5292-435f-bc1c-038830948c1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn own_rules_are_not_the_source_s_change() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path();
+    let rule = |reason: &str| format!("      - {{items: 'type == \"req\"', reason: {reason}}}\n");
+    // Take `testrun` in `name` from `from`, adding a rule for each reason.
+    let taker = |name: &str, from: &str, reasons: &[&str]| {
+        let mut text = format!(
+            "id: tyr/{name}
+externals:
+  - {{id: tyr/p, path: ../p, uses: {{event_sources: [run]}}}}
+  - {{id: tyr/b, path: ../b}}
+  - {{id: tyr/a, path: ../a}}
+items:
+  - name: req
+  - name: check
+events:
+  - name: testrun
+    from: tyr/{from}
+"
+        )
+        .replace(&format!("  - {{id: tyr/{name}, path: ../{name}}}\n"), "");
+        if !reasons.is_empty() {
+            text += "    out_of_scope:\n";
+        }
+        text.extend(reasons.iter().map(|r| rule(r)));
+        project(&top.join(name), &text);
+    };
+    let taken = || load(&top.join("a")).unwrap().taken;
+    project(&top.join("p"), PLATFORM);
+    taker("b", "p", &[]);
+    taker("a", "b", &[]);
+    let none = taken();
+    taker("a", "b", &["Ours.", "Ours too."]);
+    let two = taken();
+    assert_eq!(two.iter().map(|t| t.added).max(), Some(2));
+    taker("a", "b", &["Other."]);
+    let one = taken();
+    for (old, new) in [(&none, &two), (&two, &one), (&one, &none)] {
+        assert_eq!(taken_changes(old, new), Vec::<String>::new());
+    }
+
+    // The source's own rule, and one of the project on the way.
+    project(&top.join("p"), &PLATFORM.replace("No rain here.", "Dry."));
+    let theirs = taken_changes(&one, &taken());
+    assert_eq!(theirs.len(), 1, "{theirs:?}");
+    assert!(
+        theirs[0].starts_with("events[testrun] (from tyr/p).out_of_scope: ")
+            && !theirs[0].contains("Other."),
+        "{theirs:?}"
+    );
+    project(&top.join("p"), PLATFORM);
+    taker("b", "p", &["On the way."]);
+    let way = taken_changes(&one, &taken());
+    assert!(
+        matches!(&way[..], [l] if l.contains("On the way.") && !l.contains("Other.")),
+        "{way:?}"
+    );
+}
