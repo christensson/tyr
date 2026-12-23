@@ -1752,7 +1752,7 @@ mod tests {
             "--doc-bar-h: 44px; --doc-scroll-margin: calc(var(--doc-bar-h) + var(--s3));"
         ));
         assert!(css.contains(
-            ".doc-item, .doc .prose, .doc .doc-table, .doc .md-h { scroll-margin-top: var(--doc-scroll-margin); }"
+            ".doc-item, .doc .prose, .doc .doc-table, .doc .md-h, .doc .new-item { scroll-margin-top: var(--doc-scroll-margin); }"
         ));
         assert_eq!(css.matches("scroll-margin-top").count(), 1);
         let rule = |sel: &str| {

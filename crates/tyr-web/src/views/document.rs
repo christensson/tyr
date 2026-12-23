@@ -46,6 +46,10 @@ pub(super) fn document() -> AnyView {
         s.model
             .with(|m| !crate::edit::type_fields_in(m, crate::edit::DOC_TYPE).is_empty())
     });
+    let can_new = crate::effects::memo(move || {
+        let (_, f) = place.get();
+        f.is_some_and(|f| crate::itemize::can_new(&f))
+    });
     // A document shown before and not changed since is not read again.
     let doc = crate::effects::resource(move || {
         let (p, file) = place.get();
@@ -156,8 +160,8 @@ pub(super) fn document() -> AnyView {
                     // they show in their own closures; a signal read here, such as the
                     // project's revision behind `writable`, would take an open editor away
                     // on every change.
-                    let (writable, declared) = (can_write.get(), doc_declared.get());
-                    let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev, writable, declared));
+                    let may = May { write: can_write.get(), new: can_new.get(), declared: doc_declared.get() };
+                    let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev, may));
                     api::perf::painted("document built and drawn", t0);
                     body
                 }
@@ -402,6 +406,7 @@ impl DocEdit {
     fn busy(&self) -> bool {
         self.editing.with(Option::is_some)
             || self.referring.get()
+            || crate::itemize::open()
             || store().text_edit.with(Option::is_some)
             || store().field_edit.with(Option::is_some)
     }
@@ -830,16 +835,31 @@ fn scroll_to_hash(outline: Rc<Vec<OutlineEntry>>, items_only: RwSignal<bool>) {
     again(outline, items_only, line, 0, None);
 }
 
+/// What may be done in the document shown.
+#[derive(Clone, Copy)]
+struct May {
+    /// The project is writable.
+    write: bool,
+    /// Some item type may be in the file.
+    new: bool,
+    /// The model declares fields for documents.
+    declared: bool,
+}
+
 fn doc_body(
     v: Value,
     items_only: RwSignal<bool>,
     ed: DocEdit,
     version: Memo<u64>,
     shown_rev: Memo<u64>,
-    can_write: bool,
-    declared: bool,
+    may: May,
 ) -> AnyView {
     let s = store();
+    let May {
+        write: can_write,
+        new: can_new,
+        declared,
+    } = may;
     let file = v["file"].as_str().unwrap_or("").to_string();
     let parts = v["parts"].as_array().cloned().unwrap_or_default();
     let outline = doc_outline(&v);
@@ -882,8 +902,14 @@ fn doc_body(
     crate::effects::effect(move || {
         let _ = focus();
         let _ = items_only.get();
-        request_animation_frame(measure);
+        request_animation_frame(move || {
+            measure();
+            crate::itemize::settle();
+        });
     });
+    // Nothing to read in it: said, with a button where an item may go in it.
+    let blank = |p: &Value| p["text"].as_str().is_some_and(|t| t.trim().is_empty());
+    let empty = parts.iter().all(blank);
     {
         let outline = outline.clone();
         on_doc_scroll(move || {
@@ -910,6 +936,10 @@ fn doc_body(
                 <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"Items only"</label>
                 {move || (ed.busy() && version.get() != shown_rev.get()).then(|| view! {
                     <span class="notice" role="status">"Changed meanwhile: shown when you finish"</span>
+                })}
+                {can_new.then(|| view! {
+                    <button class="sm new-item" title="New item at the end of the document (tyr create TYPE FILE)"
+                        on:click=move |_| crate::itemize::open_new(None)>{icon(Icon::Plus)}"New item"</button>
                 })}
                 {(editable).then(|| view! {
                     <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
@@ -964,7 +994,19 @@ fn doc_body(
                 <Splitter pane=Pane::Outline/>
                 <div class="doc" on:click=move |ev| { if !crate::itemize::click(&ev) { follow_refs(ev) } }
                     on:mouseup=move |_| { if editable { crate::itemize::selected() } }>
-                    {parts.into_iter().map(|p| {
+                    {empty.then(|| view! {
+                        <p class="nothing"><span class="muted">"Nothing here yet."</span>
+                            {can_new.then(|| view! {
+                                <button class="sm" title="New item in this document (tyr create TYPE FILE)"
+                                    on:click=move |_| crate::itemize::open_new(None)>{icon(Icon::Plus)}"New item"</button>
+                            })}
+                        </p>
+                        {parts.is_empty().then(|| crate::itemize::slot(0))}
+                    })}
+                    {parts.into_iter().enumerate().map(|(k, p)| {
+                        // Below each part, where a new item's form may stand.
+                        let slot = can_new.then(|| crate::itemize::slot(k));
+                        let drawn = (|| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
                             if is_note(&p) {
@@ -985,10 +1027,10 @@ fn doc_body(
                                     {move || if editing.get() == Some(line) {
                                         crate::build::prose_editor(f.clone(), line, hash.clone(), t.clone(), draft, move || editing.set(None))
                                     } else {
-                                        let (t, part) = (t.clone(), crate::itemize::part(line, &t));
+                                        let (t, part) = (t.clone(), crate::itemize::part(k, line, &t, can_new));
                                         view! {
                                             <button class="sm ghost edit-prose" title="Edit this text (tyr doc FILE --replace)"
-                                                on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
+                                                on:click=move |_| if !crate::itemize::in_the_way() { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
                                             {part}
                                         }.into_any()
                                     }}
@@ -1080,6 +1122,8 @@ fn doc_body(
                                 {body}
                             </div>
                         }.into_any()
+                        })();
+                        view! { {drawn} {slot} }
                     }).collect_view()}
                 </div>
             </div>

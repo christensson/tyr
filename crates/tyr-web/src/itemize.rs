@@ -2,7 +2,8 @@
 //! handle in the margin, a text selection or `V` and the arrows, the form that makes items
 //! of them in one `create`, and Turn back into text (`delete` with `keep_text`). What a
 //! block is and how the text splits come from tyr-core (`markdown::blocks`,
-//! `create::prose`), as in the TUI.
+//! `create::prose`), as in the TUI. The same form asks for a new item under a heading or at
+//! the document's end (`itemize/new_item.rs`, ADR 0051).
 
 use std::cell::RefCell;
 
@@ -10,7 +11,7 @@ use leptos::prelude::*;
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
-use crate::edit::write;
+use crate::edit::{write, write_in_form};
 use crate::icons::{Icon, icon};
 use crate::md::escape;
 use crate::shell::{Read, markdown_read};
@@ -20,6 +21,9 @@ use tyr_core::api::create::prose::{self as itemize, Split};
 use tyr_core::markdown::{Block, BlockKind};
 
 use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
+
+mod new_item;
+pub use new_item::{in_the_way, open_new, settle, slot};
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
 /// the one the range reaches (indices among the part's blocks).
@@ -64,6 +68,9 @@ struct Drawn {
     parts: Vec<Part>,
     /// Items of the document: (id, type, the number of prose parts before it).
     items: Vec<(String, String, usize)>,
+    heads: Vec<new_item::DrawnHead>,
+    /// How many parts it has, of any kind.
+    count: usize,
 }
 
 /// Reference counted, not owned by a view: the view that first asks comes and goes.
@@ -72,6 +79,20 @@ struct State {
     choice: ArcRwSignal<Option<Choice>>,
     form: ArcRwSignal<bool>,
     made: ArcRwSignal<Option<Made>>,
+    /// A new item asked for, and where its form stands (set and gone together).
+    new: ArcRwSignal<Option<new_item::New>>,
+    stand: ArcRwSignal<Option<new_item::Stand>>,
+    /// The heading's line whose button opened it.
+    opener: ArcRwSignal<Option<usize>>,
+    /// What is typed in the form: kept here, so that the document drawn again keeps it.
+    title: ArcRwSignal<String>,
+    text: ArcRwSignal<String>,
+    /// What the form says in red: why it was refused, or that it is in the way of another.
+    said: ArcRwSignal<String>,
+    /// Another answer was given.
+    answered: ArcRwSignal<bool>,
+    /// An item was made: the keyboard goes to it once it is drawn.
+    landed: ArcRwSignal<bool>,
 }
 
 thread_local! {
@@ -85,6 +106,14 @@ fn st() -> State {
             choice: ArcRwSignal::new(None),
             form: ArcRwSignal::new(false),
             made: ArcRwSignal::new(None),
+            new: ArcRwSignal::new(None),
+            stand: ArcRwSignal::new(None),
+            opener: ArcRwSignal::new(None),
+            title: ArcRwSignal::new(String::new()),
+            text: ArcRwSignal::new(String::new()),
+            said: ArcRwSignal::new(String::new()),
+            answered: ArcRwSignal::new(false),
+            landed: ArcRwSignal::new(false),
         })
         .clone()
     })
@@ -97,21 +126,52 @@ pub fn choice() -> Option<Choice> {
 
 /// Let the chosen text go, and the form with it.
 pub fn let_go() {
-    st().choice.set(None);
-    st().form.set(false);
+    let s = st();
+    s.choice.set(None);
+    s.form.set(false);
+    s.stand.set(None);
+    s.new.set(None);
+    s.title.set(String::new());
+    s.text.set(String::new());
+    s.said.set(String::new());
+    s.answered.set(false);
+}
+
+/// Whether a form is open: the document then waits with changes, as for an editor.
+pub fn open() -> bool {
+    let s = st();
+    s.stand.with(Option::is_some) || (s.form.get() && s.choice.with(Option::is_some))
+}
+
+fn opened_now() -> bool {
+    untrack(open)
+}
+
+/// Whether something was typed or answered in the form open.
+fn typed() -> bool {
+    let s = st();
+    let blank = |t: &String| t.trim().is_empty();
+    s.answered.get_untracked() || !s.title.with_untracked(blank) || !s.text.with_untracked(blank)
+}
+
+/// The blocks of prose `text` that can be chosen.
+fn choosable(text: &str) -> Vec<Block> {
+    (tyr_core::markdown::blocks(text).into_iter())
+        .filter(|b| b.kind != BlockKind::FrontMatter)
+        .collect()
 }
 
 /// Document starts drawing `file`: the parts and items it draws are noted.
 pub fn drawing(file: &str, parts: &[Value]) {
     let mut d = Drawn {
         file: file.to_string(),
+        heads: new_item::drawn_heads(parts),
+        count: parts.len(),
         ..Default::default()
     };
     for p in parts {
         if let Some(t) = p["text"].as_str() {
-            let blocks = (tyr_core::markdown::blocks(t).into_iter())
-                .filter(|b| b.kind != BlockKind::FrontMatter)
-                .collect();
+            let blocks = choosable(t);
             d.parts.push(Part {
                 line: p["line"].as_u64().unwrap_or(0),
                 text: t.to_string(),
@@ -133,11 +193,18 @@ pub fn drawing(file: &str, parts: &[Value]) {
         }
     }
     // Another document: what was chosen in the one before goes.
-    let other = st()
-        .choice
-        .with_untracked(|c| c.as_ref().is_some_and(|c| c.file != file));
+    let other = (st().choice).with_untracked(|c| c.as_ref().is_some_and(|c| c.file != file))
+        || (st().new).with_untracked(|n| n.as_ref().is_some_and(|n| n.outline.file != file));
     if other {
         let_go();
+    }
+    // Drawn again with the form open (back from another perspective): below its heading.
+    let line = st().new.with_untracked(|n| n.as_ref().map(|n| n.line()));
+    if let Some(line) = line {
+        let at = new_item::stand(&d.heads, line, d.count);
+        if st().stand.get_untracked() != Some(at) {
+            st().stand.set(Some(at));
+        }
     }
     let made = st().made;
     let ids: Vec<String> = d.items.iter().map(|(i, _, _)| i.clone()).collect();
@@ -170,7 +237,13 @@ fn still_made(mut m: Made, file: &str, drawn: &[String]) -> Option<Made> {
 /// A prose part's HTML, one string per choosable block (`k`): each block's first element
 /// carries `data-b` and, before its text, the handle that chooses it. Front matter is
 /// drawn with the block after it. `read` renders a block's Markdown.
-fn prose_blocks(line: u64, text: &str, read: &dyn Fn(&str) -> String) -> Vec<String> {
+/// `button` gives what stands after the block starting on a line of the file.
+fn prose_blocks(
+    line: u64,
+    text: &str,
+    read: &dyn Fn(&str) -> String,
+    button: &dyn Fn(usize) -> Option<String>,
+) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     let mut front = String::new();
@@ -183,7 +256,13 @@ fn prose_blocks(line: u64, text: &str, read: &dyn Fn(&str) -> String) -> Vec<Str
             }
             continue;
         }
-        let block = marked(&read(&chunk), line, out.len());
+        let mut block = marked(&read(&chunk), line, out.len());
+        if let Some(b) = button(line as usize + b.lines.start) {
+            // Beside the heading, not in it: its words stay the heading's name. The empty
+            // block ends their line.
+            block =
+                block.replacen("class=\"md-h\"", "class=\"md-h beside\"", 1) + &b + "<div></div>";
+        }
         out.push(std::mem::take(&mut front) + &block);
     }
     if !front.is_empty() {
@@ -192,13 +271,27 @@ fn prose_blocks(line: u64, text: &str, read: &dyn Fn(&str) -> String) -> Vec<Str
     out
 }
 
-/// A prose part that text may be chosen in: its blocks, and the form right after the
-/// last block chosen while it is open there, the blocks after that one below the form.
-pub fn part(line: u64, text: &str) -> AnyView {
-    let blocks = prose_blocks(line, text, &|t| markdown_read(t, false, Read::Prose));
+/// The `k`-th part, prose that text may be chosen in: its blocks, and the form right after
+/// the last block chosen, or where a new item goes, while it is open there, the blocks after
+/// that one below the form. `can_new`: its headings get New item.
+pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
+    let button = |at: usize| {
+        DRAWN.with(|d| {
+            let d = d.borrow();
+            let h = d.heads.iter().find(|h| can_new && h.line == at)?;
+            Some(new_item::button(h))
+        })
+    };
+    let read = |t: &str| markdown_read(t, false, Read::Prose);
+    let blocks = prose_blocks(line, text, &read, &button);
     let (state, choice) = (st(), st().choice);
     // The block the form follows: changes only as the form opens, closes or moves.
     let after = crate::effects::memo(move || {
+        if let Some((at, Some(b))) = state.stand.get()
+            && at == k
+        {
+            return Some(b);
+        }
         let open = state.form.get();
         state.choice.with(|c| match c {
             Some(c) if open && c.line == line => Some(*c.range().end()),
@@ -215,7 +308,8 @@ pub fn part(line: u64, text: &str) -> AnyView {
             }
             let md = |html: String| view! { <div class="md" data-part=line.to_string() inner_html=html></div> };
             let rest = (cut < n).then(|| md(blocks[cut..].concat()));
-            view! { {md(blocks[..cut].concat())} {form(line)} {rest} }
+            let form = after.get().is_some().then(form_body);
+            view! { {md(blocks[..cut].concat())} {form} {rest} }
         }}
     }
     .into_any()
@@ -304,6 +398,9 @@ fn choose(line: u64, b: usize, extend: bool) {
         store().toast(why, true);
         return;
     }
+    if in_the_way() {
+        return;
+    }
     let file = DRAWN.with(|d| d.borrow().file.clone());
     st().made.set(None);
     st().choice.update(|c| match c {
@@ -345,6 +442,9 @@ pub fn show_chosen() {
             {
                 cur = Some(b);
             }
+            if e.class_list().contains("new-item") {
+                continue;
+            }
             let on = match (&c, cur) {
                 (Some(c), Some(b)) => Some(c.line) == line && c.range().contains(&b),
                 _ => false,
@@ -364,8 +464,12 @@ pub fn show_chosen() {
 }
 
 /// A click in the document: a handle chooses its block (Shift: the range up to it). True
-/// when it was one.
+/// when it was one. A heading's New item opens its form.
 pub fn click(ev: &web_sys::MouseEvent) -> bool {
+    if let Some(l) = target_with(ev, "data-line") {
+        open_new(l.parse().ok());
+        return true;
+    }
     let Some(h) = (ev.target())
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
         .and_then(|e| e.closest(".blk-h").ok().flatten())
@@ -469,6 +573,13 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
     if state.form.get_untracked() {
         return false;
     }
+    // Enter on a button presses it.
+    let on_button = (e.target())
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|t| t.closest("button").ok().flatten().is_some());
+    if k == "Enter" && on_button {
+        return false;
+    }
     let blocks = block_elements();
     let here = blocks
         .iter()
@@ -476,7 +587,10 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
     let shift = e.shift_key();
     match k.as_str() {
         "Escape" => let_go(),
-        "c" | "Enter" => state.form.set(true),
+        "c" | "Enter" => match untrack(heading_chosen) {
+            Some(line) => open_new(Some(line)),
+            None => state.form.set(true),
+        },
         "ArrowDown" | "ArrowUp" | "j" | "k" | "J" | "K" => {
             let down = matches!(k.as_str(), "ArrowDown" | "j" | "J");
             let extend = shift || k == "J" || k == "K";
@@ -508,6 +622,20 @@ fn chosen_part() -> Option<(Choice, Part, Vec<Block>)> {
     Some((c, part, blocks))
 }
 
+/// The line of the heading chosen, when nothing else is and an item may go under it.
+fn heading_chosen() -> Option<usize> {
+    let (c, part, blocks) = chosen_part()?;
+    let line = new_item::heading_alone(part.line, &blocks)?;
+    can_new(&c.file).then_some(line)
+}
+
+/// Whether a new item may be written into `file`, a Markdown document: some type may be
+/// in it (tracked).
+pub fn can_new(file: &str) -> bool {
+    let markdown = file.ends_with(".md") || file.ends_with(".markdown");
+    markdown && crate::edit::writable() && (store().model).with(|m| !types_for(m, file).is_empty())
+}
+
 /// The bar under Document's bar: what is chosen, or what was made.
 pub fn bar() -> AnyView {
     view! {
@@ -517,7 +645,10 @@ pub fn bar() -> AnyView {
                 return view! {
                     <div class="choose-bar" role="status">
                         <span>{format!("{words} chosen")}</span>
-                        <button class="sm primary" aria-keyshortcuts="c" on:click=move |_| st().form.set(true)>{icon(Icon::SquarePlus)}"Make items…"</button>
+                        {match heading_chosen() {
+                            Some(line) => view! { <button class="sm primary" aria-keyshortcuts="c" title="New item under this heading (tyr create --under)" on:click=move |_| open_new(Some(line))>{icon(Icon::Plus)}"New item"</button> }.into_any(),
+                            None => view! { <button class="sm primary" aria-keyshortcuts="c" on:click=move |_| st().form.set(true)>{icon(Icon::SquarePlus)}"Make items…"</button> }.into_any(),
+                        }}
                         <button class="sm ghost" aria-keyshortcuts="Escape" on:click=move |_| let_go()>"Let go"</button>
                         <span class="muted">"↑ ↓ the next block, Shift+↑ ↓ more, Shift+click a handle"</span>
                     </div>
@@ -652,7 +783,7 @@ struct Plan {
 }
 
 /// One item the form makes.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Planned {
     prose: String,
     line: u64,
@@ -685,48 +816,75 @@ fn planned(part: &Part, blocks: &[Block], words: &[String], split: Split) -> Vec
         .collect()
 }
 
-/// The form right after the last chosen block: how to split it, the type, a title, the required
-/// fields and links, the items it makes and the command; Make writes them in one `create`.
-fn form(line: u64) -> AnyView {
-    let state = st();
-    view! {
-        {move || {
-            let open = state.form.get() && state.choice.with(|c| c.as_ref().is_some_and(|c| c.line == line));
-            if open { form_body() } else { ().into_any() }
-        }}
-    }
-    .into_any()
-}
-
+/// The form right after the last chosen block, or where a new item goes: how to split the
+/// text, or the place, title and text; the type, the required fields and links, the items it
+/// makes and the command; Make (Create) writes them in one `create`.
 fn form_body() -> AnyView {
     let s = store();
-    let Some((c, part, blocks)) = chosen_part() else {
+    let state = st();
+    let new = state.new.clone();
+    let is_new = new.with_untracked(Option::is_some);
+    let asked_for = match new.get_untracked() {
+        // One item, of the text typed.
+        Some(n) => {
+            let part = Part {
+                line: 0,
+                text: String::new(),
+                hash: None,
+                blocks: Vec::new(),
+            };
+            Some((n.outline.file, part, Vec::new()))
+        }
+        None => untrack(chosen_part).map(|(c, part, blocks)| (c.file, part, blocks)),
+    };
+    let Some((doc_file, part, blocks)) = asked_for else {
         return ().into_any();
     };
     let model = StoredValue::new(s.model.get_untracked());
-    let file = StoredValue::new(c.file.clone());
-    let types = model.with_value(|m| types_for(m, &c.file));
+    let types = model.with_value(|m| types_for(m, &doc_file));
     if types.is_empty() {
-        return view! { <div class="edit-form make-items" role="alert">{format!("No item type may be in {} (the model's files and paths)", c.file)}</div> }.into_any();
+        return view! { <div class="edit-form make-items" role="alert">{format!("No item type may be in {doc_file} (the model's files and paths)")}</div> }.into_any();
     }
-    // The type of the nearest item above, else the one most items of the document have.
-    let (above, nearest) = DRAWN.with(|d| {
+    let file = StoredValue::new(doc_file);
+    // The document's items, nearest first (above, then below): their ids and types. The type
+    // is the nearest one's above, else the one most items of the document have.
+    let (near, above) = DRAWN.with(|d| {
         let d = d.borrow();
-        let k = d.parts.iter().position(|p| p.line == c.line).unwrap_or(0);
-        let above = d.items.iter().rev().find(|(_, _, at)| *at <= k).cloned();
-        let mut counts: Vec<(String, usize)> = Vec::new();
-        for (_, t, _) in &d.items {
-            match counts.iter_mut().find(|(x, _)| x == t) {
-                Some((_, n)) => *n += 1,
-                None => counts.push((t.clone(), 1)),
+        match new.get_untracked() {
+            Some(n) => {
+                let (ids, above) = n.near();
+                let of = |id: &String| d.items.iter().find(|(i, _, _)| i == id);
+                let near = ids.iter().filter_map(of);
+                (
+                    near.map(|(i, t, _)| (i.clone(), t.clone())).collect(),
+                    above,
+                )
+            }
+            None => {
+                let k = d
+                    .parts
+                    .iter()
+                    .position(|p| p.line == part.line)
+                    .unwrap_or(0);
+                nearest(&d.items, k)
             }
         }
-        let most = counts.into_iter().max_by_key(|(_, n)| *n).map(|(t, _)| t);
-        (above.map(|a| a.1).or(most), d.items.clone())
     });
-    let nearest = StoredValue::new(nearest);
-    let start =
-        (above.filter(|t| types.iter().any(|(x, _)| x == t))).unwrap_or_else(|| types[0].0.clone());
+    let most = || {
+        let count = |t: &String| near.iter().filter(|(_, x)| x == t).count();
+        near.iter().map(|(_, t)| t).max_by_key(|t| count(t))
+    };
+    let start = (near.first().filter(|_| above).map(|(_, t)| t))
+        .or_else(most)
+        .filter(|t| types.iter().any(|(x, _)| x == *t))
+        .cloned()
+        .unwrap_or_else(|| types[0].0.clone());
+    // The line above the item, for the key offered.
+    let key_line = new.with_untracked(|n| n.as_ref().and_then(|n| n.line()));
+    let key_line = (near.first().filter(|_| above))
+        .and_then(|(id, _)| (s.index).with_untracked(|i| i.find(id).map(|r| r.line + 1)))
+        .or(key_line);
+    let nearest = StoredValue::new(near);
     let ty = RwSignal::new(start);
     // What the choice makes for the type and split, worked out where it is read (cheap
     // for a choice's few blocks; a memo of its own costs the wasm more).
@@ -734,6 +892,13 @@ fn form_body() -> AnyView {
     let split = RwSignal::new(None::<Split>);
     let chosen = StoredValue::new((part, blocks, types));
     let plan = move || -> Plan {
+        if is_new {
+            return Plan {
+                offered: Vec::new(),
+                now: Split::ALL[0],
+                items: vec![Planned::default()],
+            };
+        }
         let t = ty.get();
         let s = split.get();
         chosen.with_value(|(part, blocks, types)| {
@@ -753,7 +918,6 @@ fn form_body() -> AnyView {
         })
     };
     let items = move || plan().items;
-    let title = RwSignal::new(String::new());
     // Values: a choice for all (nothing chosen), a key for all, others per item.
     let values: RwSignal<Vec<(String, String)>> = RwSignal::new(Vec::new());
     let per_item: RwSignal<Vec<Vec<(String, String)>>> = RwSignal::new(Vec::new());
@@ -768,7 +932,10 @@ fn form_body() -> AnyView {
             file.with_value(|file| {
                 let at = At {
                     file,
-                    line: items.first().map(|p| p.line as usize),
+                    line: match is_new {
+                        true => key_line,
+                        false => items.first().map(|p| p.line as usize),
+                    },
                     ..Default::default()
                 };
                 model.with_value(|m| offered(i, m, &ty.get(), f, at, &refused.get()))
@@ -779,70 +946,20 @@ fn form_body() -> AnyView {
             None => key,
         }
     };
-    // Each required link: the target the nearest item of the type above has, else the
-    // first item it may reach.
-    let link_choices = move |t: &str| -> Vec<(String, Vec<(String, String)>)> {
-        let rules: Vec<(String, Vec<String>)> = model.with_value(|m| {
-            (m["links"].as_array().into_iter().flatten())
-                .filter(|l| l["require_outgoing"].as_bool() == Some(true))
-                .filter(|l| {
-                    let f: Vec<&str> = l["from"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|x| x.as_str())
-                        .collect();
-                    f.is_empty() || f.contains(&t)
-                })
-                .map(|l| {
-                    let to = l["to"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|x| x.as_str().map(str::to_string))
-                        .collect();
-                    (l["name"].as_str().unwrap_or("").to_string(), to)
-                })
-                .collect()
-        });
-        s.index.with_untracked(|i| {
-            rules
-                .into_iter()
-                .map(|(name, to)| {
-                    let near = nearest
-                        .with_value(|n| {
-                            n.iter()
-                                .rev()
-                                .find(|(_, x, _)| x == t)
-                                .map(|(id, _, _)| id.clone())
-                        })
-                        .and_then(|id| i.find(&id))
-                        .and_then(|r| r.links.iter().find(|l| l.ty == name && l.project.is_none()))
-                        .map(|l| l.target.clone());
-                    let mut opts: Vec<(String, String)> = (i.rows.iter())
-                        .filter(|r| to.is_empty() || to.contains(&r.ty))
-                        .map(|r| {
-                            (
-                                r.id.clone(),
-                                format!("{} {}", r.name(), r.title.clone().unwrap_or_default()),
-                            )
-                        })
-                        .collect();
-                    if let Some(n) = near
-                        && let Some(k) = opts.iter().position(|(id, _)| *id == n)
-                    {
-                        let o = opts.remove(k);
-                        opts.insert(0, o);
-                    }
-                    (name, opts)
-                })
-                .collect()
-        })
+    // Each required link: what it may reach, and the target the nearest item of the type has
+    // for it, first; without one nothing is chosen (a wrong trace is worse than a question).
+    let link_choices = move |t: &str| -> Vec<LinkChoice> {
+        let rules = model.with_value(|m| required_links(m, t));
+        s.index
+            .with_untracked(|i| nearest.with_value(|n| link_choices_in(i, n, t, rules)))
     };
     let model2 = s.model;
     let fields = crate::effects::memo(move || model2.with(|m| asked(m, &ty.get())));
+    let types_names = move || -> Vec<String> {
+        chosen.with_value(|(_, _, types)| types.iter().map(|(t, _)| t.clone()).collect())
+    };
     // A type taken (the first, or chosen): its key offered, its choices unchosen, its
-    // links' first target.
+    // links' suggested targets.
     let take = move |t: String| {
         values.set(Vec::new());
         refused.set(Default::default());
@@ -850,7 +967,7 @@ fn form_body() -> AnyView {
         links.set(
             link_choices(&t)
                 .into_iter()
-                .filter_map(|(n, o)| o.first().map(|(id, _)| (n, id.clone())))
+                .filter_map(|l| Some((l.name, l.near?)))
                 .collect(),
         );
         ty.set(t);
@@ -904,12 +1021,26 @@ fn form_body() -> AnyView {
     // is chosen for the user). The choices first, then the values each item needs.
     let missing = move || -> Vec<String> {
         let n = items().len();
+        let t = ty.get();
+        let mut out = Vec::new();
+        if is_new {
+            let state = st();
+            if (state.new).with(|n| n.as_ref().is_some_and(|n| n.at.is_none())) {
+                out.push("Place".to_string());
+            }
+            // A heading the text starts with is the title.
+            let headed = state.text.with(|x| x.trim_start().starts_with('#'));
+            if !headed && state.title.with(|x| x.trim().is_empty()) {
+                out.push(crate::words::name_text(&t, "title"));
+            }
+        }
+        let name = |f: &Asked| crate::words::name_text(&t, &f.name);
         fields.with(|f| {
             let chosen = (f.iter())
                 .filter(|x| {
                     (!x.values.is_empty() || x.unique) && x.required && value_of(x).is_empty()
                 })
-                .map(|x| x.name.clone());
+                .map(name);
             let given = (f.iter())
                 .filter(|x| x.values.is_empty() && !x.unique)
                 .filter(|x| {
@@ -921,13 +1052,22 @@ fn form_body() -> AnyView {
                         })
                     })
                 })
-                .map(|x| x.name.clone());
-            chosen.chain(given).collect()
-        })
+                .map(name);
+            out.extend(chosen.chain(given));
+        });
+        // A link nothing can be chosen for yet is left to `check`.
+        links.with(|given| {
+            let unchosen = link_choices(&t)
+                .into_iter()
+                .filter(|l| !l.targets.is_empty() && !given.iter().any(|(n, _)| *n == l.name));
+            out.extend(unchosen.map(|l| l.name));
+        });
+        out
     };
     let args = move || -> Value {
         let list = items();
         let n = list.len();
+        let state = st();
         let all: Vec<String> = fields.with(|f| {
             (f.iter().filter(|x| !x.values.is_empty() || x.unique))
                 .map(|x| (&x.name, value_of(x)))
@@ -945,15 +1085,32 @@ fn form_body() -> AnyView {
                     }
                 }
             });
-            let mut a = json!({"prose": it.prose, "line": it.line, "fields": f, "link": link});
-            let t = title.get();
+            let mut a = json!({"fields": f, "link": link});
+            if !is_new {
+                a["prose"] = json!(it.prose);
+                a["line"] = json!(it.line);
+            }
+            let t = state.title.get();
             if n == 1 && !it.headed && !t.trim().is_empty() {
                 a["title"] = json!(t.trim());
             }
             a
         };
-        let mut a =
-            json!({"type": ty.get(), "file": file.get_value(), "expected": hash.get_value()});
+        let mut a = match is_new {
+            true => {
+                let mut a = state
+                    .new
+                    .with(|n| n.as_ref().map(|n| n.args()))
+                    .unwrap_or_default();
+                let text = state.text.get();
+                if !text.trim().is_empty() {
+                    a["text"] = json!(text.trim_end());
+                }
+                a
+            }
+            false => json!({"file": file.get_value(), "expected": hash.get_value()}),
+        };
+        a["type"] = json!(ty.get());
         if n == 1 {
             let o = one(0, &list[0]);
             for (k, v) in o.as_object().into_iter().flatten() {
@@ -966,31 +1123,18 @@ fn form_body() -> AnyView {
     };
     let command = move || {
         let a = args();
-        let n = a["items"].as_array().map_or(1, Vec::len);
-        let (t, f) = (
-            a["type"].as_str().unwrap_or("").to_string(),
-            a["file"].as_str().unwrap_or("").to_string(),
-        );
-        if n == 1 {
-            // The text shortened to its first line: what is run quotes it whole.
-            let mut cmd = format!(
-                "tyr create {t} {f} --prose {} --line {}",
-                shell_word(&first_line(a["prose"].as_str().unwrap_or(""))),
-                a["line"]
+        if let Some(items) = a["items"].as_array() {
+            let (t, f) = (ty.get(), file.get_value());
+            return format!(
+                "tyr create {t} {f} --from items.json   ({} items)",
+                items.len()
             );
-            if let Some(x) = a["title"].as_str() {
-                cmd.push_str(&format!(" --title {}", shell_word(x)));
-            }
-            for x in a["fields"].as_array().into_iter().flatten() {
-                cmd.push_str(&format!(" -f {}", shell_word(x.as_str().unwrap_or(""))));
-            }
-            for x in a["link"].as_array().into_iter().flatten() {
-                cmd.push_str(&format!(" -l {}", shell_word(x.as_str().unwrap_or(""))));
-            }
-            cmd
-        } else {
-            format!("tyr create {t} {f} --from items.json   ({n} items)")
         }
+        let name = |id: &str| {
+            s.index
+                .with_untracked(|i| i.find(id).map_or_else(|| id.to_string(), |r| r.name()))
+        };
+        new_item::command(&a, &name)
     };
     let make = move || {
         if busy.get_untracked() || !missing().is_empty() || untrack(items).is_empty() {
@@ -998,12 +1142,19 @@ fn form_body() -> AnyView {
         }
         busy.set(true);
         let file = file.get_value();
-        write("create", args(), "Made", move |r| {
+        st().said.set(String::new());
+        let done = if is_new { "Created" } else { "Made" };
+        write_in_form("create", args(), done, move |r| {
             busy.try_set(false);
             let v = match r {
                 Ok(v) => v,
                 // Taken since it was offered: the next free one is, the rest kept.
                 Err(e) => {
+                    // Gone meanwhile (another document): said as any other refusal.
+                    if fields.try_get_untracked().is_none() {
+                        store().toast(e.message, true);
+                        return;
+                    }
                     let taken = fields.with_untracked(|f| {
                         (f.iter().filter(|f| f.unique))
                             .map(|f| (f.name.clone(), untrack(|| value_of(f))))
@@ -1012,6 +1163,17 @@ fn form_body() -> AnyView {
                     if let Some((name, v)) = taken {
                         values.update(|x| x.retain(|(n, _)| *n != name));
                         refused.set((v, e.message));
+                        show_answer(format!("[data-value=\"{name}\"]"));
+                    } else {
+                        // The form as it is, saying why; the keyboard where it is about.
+                        let title = is_new && e.message.contains("title");
+                        let at = if title {
+                            "[data-title]"
+                        } else {
+                            "[data-act=make]"
+                        };
+                        show_answer(at.to_string());
+                        st().said.set(e.message);
                     }
                     return;
                 }
@@ -1038,6 +1200,10 @@ fn form_body() -> AnyView {
             // An item just made is not in the index yet: focused by its key.
             if let Some(first) = names.first() {
                 store().focus(first);
+                st().landed.set(is_new);
+            }
+            if is_new {
+                return;
             }
             // The document may have been drawn with them already (the change's event
             // came before this answer): that drawing counts as having shown them.
@@ -1055,24 +1221,46 @@ fn form_body() -> AnyView {
             st().made.try_set(made);
         });
     };
-    let close = move || st().form.set(false);
-    // Opened after the chosen text, which may be long: brought into view, its first control
-    // focused (what still needs a choice first).
-    request_animation_frame(|| {
-        let Some(d) = doc() else { return };
-        let Ok(Some(f)) = d.query_selector(".make-items") else {
-            return;
-        };
-        let opts = web_sys::ScrollIntoViewOptions::new();
-        opts.set_block(web_sys::ScrollLogicalPosition::Nearest);
-        f.scroll_into_view_with_scroll_into_view_options(&opts);
-        let first = f
-            .query_selector("select.unchosen, .seg button.active, select, input")
-            .ok()
-            .flatten();
-        if let Some(e) = first.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-            let _ = e.focus();
+    // Escape and Cancel with something typed ask once more.
+    let armed = RwSignal::new(false);
+    let close = move || {
+        if typed() && !armed.get_untracked() {
+            armed.set(true);
+            into_view(".notice");
+        } else {
+            new_item::close_form();
         }
+    };
+    if is_new {
+        new_item::follow_changes(file.get_value());
+    }
+    show_form(true);
+    // What stays while the controls below are set again: another type takes nothing typed
+    // away. The places are set again only when others are offered.
+    let head = is_new.then(|| {
+        let t = ty.get_untracked();
+        let places = crate::effects::memo(|| {
+            st().new.with(|n| n.as_ref().map(|n| (n.offered(), n.gone.clone())))
+        });
+        let place = move || places.get().map_or_else(String::new, |(o, gone)| place_row(&o, gone));
+        let label = |n: &str| escape(&crate::words::name_text(&t, n));
+        let state = st();
+        let (title, text) = (state.title.get_untracked(), state.text.get_untracked());
+        let types = types_names();
+        let type_row = match types.len() {
+            1 => String::new(),
+            _ => type_row(&types, &t),
+        };
+        let html = format!(
+            "{type_row}<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-title placeholder=\"What it requires, in a few words\" value=\"{}\"></label><label class=\"row tall\"><span class=\"label\">{}</span><textarea class=\"wide\" rows=\"4\" data-text placeholder=\"What it requires (Markdown). Empty: the type's template, to be replaced later\">{}</textarea></label>",
+            label("title"), escape(&title), label("text"), escape(&text)
+        );
+        view! {
+            <h4>{move || st().new.with(|n| n.as_ref().map(|n| n.title()))}</h4>
+            <div inner_html=place></div>
+            <div class="asked" inner_html=html></div>
+        }
+        .into_any()
     });
     // The form's controls as HTML, set again when the type or the split changes: a view
     // per control would cost the wasm dearly. Their answers come back by `data-*`.
@@ -1080,39 +1268,37 @@ fn form_body() -> AnyView {
         let t = ty.get();
         let p = plan();
         let f = fields.get();
-        let mut h = String::from(
-            "<div class=\"row\"><span class=\"label\">Make</span><div class=\"seg\" role=\"group\" aria-label=\"How to split the text\">",
-        );
-        for (sp, n) in &p.offered {
-            let on = *sp == p.now;
-            h.push_str(&format!(
-                "<button type=\"button\" data-split=\"{sp:?}\" aria-pressed=\"{on}\"{}>{} ({n})</button>",
-                if on { " class=\"active\"" } else { "" },
-                sp.label()
-            ));
+        let mut h = String::new();
+        if !is_new {
+            h.push_str("<div class=\"row\"><span class=\"label\">Make</span><div class=\"seg\" role=\"group\" aria-label=\"How to split the text\">");
+            for (sp, n) in &p.offered {
+                let on = *sp == p.now;
+                h.push_str(&format!(
+                    "<button type=\"button\" data-split=\"{sp:?}\" aria-pressed=\"{on}\"{}>{} ({n})</button>",
+                    if on { " class=\"active\"" } else { "" },
+                    sp.label()
+                ));
+            }
+            h.push_str("</div></div>");
+            h.push_str(&type_row(&types_names(), &t));
         }
-        h.push_str(
-            "</div></div><label class=\"row\"><span class=\"label\">Type</span><select data-type>",
-        );
-        for x in model.with_value(|m| types_names(m, &file.get_value())) {
-            let sel = if x == t { " selected" } else { "" };
-            h.push_str(&format!("<option{sel}>{}</option>", escape(&x)));
-        }
-        h.push_str("</select></label>");
-        if p.items.len() == 1 && !p.items[0].headed {
+        if !is_new && p.items.len() == 1 && !p.items[0].headed {
             let first: String = p.items[0].title.chars().take(80).collect();
             h.push_str(&format!(
                 "<label class=\"row\"><span class=\"label\">Title</span><input type=\"text\" data-title placeholder=\"None: the first line is the title\" value=\"{}\"><span class=\"muted hint\">“{}”</span></label>",
-                escape(&title.get_untracked()), escape(&first)
+                escape(&st().title.get_untracked()), escape(&first)
             ));
         }
         for n in f.iter().filter(|n| !n.values.is_empty() || n.unique) {
-            let name = escape(&n.name);
+            let (name, shown) = (
+                escape(&n.name),
+                escape(&crate::words::name_text(&t, &n.name)),
+            );
             let now = untrack(|| value_of(n));
             if n.values.is_empty() {
                 let none = if n.required { "" } else { " · empty: no key" };
                 h.push_str(&format!(
-                    "<label class=\"row\"><span class=\"label\">{name}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up{none}</span></label>",
+                    "<label class=\"row\"><span class=\"label\">{shown}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up{none}</span></label>",
                     escape(&now), escape(&n.hint)
                 ));
                 if let Some(why) = refused.with(|r| why_refused(r, &n.name).map(escape)) {
@@ -1122,9 +1308,10 @@ fn form_body() -> AnyView {
                 let opts: String = (n.values.iter())
                     .map(|v| {
                         format!(
-                            "<option{}>{}</option>",
+                            "<option value=\"{}\"{}>{}</option>",
+                            escape(v),
                             if *v == now { " selected" } else { "" },
-                            escape(v)
+                            escape(&crate::words::value_text(&t, &n.name, &json!(v)))
                         )
                     })
                     .collect();
@@ -1134,41 +1321,34 @@ fn form_body() -> AnyView {
                     ("", "")
                 };
                 h.push_str(&format!(
-                    "<label class=\"row\"><span class=\"label\">{name}</span><select required{unchosen} data-value=\"{name}\"><option value=\"\"{sel} disabled>Choose…</option>{opts}</select></label>"
+                    "<label class=\"row\"><span class=\"label\">{shown}</span><select required{unchosen} data-value=\"{name}\"><option value=\"\"{sel} disabled>Choose…</option>{opts}</select></label>"
                 ));
             }
         }
         let chosen_links = links.get_untracked();
-        for (name, opts) in link_choices(&t) {
-            let now = chosen_links
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default();
-            let opts: String = (opts.iter())
-                .map(|(id, label)| {
-                    format!(
-                        "<option value=\"{}\"{}>{}</option>",
-                        escape(id),
-                        if *id == now { " selected" } else { "" },
-                        escape(label)
-                    )
-                })
-                .collect();
-            h.push_str(&format!(
-                "<label class=\"row\"><span class=\"label\">{0}</span><select data-link=\"{0}\">{opts}</select></label>",
-                escape(&name)
-            ));
+        for l in link_choices(&t) {
+            let now = (chosen_links.iter().find(|(n, _)| *n == l.name)).map(|(_, v)| v);
+            h.push_str(&link_row(&l, now.map(String::as_str)));
         }
         let asked: Vec<&str> = (f.iter())
             .filter(|n| n.values.is_empty() && !n.unique)
             .map(|n| n.name.as_str())
             .collect();
+        if is_new {
+            for a in &asked {
+                h.push_str(&format!(
+                    "<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" data-k=\"0\" data-item=\"{}\" value=\"{}\"></label>",
+                    escape(&crate::words::name_text(&t, a)), escape(a), escape(&item_value(0, a))
+                ));
+            }
+            return h;
+        }
         h.push_str(
             "<table class=\"items-preview\"><thead><tr><th>#</th><th>Title</th><th>First line</th>",
         );
         for a in &asked {
-            h.push_str(&format!("<th>{}</th>", escape(a)));
+            let shown = crate::words::name_text(&t, a);
+            h.push_str(&format!("<th>{}</th>", escape(&shown)));
         }
         h.push_str("</tr></thead><tbody>");
         for (k, it) in p.items.iter().enumerate() {
@@ -1202,16 +1382,41 @@ fn form_body() -> AnyView {
         let value = match (
             e.dyn_ref::<web_sys::HtmlInputElement>(),
             e.dyn_ref::<web_sys::HtmlSelectElement>(),
+            e.dyn_ref::<web_sys::HtmlTextAreaElement>(),
         ) {
-            (Some(i), _) => i.value(),
-            (_, Some(s)) => s.value(),
+            (Some(i), _, _) => i.value(),
+            (_, Some(s), _) => s.value(),
+            (_, _, Some(t)) => t.value(),
             _ => return,
         };
+        let state = st();
+        armed.set(false);
+        if state.said.with_untracked(|x| !x.is_empty()) {
+            state.said.set(String::new());
+        }
         if e.has_attribute("data-type") {
             take(value);
-        } else if e.has_attribute("data-title") {
-            title.set(value);
-        } else if let (Some(k), Some(name)) = (
+            return;
+        }
+        if e.has_attribute("data-place") {
+            let _ = (e.class_list()).toggle_with_force("unchosen", value.is_empty());
+            state.new.update(|n| {
+                if let (Some(n), Ok(k)) = (n, value.parse::<usize>()) {
+                    n.at = n.offered().into_iter().nth(k).map(|(at, _)| at);
+                }
+            });
+            return;
+        }
+        if e.has_attribute("data-title") {
+            state.title.set(value);
+            return;
+        }
+        if e.has_attribute("data-text") {
+            state.text.set(value);
+            return;
+        }
+        state.answered.set(true);
+        if let (Some(k), Some(name)) = (
             e.get_attribute("data-k").and_then(|k| k.parse().ok()),
             e.get_attribute("data-item"),
         ) {
@@ -1230,6 +1435,7 @@ fn form_body() -> AnyView {
             }
             set_value(name, value);
         } else if let Some(name) = e.get_attribute("data-link") {
+            let _ = (e.class_list()).toggle_with_force("unchosen", value.is_empty());
             links.update(|l| match l.iter_mut().find(|(x, _)| *x == name) {
                 Some(x) => x.1 = value,
                 None => l.push((name, value)),
@@ -1237,7 +1443,10 @@ fn form_body() -> AnyView {
         }
     };
     view! {
-        <div class="edit-form make-items" role="group" aria-label="Make items of the chosen text"
+        <div class="edit-form make-items" role="group" aria-label=move || {
+                (st().new.with(|n| n.as_ref().map(|n| n.title())))
+                    .unwrap_or_else(|| "Make items of the chosen text".to_string())
+            }
             on:keydown=move |ev| {
                 if ev.key() == "Escape" { ev.prevent_default(); ev.stop_propagation(); close(); }
                 if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); make(); }
@@ -1249,18 +1458,31 @@ fn form_body() -> AnyView {
             }
             on:input=given
             on:change=given>
+            {head}
             <div class="asked" inner_html=controls></div>
             <pre class="cmd">{command}</pre>
+            {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{e}</p> })}
+            {move || armed.get().then(|| view! { <p class="notice" role="status">"Escape or Cancel again drops what you typed"</p> })}
             <div class="form-actions" inner_html=move || {
                 let n = items().len();
                 let m = missing();
                 let ready = n > 0 && m.is_empty() && !busy.get();
-                let label = if n == 1 { "Make 1 item".to_string() } else { format!("Make {n} items") };
-                let tip = if m.is_empty() { "Make them (Ctrl+Enter)".to_string() } else { format!("Give {} first", m.join(", ")) };
+                let label = match (is_new, n) {
+                    (true, _) => "Create".to_string(),
+                    (_, 1) => "Make 1 item".to_string(),
+                    _ => format!("Make {n} items"),
+                };
+                let tip = match (m.is_empty(), is_new) {
+                    (true, true) => "Create it (Ctrl+Enter)".to_string(),
+                    (true, false) => "Make them (Ctrl+Enter)".to_string(),
+                    _ => format!("Give {} first", m.join(", ")),
+                };
                 let note = if n == 0 {
                     "Nothing to make: a heading alone stays the document's; choose the text under it too".to_string()
                 } else if m.is_empty() {
                     String::new()
+                } else if is_new {
+                    tip.clone()
                 } else {
                     format!("Give {} for every item", m.join(", "))
                 };
@@ -1286,8 +1508,215 @@ fn target_with(ev: &web_sys::Event, attr: &str) -> Option<String> {
     e.closest(&format!("[{attr}]")).ok()??.get_attribute(attr)
 }
 
-fn types_names(m: &Value, file: &str) -> Vec<String> {
-    types_for(m, file).into_iter().map(|(t, _)| t).collect()
+/// The document's items `items` (id, type, the number of prose parts before each) nearest
+/// to prose part `k`, first those above it, and whether there is one.
+fn nearest(items: &[(String, String, usize)], k: usize) -> (Vec<(String, String)>, bool) {
+    let (above, below): (Vec<_>, Vec<_>) = items.iter().partition(|(_, _, at)| *at <= k);
+    let first = !above.is_empty();
+    let near = above.into_iter().rev().chain(below);
+    (
+        near.map(|(i, t, _)| (i.clone(), t.clone())).collect(),
+        first,
+    )
+}
+
+/// A link a new item needs: its type, the items it may reach (id, shown), and the one to
+/// start on, if any.
+#[derive(Debug, PartialEq)]
+struct LinkChoice {
+    name: String,
+    targets: Vec<(String, String)>,
+    near: Option<String>,
+}
+
+/// The link types an item of type `t` must have one of, with the types each may reach.
+fn required_links(m: &Value, t: &str) -> Vec<(String, Vec<String>)> {
+    let list = |v: &Value| -> Vec<String> {
+        (v.as_array().into_iter().flatten())
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect()
+    };
+    (m["links"].as_array().into_iter().flatten())
+        .filter(|l| l["require_outgoing"].as_bool() == Some(true))
+        .filter(|l| {
+            let from = list(&l["from"]);
+            from.is_empty() || from.iter().any(|f| f == t)
+        })
+        .map(|l| (l["name"].as_str().unwrap_or("").to_string(), list(&l["to"])))
+        .collect()
+}
+
+/// What each of `rules` ([`required_links`]) may reach in `idx`. One is suggested, and
+/// first, only where an item of type `t` in the document has it (`near`: the document's
+/// items, nearest first).
+fn link_choices_in(
+    idx: &crate::state::Index,
+    near: &[(String, String)],
+    t: &str,
+    rules: Vec<(String, Vec<String>)>,
+) -> Vec<LinkChoice> {
+    let choice = |(name, to): (String, Vec<String>)| {
+        let mut targets: Vec<(String, String)> = (idx.rows.iter())
+            .filter(|r| to.is_empty() || to.contains(&r.ty))
+            .map(|r| {
+                let title = r.title.clone().unwrap_or_default();
+                (r.id.clone(), format!("{} {title}", r.name()))
+            })
+            .collect();
+        let suggested = (near.iter().filter(|(_, x)| x == t))
+            .filter_map(|(id, _)| idx.find(id))
+            .flat_map(|r| {
+                r.links
+                    .iter()
+                    .filter(|l| l.ty == name && l.project.is_none())
+            })
+            .find_map(|l| targets.iter().position(|(id, _)| *id == l.target));
+        let near = suggested.map(|k| {
+            let one = targets.remove(k);
+            targets.insert(0, one);
+            targets[0].0.clone()
+        });
+        LinkChoice {
+            name,
+            targets,
+            near,
+        }
+    };
+    rules.into_iter().map(choice).collect()
+}
+
+/// A required link's row: its targets, `now` chosen, or nothing yet.
+fn link_row(l: &LinkChoice, now: Option<&str>) -> String {
+    let name = escape(&l.name);
+    if l.targets.is_empty() {
+        return format!(
+            "<p class=\"row\"><span class=\"label\">{name}</span><span class=\"muted\">no item to link to yet: link it later</span></p>"
+        );
+    }
+    let mut opts = String::new();
+    for (id, label) in &l.targets {
+        opts.push_str(&format!(
+            "<option value=\"{}\"{}>{}</option>",
+            escape(id),
+            if now == Some(id) { " selected" } else { "" },
+            escape(label)
+        ));
+    }
+    let (class, sel) = match now {
+        None => (" class=\"unchosen\"", " selected"),
+        Some(_) => ("", ""),
+    };
+    format!(
+        "<label class=\"row\"><span class=\"label\">{name}</span><select required{class} data-link=\"{name}\"><option value=\"\"{sel} disabled>Choose…</option>{opts}</select></label>"
+    )
+}
+
+/// The row with the item's type, `now` chosen, of `types`.
+fn type_row(types: &[String], now: &str) -> String {
+    let mut h =
+        "<label class=\"row\"><span class=\"label\">Type</span><select data-type>".to_string();
+    for x in types {
+        let sel = if x == now { " selected" } else { "" };
+        h.push_str(&format!("<option{sel}>{}</option>", escape(x)));
+    }
+    h.push_str("</select></label>");
+    h
+}
+
+/// A new item's place: the `offered` ones to choose from (the first is where the form was
+/// opened for), said when there is one; when the heading it was for is `gone`, that is said
+/// and nothing is chosen.
+fn place_row(offered: &[(new_item::Spot, String)], gone: Option<String>) -> String {
+    let now = untrack(|| st().new.with(|n| n.as_ref().and_then(|n| n.at.clone())));
+    let mut h = String::new();
+    if let Some(g) = gone {
+        h.push_str(&format!(
+            "<p class=\"error-text\" role=\"alert\">The heading {} is no longer in the document: choose the place again</p>",
+            escape(&g)
+        ));
+    }
+    if let ([(_, words)], Some(_)) = (offered, &now) {
+        h.push_str(&format!(
+            "<p class=\"row\"><span class=\"label\">Place</span><span>{}</span></p>",
+            escape(words)
+        ));
+        return h;
+    }
+    let mut opts = String::new();
+    for (k, (at, words)) in offered.iter().enumerate() {
+        opts.push_str(&format!(
+            "<option value=\"{k}\"{}>{}</option>",
+            if now.as_ref() == Some(at) {
+                " selected"
+            } else {
+                ""
+            },
+            escape(words)
+        ));
+    }
+    let (class, none) = match now {
+        None => (
+            " class=\"unchosen\"",
+            "<option value=\"\" selected disabled>Choose…</option>",
+        ),
+        Some(_) => ("", ""),
+    };
+    h.push_str(&format!(
+        "<label class=\"row\"><span class=\"label\">Place</span><select data-place{class}>{none}{opts}</select></label>"
+    ));
+    h
+}
+
+/// Bring the form into view once it is drawn; `opened`: with the keyboard in its first
+/// control (a new item's title; else what still needs a choice first).
+fn show_form(opened: bool) {
+    request_animation_frame(move || {
+        let Some(f) = doc().and_then(|d| d.query_selector(".make-items").ok().flatten()) else {
+            return;
+        };
+        let opts = web_sys::ScrollIntoViewOptions::new();
+        opts.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        f.scroll_into_view_with_scroll_into_view_options(&opts);
+        // The first the selectors find, in their order.
+        let find = |sel: &str| f.query_selector(sel).ok().flatten();
+        let first = find(".wide[data-title]").or_else(|| match opened {
+            true => find("select.unchosen, .seg button.active, select, input"),
+            false => find("select, input"),
+        });
+        if let Some(e) = first.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+            let _ = e.focus();
+        }
+    });
+}
+
+/// The form's element `sel` in view, once drawn: a form may be taller than the window.
+fn into_view(sel: &'static str) {
+    request_animation_frame(move || {
+        let e = doc().and_then(|d| {
+            d.query_selector(&format!(".make-items {sel}"))
+                .ok()
+                .flatten()
+        });
+        if let Some(e) = e {
+            let opts = web_sys::ScrollIntoViewOptions::new();
+            opts.set_block(web_sys::ScrollLogicalPosition::Nearest);
+            e.scroll_into_view_with_scroll_into_view_options(&opts);
+        }
+    });
+}
+
+/// The keyboard to the form's control `sel`, once drawn.
+fn show_answer(sel: String) {
+    request_animation_frame(move || {
+        let e = doc().and_then(|d| {
+            d.query_selector(&format!(".make-items {sel}"))
+                .ok()
+                .flatten()
+        });
+        if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+            let _ = e.focus();
+        }
+    });
 }
 
 fn first_line(s: &str) -> String {
@@ -1358,21 +1787,24 @@ mod tests {
     #[test]
     fn blocks_are_drawn_one_by_one() {
         let read = |t: &str| format!("<p>{}</p>", escape(t));
-        let b = prose_blocks(7, "One.\n\n## Two\n\n- three\n- four\n", &read);
+        let b = prose_blocks(7, "One.\n\n## Two\n\n- three\n- four\n", &read, &|_| None);
         assert_eq!(b.len(), 3, "{b:?}");
         for (k, h) in b.iter().enumerate() {
             assert!(h.contains(&format!("data-b=\"{k}\"")), "{k}: {h}");
             assert!(h.contains("data-part=\"7\""), "{h}");
         }
         assert!(b[0].contains("One.") && b[1].contains("Two") && b[2].contains("four"));
-        let f = prose_blocks(1, "---\ntitle: x\n---\n\nText.\n", &read);
+        let f = prose_blocks(1, "---\ntitle: x\n---\n\nText.\n", &read, &|_| None);
         assert_eq!(f.len(), 1, "{f:?}");
         assert!(
             f[0].contains("title") && f[0].contains("data-b=\"0\""),
             "{f:?}"
         );
         assert!(f[0].find("title") < f[0].find("Text."));
-        assert_eq!(prose_blocks(1, "---\ntitle: x\n---\n", &read).len(), 1);
+        assert_eq!(
+            prose_blocks(1, "---\ntitle: x\n---\n", &read, &|_| None).len(),
+            1
+        );
     }
 
     /// <tyr-item id="1643b0f8-721d-4e2d-9237-0239e88cf09f" type="unittest">
@@ -1398,6 +1830,110 @@ mod tests {
         assert_eq!((one.ids, one.names), (s(&["i2"]), s(&["R-2"])));
         assert_eq!(still_made(seen.clone(), "a.md", &[]), None);
         assert_eq!(still_made(m.clone(), "b.md", &s(&["i1", "i2"])), None);
+    }
+
+    /// <tyr-item id="37c39d0c-733a-4038-ac7e-9270ebefa4a7" type="unittest">
+    /// A required link starts on the target the nearest item of the type in the document has
+    /// for it; without such an item, or none with that link, on nothing chosen, never on an
+    /// unrelated item. One with nothing to link to says so instead of asking.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_required_link_is_suggested_or_asked() {
+        use crate::state::{Index, Row, RowLink};
+        let row = |id: &str, ty: &str, to: Option<&str>| Row {
+            id: id.into(),
+            key: Some(id.to_uppercase()),
+            ty: ty.into(),
+            title: Some("T".into()),
+            file: "a.md".into(),
+            line: 1,
+            end_line: None,
+            status: None,
+            links: (to.into_iter())
+                .map(|t| RowLink {
+                    ty: "refines".into(),
+                    target: t.into(),
+                    project: None,
+                })
+                .collect(),
+            hash: String::new(),
+            obsolete: false,
+            names: Vec::new(),
+        };
+        let rows = vec![
+            row("s1", "sys", None),
+            row("s2", "sys", None),
+            row("r1", "req", Some("s1")),
+            row("r2", "req", Some("s2")),
+            row("r3", "req", None),
+        ];
+        let idx = Index::new(rows, Default::default(), 1);
+        let m = json!({"links": [
+            {"name": "refines", "from": ["req"], "to": ["sys"], "require_outgoing": true},
+            {"name": "about", "from": ["req"], "to": ["plan"], "require_outgoing": true},
+            {"name": "relates", "from": [], "to": []}
+        ]});
+        assert!(required_links(&m, "sys").is_empty());
+        let near = |ids: &[(&str, &str)]| -> LinkChoice {
+            let near: Vec<(String, String)> = ids
+                .iter()
+                .map(|(i, t)| (i.to_string(), t.to_string()))
+                .collect();
+            let mut c = link_choices_in(&idx, &near, "req", required_links(&m, "req"));
+            assert_eq!((c.len(), c[1].targets.len()), (2, 0));
+            assert!(link_row(&c[1], None).contains("no item to link to yet"));
+            c.remove(0)
+        };
+        let c = near(&[("s1", "sys"), ("r3", "req"), ("r2", "req"), ("r1", "req")]);
+        assert_eq!(c.near.as_deref(), Some("s2"));
+        assert_eq!(c.targets[0], ("s2".to_string(), "S2 T".to_string()));
+        assert!(!link_row(&c, c.near.as_deref()).contains("unchosen"));
+        for none in [near(&[]), near(&[("r3", "req")]), near(&[("s1", "sys")])] {
+            assert_eq!((none.near.as_deref(), none.targets.len()), (None, 2));
+            let row = link_row(&none, None);
+            assert!(
+                row.contains("unchosen") && row.contains("selected disabled>Choose…"),
+                "{row}"
+            );
+        }
+        // Above first, the last one of them nearest; then below.
+        let items =
+            [("a", 0), ("b", 1), ("c", 2)].map(|(i, k)| (i.to_string(), "req".to_string(), k));
+        let (n, above) = nearest(&items, 1);
+        let ids: Vec<&str> = n.iter().map(|(i, _)| i.as_str()).collect();
+        assert_eq!((ids, above), (vec!["b", "a", "c"], true));
+        assert!(!nearest(&items[2..], 0).1);
+    }
+
+    /// <tyr-item id="3372fb46-1385-45ee-a341-b7c1dbe914f2" type="unittest">
+    /// Nothing typed in the form goes without a word: Escape and Cancel both close through
+    /// one question, another form or editor of the text asks first whether the form is in the
+    /// way, the document is not read again while it is open, and a refused write is said in
+    /// the form.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn what_is_typed_is_kept() {
+        let code = include_str!("itemize.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        let close = &code[code.find("let close = move || {").unwrap()..];
+        let close = &close[..close.find("};").unwrap()];
+        assert!(
+            close.contains("typed() && !armed.get_untracked()"),
+            "{close}"
+        );
+        assert_eq!(code.matches("close();").count(), 1);
+        assert!(code.contains("Some(\"cancel\") => close(),"));
+        let choose = &code[code.find("fn choose(").unwrap()..];
+        assert!(choose[..choose.find("\n}\n").unwrap()].contains("if in_the_way()"));
+        assert!(code.contains("write_in_form(\"create\""));
+        let document = crate::views::SOURCE;
+        let busy = &document[document.find("fn busy(&self)").unwrap()..];
+        assert!(busy[..busy.find("\n    }").unwrap()].contains("crate::itemize::open()"));
+        assert!(document.contains("if !crate::itemize::in_the_way() { draft.set("));
     }
 
     /// <tyr-item id="b7297dc5-f1c4-403b-a3a9-214481afd881" type="unittest">

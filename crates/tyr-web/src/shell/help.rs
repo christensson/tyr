@@ -38,7 +38,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "V",
-        "choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, c or Enter make items, Esc let go",
+        "choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, c or Enter make items (on a heading alone: a new item under it, as its New item button), Esc let go",
     ),
     ("y, Y", "copy the item's key, its id"),
     (

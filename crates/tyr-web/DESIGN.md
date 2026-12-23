@@ -562,11 +562,29 @@ shows its error and a link to the Source.
   rows of label | control: the split as a segmented control with counts (`.seg`), the
   type, a title for one item without a heading, the key once, each required choice as a
   select starting on a disabled "Choose…" (`.unchosen`: `--warn` border), the required
-  links, then the preview (`.items-preview`: #, title with its mark in `--warn`, first
+  links alike, starting on the target the nearest item of the type in the document has,
+  if any, then the preview (`.items-preview`: #, title with its mark in `--warn`, first
   line faint, an input per value each item needs) and the command (`pre.cmd`). **Make** is
-  disabled, its tooltip and a note naming what is still to give, until every choice and
-  value is there; Ctrl+Enter makes, Esc closes. Its state lives in reference-counted
-  signals of its own (no view owns them).
+  disabled, its tooltip and a note naming what is still to give, until every choice,
+  value and link is there; Ctrl+Enter makes, Esc closes. Its state lives in reference-counted
+  signals of its own (no view owns them). While it is open the document waits with
+  changes, as for an editor. With something given in it, Esc and Cancel say "Escape or
+  Cancel again drops what you typed" (`.notice`) first, and another New item, a block's
+  handle or a text's Edit shows this form, saying it is in the way, instead of its own.
+  Why a write was refused is said in the form (`write_in_form`), not in a toast, which
+  would lie over its buttons; the keyboard goes to the field it is about.
+- **New item** (`itemize/new_item.rs`, ADR 0051) stands beside a heading's words, not in the
+  corner, where the text's Edit is, and not in the heading, whose name it would change: a
+  `sm ghost` button after it (`.md-h.beside` is `inline-block`), below a long heading. It is
+  always shown (`.always`, muted) where no item stands in the heading's own text, since that
+  is where people look for a way to add the first; else on hover and focus, and always under
+  `hover: none`. Its accessible name is `New item under Limits`. The document bar has New
+  item (`sm`), and an empty document "Nothing here yet." with the button. The form is the one
+  above with its title, the place (a select of the core's words; plain text when there is
+  one), type (when there is a choice), title and text, which are set once, so that another type
+  keeps them. It stands where the item will be (`stand`: below a part, `slot`, or within a
+  text) and does not move when another place is chosen. The keyboard goes to Title, after
+  Create to the item, after closing back to the button.
 
 ## Behaviour
 

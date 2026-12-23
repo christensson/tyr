@@ -113,6 +113,9 @@ pre-release and builds from source.
   heading of a document, also one with nothing below it; `--first` right below the heading,
   `--line N` for one of several equal headings. The answer says where the item went
   (`place` in JSON), and when its title is not at the level of the item beside it (ADR 0051).
+- **New item** in the web UI's Document: beside every heading, also one with nothing below
+  it, and in the document's bar. The form opens where the item will be and says where; what
+  is typed is kept when the file changes, when the write is refused and on the first Escape.
 - `tyr events --group-by FIELD`, and the same for `tyr report --events` (MCP `group_by`): how
   many requirements pass, fail, … per safety level or any other field (ADR 0050).
 - `tyr list --group-by` counts an item once per value: one that repeats a value, or a field
@@ -173,6 +176,9 @@ pre-release and builds from source.
   place in the file, and `move` a line starting with `moved:`. The id is in the JSON.
 - A new item put `--after` or `--before` another in a Markdown document (`n` in the terminal
   UI, New after in the web UI) gets a title of that item's level, not the template's.
+- The web UI's Make items starts a required link on the target the nearest item of the type
+  in the document has, else on nothing chosen: before, an unrelated item could be linked
+  unnoticed. Escape and Cancel ask once more when something was given in the form.
 - README is an overview of tyr; the user guide is in `docs/guide/`, and the release
   archives carry it.
 
@@ -185,6 +191,8 @@ pre-release and builds from source.
   question, the other answers kept.
 - A form open in the web UI's item pane is no longer closed, with what was typed in it, by a
   write elsewhere in the project.
+- The web UI's Make items form no longer loses what was typed when the document changes
+  meanwhile.
 - The web UI's New after and New downstream no longer fail for a type whose first unique
   field is derived.
 - `tyr move` within a Markdown document keeps the blank line between the text above and the

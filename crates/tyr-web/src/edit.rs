@@ -182,6 +182,15 @@ fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
         .unwrap_or_default();
     let mut t = if item.is_empty() {
         match (v["file"].as_str(), v["line"].as_u64()) {
+            // `create` in a document says where, as `tyr create` does.
+            (Some(f), Some(l)) if v["place"]["text"].is_string() => {
+                let name = v["key"].as_str().or(v["short_id"].as_str());
+                let name = name.or(v["id"].as_str()).unwrap_or("");
+                let place = v["place"]["text"].as_str().unwrap_or("");
+                let note = v["place"]["note"].as_str();
+                let note = note.map_or_else(String::new, |n| format!("; {n}"));
+                format!("{done} {name} {place}, {f}:{l}{note}")
+            }
             (Some(f), Some(l)) => match v["key"].as_str() {
                 Some(k) => format!("{done} {k} at {f}:{l}"),
                 None => format!("{done} at {f}:{l}"),
@@ -209,7 +218,18 @@ pub fn write(
     done: &'static str,
     then: impl FnOnce(Result<Value, ApiError>) + 'static,
 ) {
-    write_boxed(name, args, done, Box::new(then));
+    write_boxed(name, args, done, true, Box::new(then));
+}
+
+/// [`write`] from a form that shows itself why it was refused (`then` gets the error): no
+/// message over its buttons.
+pub fn write_in_form(
+    name: &'static str,
+    args: Value,
+    done: &'static str,
+    then: impl FnOnce(Result<Value, ApiError>) + 'static,
+) {
+    write_boxed(name, args, done, false, Box::new(then));
 }
 
 /// [`write`]'s body, once: generic, each caller's `then` would copy the whole future
@@ -218,6 +238,7 @@ fn write_boxed(
     name: &'static str,
     args: Value,
     done: &'static str,
+    say_refused: bool,
     then: Box<dyn FnOnce(Result<Value, ApiError>)>,
 ) {
     let s = store();
@@ -235,7 +256,8 @@ fn write_boxed(
                 }
                 s.written();
             }
-            Err(e) => s.toast(e.message.clone(), true),
+            Err(e) if say_refused => s.toast(e.message.clone(), true),
+            Err(_) => {}
         }
         then(r);
     });
@@ -2218,6 +2240,14 @@ mod tests {
         assert_eq!(
             told(&keyed, "Created", None),
             ("Created SW-3 at a.md:4".to_string(), false)
+        );
+        // In a document: where, and a title level unlike the item's beside it.
+        let placed = json!({"id": "7bb0", "key": "SW-3", "file": "a.md", "line": 4, "place": {
+            "text": "under Limits, after SW-2",
+            "note": "its title is level 2; SW-2 beside it is level 3"}});
+        assert_eq!(
+            told(&placed, "Created", None).0,
+            "Created SW-3 under Limits, after SW-2, a.md:4; its title is level 2; SW-2 beside it is level 3"
         );
     }
 

@@ -33,7 +33,7 @@ written as their tooltip; forms, the query builder and diffs keep them as writte
 | `v` | A diff's text as rich text, as it reads with the changed words marked inside it, or as Markdown, as written (Log, Impact, Review); rich text at first. In Model, the summary or the source |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `L` | Show the selected item again in Document: scrolled back into view, a third down, when you read elsewhere |
-| `V` | Choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, `c` or Enter make items, Esc let go |
+| `V` | Choose a block of a document's text to make items of (Document; or its handle in the margin, or select text): ↑ ↓ or j k the next block alone, Shift+↑ ↓ more, `c` or Enter make items (on a heading alone: a new item under it, as its New item button), Esc let go |
 | `y`, `Y` | Copy the item's key, its id |
 | `p` | Pin the focused item (in Document without one, the document), or unpin it: your [pinned items](configuration.md#pinned-items), at the top of the tree |
 | `'` | Go to a pinned item (the palette with your pins alone) |
@@ -118,14 +118,28 @@ it is. While the selected item is out of view, the document bar shows its key an
 at its right end; a click on it, or `L`, scrolls it back into view, a third down. Below
 760 px the document bar stays at the top of the window.
 
+A new item goes under a heading of the document with **New item** beside the heading's words:
+always there where the heading holds no item yet, else under the pointer or the keyboard
+(Tab reaches it; so does `V` to the heading, then `c`). **New item** in the document's bar
+puts one at the document's end, also in a document without headings or with nothing in it.
+The form opens where the item will be, the cursor in its title: **Place** says where in the words
+`tyr create --under` answers with (`under Limits, after SW-PED-1`) and offers the other
+places there, first under the heading, above its text, and before its first item; then the
+type, title, text, key and the choices and links the type requires, nothing chosen for you
+but a link the nearest item of that type in the document has. **Create** (`Ctrl+Enter`) runs the
+command shown and selects the item. What you type stays when the file changes meanwhile
+(the document waits, the places follow; were the heading to go, the form asks for the place
+again), when the write is refused, and on the first `Escape` or **Cancel**, which asks once
+more.
+
 Items are made of a document's text where they stand (see [Items of an existing
 document](items.md#items-of-an-existing-document)): in Document, the handle beside a block of the
 text between items (a paragraph, a heading, a list), `V` or a text selection chooses it;
 Shift+click, Shift+↑ ↓ or a longer selection chooses more. **Make items…** (or `c`) opens a
 form right after the chosen text: one item, one per section or one per paragraph (each with
 its count), the type, the key once (`REG-#` counts up; emptied, no key, where it is optional), each required choice with nothing
-chosen (**Make** waits until every one is), the required links with the nearest item's
-target first, and a preview with a row per item, its title and the values it needs; **Make**
+chosen (**Make** waits until every one is), the required links on the target the
+nearest item of the type in the document has, else with nothing chosen, and a preview with a row per item, its title and the values it needs; **Make**
 runs one `tyr create`, the command shown, and selects the first item made. **Turn back into
 text** (on the bar after making, while the document still has the items, or in the item
 pane) takes an item's tags off again with `tyr delete --keep-text`, the text left byte for

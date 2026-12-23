@@ -594,6 +594,7 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
    or 30% of the document),
    the same for every item: the items share the document's columns (subgrid). */
 .prose { grid-column: 2; }
+.form-slot, .nothing { grid-column: 2; min-width: 0; }
 /* A <tyr-table>: its rows as they are now, behind the dashed bar of what is held elsewhere. */
 .doc-table { grid-column: 2; min-width: 0; border-left: 1px dashed var(--border); padding-left: var(--s3); margin: .4em 0; }
 .doc-table tr.obsolete { opacity: .6; }
@@ -605,7 +606,7 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 .doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: first baseline; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); cursor: pointer; transition: background-color .12s; }
 .doc-item:hover { background: var(--hover); }
 /* What is scrolled to (an item, an outline heading, a part) stays clear of the bar. */
-.doc-item, .doc .prose, .doc .doc-table, .doc .md-h { scroll-margin-top: var(--doc-scroll-margin); }
+.doc-item, .doc .prose, .doc .doc-table, .doc .md-h, .doc .new-item { scroll-margin-top: var(--doc-scroll-margin); }
 .doc-item.focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
 .doc-item.listed { opacity: .8; }
 .doc-item.obsolete { opacity: .6; }
@@ -918,7 +919,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .nav.closed:not(.drawer) > .rail-pins { flex-direction: row; top: 0; bottom: 0; left: auto; right: var(--s3); }
   .review-cards { gap: var(--s3); }
   .doc { grid-template-columns: minmax(0, 1fr); padding-left: var(--s2); }
-  .prose, .doc-item, .doc-table { grid-column: 1; }
+  .prose, .doc-item, .doc-table, .form-slot, .nothing { grid-column: 1; }
   .doc-item { grid-template-columns: minmax(0, 1fr); }
   .margin { flex-direction: row; justify-content: flex-start; }
   .laid-line.before { grid-column: 1; }
@@ -1004,6 +1005,21 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 
 .make-items .label { min-width: 7em; color: var(--muted); font-size: var(--t-sm); }
 .make-items .hint { font-size: var(--t-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.make-items .wide { flex: 1; min-width: min(240px, 100%); }
+.make-items .row.tall { align-items: start; }
+.make-items h4, .make-items p { margin: 0; }
+.make-items .notice, .make-items .error-text { white-space: normal; }
+.make-items { scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
+/* New item (ADR 0051): beside a heading's words, below a long one; clear of the text's own
+   Edit in the corner. Always shown where no item stands under the heading. */
+.md[data-part] > .md-h.beside { display: inline-block; max-width: 100%; margin-right: var(--s2); }
+.md[data-part] > .new-item { margin-right: 80px; font-family: var(--sans); opacity: 0; }
+.md[data-part] > .new-item.always, .md[data-part] > .beside:hover + .new-item, .md[data-part] > .new-item:hover, .md[data-part] > .new-item:focus-visible { opacity: 1; }
+@media (hover: none) { .md[data-part] > .new-item { opacity: 1; } }
+.nothing { display: flex; align-items: center; gap: var(--s3); }
+/* Items only chosen while the form stands within a text: the form stays. */
+.prose.hidden:has(.make-items) { display: block !important; }
+.prose.hidden:has(.make-items) > :not(.make-items) { display: none; }
 .make-items select.unchosen { border-color: var(--warn); color: var(--muted); }
 .items-preview { border-collapse: collapse; font-size: var(--t-sm); width: 100%; }
 .items-preview th, .items-preview td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
