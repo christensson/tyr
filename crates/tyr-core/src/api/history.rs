@@ -19,8 +19,8 @@ use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
 
 mod model;
-use model::model_file_diff;
-pub(super) use model::{Between, model_diff};
+pub(super) use model::{Between, ModelDiff, model_diff};
+use model::{TakenFrom, commit_name, model_file_in};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ImpactArgs {
@@ -1026,8 +1026,9 @@ pub struct LogResult {
     /// With diffs: what the uncommitted changes are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub working_tree_diffs: Vec<ItemDiff>,
-    /// For the project's log: what the uncommitted changes to the model file change, one
-    /// line each (`links[satisfies].review: (none) → true`).
+    /// For the project's log: what the uncommitted changes change in the model, and in the
+    /// definitions it takes from other projects, one line each
+    /// (`links[satisfies].review: (none) → true`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub working_tree_model: Vec<String>,
     /// External projects whose history could not be read, and why.
@@ -1056,7 +1057,8 @@ pub struct CommitLog {
     /// With diffs: what the commit changed in the item, or in each item it changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diffs: Vec<ItemDiff>,
-    /// For the project's log: what the commit changed in the model, one line each.
+    /// For the project's log: what the commit changed in the model, and in the definitions
+    /// it takes from other projects, one line each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,
     /// The external project whose repository the commit is in, when that is not this
@@ -1487,28 +1489,35 @@ pub fn project_log_each(
     } else {
         vcs.changed(vcs.head(), None)
     };
+    let repositories = Repositories::new(vcs.as_ref());
     let (working_tree, working_tree_diffs, working_tree_model) = match now {
-        Ok(changes) if from.is_some() && changes.is_empty() => (Vec::new(), Vec::new(), Vec::new()),
+        Ok(changes) if from.is_some() && changes.is_empty() => Default::default(),
         Ok(changes) => {
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let model_lines = if with_model {
                 let between = Between::Versions(at.0, at.1);
-                model_diff(model, &Repositories::new(vcs.as_ref()), between, &changes)?.lines
+                model_diff(model, &repositories, between, &changes)?
             } else {
-                Vec::new()
+                ModelDiff::default()
             };
             let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
             let (c, d) = changed_in(&mut cache, at, &changes)?;
             (c, d, model_lines)
         }
-        Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new(), Vec::new()),
+        Err(e) if e.kind == crate::ErrorKind::NotFound => Default::default(),
         Err(e) => return Err(e),
     };
     // The external projects: their uncommitted changes now, their commits read as the log
     // reaches their dates, each through its own version control; a commit of a
     // repository both share is one entry.
     let (mut working_tree, mut working_tree_diffs) = (working_tree, working_tree_diffs);
-    let mut notes = Vec::new();
+    // A project read as it is now is said with a change it may hide more of, not on every
+    // log of a model that takes from it.
+    let quiet = working_tree_model.lines.is_empty();
+    let (working_tree_model, mut notes) = working_tree_model.with_notes();
+    if quiet {
+        notes.retain(|n| !crate::model::shared::as_it_is_now(n));
+    }
     let snap = ws.snapshot();
     let w = snap.world();
     let mut opened: Vec<(usize, &crate::scan::Project, Box<dyn Vcs>)> = Vec::new();
@@ -1539,8 +1548,19 @@ pub fn project_log_each(
     } else {
         vcs.repository()
     };
+    // What this model takes is compared in the external projects' commits: in this
+    // repository as each commit had both models, in another by what this model takes now
+    // (the two histories cannot be matched).
+    let takes = with_model && !model.taken.is_empty();
+    let theirs: Vec<Repositories> = (opened.iter())
+        .map(|(_, _, v)| Repositories::new(v.as_ref()))
+        .collect();
+    let text_now = match takes && !opened.is_empty() {
+        true => crate::store::read_utf8(&model.model_path).ok().flatten(),
+        false => None,
+    };
     let mut externals: Vec<ExternalLog> = Vec::new();
-    for (k, project, ev) in &opened {
+    for ((k, project, ev), repositories_there) in opened.iter().zip(&theirs) {
         let pid = w.ids[*k].unwrap_or_default().to_string();
         // Going on: only those whose history went on, from where they stopped.
         let at = match &from {
@@ -1561,6 +1581,16 @@ pub fn project_log_each(
                 working_tree.extend(wt);
                 working_tree_diffs.extend(wtd);
                 let shared = own_repository.is_some() && ev.repository() == own_repository;
+                let taken = match (takes, shared) {
+                    (false, _) => None,
+                    (true, true) => Some((&repositories, None)),
+                    (true, false) => text_now.as_deref().map(|t| (repositories_there, Some(t))),
+                };
+                let taken = taken.map(|(repositories, text)| TakenFrom {
+                    model,
+                    repositories,
+                    text,
+                });
                 externals.push(ExternalLog {
                     k: *k,
                     project,
@@ -1572,6 +1602,8 @@ pub fn project_log_each(
                     ahead: VecDeque::new(),
                     ahead_at: VecDeque::new(),
                     failed: None,
+                    taken,
+                    not_compared: None,
                     start,
                     read: at.map_or(0, |a| a.at.read),
                     looked: 0,
@@ -1591,6 +1623,9 @@ pub fn project_log_each(
             )),
         }
     }
+    // What this answer said of the definitions taken: each once.
+    let mut said: HashSet<String> = notes.iter().cloned().collect();
+    let mut not_compared: HashSet<Option<String>> = HashSet::new();
     if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
         item: None,
@@ -1651,17 +1686,31 @@ pub fn project_log_each(
         own_key = Some(date_key(&cc.commit.committed));
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Nowhere);
-        let model_lines = if with_model {
-            model_file_diff(model, vcs.as_ref(), at, &cc.files)?
+        let of_model = if with_model && model_file_in(model, &cc.files).is_some() {
+            model_diff(
+                model,
+                &repositories,
+                Between::Commit(&cc.commit.id),
+                &cc.files,
+            )?
         } else {
-            Vec::new()
+            ModelDiff::default()
         };
+        if let Some((version, why)) = of_model.failed
+            && not_compared.insert(None)
+        {
+            let n = not_compared_note(&version, &cc.commit, None, &why);
+            if !on(LogEvent::Note(n))? {
+                return Ok(());
+            }
+        }
+        let model_lines = of_model.lines;
         let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
         if model_lines.is_empty() && !files.iter().any(|c| scope.contains(&c.path)) {
             continue;
         }
         cache.next_generation();
-        let (mut changed, mut diffs) = changed_in(&mut cache, at, &files)?;
+        let (changed, diffs) = changed_in(&mut cache, at, &files)?;
         if changed.is_empty() && model_lines.is_empty() {
             continue;
         }
@@ -1678,21 +1727,21 @@ pub fn project_log_each(
                 break 'own;
             }
         }
-        let (c, d) = same_external(&mut externals, ws, args, (&cc.commit.id, key));
-        changed.extend(c);
-        diffs.extend(d);
-        for n in externals.iter_mut().filter_map(|e| e.failed.take()) {
-            if !on(LogEvent::Note(n))? {
-                return Ok(());
-            }
-        }
-        if !on(LogEvent::Commit(Box::new(CommitLog {
+        let mut listed = CommitLog {
             commit: cc.commit,
             changed,
             diffs,
             model: model_lines,
             project: None,
-        })))? {
+        };
+        same_external(&mut externals, ws, args, &mut listed);
+        let of_externals = external_notes(&mut externals, &mut not_compared);
+        for n in of_model.notes.into_iter().chain(of_externals) {
+            if said.insert(n.clone()) && !on(LogEvent::Note(n))? {
+                return Ok(());
+            }
+        }
+        if !on(LogEvent::Commit(Box::new(listed)))? {
             return Ok(());
         }
         found += 1;
@@ -1717,7 +1766,7 @@ pub fn project_log_each(
             }
         }
     }
-    for n in externals.iter_mut().filter_map(|e| e.failed.take()) {
+    for n in external_notes(&mut externals, &mut not_compared) {
         if !on(LogEvent::Note(n))? {
             return Ok(());
         }
@@ -1751,8 +1800,42 @@ pub fn project_log_each(
     .map(|_| ())
 }
 
-/// An external project's commits that changed its items, read from its history as the
-/// log reaches them.
+/// That the definitions the model takes are not compared at `version`, of commit `c` or the
+/// one before it (`project`'s, in a repository of its own).
+fn not_compared_note(version: &str, c: &Commit, project: Option<&str>, why: &str) -> String {
+    let date = &c.date[..c.date.len().min(10)];
+    match project {
+        None => format!(
+            "the definitions the model takes are not compared at {version} ({date}), nor maybe at older commits: its model does not load there: {why}"
+        ),
+        Some(p) => format!(
+            "the definitions the model takes now are not compared at {version} ({date}) of project '{p}', nor maybe at older commits: {why}"
+        ),
+    }
+}
+
+/// What the external projects' histories have to say, each thing once: one that could not
+/// be read further, and a commit where the definitions taken could not be compared (once
+/// for each repository, in `said`).
+fn external_notes(
+    externals: &mut [ExternalLog],
+    said: &mut HashSet<Option<String>>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in externals {
+        out.extend(e.failed.take());
+        let whose = (!e.shared).then(|| e.pid.clone());
+        if let Some(n) = e.not_compared.take()
+            && said.insert(whose)
+        {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// An external project's commits that changed its items, or a definition this project takes
+/// from it, read from its history as the log reaches them.
 struct ExternalLog<'a> {
     k: usize,
     project: &'a crate::scan::Project,
@@ -1770,6 +1853,10 @@ struct ExternalLog<'a> {
     ahead_at: VecDeque<usize>,
     /// Why its history could not be read further, to say once.
     failed: Option<String>,
+    /// How its commits that changed its model are compared, when the log lists changes of
+    /// the model and this project's takes something; and why one could not be, to say.
+    taken: Option<TakenFrom<'a>>,
+    not_compared: Option<String>,
     /// Where its reading started, and how many of its commits it read in all (earlier
     /// answers included).
     start: String,
@@ -1792,7 +1879,7 @@ struct ExternalLog<'a> {
 }
 
 impl ExternalLog<'_> {
-    /// Read its next commit that changed its items into [`ExternalLog::ahead`]; false at
+    /// Read its next commit that changed its items or what is taken from it into [`ExternalLog::ahead`]; false at
     /// the end of its history, at its `floor` or `depth`, or when it cannot be read (said
     /// in `failed`).
     fn read_one(&mut self, ws: &Workspace, args: &LogArgs) -> bool {
@@ -1846,10 +1933,11 @@ impl ExternalLog<'_> {
                 self.listed.push((self.read, cc.commit.id));
                 continue;
             }
+            let model = self.taken_changes(&cc);
             let files: Vec<FileChange> = (cc.files.into_iter())
                 .filter(|c| in_project(&self.project.model, &c.path))
                 .collect();
-            if files.is_empty() {
+            if files.is_empty() && model.is_empty() {
                 continue;
             }
             self.cache.next_generation();
@@ -1861,17 +1949,47 @@ impl ExternalLog<'_> {
                 (At::Nowhere, At::Nowhere),
                 &files,
             )?;
-            if changed.is_empty() {
+            if changed.is_empty() && model.is_empty() {
                 continue;
             }
             return Ok(Some(CommitLog {
                 commit: cc.commit,
                 changed,
                 diffs,
-                model: Vec::new(),
+                model,
                 project: (!self.shared).then(|| self.pid.clone()),
             }));
         }
+    }
+
+    /// What commit `cc` changed in the definitions this project takes: compared only when it
+    /// touched the external project's model file. A comparison that fails is kept to say in
+    /// `not_compared`; it does not end the reading.
+    fn taken_changes(&mut self, cc: &vcs::CommitChanges) -> Vec<String> {
+        let Some(taken) = &self.taken else {
+            return Vec::new();
+        };
+        let Some(file) = model_file_in(&self.project.model, &cc.files) else {
+            return Vec::new();
+        };
+        // The beginning of a history of its own: nothing before it to compare with.
+        if !self.shared && file.status == FileStatus::Added {
+            return Vec::new();
+        }
+        // The readers' notes are left out: they are about other projects, read alike at
+        // both versions.
+        let (version, why) = match taken.changed_by(&cc.commit.id) {
+            Ok(d) => match d.failed {
+                None => return d.lines,
+                Some(f) => f,
+            },
+            Err(e) => (commit_name(&cc.commit.id), e.message),
+        };
+        if self.not_compared.is_none() {
+            let project = (!self.shared).then_some(self.pid.as_str());
+            self.not_compared = Some(not_compared_note(&version, &cc.commit, project, &why));
+        }
+        Vec::new()
     }
 
     /// Take its commit `i` of those not yet listed, to list it.
@@ -1977,36 +2095,40 @@ fn next_external(
         }
     }
     let mut c = externals[first?.0].take(0)?;
-    let key = date_key(&c.commit.committed);
-    let (changed, diffs) = same_external(externals, ws, args, (&c.commit.id, key));
-    c.changed.extend(changed);
-    c.diffs.extend(diffs);
+    same_external(externals, ws, args, &mut c);
     Some(c)
 }
 
-/// What the external projects' entries for commit `id` changed, taken from those not yet
-/// listed: a commit of a repository they share with this project, or with each other.
+/// Add to `listed` what the external projects' entries for the same commit changed, taken
+/// from those not yet listed: a commit of a repository they share with this project, or
+/// with each other. The same line about the model found through two projects is there once.
 fn same_external(
     externals: &mut [ExternalLog],
     ws: &Workspace,
     args: &LogArgs,
-    (id, key): (&str, i64),
-) -> (Vec<ChangedItem>, Vec<ItemDiff>) {
-    let (mut changed, mut diffs) = (Vec::new(), Vec::new());
+    listed: &mut CommitLog,
+) {
+    let key = date_key(&listed.commit.committed);
     for e in externals.iter_mut() {
         e.floor = Some(key - CLOCK_SKEW);
         e.fill(ws, args);
         let at = if e.shared {
-            e.position(ws, args, id, key)
+            e.position(ws, args, &listed.commit.id, key)
         } else {
-            e.ahead.front().filter(|c| c.commit.id == id).map(|_| 0)
+            (e.ahead.front())
+                .filter(|c| c.commit.id == listed.commit.id)
+                .map(|_| 0)
         };
         if let Some(c) = at.and_then(|i| e.take(i)) {
-            changed.extend(c.changed);
-            diffs.extend(c.diffs);
+            listed.changed.extend(c.changed);
+            listed.diffs.extend(c.diffs);
+            for l in c.model {
+                if !listed.model.contains(&l) {
+                    listed.model.push(l);
+                }
+            }
         }
     }
-    (changed, diffs)
 }
 
 /// The items of external project `k` changed between two versions (`at`) of `files`, and

@@ -56,7 +56,7 @@ pub(in crate::api) fn model_diff(
         Between::Commit(_) => (At::Nowhere, At::Nowhere),
     };
     let lines = model_file_diff(model, repositories.vcs, at, changes)?;
-    let mut out = if model.taken.is_empty() && !model_file_in(model, changes) {
+    let mut out = if model.taken.is_empty() && model_file_in(model, changes).is_none() {
         ModelDiff::default()
     } else {
         taken_diff(model, repositories, between, None)?
@@ -65,10 +65,39 @@ pub(in crate::api) fn model_diff(
     Ok(out)
 }
 
-/// Whether the model's file is among `changes`.
-fn model_file_in(model: &Model, changes: &[FileChange]) -> bool {
+/// The change of the model's file among `changes`.
+pub(super) fn model_file_in<'c>(
+    model: &Model,
+    changes: &'c [FileChange],
+) -> Option<&'c FileChange> {
     let rel = model.rel_path(&model.model_path);
-    changes.iter().any(|c| c.path == rel)
+    changes.iter().find(|c| c.path == rel)
+}
+
+/// How a log compares what its model takes from other projects in their commits.
+pub(super) struct TakenFrom<'a> {
+    pub(super) model: &'a Model,
+    /// The repository the commits are in.
+    pub(super) repositories: &'a Repositories<'a>,
+    /// The model as it is now, for a repository that does not hold it.
+    pub(super) text: Option<&'a str>,
+}
+
+impl TakenFrom<'_> {
+    /// What commit `id` changed in the definitions taken.
+    pub(super) fn changed_by(&self, id: &str) -> Result<ModelDiff> {
+        taken_diff(
+            self.model,
+            self.repositories,
+            Between::Commit(id),
+            self.text,
+        )
+    }
+}
+
+/// How a message names commit `id`.
+pub(super) fn commit_name(id: &str) -> String {
+    crate::api::diff::short(id).to_string()
 }
 
 /// What changed in the definitions `model` takes from other projects, read at both versions;
@@ -91,7 +120,7 @@ fn taken_diff(
         }
         Between::Commit(id) => {
             before = vcs.before(id);
-            let name = crate::api::diff::short(id).to_string();
+            let name = commit_name(id);
             (
                 (At::Rev(&before), At::Rev(id)),
                 (format!("the commit before {name}"), name),
@@ -138,7 +167,10 @@ fn taken_diff(
             // than all shown as taken or no longer taken.
             Err(e) => {
                 let why = match at {
-                    At::Rev(rev) => e.message.replace(rev, name),
+                    // Where the projects are now is known: the hint would not help.
+                    At::Rev(rev) => {
+                        crate::model::shared::without_hint(&e.message).replace(rev, name)
+                    }
                     _ => e.message,
                 };
                 return Ok(ModelDiff {
@@ -153,14 +185,14 @@ fn taken_diff(
 }
 
 /// What changed in the model file itself among `changes`.
-pub(super) fn model_file_diff(
+fn model_file_diff(
     model: &Model,
     vcs: &dyn Vcs,
     at: (At, At),
     changes: &[FileChange],
 ) -> Result<Vec<String>> {
     let rel = model.rel_path(&model.model_path);
-    let Some(c) = changes.iter().find(|c| c.path == rel) else {
+    let Some(c) = model_file_in(model, changes) else {
         return Ok(Vec::new());
     };
     let read = |handle: Option<&str>, at: At| -> Result<Option<String>> {
@@ -182,4 +214,68 @@ pub(super) fn model_file_diff(
         _ => read(c.new.as_deref(), at.1)?,
     };
     Ok(crate::model::model_changes(old.as_deref(), new.as_deref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::api::Access;
+    use crate::api::Workspace;
+    use crate::api::history::{LogArgs, log};
+
+    /// <tyr-item id="7fc589d8-31f5-468b-b56c-48bbc6eed172" type="unittest">
+    /// A log of a model that takes a definition opens the other project's repository once,
+    /// however many of its commits are compared; one of a model that takes nothing does not
+    /// open it to read its model.
+    /// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_log_opens_each_source_once() {
+        use crate::vcs::testing::{commit_all, git, has_git};
+        if !has_git() {
+            return;
+        }
+        // The commits listed, and the programs run, for a log over n changes of the type.
+        let read = |n: usize, uses: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let top = tmp.path();
+            git(top, &["init", "-q"]);
+            let platform = |k: usize| {
+                let text = format!(
+                    "id: t/p\nitems:\n  - name: req\nfield_types:\n  - {{name: verdict, type: enum, values: [v{k}]}}\n"
+                );
+                ("p/tyr-model.yaml".to_string(), text)
+            };
+            let own = format!(
+                "id: t/a\nvcs: git\nexternals:\n  - {{id: t/p, path: ../p{uses}}}\nitems:\n  - name: req\n"
+            );
+            let own = ("a/tyr-model.yaml".to_string(), own);
+            let mut commits = vec![("First".to_string(), vec![platform(0), own])];
+            commits.extend((1..=n).map(|k| (format!("Change {k}"), vec![platform(k)])));
+            commit_all(top, &commits);
+            let ws = Workspace::open(&top.join("a"), Access::ReadOnly).unwrap();
+            let _ = crate::vcs::take_runs();
+            let args = LogArgs {
+                limit: Some(100),
+                ..Default::default()
+            };
+            let r = log(&ws, &args).unwrap();
+            (r.commits.len(), crate::vcs::take_runs())
+        };
+        let taken = ", uses: {field_types: [verdict]}";
+        let (few, few_runs) = read(3, taken);
+        let (many, many_runs) = read(40, taken);
+        assert_eq!((few, many), (4, 41));
+        assert_eq!(few_runs.len(), many_runs.len(), "{many_runs:?}");
+
+        // Nothing taken: its own first commit alone, and each project opened only for its
+        // items, once.
+        let (none, runs) = read(40, "");
+        assert_eq!(none, 1);
+        let opened = |runs: &[Vec<String>]| {
+            (runs.iter())
+                .filter(|r| r.contains(&"--is-inside-work-tree".to_string()))
+                .count()
+        };
+        assert_eq!((opened(&runs), opened(&many_runs)), (2, 3), "{runs:?}");
+    }
 }

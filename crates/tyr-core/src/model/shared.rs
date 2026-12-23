@@ -334,8 +334,23 @@ fn unavailable(id: &str, why: &str) -> Error {
     err!(
         Model,
         "externals '{id}': this model takes definitions from it, and it cannot be read: {why}. \
-         Say where it is: `tyr projects add {id} PATH`"
+         {HINT}{id} PATH`"
     )
+}
+
+/// How the hint of [`unavailable`] starts, up to the project's id.
+const HINT: &str = "Say where it is: `tyr projects add ";
+
+/// `message` without the hints of [`unavailable`], for an old version: the project is found
+/// now, but was not there then.
+pub fn without_hint(message: &str) -> String {
+    let hint = format!(" {HINT}");
+    let mut parts = message.split(&hint);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        out.push_str(p.split_once('`').map_or("", |(_, after)| after));
+    }
+    out
 }
 
 /// A project whose definitions are looked up: the opened one or a source.
@@ -1185,6 +1200,12 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
     notes.sort();
     notes.dedup();
     Ok(Took { taken, notes })
+}
+
+/// Whether note `n` says that definitions were taken from a project as it is now
+/// ([`AtRevision`]).
+pub fn as_it_is_now(n: &str) -> bool {
+    n.starts_with("the definitions taken from ") && n.contains(" are as it is now: ")
 }
 
 /// `notes` with the note that definitions are taken from a project as it is now left out

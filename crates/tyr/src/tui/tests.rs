@@ -9388,3 +9388,61 @@ fn impossible_queries_in_search() {
     assert!(e.contains(why), "{e}");
     assert!(app.apply_filter("status == \"approved\"").is_ok());
 }
+
+/// <tyr-item id="6e54388b-a269-4c36-b765-87c13edaa440" type="unittest">
+/// The Log marks a commit that changed a definition the model takes from another project
+/// with `model`, and the commit pane and the diff show what it changed: in this
+/// repository, and in the other project's own, whose commit is compared there though that
+/// project's model names no version control.
+/// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+/// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_shows_taken_definitions() {
+    for shared in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path();
+        let write = |p: &str, text: &str| {
+            std::fs::create_dir_all(top.join(p)).unwrap();
+            std::fs::write(top.join(p).join("tyr-model.yaml"), text).unwrap();
+        };
+        let platform = |values: &str| {
+            format!(
+                "id: t/p\nitems:\n  - name: req\nfield_types:\n  - {{name: verdict, type: enum, values: [{values}]}}\n"
+            )
+        };
+        write("p", &platform("passed"));
+        write(
+            "a",
+            "id: t/a\nvcs: git\nexternals:\n  - {id: t/p, path: ../p, uses: {field_types: [verdict]}}\nitems:\n  - name: req\n",
+        );
+        let repositories = if shared { vec![""] } else { vec!["a", "p"] };
+        for r in repositories {
+            if !git(&top.join(r), &["init", "-q"]) {
+                eprintln!("git is not installed: skipped");
+                return;
+            }
+            assert!(git(&top.join(r), &["add", "-A"]));
+            assert!(git(&top.join(r), &["commit", "-qm", "First"]));
+        }
+        write("p", &platform("passed, failed"));
+        assert!(git(&top.join("p"), &["commit", "-qam", "Allow failed"]));
+        let ws = Workspace::open(&top.join("a"), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, None).unwrap();
+        press(&mut app, KeyCode::Char('7'));
+        let at = (hist(&app).log.rows.iter())
+            .position(|r| (r.commit.as_ref()).is_some_and(|c| c.summary == "Allow failed"))
+            .unwrap();
+        while hist(&app).log.selected < at {
+            press(&mut app, KeyCode::Down);
+        }
+        let row = &hist(&app).log.rows[at];
+        assert_eq!(row.project.as_deref(), (!shared).then_some("t/p"));
+        let s = screen(&app, 160, 30);
+        let line = s.lines().find(|l| l.contains("Allow failed")).unwrap();
+        assert!(line.contains(" model"), "{s}");
+        let whose = if shared { " (from t/p)" } else { "" };
+        let change = format!("model  field_types[verdict]{whose}.values");
+        assert_eq!(s.matches(&change).count(), 2, "{s}");
+    }
+}

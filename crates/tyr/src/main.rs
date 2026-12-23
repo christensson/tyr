@@ -2232,6 +2232,7 @@ fn run_project(
                     history::LogEvent::Start(start) => {
                         any = !start.working_tree.is_empty()
                             || !start.working_tree_diffs.is_empty()
+                            || !start.working_tree_model.is_empty()
                             || start.uncommitted == Some(true);
                         if patch {
                             text.log_start(&start, width)

@@ -151,8 +151,12 @@ events:
   from …`.
 - `tyr diff` and `tyr report --base` read the other project at the same commit when it is
   in the same repository, as it is now otherwise, and say so; they list a change of a
-  taken definition also when this model's file did not change. `tyr log` lists the
-  changes of this model's file only: a change made in another project's directory is in
-  that project's `tyr log`.
+  taken definition also when this model's file did not change. `tyr log` lists the commits
+  that changed a taken definition, with a line such as `field_types[verdict] (from
+  acme/platform).values: … → …`; the other project's further model changes are in `tyr
+  --project ID log`. Commits of a project in a repository of its own are compared by what
+  this model takes now, so they may be older than its `uses:`. A project that has moved
+  since can't be read at commits before the move: the log says from which commit on it
+  doesn't compare what is taken.
 - Each project's CI needs the other project too; check against its main branch, so that a
   change there that breaks this project is seen at once.

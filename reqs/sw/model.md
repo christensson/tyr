@@ -326,7 +326,7 @@ When a project the model takes definitions from cannot be found or read, the mod
 
 ### Taken definitions of an old version
 
-Where tyr reads the model of an old version (`diff`, `report --base`, `report --version`), it shall read each project the model takes definitions from at that commit when the project is in the same repository, and as it is now otherwise, saying so. `diff` (also of one commit, `-c`) and `report --base` shall list the changes of the taken definitions between the two versions, also when the model file did not change, each naming the project that defines it, without what this model adds to it; where a version's model does not load, they shall say so instead of comparing them. `log` lists the changes of the model file only.
+Where tyr reads the model of an old version (`diff`, `log`, `report --base`, `report --version`), it shall read each project the model takes definitions from at that commit when the project is in the same repository, and as it is now otherwise, saying so. `diff` (also of one commit, `-c`) and `report --base` shall list the changes of the taken definitions between the two versions, also when the model file did not change, each naming the project that defines it, without what this model adds to it; where a version's model does not load, they shall say so instead of comparing them.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-23</tyr-field>
@@ -344,6 +344,20 @@ Where tyr reads the model of an old version (`diff`, `report --base`, `report --
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-24</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="da004f26-8e79-4f08-9f36-f7b06b2ecd08" type="sw-req" status="implemented">
+```
+
+### Taken definitions in the log
+
+For the whole project with every part compared, `tyr log` shall list each commit that changed a definition the model takes from another project, with the changes as `diff` lists them: a commit of this project's repository compared as that commit and the one before it had both models; a commit of the other project's own repository, marked with that project, by what this model takes now. A change in the other project's model that changes no taken definition shall not be listed. That a source is read as it is now shall be said once per answer, with a commit or uncommitted change of this model it is about; that a commit's model does not load, so that what it takes is not compared there, once per answer for each repository, and the log shall go on. A project that takes nothing shall read no other project's model for its log.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-26</tyr-field>
 <tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
 </tyr-item>
 ```

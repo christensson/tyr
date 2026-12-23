@@ -164,7 +164,16 @@ impl DiffView {
                     .and_then(|k| w.member(k))
                     .map(|m| m.project.model.root.clone())
                     .ok_or_else(|| tyr_core::err!(NotFound, "project '{pid}' is not available"))?;
-                let there = tyr_core::api::Workspace::open(&root, tyr_core::api::Access::ReadOnly)?;
+                // Its history is read through this project's version control when its own
+                // model names none, as the log read it.
+                let here = &ws.project().model;
+                let there = tyr_core::api::Workspace::open(&root, tyr_core::api::Access::ReadOnly)?
+                    .with_home(Some(tyr_core::api::Home {
+                        dir: here.root.clone(),
+                        vcs: here.vcs,
+                        id: pid.clone(),
+                        read_only: None,
+                    }));
                 let mut r = diff::diff(&there, &self.args())?;
                 for d in &mut r.items {
                     d.item.project = Some(pid.clone());

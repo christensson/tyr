@@ -41,13 +41,17 @@ its versions identified.
   departs from ADR 0009, where a missing external is never a load error: without the
   definitions the model cannot be checked, and items checked against less than the model
   says would pass wrongly. An external the model takes nothing from keeps ADR 0009's rule.
-- **Old versions.** Where tyr reads the model of an old version (`diff`, `report --base`,
-  `report --version`), it reads a source at the same commit when the source is in
+- **Old versions.** Where tyr reads the model of an old version (`diff`, `log`, `report
+  --base`, `report --version`), it reads a source at the same commit when the source is in
   the same repository; otherwise as it is now, and the output says so. `diff` and `report
   --base` list the changes of the taken definitions also when the model file did not
-  change. `log` lists the changes of the model file only: a change in the source's
-  directory is in the source's log. A report's stamp already names each external's model
-  and commit.
+  change, without the rules this model adds to them. `log` lists a commit that changed a
+  taken definition too: the source's history is read for its items anyway, so its commits
+  are compared when they touched its model file. In a shared repository both models are
+  read at the commit; a commit of the source's own repository is compared by what the model
+  takes now, since the two histories can't be matched. What the source changed and this
+  model doesn't take stays in the source's log (amended 2026-12). A report's stamp already
+  names each external's model and commit.
 - **Not yet.** Item types and link types (phase 2) and taking every definition of a kind
   (phase 3) are refused with an error saying so. A link rule's `from` already names item
   types, so taking a link type will need `uses:` or another key.

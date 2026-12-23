@@ -139,6 +139,8 @@ pre-release and builds from source.
 - Releases publish tyr's own test results on their commit: the events of every test and
   case (`tyr-test-events-VERSION.tar.gz`), judged per requirement
   (`tyr-evidence-VERSION.md` and `.json`); CI gates on them (ADR 0045).
+- `tyr log` and the Log of the terminal UI list the commits that changed a definition the
+  model takes from another project, in this repository or its own (SW-MODEL-26).
 
 ### Changed
 
@@ -159,3 +161,7 @@ pre-release and builds from source.
   `tyr diff --base` does.
 - A rule this project adds to an event type taken from another project is no longer shown
   a second time as the other project's change, by `diff` and `report --base`.
+- `tyr log` no longer says "No commit changed an item." under an uncommitted change of the
+  model.
+- The terminal UI's Log compares a commit of an external project's own repository also when
+  that project's model sets no `vcs:`.

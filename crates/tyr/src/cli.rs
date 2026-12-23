@@ -430,8 +430,9 @@ pub enum Command {
     ///
     /// With no argument, or with paths: the commits that changed items there, each with
     /// those items, after the items with uncommitted changes. With no argument, also the
-    /// commits that changed the model (what they changed, a line each) and those of the
-    /// external projects, read through their own version control, marked `[PROJECT]`.
+    /// commits that changed the model or a definition it takes from another project (what
+    /// they changed, a line each) and those of the external projects, read through their own
+    /// version control, marked `[PROJECT]`.
     #[command(after_help = LOG_HELP)]
     Log(LogCli),
 

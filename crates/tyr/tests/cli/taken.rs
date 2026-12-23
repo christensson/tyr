@@ -181,3 +181,282 @@ fn diff_of_a_commit_shows_taken_definitions() {
     );
     assert!(!notes[0].contains(&moved), "{notes:?}");
 }
+
+/// A log's rows: each commit's subject, project (empty for this one's) and model lines.
+fn rows(v: &Value) -> Vec<(String, String, Vec<String>)> {
+    (v["commits"].as_array().unwrap().iter())
+        .map(|c| {
+            (
+                c["summary"].as_str().unwrap().to_string(),
+                c["project"].as_str().unwrap_or("").to_string(),
+                strings(&c["model"])
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// The subjects of a log's rows.
+fn subjects(v: &Value) -> Vec<String> {
+    rows(v).into_iter().map(|(s, _, _)| s).collect()
+}
+
+/// <tyr-item id="d9cdb411-1b08-491a-94da-c18ce347abc2" type="integrationtest">
+/// With a project in the same repository, `log` lists the commits that changed a
+/// definition the model takes from it, with the lines `diff -c` gives: one that changed
+/// only that project's model, one that changed both models (each line once), and one that
+/// takes the definition or no longer does; not one that changed only what is not taken. A
+/// log of paths, of an item or of some parts shows no model lines, and an uncommitted
+/// change alone is shown without saying that no commit changed anything.
+/// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_lists_changes_of_taken_definitions() {
+    let Some(r) = Repos::new(&[""]) else { return };
+    let item = "2b1f7c30-5a4e-4d0b-9c6f-3e8a1d7b5c24";
+    r.write(
+        "a/reqs.md",
+        &format!("<tyr-item id=\"{item}\" type=\"req\">\n\nIt shall work.\n\n</tyr-item>\n"),
+    );
+    r.commit("", "item");
+    r.write("p/tyr-model.yaml", &platform(THREE, "red"));
+    r.commit("", "error");
+    r.write("p/tyr-model.yaml", &platform(THREE, "red, blue"));
+    r.commit("", "colour");
+    r.write("p/tyr-model.yaml", &platform(TWO, "red, blue"));
+    r.write("a/tyr-model.yaml", &taker("name: A\n"));
+    r.commit("", "both");
+    let without = "id: t/a\nvcs: git\nname: A\nexternals:\n  - {id: t/p, path: ../p}\nitems:\n  - name: req\n";
+    r.write("a/tyr-model.yaml", without);
+    r.commit("", "untaken");
+    r.write("a/tyr-model.yaml", &taker("name: A\n"));
+    r.commit("", "taken");
+
+    let v = r.json(&["log"]);
+    assert!(v.get("notes").is_none(), "{v}");
+    assert_eq!(
+        subjects(&v),
+        ["taken", "untaken", "both", "error", "item", "base"]
+    );
+    for c in v["commits"].as_array().unwrap() {
+        assert!(c.get("project").is_none(), "{c}");
+        let d = r.json(&["diff", "-c", c["id"].as_str().unwrap()]);
+        assert_eq!(strings(&c["model"]), strings(&d["model"]), "{c}");
+    }
+    let lines = rows(&v);
+    assert_eq!(lines[3].2, [CHANGED]);
+    assert_eq!(
+        lines[2].2,
+        [
+            "name: (none) → A",
+            r#"field_types[verdict] (from t/p).values: ["passed","failed","error"] → ["passed","failed"]"#
+        ]
+    );
+    let last = |n: usize| lines[n].2.last().unwrap().as_str();
+    assert_eq!(last(1), "field_types[verdict] (from t/p): no longer taken");
+    assert_eq!(last(0), "field_types[verdict] (from t/p): taken");
+    let text = r.tyr(&["log"]);
+    assert!(
+        text.contains(&format!("\n  model     {CHANGED}\n")),
+        "{text}"
+    );
+
+    for args in [
+        &["log", "reqs.md"][..],
+        &["log", item],
+        &["log", "--only", "text"],
+    ] {
+        let v = r.json(args);
+        assert!(
+            rows(&v).iter().all(|(_, _, l)| l.is_empty()) && !subjects(&v).is_empty(),
+            "{args:?}: {v}"
+        );
+    }
+
+    // Without the external projects' commits, the project's own are still compared.
+    let v = r.json(&["log", "--no-externals"]);
+    assert!(!subjects(&v).contains(&"error".to_string()), "{v}");
+    assert_eq!(rows(&v)[0], lines[0]);
+
+    r.write("p/tyr-model.yaml", &platform(THREE, "red, blue"));
+    r.write("a/notes.txt", "x\n");
+    assert!(git(&r.top.join("a"), &["add", "notes.txt"]));
+    assert!(git(&r.top, &["commit", "-qm", "notes"]));
+    let text = r.tyr(&["log", "--depth", "1"]);
+    assert!(text.contains(CHANGED), "{text}");
+    assert!(!text.contains("No commit changed"), "{text}");
+}
+
+/// <tyr-item id="a5fd1bc9-3f28-4129-b3bc-483ecc61a03e" type="integrationtest">
+/// A project in a repository of its own: `log` lists its commit that changed a definition
+/// this model takes, marked with that project, in the order of the commits' dates; that
+/// its definitions are read as they are now is said once, and only where a commit that
+/// changed this model is listed; and a commit before which it lacked the definition says
+/// once that what is taken is not compared there.
+/// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_lists_changes_taken_from_another_repository() {
+    let Some(r) = Repos::new(&["p"]) else { return };
+    let none = "id: t/p\nitems:\n  - name: req\n";
+    r.write("p/tyr-model.yaml", none);
+    r.commit("p", "without");
+    r.write("p/tyr-model.yaml", &platform(TWO, "red"));
+    r.commit("p", "with");
+    assert!(git(&r.top.join("a"), &["init", "-q"]));
+    r.commit("a", "first");
+    r.write("a/tyr-model.yaml", &taker("name: A\n"));
+    r.commit("a", "second");
+    r.write("p/tyr-model.yaml", &platform(THREE, "red"));
+    r.commit("p", "error");
+    r.write("p/tyr-model.yaml", &platform(THREE, "blue"));
+    r.commit("p", "colour");
+
+    let v = r.json(&["log", "-n", "1"]);
+    assert_eq!(
+        rows(&v),
+        [(
+            "error".to_string(),
+            "t/p".to_string(),
+            vec![CHANGED.to_string()]
+        )]
+    );
+    assert!(!v.to_string().contains("as it is now"), "{v}");
+
+    let v = r.json(&["log"]);
+    assert_eq!(subjects(&v), ["error", "second", "first"]);
+    let notes = strings(&v["notes"]);
+    let count = |part: &str| notes.iter().filter(|n| n.contains(part)).count();
+    assert_eq!(count("taken from t/p are as it is now"), 1, "{notes:?}");
+    assert_eq!(
+        count("are not compared at the commit before "),
+        1,
+        "{notes:?}"
+    );
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("of project 't/p'") && n.contains("no field type 'verdict'")),
+        "{notes:?}"
+    );
+}
+
+/// <tyr-item id="01a62bf6-1519-4ae1-b3cd-251e1f7aaf01" type="integrationtest">
+/// A definition that comes through a second project is listed with the project that
+/// defines it, once though two loaded projects lead to it; a commit at which a project
+/// taken from is not where it is now keeps the lines of this model's file, says once that
+/// what is taken is not compared, and the log goes on.
+/// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_of_definitions_through_two_projects_and_a_moved_one() {
+    let Some(r) = Repos::new(&[""]) else { return };
+    let q = |values: &str| platform(values, "red").replace("id: t/p", "id: t/q");
+    r.write("q/tyr-model.yaml", &q(TWO));
+    r.write(
+        "p/tyr-model.yaml",
+        "id: t/p\nexternals:\n  - {id: t/q, path: ../q, uses: {field_types: [verdict]}}\nitems:\n  - name: req\n",
+    );
+    r.write(
+        "a/tyr-model.yaml",
+        &taker("").replace(
+            "externals:\n",
+            "externals:\n  - {id: t/q, path: ../q, uses: {field_types: [verdict]}}\n",
+        ),
+    );
+    r.commit("", "through");
+    r.write("q/tyr-model.yaml", &q(THREE));
+    r.commit("", "error");
+    let v = r.json(&["log"]);
+    assert_eq!(subjects(&v), ["error", "through", "base"]);
+    let all = rows(&v);
+    assert_eq!(all[0].2, [CHANGED.replace("t/p", "t/q")]);
+    // `through` is where `t/q` came: before it, the definition was `t/p`'s own.
+    assert_eq!(
+        all[1].2.last().unwrap(),
+        "field_types[verdict]: from t/p → t/q"
+    );
+
+    assert!(git(&r.top, &["mv", "q", "r"]));
+    for p in ["a", "p"] {
+        let file = r.top.join(p).join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("path: ../q", "path: ../r")).unwrap();
+    }
+    r.commit("", "move");
+    let v = r.json(&["log"]);
+    assert_eq!(subjects(&v), ["move", "through", "base"]);
+    let notes = strings(&v["notes"]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("nor maybe at older commits: its model does not load there: "),
+        "{notes:?}"
+    );
+    assert!(rows(&v).iter().all(|(_, _, l)| !l.is_empty()), "{v}");
+}
+
+/// <tyr-item id="02426322-f16d-4b1e-b748-c3f3eda88b5d" type="integrationtest">
+/// A log read a commit at a time with `--next` gives the rows and model lines of one long
+/// log, with a project taken from in the same repository and with one in its own.
+/// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_of_taken_definitions_page_by_page() {
+    for repositories in [&[""][..], &["p", "a"]] {
+        let Some(r) = Repos::new(repositories) else {
+            return;
+        };
+        let at = |dir: &'static str| if repositories.len() == 1 { "" } else { dir };
+        for n in 0..12 {
+            // Every third commit is this project's; the others change the type taken or not.
+            match n % 3 {
+                0 => {
+                    r.write("a/tyr-model.yaml", &taker(&format!("name: A{n}\n")));
+                    r.commit(at("a"), &format!("own {n}"));
+                }
+                1 => {
+                    r.write(
+                        "p/tyr-model.yaml",
+                        &platform(&format!("passed, v{n}"), "red"),
+                    );
+                    r.commit(at("p"), &format!("taken {n}"));
+                }
+                _ => {
+                    r.write(
+                        "p/tyr-model.yaml",
+                        &platform(&format!("passed, v{}", n - 1), &format!("c{n}")),
+                    );
+                    r.commit(at("p"), &format!("not taken {n}"));
+                }
+            }
+        }
+        let long = rows(&r.json(&["log", "-n", "100"]));
+        assert_eq!(
+            long.iter()
+                .filter(|(s, _, _)| s.starts_with("taken"))
+                .count(),
+            4,
+            "{long:?}"
+        );
+        assert!(!long.iter().any(|(s, _, _)| s.starts_with("not taken")));
+        let mut paged = Vec::new();
+        let mut next: Option<String> = None;
+        loop {
+            let mut args = vec!["log", "-n", "1"];
+            if let Some(n) = &next {
+                args.extend(["--next", n]);
+            }
+            let v = r.json(&args);
+            paged.extend(rows(&v));
+            next = v["next"].as_str().map(str::to_string);
+            if next.is_none() {
+                break;
+            }
+            assert!(paged.len() <= long.len(), "{paged:?}");
+        }
+        assert_eq!(paged, long);
+    }
+}
