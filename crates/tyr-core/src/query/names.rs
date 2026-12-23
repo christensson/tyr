@@ -239,12 +239,22 @@ impl Query {
     }
 
     /// What is wrong with what it reads, for a rule: [`Query::check_multiple`], then
-    /// [`Query::mistake`].
-    pub fn misread(&self, types: &[&ItemType], docs: &[&ItemType]) -> Option<String> {
+    /// [`Query::mistake`], then [`Query::unknown_type`] of `known`.
+    pub fn misread(
+        &self,
+        types: &[&ItemType],
+        docs: &[&ItemType],
+        known: &[&str],
+    ) -> Option<String> {
         match self.check_multiple(types.iter().copied()) {
             Err(e) => Some(e.to_string()),
-            Ok(()) => self.mistake(types, docs),
+            Ok(()) => (self.mistake(types, docs)).or_else(|| self.unknown_type(known)),
         }
+    }
+
+    /// The first item type it compares `type` with that is none of `known`, in words.
+    pub fn unknown_type(&self, known: &[&str]) -> Option<String> {
+        unknown_type(&self.reads_of(), known).map(|(_, message)| message)
     }
 
     /// The first name it reads that is neither a variable nor a field of any of `types`
@@ -319,17 +329,13 @@ impl Query {
             true => vec![DOC_TYPE],
             false => model.items.iter().map(|t| t.name.as_str()).collect(),
         };
-        let t = (reads.types.iter()).find(|t| !known.contains(&t.as_str()))?;
-        let message = match (docs, t.as_str()) {
+        let (t, message) = unknown_type(&reads, &known)?;
+        let message = match (docs, t) {
             (true, _) => format!("a query of documents finds no '{t}': their type is {DOC_TYPE}"),
             (false, DOC_TYPE) => {
                 format!("documents are not items: list them with `tyr list --type {DOC_TYPE}`")
             }
-            _ => format!(
-                "unknown item type '{t}' (the model defines: {}){}",
-                known.join(", "),
-                suggestion(t, &known)
-            ),
+            _ => message,
         };
         Some(Refusal {
             message,
@@ -411,6 +417,18 @@ impl Query {
         }
         None
     }
+}
+
+/// The first item type `reads` compares `type` with that is none of `known`, and that it is
+/// unknown, in words.
+fn unknown_type<'a>(reads: &'a Reads, known: &[&str]) -> Option<(&'a str, String)> {
+    let t = (reads.types.iter()).find(|t| !known.contains(&t.as_str()))?;
+    let message = format!(
+        "unknown item type '{t}' (the model defines: {}){}",
+        known.join(", "),
+        suggestion(t, known)
+    );
+    Some((t, message))
 }
 
 /// The fields whose values `e` is: the field it reads, or those a macro's variable goes

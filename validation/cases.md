@@ -1432,16 +1432,36 @@ Malfunction it reveals: A misspelled rule that excuses every missing result, or 
 ```
 
 ```xml tyr
+<tyr-item id="cb3ce080-007f-4290-9566-4e890bc873b2" type="case">
+```
+
+### An out-of-scope rule that names an unknown item type is refused
+
+Fault: A rule names the item type `tets`, which the model does not have; with `!=`, it would put every item out of scope.
+
+Near miss: `events-out-of-scope-tests`, whose rules name `test` and `req`.
+
+Expected: Every command fails with the model error, which names the item types and `test`.
+
+Malfunction it reveals: A misspelled item type that excuses every missing result taken without a word.
+
+```xml tyr
+<tyr-field name="case">invalid-out-of-scope-type</tyr-field>
+<tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="5a317c34-9c4c-4dea-8f86-32f5602dad1f" type="case">
 ```
 
 ### A misspelled rule over another project's items excuses nothing
 
-Fault: Rule (a), over the tests of `product`, compares `runs_on` with `winodws`, which is none of its values there; `T-1` runs on Windows and has no event.
+Fault: Rule (a), over the tests of `product`, compares `runs_on` with `winodws`, which is none of its values there; `T-1` runs on Windows and has no event. Rule (c) names the item type `rqe`, which no project has: it would match every requirement.
 
-Near miss: Rule (b) reads `sold_in`, a field of `product` only, with one of its values: `PRD-2` is `out of scope` by it. `PRD-3` passes.
+Near miss: Rule (b) names the type `req` and reads `sold_in`, both of `product` only, with one of its values: `PRD-2` is `out of scope` by it. `PRD-3` passes.
 
-Expected: `check` and `events` report `invalid-query` at the model file, naming `windows`; rule (a) puts nothing out of scope, so `PRD-1` is `none`; `events --strict` is not ok.
+Expected: `check` and `events` report `invalid-query` at the model file, naming `windows` for (a) and `req` for (c); these rules put nothing out of scope, so `PRD-1` is `none`; `events --strict` is not ok.
 
 Malfunction it reveals: A mistake that cannot be seen when the model is read never told, and a gate that passes on it.
 

@@ -852,9 +852,18 @@
     },
     {
       "case": "invalid-out-of-scope-external",
-      "hash": "4ecc076dc0785dcf",
+      "hash": "dc1bf83aa6173294",
       "id": "5a317c34-9c4c-4dea-8f86-32f5602dad1f",
       "title": "A misspelled rule over another project's items excuses nothing",
+      "verifies": [
+        "SW-EVT-9"
+      ]
+    },
+    {
+      "case": "invalid-out-of-scope-type",
+      "hash": "9b183197453c4823",
+      "id": "cb3ce080-007f-4290-9566-4e890bc873b2",
+      "title": "An out-of-scope rule that names an unknown item type is refused",
       "verifies": [
         "SW-EVT-9"
       ]
@@ -2059,9 +2068,10 @@
         "events-out-of-scope-unset",
         "events-selection",
         "invalid-out-of-scope",
-        "invalid-out-of-scope-external"
+        "invalid-out-of-scope-external",
+        "invalid-out-of-scope-type"
       ],
-      "hash": "b66f9596dae07efa",
+      "hash": "808e9f4f54122ee7",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",
@@ -2308,7 +2318,7 @@
         "invalid-exception",
         "invalid-exception-external"
       ],
-      "hash": "36ee90a2be826db9",
+      "hash": "4b16e8503f0f3a6d",
       "id": "0c8b0838-a380-405e-8246-924c98c1b538",
       "key": "SW-MODEL-25",
       "title": "Exceptions from a required link",

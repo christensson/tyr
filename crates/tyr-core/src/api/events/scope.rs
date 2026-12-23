@@ -156,9 +156,9 @@ fn judged_projects<'a>(
     (loaded.into_iter().collect(), missing)
 }
 
-/// The rules of `def`, of the opened project's model, that name a field or a value that no
-/// type of the projects it judges has, by their places, with how bad it is and what is
-/// wrong. The model refuses such a rule itself unless one of the projects is another (ADR
+/// The rules of `def`, of the opened project's model, that name a field, a value or an item type
+/// that the projects it judges do not have, by their places, with how bad it is and what
+/// is wrong. The model refuses such a rule itself unless one of the projects is another (ADR
 /// 0046). While one of them is not loaded, the name may be one of its own: a warning.
 fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String)> {
     let model = &world.own().project.model;
@@ -170,12 +170,18 @@ fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String
         .filter_map(|&k| Some(&world.member(k)?.project.model))
         .collect();
     let types: Vec<&ItemType> = models.iter().flat_map(|m| m.items.iter()).collect();
+    let mut known: Vec<&str> = Vec::new();
+    for t in &types {
+        if !known.contains(&t.name.as_str()) {
+            known.push(&t.name);
+        }
+    }
     let docs: Vec<&ItemType> = models.iter().map(|m| &m.documents).collect();
     let missing: Vec<String> = missing.iter().map(|p| format!("'{p}'")).collect();
     let mut out = BTreeMap::new();
     for (r, x) in def.out_of_scope.iter().enumerate() {
         let wrong = Query::compile(&x.items).ok();
-        let Some(wrong) = wrong.and_then(|q| q.misread(&types, &docs)) else {
+        let Some(wrong) = wrong.and_then(|q| q.misread(&types, &docs, &known)) else {
             continue;
         };
         let told = match missing.is_empty() {
@@ -538,7 +544,7 @@ mod tests {
     const TAKEN: &str = "events:\n  - name: result\n    from: demo/ext\n    out_of_scope:\n      - {items: 'RULE', reason: Ours.}\n";
 
     /// <tyr-item id="3c9da2b4-0dc7-48e3-a65e-bdfd6030e222" type="unittest">
-    /// A rule over another project's items that names a value or a field no type of the
+    /// A rule over another project's items that names a value, a field or an item type no type of the
     /// projects judged has is an `invalid-query` error of `tyr check` and of `tyr events`,
     /// at the model file, and puts nothing out of scope, also one added to an event type
     /// taken from that project; the rules spelled right beside it still hold. With the
@@ -567,6 +573,12 @@ mod tests {
                 Some("items: 'run_on' is no field of note or test or req"),
             ),
             ("runs_on != \"windows\"", Some("\"windows\" in runs_on")),
+            (
+                "type != \"tets\"",
+                Some(
+                    "items: unknown item type 'tets' (the model defines: note, test, req); did you mean 'test'?",
+                ),
+            ),
             ("type == \"req\" && title == \"R1\"", None),
         ] {
             let (_d, dir) = beside(&TAKEN.replace("RULE", rule));

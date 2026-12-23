@@ -11,6 +11,8 @@ pub(super) struct Scope<'a> {
     /// The types they are about; `None` when one is of another project, whose fields are
     /// not known here: `tyr check` looks at them once it is loaded.
     types: Option<Vec<&'a ItemType>>,
+    /// The names of all the model's item types, which `type` is compared with.
+    known: Vec<&'a str>,
     documents: &'a ItemType,
 }
 
@@ -28,6 +30,7 @@ impl<'a> Scope<'a> {
                     .filter(|i| subjects.is_empty() || subjects.contains(&i.name))
                     .collect()
             }),
+            known: items.iter().map(|i| i.name.as_str()).collect(),
             documents,
         }
     }
@@ -36,14 +39,16 @@ impl<'a> Scope<'a> {
     pub(super) fn every(known: bool, items: &'a [ItemType], documents: &'a ItemType) -> Scope<'a> {
         Scope {
             types: known.then(|| items.iter().collect()),
+            known: items.iter().map(|i| i.name.as_str()).collect(),
             documents,
         }
     }
 
     /// What is wrong with the names and values `query` reads: a field of several values
-    /// treated as one, a field no type has, a value its enum does not have.
+    /// treated as one, a field no type has, a value its enum does not have, an item type the
+    /// model does not have.
     pub(super) fn mistake(&self, query: &Query) -> Option<String> {
-        query.misread(self.types.as_ref()?, &[self.documents])
+        query.misread(self.types.as_ref()?, &[self.documents], &self.known)
     }
 }
 
@@ -157,6 +162,10 @@ mod tests {
             (
                 "{except: [{items: 'true', reason: Why.}], severity: maybe}",
                 "error, warn or off",
+            ),
+            (
+                "{except: [{items: 'type != \"rqe\"', reason: Why.}]}",
+                "except (a): items: unknown item type 'rqe' (the model defines: req, test); did you mean 'req'?",
             ),
             ("{severity: off}", "`false`"),
             ("{severity: warn}", "any_of"),

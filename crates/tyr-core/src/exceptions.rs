@@ -111,6 +111,7 @@ fn named_wrong(w: &World, model: &Model, rule: &LinkRule, incoming: bool) -> Vec
     }
     let mut types: Vec<&ItemType> = Vec::new();
     let mut docs: Vec<&ItemType> = Vec::new();
+    let mut known: Vec<&str> = Vec::new();
     for t in ends {
         let (m, ty) = match split_qualified(t) {
             None => (model, t.as_str()),
@@ -121,13 +122,22 @@ fn named_wrong(w: &World, model: &Model, rule: &LinkRule, incoming: bool) -> Vec
         };
         types.extend(m.items.iter().filter(|i| ty == "*" || i.name == ty));
         docs.push(&m.documents);
+        for i in &m.items {
+            if !known.contains(&i.name.as_str()) {
+                known.push(&i.name);
+            }
+        }
     }
     // A type that is not there is reported on its own.
     if types.is_empty() {
         return Vec::new();
     }
     (rule.exceptions(incoming).iter().enumerate())
-        .filter_map(|(n, x)| Some((n, Query::compile(&x.items).ok()?.mistake(&types, &docs)?)))
+        .filter_map(|(n, x)| {
+            let q = Query::compile(&x.items).ok()?;
+            let wrong = (q.mistake(&types, &docs)).or_else(|| q.unknown_type(&known))?;
+            Some((n, wrong))
+        })
         .collect()
 }
 

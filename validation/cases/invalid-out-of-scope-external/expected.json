@@ -13,9 +13,17 @@
         "line": 1,
         "message": "events 'result': out_of_scope (a): items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?",
         "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (c): items: unknown item type 'rqe' (the model defines: note, req, test); did you mean 'req'?",
+        "severity": "error"
       }
     ],
-    "errors": 1,
+    "errors": 2,
     "files_scanned": 2,
     "items": 1,
     "links": 0,
@@ -37,9 +45,17 @@
         "line": 1,
         "message": "events 'result': out_of_scope (a): items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?",
         "severity": "error"
+      },
+      {
+        "code": "invalid-query",
+        "col": 1,
+        "file": "tyr-model.yaml",
+        "line": 1,
+        "message": "events 'result': out_of_scope (c): items: unknown item type 'rqe' (the model defines: note, req, test); did you mean 'req'?",
+        "severity": "error"
       }
     ],
-    "errors": 1,
+    "errors": 2,
     "files": [
       {
         "events": 1,
@@ -74,6 +90,14 @@
             "items": "type == \"req\" && sold_in == \"us\"",
             "items_out": 1,
             "reason": "The rig is for the European market."
+          },
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type != \"rqe\" && type != \"test\"",
+            "items_out": 0,
+            "reason": "Judged on another rig."
           }
         ],
         "outcome": {
@@ -208,7 +232,7 @@
   },
   "info": {
     "check": {
-      "errors": 1,
+      "errors": 2,
       "warnings": 0
     },
     "documents": {
@@ -248,9 +272,17 @@
           "line": 1,
           "message": "events 'result': out_of_scope (a): items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?",
           "severity": "error"
+        },
+        {
+          "code": "invalid-query",
+          "col": 1,
+          "file": "tyr-model.yaml",
+          "line": 1,
+          "message": "events 'result': out_of_scope (c): items: unknown item type 'rqe' (the model defines: note, req, test); did you mean 'req'?",
+          "severity": "error"
         }
       ],
-      "errors": 1,
+      "errors": 2,
       "files": [
         {
           "events": 1,
@@ -285,6 +317,14 @@
               "items": "type == \"req\" && sold_in == \"us\"",
               "items_out": 1,
               "reason": "The rig is for the European market."
+            },
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type != \"rqe\" && type != \"test\"",
+              "items_out": 0,
+              "reason": "Judged on another rig."
             }
           ],
           "outcome": {
@@ -448,13 +488,13 @@
       ],
       "model": {
         "file": "tyr-model.yaml",
-        "sha256": "158672de78ef317ce9cdbaac08fc6e0bd064fa47d86a19f5f6af4f5480c4294f"
+        "sha256": "33f7710d3a8091684756c3480a6a1ed47ce147d36f83e072f97f34c604e643f5"
       }
     },
     "mode": "baseline",
     "open": {
       "findings": {
-        "count": 1,
+        "count": 2,
         "rows": [
           {
             "code": "invalid-query",
@@ -462,6 +502,14 @@
             "file": "tyr-model.yaml",
             "line": 1,
             "message": "events 'result': out_of_scope (a): items: 'winodws' is no value of runs_on (linux, windows); did you mean 'windows'?",
+            "severity": "error"
+          },
+          {
+            "code": "invalid-query",
+            "col": 1,
+            "file": "tyr-model.yaml",
+            "line": 1,
+            "message": "events 'result': out_of_scope (c): items: unknown item type 'rqe' (the model defines: note, req, test); did you mean 'req'?",
             "severity": "error"
           }
         ]
@@ -473,7 +521,7 @@
     "trace": [],
     "verdict": {
       "check": {
-        "errors": 1,
+        "errors": 2,
         "ok": false,
         "strict": true,
         "warnings": 0
@@ -485,7 +533,7 @@
         "rules": 0
       },
       "events": {
-        "errors": 1,
+        "errors": 2,
         "ok": false,
         "types": [
           {

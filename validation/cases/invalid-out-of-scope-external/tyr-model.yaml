@@ -24,3 +24,5 @@ events:
         reason: The test needs a Unix system.
       - items: 'type == "req" && sold_in == "us"'
         reason: The rig is for the European market.
+      - items: 'type != "rqe" && type != "test"'
+        reason: Judged on another rig.

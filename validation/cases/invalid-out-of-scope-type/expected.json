@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: events 'result': out_of_scope (a): items: unknown item type 'tets' (the model defines: req, test); did you mean 'test'?"
+  }
+}

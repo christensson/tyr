@@ -32,7 +32,7 @@ in a run, but it says something else (this run was not meant to judge it) and `c
   no value here, where `tyr list --query` reads an empty list: `!("test" in kinds)` must not
   excuse a requirement nobody decided on.
 - **Mistakes are told when the model is read**: a field no type of the rule has, a value its
-  enum does not have. Where the items are another project's, `check` tells them.
+  enum does not have, an item type the model does not have. Where the items are another project's, `check` tells them.
 - **An exception removes a need, never a result.** In `tyr events` it changes `no link`
   only, to a status of its own, `no link needed`, which `--strict` accepts. A test linked to
   an excepted item is judged as always.

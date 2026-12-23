@@ -28,19 +28,19 @@ not verified, not to leave it out.
   match a requirement (a variant it does not apply to) or a test (an environment it does
   not run in).
 
-- **A misspelled field or value never excuses.** A misspelled field or value in `items`
-  would excuse nothing, or with `!` everything, without a word: the model refuses it.
-  Where the rule judges another project's items, whose fields the model does not know,
-  `check` and `events` report it once that project is loaded, and the rule counts
-  nothing; while one of the projects is not available it is a warning, and the rule
-  counts nothing either. A query that fails over a project counts nothing there, and is
-  not reported. An item without a value for a field that decides the query stays in
-  scope, also for a field of several values, which `tyr list --query` reads as an empty
-  list: `!("windows" in runs_on)` says nothing of a test without `runs_on`. (The checks
-  are those of ADR 0049: item types, link names and values compared through an
-  expression are not checked.) A `sources` that fails for a source holds for none and is
-  not reported: source types differ in their fields, so a rule for one often has nothing
-  to read in another.
+- **A misspelled name never excuses.** A misspelled field, enum value or item type in
+  `items` would excuse nothing, or with `!` everything, without a word: the model
+  refuses it. Where the rule judges another project's items, whose fields the model does
+  not know, `check` and `events` report it once that project is loaded, and the rule
+  counts nothing; while one of the projects is not available it is a warning, and the
+  rule counts nothing either. A query that fails over a project counts nothing there,
+  and is not reported. An item without a value for a field that decides the query stays
+  in scope, also for a field of several values, which `tyr list --query` reads as an
+  empty list: `!("windows" in runs_on)` says nothing of a test without `runs_on`. (The
+  checks are those of ADR 0049: link names, and values compared through an expression
+  other than lists added up, are not checked.) A `sources` that fails for a source holds
+  for none and is not reported: source types differ in their fields, so a rule for one
+  often has nothing to read in another.
 
 ## Alternatives turned down
 

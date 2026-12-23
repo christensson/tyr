@@ -1339,6 +1339,7 @@ impl Model {
         errors.retain(|e| {
             !broken.iter().any(|b| {
                 e.message.ends_with(&format!("unknown item type '{b}'"))
+                    || e.message.contains(&format!("unknown item type '{b}' ("))
                     || e.message.ends_with(&format!("unknown type '{b}'"))
                     || e.message
                         .contains(&format!("sources: '{b}' is not an event source type"))

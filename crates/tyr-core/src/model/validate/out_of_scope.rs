@@ -248,8 +248,8 @@ mod tests {
 
     /// <tyr-item id="805630f0-8f8c-4b4d-9d88-e3cf0c6b6ac5" type="unittest">
     /// An `out_of_scope` rule's `items` is refused when the model is read when it names a
-    /// field no item type has (or documents, for `doc`), a value its enum does not have, or
-    /// treats a field of several values as one, each once and with what to write; a field of
+    /// field no item type has (or documents, for `doc`), a value its enum does not have, an
+    /// item type the model does not have, or treats a field of several values as one, each once and with what to write; a field of
     /// any item type is accepted, the names of another project's items are left to `check`,
     /// and beside an item type that failed only that is told.
     /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
@@ -280,6 +280,10 @@ mod tests {
             ),
             ("doc.stat == \"x\"", "'stat' is no field of documents"),
             ("runs_on == \"linux\"", "\"linux\" in runs_on"),
+            (
+                "type != \"tets\"",
+                "unknown item type 'tets' (the model defines: test, req); did you mean 'test'?",
+            ),
         ] {
             let e = load(&model(&base, q)).unwrap_err().to_string();
             assert!(e.contains(want), "{q}: {e}");
