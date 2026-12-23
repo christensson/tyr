@@ -121,8 +121,11 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
-            Prompt::Pick(p) => draw_picker(f, area, p),
-            Prompt::Input(i) => draw_input(f, area, &i.title, &i.hint, &i.value, None),
+            Prompt::Pick(p) => draw_picker_at(f, area, p, app.wizard_place(w).as_deref()),
+            Prompt::Input(i) => {
+                let place = app.wizard_place(w);
+                draw_input_at(f, area, i, place.as_deref(), None)
+            }
         },
         Mode::Filter(fp) => draw_input(
             f,
@@ -2957,6 +2960,11 @@ pub(super) fn popup(area: Rect, w: u16, h: u16) -> Rect {
 }
 
 pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
+    draw_picker_at(f, area, p, None);
+}
+
+/// [`draw_picker`] with a line above what is typed that says where the new item goes.
+fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, place: Option<&str>) {
     let r = popup(
         area,
         (area.width * 4 / 5).max(40),
@@ -2969,7 +2977,14 @@ pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
     );
     let inner = outer.inner(r);
     f.render_widget(outer, r);
-    let [input, list] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
+    let head = place_lines(place, inner.width);
+    let [above, input, list] = Layout::vertical([
+        Constraint::Length(head.len() as u16),
+        Constraint::Length(1),
+        Constraint::Min(1),
+    ])
+    .areas(inner);
+    f.render_widget(Paragraph::new(head), above);
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled("› ", Style::new().fg(ACCENT)),
@@ -3194,30 +3209,65 @@ pub(super) fn draw_input(
     value: &str,
     error: Option<&str>,
 ) {
-    let width = (area.width * 3 / 5).max(40);
-    // The error wraps over as many lines as it needs.
-    let error_lines = error.map_or(0, |e| {
-        e.chars().count() as u16 / width.saturating_sub(2).max(1) + 1
-    });
-    let r = popup(area, width, 4 + error_lines);
-    f.render_widget(Clear, r);
-    let b = block(format!(" {title} "), true);
-    let mut lines = vec![Line::from(vec![
-        Span::raw(value.to_string()),
-        Span::styled("█", Style::new().fg(ACCENT)),
-    ])];
-    if let Some(e) = error {
-        lines.push(Line::styled(e.to_string(), Style::new().fg(Color::Red)));
+    let i = super::app::Input {
+        title: title.into(),
+        hint: hint.into(),
+        value: value.into(),
+    };
+    draw_input_at(f, area, &i, None, error);
+}
+
+/// Where the new item of a wizard goes, wrapped to `width`.
+fn place_lines(place: Option<&str>, width: u16) -> Vec<Line<'static>> {
+    let faint = Style::new().fg(Color::Gray);
+    place.map_or(Vec::new(), |p| {
+        super::document::plain_lines(p, width as usize, faint)
+    })
+}
+
+/// The popup of one typed answer: where the new item goes, what is typed, why it was
+/// refused, and the keys, each over as many lines as it needs.
+fn draw_input_at(
+    f: &mut Frame,
+    area: Rect,
+    i: &super::app::Input,
+    place: Option<&str>,
+    error: Option<&str>,
+) {
+    let width = popup(area, (area.width * 3 / 5).max(40), 3).width;
+    let inner = width.saturating_sub(2).max(1);
+    let mut lines = place_lines(place, inner);
+    let typed: Vec<char> = i.value.chars().collect();
+    let mut rows: Vec<String> = (typed.chunks(inner as usize))
+        .map(|c| c.iter().collect())
+        .collect();
+    if typed.len().is_multiple_of(inner as usize) {
+        rows.push(String::new());
     }
-    lines.push(Line::styled(
-        if hint.is_empty() {
-            "enter: ok  esc: cancel".to_string()
-        } else {
-            format!("{hint}   enter: ok  esc: cancel")
-        },
-        Style::new().fg(Color::DarkGray),
-    ));
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(b), r);
+    lines.extend(rows.into_iter().map(Line::raw));
+    if let Some(last) = lines.last_mut() {
+        last.push_span(Span::styled("█", Style::new().fg(ACCENT)));
+    }
+    if let Some(e) = error {
+        let red = Style::new().fg(Color::Red);
+        lines.extend(super::document::plain_lines(e, inner as usize, red));
+    }
+    let faint = Style::new().fg(Color::DarkGray);
+    let keys = "enter: ok  esc: cancel";
+    let hints = if i.hint.is_empty() {
+        vec![keys.to_string()]
+    } else if i.hint.chars().count() + 3 + keys.len() <= inner as usize {
+        vec![format!("{}   {keys}", i.hint)]
+    } else {
+        vec![i.hint.clone(), keys.to_string()]
+    };
+    for h in hints {
+        lines.extend(super::document::plain_lines(&h, inner as usize, faint));
+    }
+    let r = popup(area, width, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    let b = block(format!(" {} ", i.title), true);
+    f.render_widget(Paragraph::new(lines).block(b), r);
 }
 
 /// The help's sections: a heading, and its lines. Each line starts with its own indent:
@@ -3279,7 +3329,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  a             add a link from this item\n",
             "  c             create a new item downstream of this one\n",
             "  n             create a sibling after this one (same type, same upstream\n",
-            "                links); in the Log and Review: the next change\n",
+            "                links); in the Log and Review: the next change. With a heading\n",
+            "                selected, a c n and space say what to do instead\n",
             "  d             what changed: the focused item in the Log; in Impact the\n",
             "                selected item, in Review the target\n",
             "  r             rescan files\n",

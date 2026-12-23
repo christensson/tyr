@@ -9,6 +9,10 @@ impl App {
             self.status = self.read_only();
             return;
         }
+        if let Some(why) = self.no_item_selected(&kind) {
+            self.status = why;
+            return;
+        }
         // A document's fields are set from its file row.
         let doc = self.tree_doc().filter(|_| kind == WizardKind::SetField);
         let origin = match doc {
@@ -40,6 +44,101 @@ impl App {
             }),
         };
         self.advance(w);
+    }
+
+    /// Why wizard `kind` does not start: the row selected is no item (a heading or a file),
+    /// or the document shown does not hold the item in focus, so that the wizard would act
+    /// on an item the user is not looking at.
+    fn no_item_selected(&self, kind: &WizardKind) -> Option<String> {
+        // Without any item, `c` makes the first.
+        let focus = self.focus?;
+        let new = matches!(kind, WizardKind::Child | WizardKind::Sibling);
+        let doc = match self.perspective {
+            Perspective::Document => self.doc.as_ref()?,
+            _ => {
+                return (self.tree_doc().is_some() && *kind != WizardKind::SetField)
+                    .then(|| not_an_item("document", new));
+            }
+        };
+        let row = self.outline_heading_or_file();
+        if new && doc.items().is_empty() && (row.is_some() || *kind == WizardKind::Sibling) {
+            return Some(
+                "this document has no items yet: V chooses text to make items of; `tyr create TYPE FILE` makes one at its end"
+                    .into(),
+            );
+        }
+        if let Some(what) = row {
+            return Some(not_an_item(what, new));
+        }
+        if *kind != WizardKind::Sibling {
+            return None;
+        }
+        if self.choice().is_some() {
+            return Some("text is chosen: c makes items of it, esc lets it go".into());
+        }
+        (!doc.items().contains(&focus))
+            .then(|| "the item in focus is not in this document: choose one first".into())
+    }
+
+    /// What the outline's selected row is, while the outline has the keys and the row is no
+    /// item: a heading, or a file.
+    pub(super) fn outline_heading_or_file(&self) -> Option<&'static str> {
+        if self.perspective != Perspective::Document
+            || self.pane != Pane::Tree
+            || !self.tree.visible
+        {
+            return None;
+        }
+        let rows = self.outline();
+        match rows.get(
+            self.doc
+                .as_ref()?
+                .outline_sel
+                .min(rows.len().checked_sub(1)?),
+        )? {
+            OutlineRow::Heading { .. } => Some("heading"),
+            OutlineRow::File { .. } => Some("document"),
+            OutlineRow::Item(_) | OutlineRow::Listed(_) => None,
+        }
+    }
+
+    /// Where the new item of wizard `w` goes, as its questions say it: `after SW-BRK-1`, or
+    /// `at the end of FILE`. None before that is known, and for the other wizards.
+    pub fn wizard_place(&self, w: &Wizard) -> Option<String> {
+        let after = |i: usize| format!("after {}", self.ws.summary_ref(ItemRef::local(i)).name());
+        match w.kind {
+            WizardKind::Sibling => self.origin(w).map(after),
+            WizardKind::Child => {
+                let ty = w.answers.first()?.split('\t').next()?;
+                let file = w.answers.get(1)?;
+                Some(match self.child_place(ty, file).ok()? {
+                    (_, Some(i)) => after(i),
+                    (path, None) => {
+                        format!("at the end of {}", self.ws.project().model.rel_path(&path))
+                    }
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Where a new child of type `ty` goes in `file`: the file's path, and the focused item's
+    /// last child of the type there, which it follows.
+    fn child_place(&self, ty: &str, file: &str) -> Result<(std::path::PathBuf, Option<usize>)> {
+        let model = &self.ws.project().model;
+        if file.trim().is_empty() {
+            anyhow::bail!("no file given");
+        }
+        let path =
+            tyr_core::edit::project_path(model, &model.root, std::path::Path::new(file.trim()))?;
+        let last = (self.down.iter().rev())
+            .filter(|e| e.item.is_local())
+            .map(|e| e.item.item)
+            .find(|&i| {
+                let it = self.ws.item(i);
+                it.item_type == ty && it.path == path
+            });
+        Ok((path, last))
     }
 
     pub(super) fn origin(&self, w: &Wizard) -> Option<usize> {
@@ -485,7 +584,7 @@ impl App {
                     .ok_or_else(|| anyhow::anyhow!("unknown type {item_type}"))?;
                 if a.len() == base {
                     return Ok(Some(Prompt::Input(Input {
-                        title: "Title".into(),
+                        title: format!("New {}: title", def.name),
                         hint: String::new(),
                         value: String::new(),
                     })));
@@ -887,25 +986,10 @@ impl App {
                                 link_down = Some(lt);
                             }
                         }
-                        let file = a[1].trim();
-                        if file.is_empty() {
-                            anyhow::bail!("no file given");
-                        }
-                        let path = tyr_core::edit::project_path(
-                            model,
-                            &model.root,
-                            std::path::Path::new(file),
-                        )?;
                         // Next to the last child of this type when it is in the same file.
-                        let last = self
-                            .down
-                            .iter()
-                            .rev()
-                            .map(|e| self.ws.item_ref(e.item))
-                            .find(|it| it.item_type == args.item_type && it.path == path);
-                        match last {
-                            Some(it) => args.after = Some(it.id.clone()),
-                            None => args.file = Some(path),
+                        match self.child_place(&args.item_type, &a[1])? {
+                            (_, Some(i)) => args.after = Some(self.ws.item(i).id.clone()),
+                            (path, None) => args.file = Some(path),
                         }
                         2
                     }
@@ -1000,5 +1084,16 @@ impl App {
                 ..o
             },
         }
+    }
+}
+
+/// Why nothing is made or changed with a row selected that is no item but `what`; `new`: a
+/// new item was asked for.
+pub(super) fn not_an_item(what: &str, new: bool) -> String {
+    match new {
+        true => format!(
+            "a {what} is selected: n on an item makes one after it; `tyr create TYPE FILE` makes one at a file's end"
+        ),
+        false => format!("a {what} is selected: choose an item first"),
     }
 }

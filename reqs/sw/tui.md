@@ -34,7 +34,7 @@ The TUI shall show the item's data in a pane that can be split horizontally or v
 
 ### Create and link
 
-The TUI shall add links from the focused item and create child and sibling items from templates, asking for the values the model requires. A new child's choices of type and link type shall be offered once each, though the model has several rules of one name; its file shall be that of the focused item's last child of its type, and its key numbered like the last item of its type in the file chosen, else like that child.
+The TUI shall add links from the focused item and create child and sibling items from templates, asking for the values the model requires. A new child's choices of type and link type shall be offered once each, though the model has several rules of one name; its file shall be that of the focused item's last child of its type, and its key numbered like the last item of its type in the file chosen, else like that child. A new sibling shall go right after the focused item. Once the place of a new item is known, every further question shall say it on a line of its own (`after SW-BRK-1`, `at the end of FILE`). Where the row selected is no item (a heading or a file in Document's outline, a file in Browse's tree), nothing shall be made or changed: the status shall say to choose an item and, for a new item, what makes one there; the same for a new sibling while text is chosen or while the document shown does not hold the focused item.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-3</tyr-field>

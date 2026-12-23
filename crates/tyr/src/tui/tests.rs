@@ -9488,3 +9488,105 @@ fn go_to_opens_a_file_without_items() {
     screen(&app, 120, 40);
     assert_eq!(open(&app).as_deref(), Some(file), "as a pin opens it");
 }
+
+/// Select the first row of Document's outline that `is` accepts, the outline active.
+fn outline_row(app: &mut App, is: impl Fn(&super::document::OutlineRow) -> bool) {
+    app.pane = Pane::Tree;
+    press(app, KeyCode::Home);
+    let k = app.outline().iter().position(is).expect("the row");
+    for _ in 0..k {
+        press(app, KeyCode::Down);
+    }
+    assert_eq!(app.doc.as_ref().unwrap().outline_sel, k);
+}
+
+/// <tyr-item id="7b18a099-c05c-4f00-bf19-0a52445e0668" type="unittest">
+/// With a heading or a file selected in Document's outline, a file selected in Browse's
+/// tree, text chosen with `V`, or a document without items open, `n` starts nothing and
+/// the status says what to do instead; `space`, `a` and `c` ask to choose an item on a
+/// heading. With an item selected `n` asks for the title and says after which item.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// </tyr-item>
+#[test]
+fn n_writes_nothing_away_from_the_selected_row() {
+    use super::document::OutlineRow;
+    let (d, mut app) = example();
+    let sw = "requirements/software/brake-sw.md";
+    let text = std::fs::read_to_string(d.path().join(sw)).unwrap();
+    std::fs::write(d.path().join(sw), format!("{text}\n## Empty chapter\n")).unwrap();
+    let legacy = "requirements/software/legacy.md";
+    std::fs::write(d.path().join(legacy), "# Legacy\n\nNo items yet.\n").unwrap();
+    app.reload().unwrap();
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "SW-BRK-1");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 40);
+    let refused = |app: &mut App, c: char, why: &str| {
+        press(app, KeyCode::Char(c));
+        assert!(matches!(app.mode, Mode::Browse), "{c}: {why}");
+        assert!(app.status.starts_with(why), "{c}: {}", app.status);
+    };
+
+    outline_row(
+        &mut app,
+        |r| matches!(r, OutlineRow::Heading { text, .. } if text == "Empty chapter"),
+    );
+    for c in ['n', 'c'] {
+        refused(
+            &mut app,
+            c,
+            "a heading is selected: n on an item makes one after it; `tyr create TYPE FILE`",
+        );
+    }
+    for c in [' ', 'a'] {
+        refused(&mut app, c, "a heading is selected: choose an item first");
+    }
+    outline_row(&mut app, |r| matches!(r, OutlineRow::File { .. }));
+    refused(&mut app, 'n', "a document is selected: n on an item");
+
+    // On an item: after it, said in a line of its own, whole at 70 columns.
+    outline_row(&mut app, |r| matches!(r, OutlineRow::Item(_)));
+    press(&mut app, KeyCode::Char('n'));
+    let s = screen(&app, 70, 30);
+    assert!(s.contains("New sw_req: title"), "{s}");
+    assert!(s.contains("│after SW-BRK-1 "), "{s}");
+    assert!(s.contains("enter: ok  esc: cancel"), "{s}");
+    typed(&mut app, "Light dims");
+    press(&mut app, KeyCode::Enter);
+    let s = screen(&app, 70, 30);
+    assert!(
+        s.contains("│after SW-BRK-1 ") && s.contains("esc: cancel"),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Esc);
+
+    // Text chosen, and a document without items, whatever pane is active.
+    app.pane = Pane::Doc;
+    press(&mut app, KeyCode::Char('V'));
+    refused(&mut app, 'n', "text is chosen: c makes items of it");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "legacy.md");
+    press(&mut app, KeyCode::Enter);
+    screen(&app, 160, 40);
+    refused(
+        &mut app,
+        'n',
+        "this document has no items yet: V chooses text to make items of",
+    );
+
+    // A file row of Browse's tree.
+    press(&mut app, KeyCode::Char('1'));
+    view(&mut app, 'm');
+    app.pane = Pane::Tree;
+    press(&mut app, KeyCode::Home);
+    while app.tree_doc().is_none() {
+        press(&mut app, KeyCode::Down);
+    }
+    refused(&mut app, 'n', "a document is selected: n on an item");
+
+    let now = std::fs::read_to_string(d.path().join(sw)).unwrap();
+    assert_eq!(now, format!("{text}\n## Empty chapter\n"));
+}

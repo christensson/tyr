@@ -10,6 +10,10 @@ impl App {
             self.status = "no item in focus: press c to create one".into();
             return;
         };
+        if let Some(what) = self.outline_heading_or_file() {
+            self.status = super::wizard::not_an_item(what, false);
+            return;
+        }
         let it = self.ws.item_ref(f);
         let sum = self.ws.summary_ref(f);
         let name = sum.key.clone().unwrap_or(sum.short_id.clone());
