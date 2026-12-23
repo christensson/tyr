@@ -130,6 +130,7 @@ impl App {
             kind: WizardKind::ImpactBase,
             origin: String::new(),
             answers: Vec::new(),
+            later: Vec::new(),
             error: None,
             prompt: Prompt::Input(Input {
                 title: "Impact: changes since".into(),

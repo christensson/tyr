@@ -37,6 +37,7 @@ impl App {
             kind,
             origin,
             answers: Vec::new(),
+            later: Vec::new(),
             error: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
@@ -181,9 +182,15 @@ impl App {
     }
 
     /// Ask the next question, or run the wizard when all answers are in. A wizard that makes
-    /// items keeps its answers on an error: the question answered last stays open with it.
+    /// items keeps its answers on an error: the question it is about is open with it, and
+    /// the answers after that one are given again once it is answered.
     pub(super) fn advance(&mut self, mut w: Wizard) {
-        let e = match self.next_prompt(&w) {
+        let mut next = self.next_prompt(&w);
+        if matches!(next, Ok(Some(_))) && !w.later.is_empty() {
+            w.answers.append(&mut w.later);
+            next = self.next_prompt(&w);
+        }
+        let e = match next {
             Ok(Some(p)) => {
                 w.prompt = p;
                 w.error = None;
@@ -213,12 +220,84 @@ impl App {
             }
             Err(e) => e,
         };
-        if w.kind.creates() && !e.is::<Stop>() && w.answers.pop().is_some() {
-            w.error = Some(format!("{e:#}"));
+        if w.kind.creates() && !e.is::<Stop>() && self.ask_again(&mut w, &e) {
             self.mode = Mode::Wizard(w);
             self.status = self.said.take().unwrap_or_default();
         } else {
             self.status = self.after_write(format!("error: {e:#}"));
+        }
+    }
+
+    /// Open the question that `e` is about again: the first whose answer is refused now (a
+    /// key taken since it was suggested), else the last. What was answered stays in it, or
+    /// for a taken key the next free one. False when nothing was answered.
+    fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error) -> bool {
+        if w.answers.is_empty() {
+            return false;
+        }
+        let mut early = w.clone();
+        let refused = (1..=w.answers.len()).find_map(|n| {
+            early.answers = w.answers[..n].to_vec();
+            let e = self.next_prompt(&early).err()?;
+            Some((n, e))
+        });
+        let mut earlier = false;
+        let e = match &refused {
+            Some((n, early)) => {
+                earlier = *n < w.answers.len();
+                if earlier {
+                    w.later = w.answers.split_off(*n);
+                }
+                early
+            }
+            None => e,
+        };
+        let answer = w.answers.pop().unwrap_or_default();
+        if earlier && let Ok(Some(p)) = self.next_prompt(w) {
+            w.prompt = p;
+            if let Prompt::Input(i) = &mut w.prompt {
+                i.value = answer;
+            }
+        }
+        if let (Prompt::Input(i), Some(Taken { free, .. })) =
+            (&mut w.prompt, e.downcast_ref::<Taken>())
+        {
+            i.value = free.clone();
+        }
+        w.error = Some(format!("{e:#}"));
+        true
+    }
+
+    /// Refuse `answer` for field `f` of a new item of type `ty` as `create` would; a taken
+    /// key with the next free one.
+    pub(super) fn check_answer(
+        &self,
+        ty: &str,
+        f: &tyr_core::model::FieldDef,
+        answer: &str,
+    ) -> Result<()> {
+        // Left empty where the model allows it: no key.
+        if answer.is_empty() && !f.required {
+            return Ok(());
+        }
+        create::check_field(&self.ws, ty, &format!("{}={answer}", f.name)).map_err(|e| {
+            let free = create::key::free_instead(self.ws.project(), &f.name, answer, &[]);
+            match free {
+                Some(free) if e.kind == tyr_core::ErrorKind::Conflict => Taken {
+                    message: e.message,
+                    free,
+                }
+                .into(),
+                _ => e.into(),
+            }
+        })
+    }
+
+    /// What the question of field `f` says it takes, and that a key may be left out.
+    pub(super) fn key_hint(f: &tyr_core::model::FieldDef) -> String {
+        match f.required {
+            true => f.kind.describe(),
+            false => format!("{} · empty: no key", f.kind.describe()),
         }
     }
 
@@ -656,48 +735,49 @@ impl App {
                         value: String::new(),
                     })));
                 }
-                let required: Vec<_> = def.fields.iter().filter(|f| f.required).collect();
+                let asked = def.asked_fields();
                 let k = a.len() - base - 1;
                 // The field answered last: refused at its own question, a taken key above all.
-                if let Some(f) = k.checked_sub(1).and_then(|k| required.get(k)) {
-                    let given = format!("{}={}", f.name, a[a.len() - 1]);
-                    create::check_field(&self.ws, &def.name, &given)?;
+                if let Some(f) = k.checked_sub(1).and_then(|k| asked.get(k)) {
+                    self.check_answer(&def.name, f, &a[a.len() - 1])?;
                 }
-                if let Some(f) = required.get(k) {
+                if let Some(f) = asked.get(k) {
+                    let title = format!("New {}: {}", def.name, self.name_shown(f));
                     return Ok(Some(match &f.kind {
                         FieldKind::Enum(values) if f.multiple => Prompt::Pick(Picker::checklist(
-                            format!(
-                                "{} ({})  (space ticks, enter sets)",
-                                self.name_shown(f),
-                                def.name
-                            ),
+                            format!("{title}  (space ticks, enter sets)"),
                             values.iter().map(|v| self.value_opt(f, v, "")).collect(),
                             &[],
                         )),
                         FieldKind::Enum(values) => Prompt::Pick(Picker::new(
-                            format!("{} ({})", self.name_shown(f), def.name),
+                            title,
                             values.iter().map(|v| self.value_opt(f, v, "")).collect(),
                         )),
                         FieldKind::Bool => Prompt::Pick(Picker::new(
-                            format!("{} ({})", self.name_shown(f), def.name),
+                            title,
                             ["true", "false"]
                                 .iter()
                                 .map(|v| self.value_opt(f, v, ""))
                                 .collect(),
                         )),
-                        kind => Prompt::Input(Input {
-                            title: format!("{} ({})", self.name_shown(f), def.name),
-                            hint: kind.describe(),
-                            // A unique key: the next free one after the sibling's prefix
-                            // (a new child: the last item of the type in the file chosen,
-                            // else the focused item's last child of the type), else after
-                            // the prefix most items of the type use.
+                        _ => Prompt::Input(Input {
+                            title,
+                            hint: Self::key_hint(f),
                             value: if f.unique {
-                                let like = match w.kind {
-                                    WizardKind::Sibling => self.origin(w),
-                                    _ => self.child_like(&def.name, &f.name, &a[1]),
+                                let at = match w.kind {
+                                    WizardKind::Sibling => KeyAt {
+                                        beside: self.origin(w),
+                                        ..Default::default()
+                                    },
+                                    _ => KeyAt {
+                                        upstream: self.origin(w),
+                                        file: Some(
+                                            model.rel_path(&self.child_place(&def.name, &a[1])?.0),
+                                        ),
+                                        ..Default::default()
+                                    },
                                 };
-                                create::suggest_key(self.ws.project(), &def.name, &f.name, like)
+                                create::suggest_key(&self.ws, &def.name, &f.name, &at)
                                     .unwrap_or_default()
                             } else {
                                 String::new()
@@ -767,24 +847,6 @@ impl App {
             }
         }
         out
-    }
-
-    /// The item a new child of type `ty` is numbered like (its `field`): the last item of
-    /// the type in `file` with that field, else the last child of the type with it.
-    fn child_like(&self, ty: &str, field: &str, file: &str) -> Option<usize> {
-        let p = self.ws.project();
-        let keyed = |i: usize| p.items[i].item_type == ty && p.items[i].fields.contains_key(field);
-        (0..p.items.len())
-            .filter(|&i| keyed(i) && p.items[i].file == file)
-            .max_by_key(|&i| p.items[i].line)
-            .or_else(|| {
-                self.down
-                    .iter()
-                    .rev()
-                    .filter(|e| e.item.is_local())
-                    .map(|e| e.item.item)
-                    .find(|&i| keyed(i))
-            })
     }
 
     /// File for a new child: next to the last existing child of that type, else the focused
@@ -1075,13 +1137,10 @@ impl App {
                     .ok_or_else(|| anyhow::anyhow!("unknown type"))?;
                 let title = a.get(base).cloned().unwrap_or_default();
                 args.title = (!title.is_empty()).then_some(title);
-                for (f, v) in def
-                    .fields
-                    .iter()
-                    .filter(|f| f.required)
-                    .zip(a.iter().skip(base + 1))
-                {
-                    args.fields.push(format!("{}={v}", f.name));
+                for (f, v) in (def.asked_fields().iter()).zip(a.iter().skip(base + 1)) {
+                    if f.required || !v.is_empty() {
+                        args.fields.push(format!("{}={v}", f.name));
+                    }
                 }
                 let r = create::run(&self.ws, &args)?;
                 let created = format!(
@@ -1194,6 +1253,21 @@ impl std::fmt::Display for Stop {
 }
 
 impl std::error::Error for Stop {}
+
+/// A key another item has, refused at its question, with the next free one to offer there.
+#[derive(Debug)]
+pub(super) struct Taken {
+    message: String,
+    free: String,
+}
+
+impl std::fmt::Display for Taken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Taken {}
 
 /// Why nothing is made or changed with a row selected that is no item but `what`; `new`: a
 /// new item was asked for.

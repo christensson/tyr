@@ -18,7 +18,7 @@ use crate::template::{self, TemplateContext};
 pub mod key;
 pub mod prose;
 
-pub use key::KeyAt;
+pub use key::{KeyAt, suggest_key};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
@@ -1042,44 +1042,6 @@ pub fn pattern_prefix(src: &str) -> Option<String> {
         }
     }
     (!out.is_empty()).then_some(out)
-}
-
-/// The key to suggest for a new item's unique field: the next free value after the prefix
-/// of `like`'s value (a sibling), else after the most common prefix among items of the type.
-pub fn suggest_key(
-    project: &Project,
-    item_type: &str,
-    field: &str,
-    like: Option<usize>,
-) -> Option<String> {
-    let prefix_of = |v: &str| {
-        let p = v.trim_end_matches(|c: char| c.is_ascii_digit());
-        (p.len() < v.len()).then(|| p.to_string())
-    };
-    if let Some(i) = like
-        && let Some(p) = project.items[i]
-            .fields
-            .get(field)
-            .map(value_text)
-            .and_then(|v| prefix_of(&v))
-    {
-        return Some(next_free(project, field, &p));
-    }
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for it in project.items.iter().filter(|it| it.item_type == item_type) {
-        if let Some(p) = it
-            .fields
-            .get(field)
-            .map(value_text)
-            .and_then(|v| prefix_of(&v))
-        {
-            *counts.entry(p).or_default() += 1;
-        }
-    }
-    let best = counts
-        .into_iter()
-        .max_by_key(|(p, n)| (*n, std::cmp::Reverse(p.clone())))?;
-    Some(next_free(project, field, &best.0))
 }
 
 #[cfg(test)]

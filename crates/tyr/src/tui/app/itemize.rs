@@ -290,6 +290,7 @@ impl App {
             kind: WizardKind::FromText,
             origin: String::new(),
             answers: Vec::new(),
+            later: Vec::new(),
             error: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
@@ -442,16 +443,12 @@ impl App {
             title = a[i].clone();
             i += 1;
         }
-        // 4. Required fields: a choice once for all, with nothing chosen; a unique key once,
-        // `#` counting up; any other value per item.
+        // 4. The key and the required fields: a choice once for all, with nothing chosen; a
+        // unique key once, `#` counting up; any other value per item.
         let mut fields = Vec::new();
         let mut per_item: Vec<Vec<String>> = vec![Vec::new(); n];
         let like = self.item_above(ch.part, |it| it.item_type == item_type);
-        for f in def
-            .fields
-            .iter()
-            .filter(|f| f.required && f.derive.is_none())
-        {
+        for f in def.asked_fields() {
             let name = self.name_shown(f);
             match &f.kind {
                 FieldKind::Enum(_) | FieldKind::Bool => {
@@ -481,13 +478,18 @@ impl App {
                 }
                 _ if f.unique => {
                     if a.len() == i {
-                        let suggested =
-                            create::suggest_key(p, &item_type, &f.name, like).unwrap_or_default();
+                        let at = KeyAt {
+                            file: Some(ch.file.clone()),
+                            line: Some(items[0].line),
+                            ..Default::default()
+                        };
+                        let suggested = create::suggest_key(&self.ws, &item_type, &f.name, &at)
+                            .unwrap_or_default();
                         let value = match n {
                             1 => suggested,
-                            _ => match suggested.trim_end_matches(|c: char| c.is_ascii_digit()) {
-                                pre if pre.len() < suggested.len() => format!("{pre}#"),
-                                _ => suggested,
+                            _ => match create::key::number_prefix(&suggested) {
+                                Some(pre) => format!("{pre}#"),
+                                None => suggested,
                             },
                         };
                         return Ok(Walk::Ask(Prompt::Input(Input {
@@ -495,20 +497,25 @@ impl App {
                                 1 => format!("{name} ({item_type})"),
                                 _ => format!("{name} ({item_type}, all {n}: # counts up)"),
                             },
-                            hint: f.kind.describe(),
+                            hint: Self::key_hint(f),
                             value,
                         })));
+                    }
+                    // Left empty where the model allows it: no key.
+                    if a[i].is_empty() && !f.required {
+                        i += 1;
+                        continue;
                     }
                     fields.push(format!("{}={}", f.name, a[i]));
                     // Answered just now: a taken key is refused at this question.
                     if a.len() == i + 1 {
-                        if n > 1 && !a[i].ends_with('#') {
+                        if n > 1 && !a[i].is_empty() && !a[i].ends_with('#') {
                             anyhow::bail!(
                                 "each of the {n} items needs its own {}: end it with #, which counts up",
                                 f.name
                             );
                         }
-                        create::check_field(&self.ws, &item_type, &fields[fields.len() - 1])?;
+                        self.check_answer(&item_type, f, &a[i])?;
                     }
                     i += 1;
                 }
@@ -585,7 +592,7 @@ impl App {
         }
         // 6. Confirm, the items listed as they will be.
         if a.len() == i {
-            let key_field = def.fields.iter().find(|f| f.unique).map(|f| f.name.clone());
+            let key_field = def.key_field().map(|f| f.name.clone());
             let given = key_field.as_ref().and_then(|k| {
                 (fields.iter()).find_map(|f| f.strip_prefix(&format!("{k}=")).map(str::to_string))
             });

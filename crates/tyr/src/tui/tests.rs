@@ -9618,8 +9618,8 @@ fn question(app: &App) -> (String, String, Option<String>) {
 
 /// <tyr-item id="8efe9cd3-7235-4eed-b329-7973b99c6dc9" type="unittest">
 /// An error keeps the answers for a new item: a key that is taken, or not of the model's
-/// form, is refused at its own question, which stays open with what was typed and the
-/// reason, whole at 70 columns, until something is typed; a write that fails (the lock
+/// form, is refused at its own question, which stays open with the next free key, or what
+/// was typed, and the reason, whole at 70 columns, until something is typed; a write that fails (the lock
 /// held by another) reopens the last question with the reason, and Enter there writes the
 /// item with its title. Esc cancels everything and says that nothing was written.
 /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
@@ -9643,7 +9643,9 @@ fn an_error_keeps_the_answers_for_a_new_item() {
     ] {
         answer(&mut app, key);
         let (title, value, error) = question(&app);
-        assert_eq!((title.as_str(), value.as_str()), ("Key (sw_req)", key));
+        // A taken key gives way to the next free one.
+        let now = if key == "SW-BRK-2" { "SW-BRK-3" } else { key };
+        assert_eq!((title.as_str(), value.as_str()), ("New sw_req: Key", now));
         assert!(
             error.as_ref().is_some_and(|e| e.starts_with(why)),
             "{error:?}"
@@ -9657,13 +9659,14 @@ fn an_error_keeps_the_answers_for_a_new_item() {
         assert_eq!(question(&app).2, None);
     }
     answer(&mut app, "SW-BRK-7");
-    assert!(question(&app).0.starts_with("Asil"), "{:?}", question(&app));
+    let asil = "New sw_req: Asil";
+    assert!(question(&app).0.starts_with(asil), "{:?}", question(&app));
     typed(&mut app, "C");
     app.lock_wait = std::time::Duration::from_millis(100);
     let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
     press(&mut app, KeyCode::Enter);
     let (title, value, error) = question(&app);
-    assert!(title.starts_with("Asil") && value == "C", "{title} {value}");
+    assert!(title.starts_with(asil) && value == "C", "{title} {value}");
     assert!(error.is_some_and(|e| e.contains("write lock")));
     let s = screen(&app, 70, 30);
     assert!(
@@ -9688,6 +9691,186 @@ fn an_error_keeps_the_answers_for_a_new_item() {
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.status, "cancelled: nothing written");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), now);
+}
+
+/// A project whose items may go without a key, in a field named `ref` beside a derived
+/// unique field; keys with two prefixes, and a document without items.
+fn optional_keys() -> (tempfile::TempDir, App) {
+    let d = tempfile::tempdir().unwrap();
+    let write = |f: &str, t: &str| std::fs::write(d.path().join(f), t).unwrap();
+    write(
+        "tyr-model.yaml",
+        concat!(
+            "items:\n",
+            "  - name: req\n    files: [markdown]\n    fields:\n",
+            "      - {name: full, type: string, unique: true, derive: '{ref}/{part}'}\n",
+            "      - {name: ref, type: {type: pattern, regex: '[A-Z]+-\\d+'}, unique: true, show: true}\n",
+            "      - {name: part, type: string}\n",
+            "links:\n  - {name: refines, from: [req], to: [req]}\n",
+        ),
+    );
+    let item = |n: u32, key: &str| {
+        format!(
+            "<tyr-item id=\"{n}aaaaaaa-0000-4000-8000-000000000000\" type=\"req\">\n\n### Item {n}\n\n<tyr-field name=\"ref\">{key}</tyr-field>\n</tyr-item>\n\n"
+        )
+    };
+    write(
+        "pedal.md",
+        &format!("# Pedal\n\n{}{}", item(1, "PED-1"), item(2, "PED-2")),
+    );
+    write("lamp.md", &format!("# Lamp\n\n{}", item(3, "LMP-7")));
+    write(
+        "horn.md",
+        "# Horn\n\nThe horn shall sound.\n\nThe horn shall stop.\n",
+    );
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let app = App::new(ws, Some("PED-1")).unwrap();
+    (d, app)
+}
+
+/// <tyr-item id="8ec24ef2-7167-482d-885c-0d41b9484f55" type="unittest">
+/// A key that is optional is asked for all the same, by `n` and `c`, though it has
+/// another name and stands after a derived unique field: filled in with the next free one
+/// after the neighbour's prefix (that of the file chosen for `c`), the question saying,
+/// at 160 and 70 columns, that empty means no key. Enter writes it; emptied, none is
+/// written.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_optional_key_is_asked_for() {
+    let (d, mut app) = optional_keys();
+    let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Pedal travel");
+    let asked = |value: &str| ("New req: Ref".to_string(), value.to_string(), None);
+    assert_eq!(question(&app), asked("PED-3"));
+    for w in [160, 70] {
+        let s = screen(&app, w, 30);
+        assert!(s.contains("empty: no key"), "{s}");
+    }
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created PED-3"), "{}", app.status);
+    assert!(read("pedal.md").contains("<tyr-field name=\"ref\">PED-3</tyr-field>"));
+
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Pedal feel");
+    assert_eq!(question(&app), asked("PED-4"));
+    answer(&mut app, "");
+    assert!(app.status.starts_with("created "), "{}", app.status);
+    let it = app.ws.item_ref(app.focus.unwrap());
+    assert_eq!(it.title, "Pedal feel");
+    assert!(it.raw_fields.iter().all(|f| f.name != "ref"), "{it:?}");
+    let without = it.short_id().to_string();
+
+    // Beside an item without a key: numbered like the one above it.
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Pedal light");
+    assert_eq!(question(&app), asked("PED-4"), "after {without}");
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('c'));
+    answer(&mut app, "req refines");
+    answer(&mut app, "lamp.md");
+    answer(&mut app, "Lamp glow");
+    assert_eq!(question(&app), asked("LMP-8"));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created LMP-8"), "{}", app.status);
+}
+
+/// <tyr-item id="efceaf19-a94d-4e12-937f-2d2792f3e25b" type="unittest">
+/// Making items of a document's text asks for an optional key too: the next free one for
+/// one item, `#` counting up for several, and emptied, the items get none.
+/// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_optional_key_for_a_documents_text() {
+    let (d, mut app) = optional_keys();
+    let choose = |app: &mut App, both: bool| {
+        app.open_document("horn.md");
+        screen(app, 120, 40);
+        press(app, KeyCode::Char('V'));
+        press(app, KeyCode::Char('j'));
+        if both {
+            press(app, KeyCode::Char('J'));
+        }
+        press(app, KeyCode::Char('c'));
+        while !question(app).0.starts_with("Ref") {
+            if question(app).0 == "Make" {
+                typed(app, "per paragraph");
+            }
+            press(app, KeyCode::Enter);
+        }
+    };
+    // No req in the file: the prefix most of them have.
+    choose(&mut app, false);
+    assert_eq!(question(&app).1, "PED-3");
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    choose(&mut app, true);
+    assert_eq!(question(&app).1, "PED-#");
+    let s = screen(&app, 70, 30);
+    assert!(s.contains("empty: no key"), "{s}");
+    answer(&mut app, "");
+    assert_eq!(question(&app).0, "Make 2 items?");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("made "), "{}", app.status);
+    let text = std::fs::read_to_string(d.path().join("horn.md")).unwrap();
+    assert_eq!(text.matches("<tyr-item ").count(), 2, "{text}");
+    assert!(!text.contains("ref"), "{text}");
+}
+
+/// <tyr-item id="653cf642-2b30-4483-8f14-f854a78d7714" type="unittest">
+/// A key taken by another writer after it was suggested is refused at its own question,
+/// not the last, with the next free one filled in and the reason; Enter there writes the
+/// item with the title before it and the choice after it, neither asked again. A required
+/// key left empty is refused there too.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_key_taken_meanwhile_is_asked_again() {
+    let (d, mut app) = example();
+    let sw = "requirements/software/brake-sw.md";
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "SW-BRK-1");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Hold on a slope");
+    answer(&mut app, "");
+    let (title, _, error) = question(&app);
+    assert_eq!(title, "New sw_req: Key");
+    assert_eq!(
+        error.as_deref(),
+        Some("field 'key' is required: give it a value")
+    );
+    answer(&mut app, "SW-BRK-3");
+    typed(&mut app, "C");
+    let args = tyr_core::api::create::CreateArgs {
+        item_type: "sw_req".into(),
+        file: Some(sw.into()),
+        title: Some("Theirs".into()),
+        fields: vec!["key=SW-BRK-3".into(), "asil=B".into()],
+        ..Default::default()
+    };
+    let other = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    tyr_core::api::create::run(&other, &args).unwrap();
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert_eq!(
+        (title.as_str(), value.as_str()),
+        ("New sw_req: Key", "SW-BRK-4")
+    );
+    let error = error.unwrap();
+    assert!(
+        error.contains("'SW-BRK-3' is already used by")
+            && error.ends_with("the next free is SW-BRK-4"),
+        "{error}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created SW-BRK-4"), "{}", app.status);
+    let it = app.ws.item_ref(app.focus.unwrap());
+    assert_eq!(it.title, "Hold on a slope");
+    assert_eq!(it.fields["asil"], "C");
 }
 
 /// <tyr-item id="30cf8dc1-cd90-4388-b579-a5e64abe4c5d" type="unittest">
@@ -9723,7 +9906,7 @@ fn a_taken_key_for_a_documents_text_is_asked_again() {
     let (title, value, error) = question(&app);
     assert_eq!(
         (title.as_str(), value.as_str()),
-        ("Key (sw_req)", "SW-BRK-1")
+        ("Key (sw_req)", "SW-BRK-3")
     );
     assert!(error.is_some_and(|e| e.contains("must be unique")));
     press(&mut app, KeyCode::Esc);
@@ -9773,7 +9956,7 @@ fn a_new_childs_file_is_checked_at_its_question() {
     answer(&mut app, "SW-BRK-1");
     let s = screen(&app, 70, 8);
     assert!(
-        s.contains("SW-BRK-1█") && s.contains("must be unique"),
+        s.contains("SW-BRK-3█") && s.contains("must be unique"),
         "{s}"
     );
     answer(&mut app, "SW-BRK-9");

@@ -22,7 +22,7 @@ use super::review::{self, ReviewView};
 use super::search;
 use super::tree::{self, Tree};
 use super::ui;
-use tyr_core::api::create::CreateArgs;
+use tyr_core::api::create::{CreateArgs, KeyAt};
 use tyr_core::api::link::LinkArgs;
 use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::scope::Scope;
@@ -432,6 +432,8 @@ pub struct Wizard {
     /// Id of the item the wizard started from.
     pub origin: String,
     pub answers: Vec<String>,
+    /// The answers after a question asked again: given again once it is answered.
+    pub later: Vec<String>,
     pub prompt: Prompt,
     /// Why the last answer, or the write after it, was refused; the prompt stays open.
     pub error: Option<String>,
