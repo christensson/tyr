@@ -140,15 +140,19 @@ events:
   links (not yet) are refused.
 - Projects may list each other as externals and take from each other; tyr follows a
   definition to the project that defines it. One whose way leads back to itself is
-  refused, naming each project on the way.
+  refused, naming each project on the way. A taken event type names the defining
+  project's item types and links, so list that project under `externals` too; take the
+  event sources that make it as well (the error names what to add).
 - A project the model takes definitions from must be found: otherwise no command reads
   the model, and the error names the project and where tyr looked. `tyr projects add ID
   PATH` works then. An external the model takes nothing from is only a warning, as above.
 - `tyr model` lists what each external gives (`takes field types verdict; event sources
   rig-run; event types testrun`), and each taken event source and event type says `taken
   from …`.
-- `tyr diff`, `tyr log` and `tyr report --base` read the other project at the same commit
-  when it is in the same repository, as it is now otherwise, and say so. A change made
-  only in another project's directory is in that project's `tyr log`, not in this one's.
+- `tyr diff` and `tyr report --base` read the other project at the same commit when it is
+  in the same repository, as it is now otherwise, and say so; they list a change of a
+  taken definition also when this model's file did not change. `tyr log` lists the
+  changes of this model's file only: a change made in another project's directory is in
+  that project's `tyr log`.
 - Each project's CI needs the other project too; check against its main branch, so that a
   change there that breaks this project is seen at once.

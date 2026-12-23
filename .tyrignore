@@ -2,3 +2,6 @@
 # skips it, and `tyr check --unscanned` would report its item. The case harness reads
 # it from disk.
 validation/cases/invalid-model/
+# So are `shared-unavailable` and `shared-circle`, whose definitions cannot be taken.
+validation/cases/shared-unavailable/
+validation/cases/shared-circle/

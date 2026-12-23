@@ -150,6 +150,8 @@ pub struct AtRevision<'a> {
     /// A directory the model was read from that stands for another (a version written out
     /// elsewhere, ADR 0041): its externals are found from the other.
     pub stands_for: Option<(PathBuf, PathBuf)>,
+    /// The repository of `vcs`, worked out once.
+    own: Option<PathBuf>,
 }
 
 impl<'a> AtRevision<'a> {
@@ -159,6 +161,7 @@ impl<'a> AtRevision<'a> {
             vcs,
             rev: rev.to_string(),
             stands_for: None,
+            own: vcs.repository(),
         }
     }
 }
@@ -171,8 +174,8 @@ impl Sources for AtRevision<'_> {
         };
         let now = self.live.read(declaring_root, decl)?;
         let there = crate::vcs::git_at(&now.dir);
-        let same = match (&there, self.vcs.repository()) {
-            (Some(g), Some(own)) => g.repository().as_ref() == Some(&own),
+        let same = match (&there, &self.own) {
+            (Some(g), Some(own)) => g.repository().as_ref() == Some(own),
             _ => false,
         };
         match (there, same) {
@@ -188,8 +191,8 @@ impl Sources for AtRevision<'_> {
             },
             _ => Ok(SourceText {
                 note: Some(format!(
-                    "the definitions taken from {} are as it is now: it is not in this project's repository, so not at {}",
-                    decl.id, self.rev
+                    "the definitions taken from {} are as it is now: it is not in this project's repository",
+                    decl.id
                 )),
                 ..now
             }),
@@ -261,8 +264,7 @@ struct Project {
 }
 
 impl Project {
-    fn of(id: String, dir: PathBuf, raw: &RawModel) -> Project {
-        let _ = id;
+    fn of(dir: PathBuf, raw: &RawModel) -> Project {
         Project {
             dir,
             externals: raw.externals.iter().map(decl_of).collect(),
@@ -428,7 +430,7 @@ impl Resolver<'_> {
             if let Some(n) = s.note {
                 self.notes.push(n);
             }
-            Ok(Project::of(decl.id.clone(), s.dir, &raw))
+            Ok(Project::of(s.dir, &raw))
         });
         let failed = read.as_ref().err().cloned();
         self.checked.insert((decl.id.clone(), by_dir.to_path_buf()));
@@ -681,16 +683,43 @@ pub(super) fn take(
     take_all(raw, root, sources).map_err(|errors| {
         // A field type that could not be taken: the fields that use it would only say
         // again that it is unknown.
-        let names: Vec<String> = (raw.externals.iter())
+        // So is every name the model takes, and every field type it uses and does not
+        // define itself: it may have come with a definition that was not taken.
+        let mut names: Vec<String> = (raw.externals.iter())
             .filter_map(|e| e.uses.as_ref())
-            .flat_map(|u| u.field_types.iter().cloned())
+            .flat_map(|u| Kind::ALL.into_iter().flat_map(|k| uses_of(u, k).to_vec()))
             .chain(
-                raw.field_types
-                    .iter()
+                (raw.field_types.iter())
                     .filter(|f| f.from.is_some())
                     .filter_map(|f| f.name.clone()),
             )
+            .chain(
+                (raw.event_sources.iter())
+                    .filter(|x| x.from.is_some())
+                    .map(|x| x.name.clone()),
+            )
+            .chain(
+                (raw.events.iter())
+                    .filter(|x| x.from.is_some())
+                    .map(|x| x.name.clone()),
+            )
             .collect();
+        let local: Vec<&str> = (raw.field_types.iter())
+            .filter(|f| f.from.is_none())
+            .filter_map(|f| f.name.as_deref())
+            .collect();
+        let fields = (raw.items.iter().flat_map(|i| &i.fields))
+            .chain(raw.event_sources.iter().flat_map(|x| &x.fields))
+            .chain(raw.events.iter().flat_map(|x| &x.fields))
+            .chain(raw.documents.iter().flat_map(|d| &d.fields));
+        for f in fields {
+            if let Some(RawTypeRef::Name(n)) = &f.kind
+                && !BUILT_IN.contains(&n.as_str())
+                && !local.contains(&n.as_str())
+            {
+                names.push(n.clone());
+            }
+        }
         // The entries that name another project would only add errors of their own.
         raw.field_types.retain(|f| f.from.is_none());
         raw.event_sources.retain(|x| x.from.is_none());
@@ -780,10 +809,8 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         projects: BTreeMap::new(),
         notes: Vec::new(),
     };
-    r.projects.insert(
-        own.clone(),
-        Ok(Project::of(own.clone(), root.to_path_buf(), raw)),
-    );
+    r.projects
+        .insert(own.clone(), Ok(Project::of(root.to_path_buf(), raw)));
 
     // What the model takes, in its order: (kind, name, external, how).
     let mut wanted: Vec<(Kind, String, String, How)> = Vec::new();
@@ -837,13 +864,20 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                     o.from = t.from;
                 }
             }
-            Some((o, _)) => errors.push(err!(
+            Some((o, _)) if o.from == t.from => errors.push(err!(
                 Model,
-                "{} '{}' is taken twice, from {} and from {}, and they differ; take it once",
+                "{} '{}' is taken twice from {}, and they differ; take it once",
                 t.kind.word(),
                 t.name,
-                o.home,
-                t.home
+                t.from
+            )),
+            Some((o, _)) => errors.push(err!(
+                Model,
+                "{} '{}' is taken twice, through {} and through {}, and they differ (one of them adds to it, or they have it from different projects); take it once",
+                t.kind.word(),
+                t.name,
+                o.from,
+                t.from
             )),
         }
     }
@@ -895,6 +929,11 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 home,
                 with,
             } = f;
+            // A field type that came with a definition from the project itself: it is
+            // already here.
+            if home == own && matches!(how, How::With(_)) {
+                continue;
+            }
             unqualify(&mut entry, &own);
             let t = Taken {
                 kind: match &entry {
@@ -950,6 +989,57 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             ));
         }
     }
+    // What a taken definition names that this model must have too: the projects of its
+    // item types and links, its event sources and default event.
+    let listed = |p: &str| p == own || raw.externals.iter().any(|e| e.id.trim() == p);
+    let has = |kind: Kind, n: &str| {
+        out.iter().any(|(t, _)| t.kind == kind && t.name == n)
+            || match kind {
+                Kind::EventSource => raw.event_sources.iter().any(|x| x.name == n),
+                Kind::Event => raw.events.iter().any(|x| x.name == n),
+                Kind::FieldType => true,
+            }
+    };
+    for (t, e) in &out {
+        let what = format!("{} '{}' taken from {}", t.kind.word(), t.name, t.from);
+        match e {
+            Entry::Event(ev) => {
+                let named = (ev.targets.clone().into_vec().into_iter())
+                    .chain(ev.outcome.iter().flat_map(|o| o.through.clone().into_vec()));
+                for q in named {
+                    if let Some((p, _)) = super::split_qualified(&q)
+                        && !listed(p)
+                    {
+                        errors.push(err!(
+                            Model,
+                            "{what} names {q}, of project '{p}', which this model does not list; add it under externals (`externals: [{{id: {p}, path: …}}]`)"
+                        ));
+                    }
+                }
+                for s in ev.sources.clone().into_vec() {
+                    if !has(Kind::EventSource, &s) {
+                        errors.push(err!(
+                            Model,
+                            "{what} is made by event source '{s}', which this model does not have; take it too (`uses: {{event_sources: [{s}]}}` under externals '{}')",
+                            t.from
+                        ));
+                    }
+                }
+            }
+            Entry::EventSource(x) => {
+                if let Some(d) = &x.default_event
+                    && !has(Kind::Event, d)
+                {
+                    errors.push(err!(
+                        Model,
+                        "{what} has default_event '{d}', which this model does not have; take it too (`uses: {{events: [{d}]}}` under externals '{}')",
+                        t.from
+                    ));
+                }
+            }
+            Entry::FieldType(_) => {}
+        }
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -990,6 +1080,23 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
     notes.sort();
     notes.dedup();
     Ok(Took { taken, notes })
+}
+
+/// `notes` with the note that definitions are taken from a project as it is now left out
+/// where a note of that project's own says it is taken as it is now: said once.
+pub fn said_once(notes: &mut Vec<String>) {
+    let ids: Vec<String> = (notes.iter())
+        .filter(|n| n.contains("it is taken as it is now"))
+        .filter_map(|n| {
+            n.strip_prefix("project '")?
+                .split_once("':")
+                .map(|(id, _)| id.to_string())
+        })
+        .collect();
+    notes.retain(|n| {
+        !ids.iter()
+            .any(|id| n.starts_with(&format!("the definitions taken from {id} are as it is now")))
+    });
 }
 
 /// The changes between the definitions two versions of a model take, one line each, as

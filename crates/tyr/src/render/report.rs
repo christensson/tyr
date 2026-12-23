@@ -1128,6 +1128,9 @@ fn model_text(m: &tyr_core::api::report::ModelChanges) -> String {
             t.push_str(&format!("- {}\n", code(l)));
         }
     }
+    for n in &m.notes {
+        t.push_str(&format!("\nNote: {}\n", cell(n)));
+    }
     t
 }
 

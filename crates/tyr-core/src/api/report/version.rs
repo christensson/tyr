@@ -71,6 +71,9 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
             state,
         });
     }
+    // A project taken as it is now is said once: its own note covers the definitions
+    // taken from it (ADR 0048).
+    crate::model::shared::said_once(&mut notes);
     Ok(At {
         snapshot: Some(snapshot(project, externals)),
         model: Ok(model),

@@ -259,3 +259,119 @@ fn a_source_that_cannot_be_found() {
     );
     load(&a).unwrap();
 }
+
+/// <tyr-item id="3e7b1d95-8c4a-4f26-a0d3-6b2e9f5c1a84" type="unittest">
+/// What a definition taken in turn names must be in the model: a taken event type whose
+/// item types and links are of a project the model does not list, or whose event source it
+/// lacks, is refused with what to add, and so is two takes through two externals that
+/// differ. A field type that comes back home with a definition taken from a project that
+/// took it from here is no clash. A source that cannot be read gives that one error, not
+/// errors about the names it would have brought.
+/// <tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"></tyr-link>
+/// <tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_taken_definition_names() {
+    let d = tempfile::tempdir().unwrap();
+    project(&d.path().join("p"), PLATFORM);
+    project(
+        &d.path().join("q"),
+        "id: tyr/q
+externals:
+  - {id: tyr/p, path: ../p, uses: {events: [testrun], event_sources: [run]}}
+items:
+  - name: r
+",
+    );
+    project(
+        &d.path().join("c"),
+        "id: tyr/c
+externals:
+  - {id: tyr/p, path: ../p}
+items:
+  - name: r
+events:
+  - name: testrun
+    from: tyr/p
+    out_of_scope:
+      - {items: 'true', reason: All.}
+",
+    );
+    let root = d.path().join("root");
+    project(
+        &root,
+        "id: tyr/root
+externals:
+  - {id: tyr/q, path: ../q, uses: {events: [testrun]}}
+  - {id: tyr/c, path: ../c, uses: {events: [testrun]}}
+items:
+  - name: r
+",
+    );
+    let e = load(&root).unwrap_err().message;
+    let want =
+        "event type 'testrun' is taken twice, through tyr/q and through tyr/c, and they differ";
+    assert!(e.contains(want), "{want}\n{e}");
+    project(
+        &root,
+        "id: tyr/root
+externals:
+  - {id: tyr/q, path: ../q, uses: {events: [testrun]}}
+items:
+  - name: r
+",
+    );
+    let e = load(&root).unwrap_err().message;
+    for want in [
+        "event type 'testrun' taken from tyr/q names tyr/p:test, of project 'tyr/p', which this model does not list; add it under externals",
+        "event type 'testrun' taken from tyr/q is made by event source 'run', which this model does not have; take it too (`uses: {event_sources: [run]}` under externals 'tyr/q')",
+    ] {
+        assert!(e.contains(want), "{want}\n{e}");
+    }
+
+    // Back home: b's event source uses a field type b takes from a.
+    let a = d.path().join("a");
+    project(
+        &a,
+        "id: tyr/a
+externals:
+  - {id: tyr/b, path: ../b, uses: {event_sources: [x]}}
+field_types:
+  - {name: y, type: enum, values: [u, v]}
+items:
+  - name: r
+",
+    );
+    project(
+        &d.path().join("b"),
+        "id: tyr/b
+externals:
+  - {id: tyr/a, path: ../a, uses: {field_types: [y]}}
+items:
+  - name: t
+event_sources:
+  - {name: x, fields: [{name: f, type: y}]}
+",
+    );
+    let m = load(&a).unwrap();
+    assert!(m.taken(Kind::FieldType, "y").is_none());
+    assert!(m.taken(Kind::EventSource, "x").is_some());
+
+    // A source that cannot be read: one error.
+    project(
+        &a,
+        "id: tyr/a
+externals:
+  - {id: tyr/gone, path: ../gone, uses: {event_sources: [rig], events: [ev]}}
+items:
+  - name: r
+    fields:
+      - {name: v, type: verdict}
+events:
+  - {name: local, sources: [rig], targets: [r]}
+",
+    );
+    let e = load(&a).unwrap_err().message;
+    assert!(e.contains("externals 'tyr/gone'"), "{e}");
+    assert!(!e.contains("problems"), "{e}");
+}

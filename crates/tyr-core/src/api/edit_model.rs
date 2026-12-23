@@ -149,7 +149,10 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
         ),
     };
     let root = path.parent().unwrap_or(dir);
-    let model = Model::from_str(&new, root, &path)?;
+    let sources = crate::model::shared::Live {
+        locations: locations.clone(),
+    };
+    let model = Model::from_str_with(&new, root, &path, &sources)?;
     let changed = new != old;
     let written = !args.check && changed;
     if written {
@@ -191,7 +194,10 @@ fn unreviewed(
     dir: &Path,
     locations: &Locations,
 ) -> Option<(usize, String)> {
-    let before: Vec<String> = Model::from_str(old, &model.root, &model.model_path)
+    let sources = crate::model::shared::Live {
+        locations: locations.clone(),
+    };
+    let before: Vec<String> = Model::from_str_with(old, &model.root, &model.model_path, &sources)
         .map(|m| m.reviewed_types().iter().map(|t| t.to_string()).collect())
         .unwrap_or_default();
     let new: Vec<&str> = model

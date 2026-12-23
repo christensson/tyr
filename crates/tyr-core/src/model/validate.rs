@@ -1327,6 +1327,10 @@ impl Model {
             !broken.iter().any(|b| {
                 e.message.ends_with(&format!("unknown item type '{b}'"))
                     || e.message.ends_with(&format!("unknown type '{b}'"))
+                    || e.message
+                        .contains(&format!("sources: '{b}' is not an event source type"))
+                    || e.message
+                        .contains(&format!("default_event: '{b}' is not an event type"))
             })
         });
         match errors.len() {

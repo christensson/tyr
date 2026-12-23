@@ -27,7 +27,9 @@ its versions identified.
 - **Names.** A taken definition keeps its name; a name defined here and taken is refused.
   Field types a taken definition uses come with it. The item types and links a taken event
   type names are the defining project's (`test` reads `tyr/platform:test`), the opened
-  project's own without a prefix.
+  project's own without a prefix; that project must be among the model's externals, as
+  must the event sources a taken event type is made by (an error names what to add, rather
+  than taking more than the model names).
 - **Only the models along the way are read.** To take a definition tyr reads the source's
   model file, not its items or externals, and follows a definition the source takes in
   turn to the project that defines it. Projects may list each other as externals and take
@@ -39,11 +41,13 @@ its versions identified.
   departs from ADR 0009, where a missing external is never a load error: without the
   definitions the model cannot be checked, and items checked against less than the model
   says would pass wrongly. An external the model takes nothing from keeps ADR 0009's rule.
-- **Old versions.** Where tyr reads the model of an old version (`diff`, `log`, `report
-  --base`, `report --version`), it reads a source at the same commit when the source is in
+- **Old versions.** Where tyr reads the model of an old version (`diff`, `report --base`,
+  `report --version`), it reads a source at the same commit when the source is in
   the same repository; otherwise as it is now, and the output says so. `diff` and `report
   --base` list the changes of the taken definitions also when the model file did not
-  change. A report's stamp already names each external's model and commit.
+  change. `log` lists the changes of the model file only: a change in the source's
+  directory is in the source's log. A report's stamp already names each external's model
+  and commit.
 - **Not yet.** Item types and link types (phase 2) and taking every definition of a kind
   (phase 3) are refused with an error saying so. A link rule's `from` already names item
   types, so taking a link type will need `uses:` or another key.

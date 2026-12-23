@@ -344,6 +344,7 @@ pub(super) fn change(
             r.notes.push(n.clone());
         }
     }
+    crate::model::shared::said_once(&mut r.notes);
 
     if wants(Section::Verdict) {
         let mut v = verdict(&head);

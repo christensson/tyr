@@ -485,6 +485,10 @@ pub struct ModelChanges {
     /// Rules made weaker, in words: for the tool owner to read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weakened: Vec<String>,
+    /// What the readers of older versions said: a project the model takes definitions
+    /// from, read as it is now (ADR 0048).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Changes since the last baseline.
@@ -983,6 +987,7 @@ fn baseline(
         r.notes.extend(impact.notes.iter().cloned());
         r.notes.sort();
         r.notes.dedup();
+        crate::model::shared::said_once(&mut r.notes);
         r.base = Some(VersionInfo {
             rev: since.clone(),
             commit: Some(commit),
@@ -1063,16 +1068,17 @@ fn model_changes(
     if old == new && taken_lines.is_empty() {
         return Ok(ModelChanges {
             changed: false,
-            lines: notes,
+            lines: Vec::new(),
             weakened: Vec::new(),
+            notes,
         });
     }
     let mut lines = crate::model::model_changes(old.as_deref(), new.as_deref());
     lines.extend(taken_lines);
-    lines.extend(notes);
     Ok(ModelChanges {
         changed: true,
         lines,
+        notes,
         weakened: match (base_model, &head_model) {
             (Ok(m), Some(h)) => weakened(m, h),
             _ => Vec::new(),

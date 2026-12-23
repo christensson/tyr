@@ -234,20 +234,45 @@ pub(super) fn model_diff(
     // The definitions taken from other projects, at both versions (ADR 0048): they may
     // change where the file does not. Only where both versions are named (not a commit of
     // `log`, read through its handles).
-    let read = |at: At| -> Result<Option<Model>> {
+    let read = |at: At| -> Result<Option<std::result::Result<Model, String>>> {
         let text = match at {
             At::Rev(rev) => vcs.read_at(Some(rev), &rel)?,
             At::WorkingTree => vcs.read_at(None, &rel)?,
             At::Nowhere => None,
         };
-        Ok(text.and_then(|t| match at {
-            At::Rev(rev) => Model::from_str_at(&t, &model.root, &model.model_path, vcs, rev).ok(),
-            _ => Model::from_str(&t, &model.root, &model.model_path).ok(),
+        Ok(text.map(|t| {
+            match at {
+                At::Rev(rev) => Model::from_str_at(&t, &model.root, &model.model_path, vcs, rev),
+                _ => Model::from_str(&t, &model.root, &model.model_path),
+            }
+            .map_err(|e| e.message)
         }))
     };
     let named = |a: At| !matches!(a, At::Nowhere);
     if named(at.0) && named(at.1) && (!model.taken.is_empty() || !lines.is_empty()) {
         let (old, new) = (read(at.0)?, read(at.1)?);
+        // A version whose model does not load: its definitions are not compared, rather
+        // than all shown as taken or no longer taken.
+        let failed = [(&old, at.0), (&new, at.1)]
+            .into_iter()
+            .find_map(|(m, a)| match m {
+                Some(Err(why)) => Some((a, why.clone())),
+                _ => None,
+            });
+        if let Some((a, why)) = failed {
+            if model.taken.is_empty() {
+                return Ok((lines, notes));
+            }
+            let version = match a {
+                At::Rev(rev) => rev.to_string(),
+                _ => "the working tree".to_string(),
+            };
+            notes.push(format!(
+                "the definitions the model takes are not compared: its model at {version} does not load: {why}"
+            ));
+            return Ok((lines, notes));
+        }
+        let (old, new) = (old.and_then(|m| m.ok()), new.and_then(|m| m.ok()));
         let taken = |m: &Option<Model>| m.as_ref().map(|m| m.taken.clone()).unwrap_or_default();
         let more = crate::model::shared::taken_changes(&taken(&old), &taken(&new));
         lines.extend(more);
