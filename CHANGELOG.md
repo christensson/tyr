@@ -91,16 +91,17 @@ pre-release and builds from source.
   taken is left out and shown by `tyr model`, never dropped unseen. Models that take none
   are checked as before. New cases `shared-link-type` and `shared-link-type-split`; no
   expected report of an existing case changes.
-- U3, U5: links written in the projects that use this one count for its required links
+- U3, U5, U7: links written in the projects that use this one count for its required links
   (SW-PROJ-11, ADR 0048): `check`, `coverage`, `info` and `report` take a link from a loaded
   project the model lists as met when that project has taken the link type and the item type
   from this model, by where they are defined. Before, every such item was reported as missing
-  its link. While a listed project that the model's own rules do not name is not available, an
+  its link. An item only such a project's test links to is `none` in `tyr events`, not `no
+  link`. While a listed project that the model's own rules do not name is not available, an
   item without the link is `not checked`, no longer missing (SW-PROJ-12): plain `tyr check`
   then passes with a warning where it reported an error; `--strict` and `--require-externals`
   fail. A missing link's message names a link of another project that does not count, with the
-  reason. New cases `coverage-from-users`, `coverage-from-users-unavailable`
-  and `coverage-from-users-library`; no expected report of an existing
+  reason. New cases `coverage-from-users`, `coverage-from-users-unavailable`,
+  `coverage-from-users-library` and `events-from-users`; no expected report of an existing
   case changes.
 - U7: a taken event type whose target type is taken too judges this project's items, through
   this project's links (SW-MODEL-29, ADR 0048); without the target type the other project's,

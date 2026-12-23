@@ -50,7 +50,7 @@ For an event type with an `outcome`, an event shall pass when its field's value 
 
 ### The status of an item through links
 
-For each link name of an `outcome`'s `through`, each item that a target which is not obsolete links to with it, and each item of a type such a link may reach from a target, shall have a status from the outcomes of the targets linking to it: fail when one failed, pass only when every one passed, not concluded when one is, partly when some passed and the others have no event, none when none has an event, no link when no target links to it, and out of scope where a model rule says the run is not meant to judge it (SW-EVT-9); listed worst first.
+For each link name of an `outcome`'s `through`, each item that a target which is not obsolete links to with it, and each item of a type such a link may reach from a target, shall have a status from the outcomes of the targets linking to it: fail when one failed, pass only when every one passed, not concluded when one is, partly when some passed and the others have no event, none when none has an event, no link when no target links to it (none when only a target type's item in a project that uses this one does, by a link that counts there as coverage, SW-PROJ-11: that item is named, without a result, and leaves the other statuses as they are), and out of scope where a model rule says the run is not meant to judge it (SW-EVT-9); listed worst first.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-4</tyr-field>

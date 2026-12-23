@@ -201,7 +201,9 @@ type does not list; a malformed tag in its file); a failure in it still stands.
 out): `fail` when one failed, else `not concluded` when one is not concluded, `partly`
 when some passed and the others have no event, `none` when none has an event, `pass`
 only when every one passed, and `no link` when no target links to it (the coverage gap
-of that rule), or `no link needed` when no target links to it and
+of that rule; `none`, with the test named, when only a test in [a project that uses this
+one](several-projects.md#coverage-in-the-project-that-others-use) does: this run has no
+result of it, and beside this project's own tests it is not listed), or `no link needed` when no target links to it and
 the link's own rules [except it](model.md#coverage); `out of scope` where a model rule says the run is not meant to judge it
 ([below](#out-of-scope-of-a-run)). It goes one step: a
 system requirement that software requirements refine gets no status from their tests.

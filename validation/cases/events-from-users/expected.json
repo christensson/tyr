@@ -1,0 +1,665 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "R-3",
+        "line": 9,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 1,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "missing-incoming-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 2,
+        "covered_from": [
+          {
+            "items": 2,
+            "project": "part"
+          }
+        ],
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 1,
+            "items": "verified_by == \"review\"",
+            "linked": 1,
+            "linked_items": [
+              {
+                "end_line": 15,
+                "file": "p.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "key": "R-4",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "title": "Verified by a review, and by a test of the part.",
+                "type": "req"
+              }
+            ],
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 66.7,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 11,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 9,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "title": "Verified by no test.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(\"verified_by\" in fields) || !(verified_by == \"review\"))"
+      }
+    ]
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 1,
+        "file": "run.log",
+        "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "pass": 1
+        },
+        "events": 1,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 20,
+              "file": "p.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 17,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "The test of the product.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "no_link": 1,
+              "no_link_needed": 1,
+              "none": 1,
+              "pass": 1
+            },
+            "exceptions": [
+              {
+                "count": 1,
+                "items": "verified_by == \"review\"",
+                "reason": "Verified by a review, not by a test."
+              }
+            ],
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "Verified by a test of the part only.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                    "name": "part:T-7",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Verified by no test.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "exception": 0,
+                "item": {
+                  "end_line": 15,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "Verified by a review, and by a test of the part.",
+                  "type": "req"
+                },
+                "status": "no_link_needed",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Verified by a test of the product and one of the part.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "part",
+        "items": 1,
+        "links": 0,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "req": 4,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "pass": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 20,
+                "file": "p.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 17,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "The test of the product.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "no_link": 1,
+                "no_link_needed": 1,
+                "none": 1,
+                "pass": 1
+              },
+              "exceptions": [
+                {
+                  "count": 1,
+                  "items": "verified_by == \"review\"",
+                  "reason": "Verified by a review, not by a test."
+                }
+              ],
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "Verified by a test of the part only.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                      "name": "part:T-7",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Verified by no test.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "exception": 0,
+                  "item": {
+                    "end_line": 15,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "Verified by a review, and by a test of the part.",
+                    "type": "req"
+                  },
+                  "status": "no_link_needed",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Verified by a test of the product and one of the part.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "p.md",
+          "hash": "d673856761c25435",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified by a test of the product and one of the part.",
+          "type": "req"
+        },
+        {
+          "file": "p.md",
+          "hash": "0f23145cd470eaa6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Verified by a test of the part only.",
+          "type": "req"
+        },
+        {
+          "file": "p.md",
+          "hash": "1220409533763c63",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Verified by no test.",
+          "type": "req"
+        },
+        {
+          "file": "p.md",
+          "hash": "d7e449edbe92cd47",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Verified by a review, and by a test of the part.",
+          "type": "req"
+        },
+        {
+          "file": "p.md",
+          "hash": "5b5a58653373bf06",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 17,
+          "title": "The test of the product.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "36392670d7347b626c5021c36cf17264c6409af67fdac73277dea495a820bdc6"
+        }
+      ],
+      "externals": [
+        {
+          "id": "part",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "1537d9b9586bf82105220675e748f88124d7e965bb1764d9ccaae1171fd23bf7"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "621a8c32bcabefd0639fda1b7c39c4fab658cb02e922f53dcb4cc04efd2a935f"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "R-3",
+            "line": 9,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "Verified by no test."
+            }
+          ]
+        },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Verified by a review, and by a test of the part."
+                }
+              ]
+            },
+            "items": "verified_by == \"review\"",
+            "linked": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Verified by a review, and by a test of the part."
+                }
+              ]
+            },
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "The test of the product."
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                "name": "part:T-7",
+                "title": "A test of the part."
+              },
+              "linked": [
+                "R-1",
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified by a test of the product and one of the part."
+              },
+              "linked": [
+                "T-1",
+                "part:T-7"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "Verified by a test of the part only."
+              },
+              "linked": [
+                "part:T-7"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 1,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "excepted": 1,
+        "gaps": 1,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "pass": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "no_link": 1,
+                "no_link_needed": 1,
+                "none": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

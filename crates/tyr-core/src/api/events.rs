@@ -1307,6 +1307,20 @@ impl<'a> Judged<'a> {
             Some(k) => crate::exceptions::Incoming::new(w, k, &via.name, &without),
             None => Default::default(),
         };
+        // An item here that no target links to, but a test of a project that uses this one
+        // does (ADR 0048): linked, as coverage has it, and without a result in this run.
+        let users = crate::users::Users::new(w);
+        let model = &ws.project().model;
+        let counts = |name: &str, from: &str, to: &str| {
+            name == via.name
+                && def.targets_type(from)
+                && (model.links.iter())
+                    .any(|l| l.name == name && l.allows_from(from) && l.allows_to(to))
+        };
+        let elsewhere = |x: ItemRef| match via.project.is_none() && x.is_local() {
+            true => users.linking(x.item, &counts),
+            false => Vec::new(),
+        };
         let mut items: Vec<StatusRow> = (linking.into_iter())
             .map(|(x, from)| {
                 let mut targets: Vec<Linking> = (from.iter())
@@ -1349,6 +1363,22 @@ impl<'a> Judged<'a> {
                 let status = match status {
                     Status::NoLink if exception.is_some() => Status::NoLinkNeeded,
                     Status::Partly | Status::None | Status::NoLink if excused => Status::OutOfScope,
+                    s => s,
+                };
+                let status = match status {
+                    Status::NoLink => {
+                        targets.extend(elsewhere(x).into_iter().map(|t| Linking {
+                            name: self.name(t),
+                            id: w.item(t).id.clone(),
+                            at: t,
+                            outcome: Verdict::None,
+                            out_of_scope: None,
+                        }));
+                        match targets.is_empty() {
+                            true => Status::NoLink,
+                            false => Status::None,
+                        }
+                    }
                     s => s,
                 };
                 StatusRow {

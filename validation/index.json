@@ -617,6 +617,16 @@
       ]
     },
     {
+      "case": "events-from-users",
+      "hash": "9dc4d4309bb959ff",
+      "id": "6c591300-fea2-4433-9df6-4bd742037d34",
+      "title": "A test of a project that uses this one gives no result in a run here",
+      "verifies": [
+        "SW-EVT-4",
+        "SW-PROJ-11"
+      ]
+    },
+    {
       "case": "events-group-by",
       "hash": "53a0c4a2219d0682",
       "id": "6489a65a-4beb-4c25-b786-3d747b2eb91d",
@@ -2204,13 +2214,14 @@
     {
       "cases": [
         "event-target-obsolete",
+        "events-from-users",
         "events-out-of-scope",
         "events-out-of-scope-strict",
         "events-out-of-scope-tests",
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "c15bff699a51efde",
+      "hash": "1bd13fcae30438ad",
       "id": "a96df003-4b06-4a93-8c92-0d5d607a7f2d",
       "key": "SW-EVT-4",
       "title": "The status of an item through links",
@@ -2927,7 +2938,8 @@
     },
     {
       "cases": [
-        "coverage-from-users"
+        "coverage-from-users",
+        "events-from-users"
       ],
       "hash": "7b05b77bd17ca0b6",
       "id": "f5a19bae-7fb4-4622-81e0-5bdbfb06f992",

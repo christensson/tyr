@@ -1,0 +1,34 @@
+id: product
+externals:
+  - {id: part, path: part}
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: verdict, type: enum, values: [passed, failed]}
+  - {name: method, type: enum, values: [test, review]}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: verified_by, type: method}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: 'verified_by == "review"'
+          reason: Verified by a review, not by a test.
+event_sources:
+  - {name: rig, default_event: result}
+events:
+  - name: result
+    label: Test results
+    sources: [rig]
+    targets: [test]
+    fields:
+      - {name: status, type: verdict, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}

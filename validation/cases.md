@@ -1894,6 +1894,27 @@ Malfunction it reveals: a requirement nothing satisfies passed over because a li
 ```
 
 ```xml tyr
+<tyr-item id="6c591300-fea2-4433-9df6-4bd742037d34" type="case">
+```
+
+### A test of a project that uses this one gives no result in a run here
+
+Fault: a run of `product` with one event, on its own test `T-1`. `R-2` is verified only by `T-7`, a test of `part`, which has taken the item type `test` and the link type `verifies`. `R-3` has no test anywhere.
+
+Near miss: `R-1` is verified by `T-1`, which passed, and by `T-7`; `R-4` is verified by a review, which the rule excepts, and by `T-7`.
+
+Expected: `R-2` is `none` with `part:T-7` named, `R-3` `no link` and the one `missing-incoming-link` error, `R-1` `pass`, `R-4` `no link needed`; `coverage` counts `R-2` as covered.
+
+Malfunction it reveals: a requirement passed or excused by a test whose result nobody gave, or called unlinked where coverage has its link.
+
+```xml tyr
+<tyr-field name="case">events-from-users</tyr-field>
+<tyr-link type="verifies" target="a96df003-4b06-4a93-8c92-0d5d607a7f2d"/>
+<tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e4a8248e-4862-4cdd-a524-e0a332d9c6dd" type="case">
 ```
 

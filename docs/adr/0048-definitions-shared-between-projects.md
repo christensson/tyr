@@ -90,6 +90,9 @@ its versions identified.
   `--strict` failing, as for a link into such a project (ADR 0009). A project that the
   source's own rules name is one the source uses, not one that uses it: a library not at hand
   must not hide a missing link.
+- **In `tyr events`** a run of the source judges its own targets. An item only a using
+  project's test links to is `none` with that test named, not `no link`; no status gets
+  better by such a link.
 - **Not yet.** Taking every definition of a kind.
 
 ## Alternatives turned down
@@ -137,7 +140,7 @@ its versions identified.
 - The source's `check` depends on the projects it lists: a change in one can open a gap in
   the source, and the source's CI needs them all, with `--strict` or `--require-externals`.
 - New validation cases `coverage-from-users`, `coverage-from-users-unavailable` and
-  `coverage-from-users-library` (U3).
+  `coverage-from-users-library` (U3), and `events-from-users` (U7).
 - An item type the source renames stops every project that takes it until the old name is
   back or their models follow: the source adds the new name, the projects move their items,
   the source removes the old one.
