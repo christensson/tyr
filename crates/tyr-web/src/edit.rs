@@ -7,11 +7,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
-use tyr_core::api::create::key::says_taken;
 use tyr_core::model::WebLink;
 
 use crate::api::{self, ApiError};
-use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 use crate::icons::{Icon, icon};
 use crate::state::{Persp, Route, Row, save, saved, store};
 
@@ -1085,7 +1083,6 @@ pub fn item_actions(v: &Value) -> AnyView {
         .to_string();
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
-    let file = v["file"].as_str().unwrap_or("").to_string();
     let obsolete = s
         .index
         .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
@@ -1093,17 +1090,23 @@ pub fn item_actions(v: &Value) -> AnyView {
     // The references that name it dangle once it is deleted: the confirm says where, and
     // the delete then goes through (`force`).
     let (ask, force) = delete_question(v);
-    let creating = RwSignal::new(None::<bool>);
+    // The form stands where the item will be, not here (`itemize`): this pane is drawn again
+    // with every change.
+    let no_way = (crate::itemize::ways(&ty).is_empty())
+        .then_some("No link type in the model reaches this item's type from another");
     let referring = RwSignal::new(false);
     let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
     let (h3, n3) = (hash.clone(), name.clone());
     // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
     let back = crate::itemize::turn_back_blocked(v);
     let id3 = id.clone();
+    let new_from = StoredValue::new((id.clone(), name.clone()));
+    let after = move |down| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, down));
     view! {
         <div class="actions">
-            <button class="sm" on:click=move |_| creating.set(Some(false)) title="New item after this one, of its type, in its file (tyr create --after)">{icon(Icon::Plus)}"New after"</button>
-            <button class="sm" on:click=move |_| creating.set(Some(true)) title="New item downstream, linked to this one (tyr create --link)">{icon(Icon::Down)}"New downstream"</button>
+            <button class="sm" data-new="after" on:click=move |_| after(false) title="New item after this one, in its file (tyr create --after)">{icon(Icon::Plus)}"New after"</button>
+            <button class="sm" data-new="down" on:click=move |_| after(true) prop:disabled=no_way.is_some()
+                title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             <button on:click=move |_| {
                 write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
@@ -1135,7 +1138,6 @@ pub fn item_actions(v: &Value) -> AnyView {
                 view! { <button class="sm danger-ghost" on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             }}
         </div>
-        {move || creating.get().map(|down| new_item_form(down, &id, &name, &ty, &file, creating))}
         {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, Vec::new(), move || referring.set(false)))}
     }
     .into_any()
@@ -1222,206 +1224,6 @@ pub fn downstream_file(rows: &[Row], parent: &str, t: &str) -> String {
         .or_else(|| rows.iter().find(|r| r.ty == t))
         .map(|r| r.file.clone())
         .unwrap_or_default()
-}
-
-/// Where a new item goes: after the item, or downstream of it (linked) in a file.
-enum Place<'a> {
-    After,
-    Down { link: &'a str, file: String },
-}
-
-/// `create`'s arguments for the new-item form: the text only when one is typed (else the
-/// type's template writes its own, which `check` warns about until it is replaced).
-fn create_args(
-    ty: &str,
-    title: &str,
-    fields: serde_json::Map<String, Value>,
-    text: &str,
-    id: &str,
-    place: Place,
-) -> Value {
-    let mut args = json!({"type": ty, "title": title, "fields": fields});
-    if !text.trim().is_empty() {
-        args["text"] = json!(text.trim_end());
-    }
-    match place {
-        Place::Down { link, file } => {
-            args["link"] = json!([format!("{link}={id}")]);
-            args["file"] = json!(file);
-        }
-        Place::After => args["after"] = json!(id),
-    }
-    args
-}
-
-fn new_item_form(
-    down: bool,
-    id: &str,
-    name: &str,
-    ty: &str,
-    file: &str,
-    open: RwSignal<Option<bool>>,
-) -> AnyView {
-    let s = store();
-    // Downstream: the types with a link type that reaches this item's type.
-    let mut choices: Vec<(String, String)> = Vec::new();
-    if down {
-        choices = s.model.with_untracked(|m| downstream_choices(m, ty));
-        if choices.is_empty() {
-            return view! { <p class="muted small">"No link type in the model reaches this item's type from another."</p> }.into_any();
-        }
-    } else {
-        choices.push((ty.to_string(), String::new()));
-    }
-    let pick = RwSignal::new(0usize);
-    let busy = RwSignal::new(false);
-    let title = RwSignal::new(String::new());
-    let text = RwSignal::new(String::new());
-    // What is asked for the type chosen, and what is typed: a key not typed is the next
-    // free one where the item goes ([`offered`]).
-    let values = RwSignal::new(std::collections::HashMap::<String, String>::new());
-    // A key refused because another item has it, and why.
-    let refused = RwSignal::new(Refused::default());
-    let asks = move |t: &str| s.model.with_untracked(|m| asked(m, t));
-    let parent = id.to_string();
-    let file_for = move |t: &str| -> String {
-        s.index
-            .with_untracked(|i| downstream_file(&i.rows, &parent, t))
-    };
-    let target_file = RwSignal::new(if down {
-        file_for(&choices[0].0)
-    } else {
-        file.to_string()
-    });
-    let here = StoredValue::new(id.to_string());
-    let value_of = move |t: &str, f: &Asked| -> String {
-        if let Some(v) = values.with(|v| v.get(&f.name).cloned()) {
-            return v;
-        }
-        if !f.unique || !f.values.is_empty() {
-            return String::new();
-        }
-        let file = target_file.get();
-        s.index.with(|i| {
-            here.with_value(|id| {
-                let at = At {
-                    beside: (!down).then_some(id),
-                    upstream: down.then_some(id),
-                    file: &file,
-                    line: i.find(id).filter(|_| !down).map(|r| r.line),
-                };
-                s.model
-                    .with_untracked(|m| offered(i, m, t, f, at, &refused.get()))
-            })
-        })
-    };
-    let choices2 = choices.clone();
-    let choices3 = choices.clone();
-    let ty_new = ty.to_string();
-    let (id, name) = (id.to_string(), name.to_string());
-    view! {
-        <form class="edit-form" on:submit=move |ev| {
-            ev.prevent_default();
-            if busy.get_untracked() {
-                return;
-            }
-            let (t, link) = choices2[pick.get_untracked()].clone();
-            // A required value to choose, left unchosen: its box takes the keys (a box is no
-            // input the browser checks).
-            let asks = asks(&t);
-            let given: Vec<String> = (asks.iter()).map(|f| untrack(|| value_of(&t, f)).trim().to_string()).collect();
-            let unchosen = (asks.iter().zip(&given)).find(|(f, v)| !f.values.is_empty() && v.is_empty());
-            if let Some((Asked { name: n, .. }, _)) = unchosen {
-                s.toast(format!("Choose a value for {}", crate::words::name_text(&t, n)), true);
-                focus_data_k(&format!("new/{n}"));
-                return;
-            }
-            let given: Vec<(String, String)> = (asks.into_iter().map(|f| f.name).zip(given))
-                .filter(|(_, v)| !v.is_empty())
-                .collect();
-            let fields = (given.iter()).map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
-            let place = if down {
-                Place::Down { link: &link, file: target_file.get_untracked() }
-            } else {
-                Place::After
-            };
-            let args = create_args(&t, &title.get_untracked(), fields, &text.get_untracked(), &id, place);
-            busy.set(true);
-            write("create", args, "Created", move |r| {
-                busy.try_set(false);
-                if let Err(e) = &r {
-                    // Taken since it was offered: the next free one is, the rest kept.
-                    let taken = given.iter().find(|(k, v)| says_taken(&e.message, k, v));
-                    if let Some((k, v)) = taken && refused.try_set((v.clone(), e.message.clone())).is_none() {
-                        values.update(|m| { m.remove(k); });
-                        focus_data_k(&format!("new/{k}"));
-                    }
-                }
-                if let Ok(v) = r {
-                    open.set(None);
-                    // By key where it has one: the index may not hold the new item yet.
-                    let one = if v["id"].is_string() { &v } else { &v["items"][0] };
-                    if let Some(k) = one["key"].as_str().or(one["id"].as_str()) {
-                        store().focus(k);
-                    }
-                }
-            });
-        }>
-            <h4>{if down { format!("New item downstream of {name}") } else { format!("New item after {name}") }}</h4>
-            {down.then(|| view! {
-                <label>{crate::words::name_text(ty_new.as_str(), "type")}<select on:change=move |ev| {
-                    let k: usize = event_target_value(&ev).parse().unwrap_or(0);
-                    pick.set(k);
-                    target_file.set(file_for(&choices[k].0));
-                    values.set(Default::default());
-                    refused.set(Default::default());
-                }>{choices.iter().enumerate().map(|(k, (t, l))| view! { <option value=k.to_string()>{format!("{t} ({l} {name})")}</option> }).collect_view()}</select></label>
-                <label>{crate::words::name_text(ty_new.as_str(), "file")}<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
-            })}
-            <label>{crate::words::name_text(ty_new.as_str(), "title")}<input type="text" required placeholder="What it requires, in a few words" prop:value=move || title.get() on:input=move |ev| title.set(event_target_value(&ev))/></label>
-            <label>{crate::words::name_text(ty_new.as_str(), "text")}<textarea rows="4" placeholder="What it requires (Markdown). Empty: the type's template" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))></textarea></label>
-            {move || {
-                let t = choices3[pick.get()].0.clone();
-                asks(&t).into_iter().map(|f| {
-                    let (name, options) = (f.name.clone(), f.values.clone());
-                    let k = format!("new/{name}");
-                    let n2 = name.clone();
-                    let set = move |v: String| values.update(|m| { m.insert(n2.clone(), v); });
-                    let label = crate::words::name_label(&t, &name);
-                    if options.is_empty() {
-                        let required = f.required;
-                        let hint = if required { f.hint.clone() } else { "No key".into() };
-                        let t = t.clone();
-                        let why = f.unique.then(|| view! {
-                            {(!required).then(|| view! { <span class="small">"Empty: no key"</span> })}
-                            {move || refused.with(|r| why_refused(r, &name).map(|m| view! { <span class="error-text" role="alert">{m.to_string()}</span> }))}
-                        });
-                        view! { <label>{label}<input type="text" required=required data-k=k placeholder=hint prop:value=move || value_of(&t, &f) on:input=move |ev| {
-                            set(event_target_value(&ev));
-                            refused.set(Default::default());
-                        }/>{why}</label> }.into_any()
-                    } else {
-                        let current = move || value_of("", &f);
-                        let choices = crate::words::value_choices(&t, &name, &options);
-                        let boxed = crate::choice::choice_box(
-                            crate::words::name_text(&t, &name),
-                            choices,
-                            Signal::derive(current),
-                            Some("choose…"),
-                            Some(k),
-                            Callback::new(set),
-                        );
-                        view! { <div class="field-choice">{label}{boxed}</div> }.into_any()
-                    }
-                }).collect_view()
-            }}
-            <div class="form-actions">
-                <button type="submit" class="primary" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Create"</button>
-                <button type="button" on:click=move |_| open.set(None)>"Cancel"</button>
-            </div>
-        </form>
-    }
-    .into_any()
 }
 
 /// A draft of an item's text: the hash it started from and the text.
@@ -1741,7 +1543,7 @@ pub fn text_editor(
                     Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
                     // References are written into an item's text, not into a field.
                     refs_in.get_value(),
-                    false,
+                    crate::wysiwyg::Headings::One,
                 )
             } else {
                 view! {
@@ -1834,21 +1636,6 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool)
         "Marked reviewed",
         |r| then(r.is_ok_and(|v| v["reviewed"] == true)),
     );
-}
-
-/// Gives the keys to the control named `data-k="k"`.
-fn focus_data_k(k: &str) {
-    if let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| {
-            d.query_selector(&format!("[data-k=\"{k}\"]"))
-                .ok()
-                .flatten()
-        })
-        .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
-    {
-        let _ = el.focus();
-    }
 }
 
 #[cfg(test)]
@@ -2134,40 +1921,6 @@ mod tests {
         let rows = sel.into_rows();
         assert_eq!(downstream_file(&rows, "aaaa-1", "sw"), "export.md");
         assert_eq!(downstream_file(&rows, "aaaa-9", "sw"), "arch.md");
-    }
-
-    /// <tyr-item id="7c9c82a2-96ad-4215-9ccc-790bb25cd481" type="unittest">
-    /// The new-item form sends the text typed below the title to `create`, and no text
-    /// when none is typed, downstream (linked, in the file chosen) and after the item.
-    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn new_item_form_sends_its_text() {
-        let down = Place::Down {
-            link: "refines",
-            file: "sw.md".into(),
-        };
-        let a = create_args(
-            "sw",
-            "Hold",
-            Default::default(),
-            "It shall hold.\n",
-            "aaaa-1",
-            down,
-        );
-        assert_eq!(a["text"], "It shall hold.");
-        assert_eq!(a["link"], json!(["refines=aaaa-1"]));
-        assert_eq!(a["file"], "sw.md");
-        let b = create_args(
-            "sw",
-            "Hold",
-            Default::default(),
-            "  ",
-            "aaaa-1",
-            Place::After,
-        );
-        assert!(b.get("text").is_none());
-        assert_eq!(b["after"], "aaaa-1");
     }
 
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">

@@ -4,7 +4,7 @@
 //! [`super::form_body`]'s.
 
 use super::*;
-pub(super) use tyr_core::api::place::At as Spot;
+pub(crate) use tyr_core::api::place::At as Spot;
 use tyr_core::api::place::{Heading, Outline, Part as Held, told_apart};
 use tyr_core::api::wire::PlacesArgs;
 
@@ -93,27 +93,54 @@ pub(super) fn button(h: &DrawnHead) -> String {
     )
 }
 
-/// A new item asked for: the document's places as last read, and the one chosen.
+/// What a new item is asked for by.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Ask {
+    /// Under this heading of the document.
+    Under(Heading),
+    /// At the document's end.
+    End,
+    /// After the item `id`.
+    After { id: String, name: String },
+    /// Downstream of the item `id`, with a link of type `link`, at a file's end.
+    Down {
+        id: String,
+        name: String,
+        link: String,
+    },
+}
+
+/// A file as places for an item.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Places {
+    pub file: String,
+    /// `None` for a source file, which has no headings, and while it is being read.
+    pub outline: Option<Outline>,
+    /// Not there yet: the item makes it.
+    pub fresh: bool,
+}
+
+/// A new item asked for: the places of its file as last read, and the one chosen.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct New {
-    pub outline: Outline,
-    /// The heading it was asked for under; `None`: at the document's end.
-    under: Option<Heading>,
-    /// The heading it was asked for under is gone from the file: its label.
+    pub ask: Ask,
+    pub file: Places,
+    /// What it was asked for by is gone from the file: its name.
     pub gone: Option<String>,
     /// `None` until chosen again, once the one chosen is gone.
     pub at: Option<Spot>,
 }
 
 impl New {
-    pub fn open(outline: Outline, under: Option<Heading>) -> New {
-        let at = Some(match &under {
-            Some(h) => under_line(h.line, false),
-            None => Spot::End,
+    pub fn open(file: Places, ask: Ask) -> New {
+        let at = Some(match &ask {
+            Ask::Under(h) => under_line(h.line, false),
+            Ask::After { id, .. } => Spot::After(id.clone()),
+            Ask::End | Ask::Down { .. } => Spot::End,
         });
         New {
-            outline,
-            under,
+            ask,
+            file,
             gone: None,
             at,
         }
@@ -121,53 +148,115 @@ impl New {
 
     /// The form's title.
     pub fn title(&self) -> String {
-        match &self.under {
-            Some(h) => format!("New item under {}", h.label()),
-            None => "New item".to_string(),
+        match &self.ask {
+            Ask::Under(h) => format!("New item under {}", h.label()),
+            Ask::End => "New item".to_string(),
+            Ask::After { name, .. } => format!("New item after {name}"),
+            Ask::Down { name, .. } => format!("New item downstream of {name}"),
         }
     }
 
-    /// The places offered, with their words: under the heading, first under it above its
-    /// text, before its first item; the document's end where no heading was chosen.
-    pub fn offered(&self) -> Vec<(Spot, String)> {
-        let Some(h) = &self.under else {
-            let end = self.outline.place(&Spot::End);
-            return end.map(|p| (Spot::End, p.text)).into_iter().collect();
-        };
-        let mut before = false;
-        (self.outline.places().into_iter())
-            .filter(|(at, p)| match at {
-                Spot::Under { line, .. } => *line == h.line,
-                Spot::Before(_) => p.line == Some(h.line) && !std::mem::replace(&mut before, true),
-                _ => false,
-            })
-            .map(|(at, p)| (at, p.text))
-            .collect()
+    /// The id of the item it was asked for from.
+    pub fn from(&self) -> Option<&str> {
+        match &self.ask {
+            Ask::After { id, .. } | Ask::Down { id, .. } => Some(id),
+            _ => None,
+        }
     }
 
-    /// The same request in the document as it is `now`: under the same heading wherever it
-    /// went, at the place chosen while that is offered; no place once the heading is gone.
-    pub fn follow(&self, now: Outline) -> New {
-        let under = (self.under.as_ref()).and_then(|h| same_heading(&self.outline, h, &now));
-        let gone = match (&self.under, &under) {
-            (Some(h), None) => Some(h.label()),
-            _ => self.gone.clone(),
+    /// The end of the file, in the core's words where it can say them.
+    fn end(&self) -> (Spot, String) {
+        let known = (self.file.outline.as_ref()).and_then(|o| o.place(&Spot::End));
+        let name = self.file.file.rsplit('/').next().unwrap_or_default();
+        let words = match known {
+            Some(p) => p.text,
+            None if self.file.fresh => format!("in {name}, a new file"),
+            None => format!("at the end of {name}"),
+        };
+        (Spot::End, words)
+    }
+
+    /// The places offered, with their words: under the heading, first under it above its
+    /// text, before its first item; after the item, before it, and under the heading around
+    /// it; the file's end where no other was asked for, or what was asked for is gone.
+    pub fn offered(&self) -> Vec<(Spot, String)> {
+        let outline = self.file.outline.as_ref();
+        match (&self.ask, outline) {
+            _ if self.gone.is_some() => vec![self.end()],
+            (Ask::Under(h), Some(o)) => {
+                let mut before = false;
+                (o.places().into_iter())
+                    .filter(|(at, p)| match at {
+                        Spot::Under { line, .. } => *line == h.line,
+                        Spot::Before(_) => {
+                            p.line == Some(h.line) && !std::mem::replace(&mut before, true)
+                        }
+                        _ => false,
+                    })
+                    .map(|(at, p)| (at, p.text))
+                    .collect()
+            }
+            (Ask::After { id, name }, None) => {
+                vec![(Spot::After(id.clone()), format!("after {name}"))]
+            }
+            (Ask::After { id, name }, Some(o)) => {
+                let beside = [Spot::After(id.clone()), Spot::Before(id.clone())];
+                let beside: Vec<(Spot, String)> = (beside.into_iter())
+                    .filter_map(|at| o.place(&at).map(|p| (at, p.text)))
+                    .collect();
+                let line = o.place(&Spot::After(id.clone())).and_then(|p| p.line);
+                // Under its heading, unless that is right after the item.
+                let around = (o.places().into_iter())
+                    .filter(|(at, p)| match at {
+                        Spot::Under { line: l, .. } => {
+                            Some(*l) == line && p.after.as_ref() != Some(name)
+                        }
+                        Spot::End => p.after.as_ref() != Some(name),
+                        _ => false,
+                    })
+                    .map(|(at, p)| (at, p.text));
+                beside.into_iter().chain(around).collect()
+            }
+            _ => vec![self.end()],
+        }
+    }
+
+    /// The same request in the file as it is `now`: under the same heading wherever it
+    /// went, beside the item (`there`: the project still has it), at the place chosen while
+    /// that is offered; no place once the heading or the item is gone.
+    pub fn follow(&self, now: Places, there: bool) -> New {
+        let (ask, gone) = match (&self.ask, &self.file.outline, &now.outline) {
+            (Ask::Under(h), Some(was), Some(is)) => match same_heading(was, h, is) {
+                Some(h) => (Ask::Under(h), None),
+                None => (Ask::End, Some(format!("The heading {}", h.label()))),
+            },
+            (Ask::After { id, name }, _, o) => {
+                let has =
+                    (o.as_ref()).map_or(there, |o| o.place(&Spot::After(id.clone())).is_some());
+                (self.ask.clone(), (!has).then(|| name.clone()))
+            }
+            (ask, ..) => (ask.clone(), self.gone.clone()),
         };
         let mut new = New {
-            gone: gone.clone(),
-            ..New::open(now, under)
+            gone,
+            ..New::open(now, ask)
         };
-        new.at = match (&self.at, &new.under) {
-            (Some(Spot::Under { first, .. }), Some(h)) => Some(under_line(h.line, *first)),
-            // Still the document's end, chosen since the heading went or from the start.
-            (Some(Spot::End), None) => Some(Spot::End),
-            (Some(at @ Spot::Before(_)), Some(_)) => Some(at.clone()),
-            _ => None,
+        let first = new.at.take();
+        new.at = match (&self.at, &new.ask) {
+            (Some(Spot::Under { first, .. }), Ask::Under(h)) => Some(under_line(h.line, *first)),
+            (Some(Spot::Under { line, first }), Ask::After { .. }) => {
+                let h = (self.file.outline.as_ref())
+                    .and_then(|o| Some((o, o.headings().find(|h| h.line == *line)?)));
+                let h = h.zip(new.file.outline.as_ref());
+                h.and_then(|((was, h), is)| same_heading(was, h, is))
+                    .map(|h| under_line(h.line, *first))
+            }
+            (at, _) => at.clone(),
         };
         let offered = new.offered();
         if !offered.iter().any(|(at, _)| Some(at) == new.at.as_ref()) {
             // What is above the heading's text, or the item it went before, is gone.
-            new.at = new.under.as_ref().map(|h| under_line(h.line, false));
+            new.at = first.filter(|_| new.gone.is_none());
         }
         new
     }
@@ -175,20 +264,23 @@ impl New {
     /// The ids of the document's items, nearest first (above, then below), and whether the
     /// first is above.
     pub fn near(&self) -> (Vec<String>, bool) {
-        let ids = |held: &[Held]| -> Vec<String> {
-            (held.iter())
-                .filter_map(|p| match p {
-                    Held::Item { id, .. } => Some(id.clone()),
-                    Held::Text => None,
-                })
-                .collect()
+        let from = self.from();
+        let Some(o) = &self.file.outline else {
+            return match &self.ask {
+                Ask::After { id, .. } => (vec![id.clone()], true),
+                _ => (Vec::new(), false),
+            };
         };
-        let line = self.under.as_ref().map(|h| h.line);
+        let line = self.line();
         let (mut above, mut below) = (Vec::new(), Vec::new());
-        for c in &self.outline.chapters {
-            let after = line.is_some_and(|l| c.heading.as_ref().is_some_and(|h| h.line > l));
-            let to = if after { &mut below } else { &mut above };
-            to.extend(ids(&c.parts));
+        let mut passed = false;
+        for c in &o.chapters {
+            passed |= line.is_some_and(|l| c.heading.as_ref().is_some_and(|h| h.line > l));
+            for p in &c.parts {
+                let Held::Item { id, .. } = p else { continue };
+                if passed { &mut below } else { &mut above }.push(id.clone());
+                passed |= from == Some(id);
+            }
         }
         above.reverse();
         let first = !above.is_empty();
@@ -198,41 +290,53 @@ impl New {
 
     /// The heading's line.
     pub fn line(&self) -> Option<usize> {
-        self.under.as_ref().map(|h| h.line)
+        match &self.ask {
+            Ask::Under(h) => Some(h.line),
+            _ => None,
+        }
     }
 
     /// `create`'s arguments for the place chosen. The line only where the heading's text
     /// is there twice: without it a heading moved by a change just now is still found.
     pub fn args(&self) -> Value {
         let mut a = json!({});
-        let Some(p) = self.at.as_ref().and_then(|at| self.outline.args(at)) else {
-            return a;
-        };
-        if let Some(id) = p.before {
-            a["before"] = json!(id);
-            return a;
-        }
-        a["file"] = json!(self.outline.file);
-        if let Some(under) = p.under {
-            a["under"] = json!(under);
-            if p.first {
-                a["first"] = json!(true);
-            }
-            if self.under.as_ref().is_some_and(|h| h.apart.is_some()) {
-                a["line"] = json!(p.line);
+        match &self.at {
+            None => return a,
+            Some(Spot::After(id)) => a["after"] = json!(id),
+            Some(Spot::Before(id)) => a["before"] = json!(id),
+            Some(at) => {
+                a["file"] = json!(self.file.file);
+                if let Some(o) = &self.file.outline {
+                    under_args(o, at, &mut a);
+                }
             }
         }
         a
     }
 }
 
-fn under_line(line: usize, first: bool) -> Spot {
+/// The arguments of `create` and `move` for a place under a heading of `o`, put into `a`:
+/// its line only where its text is there twice.
+pub(crate) fn under_args(o: &Outline, at: &Spot, a: &mut Value) {
+    let Some(p) = o.args(at) else { return };
+    let Some(under) = p.under else { return };
+    a["under"] = json!(under);
+    if p.first {
+        a["first"] = json!(true);
+    }
+    let twice = |h: &Heading| Some(h.line) == p.line && h.apart.is_some();
+    if o.headings().any(twice) {
+        a["line"] = json!(p.line);
+    }
+}
+
+pub(crate) fn under_line(line: usize, first: bool) -> Spot {
     Spot::Under { line, first }
 }
 
 /// The heading `h` of `was` in `now`: the one with its text, of several the one under the
 /// same heading, else the one with as many before it; `None` when that cannot be said.
-fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<Heading> {
+pub(crate) fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<Heading> {
     let equal = |o: &Outline| -> Vec<Heading> {
         (o.headings().filter(|x| x.text == h.text))
             .cloned()
@@ -278,8 +382,10 @@ pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
     if let Some(l) = a["line"].as_u64() {
         add("--line ", &l.to_string());
     }
-    if let Some(id) = s("before") {
-        add("--before ", &name(&id));
+    for (k, flag) in [("before", "--before "), ("after", "--after ")] {
+        if let Some(id) = s(k) {
+            add(flag, &name(&id));
+        }
     }
     if let Some(t) = s("title") {
         add("--title ", &t);
@@ -322,8 +428,27 @@ pub fn in_the_way() -> bool {
     }
     let said = "This form is still open with what you typed: finish it or cancel it first";
     st().said.set(said.to_string());
-    show_form(false);
+    reveal();
     true
+}
+
+/// Show the open form again, where it stands: in its document, or in Browse on its item.
+pub fn reveal() {
+    let (s, state) = (store(), st());
+    let mut r = s.route.get_untracked();
+    match state.page.get_untracked() {
+        Some(item) => {
+            s.panes.drawer.set(None);
+            s.go(crate::edit::editor_route(&r, &item, false).unwrap_or(r));
+        }
+        None => {
+            r.persp = crate::state::Persp::Document;
+            r.file = Some(DRAWN.with(|d| d.borrow().file.clone()));
+            (r.q, r.sort) = (None, None);
+            s.go(r);
+        }
+    }
+    show_form(false);
 }
 
 /// Open the form for a new item under the heading on `line` of the document shown (`None`:
@@ -344,83 +469,235 @@ pub fn open_new(line: Option<usize>) {
     leptos::task::spawn_local(async move {
         let read = places(&file).await;
         // Another document meanwhile, or another form.
-        let shown = DRAWN.with(|d| {
-            let d = d.borrow();
-            d.file == file && d.project == project
-        });
-        if !shown || opened_now() {
+        if !drawn(&project, &file) || opened_now() {
             return;
         }
-        let outline = match read {
+        let read = match read {
             Ok(o) => o,
             Err(e) => return store().toast(e.message, true),
         };
-        let under = head.as_ref().and_then(|h| {
-            let of = |x: &&Heading| x.text == h.text;
-            let at_line = outline.headings().filter(of).find(|x| x.line == h.line);
-            // Moved by a change not drawn yet.
-            let label = |x: &&Heading| x.label() == h.label;
-            at_line.or_else(|| outline.headings().find(label)).cloned()
-        });
-        if line.is_some() && under.is_none() {
+        let ask = match &head {
+            None if line.is_none() => Some(Ask::End),
+            _ => (head.as_ref().zip(read.outline.as_ref())).and_then(|(h, outline)| {
+                let of = |x: &&Heading| x.text == h.text;
+                let at_line = outline.headings().filter(of).find(|x| x.line == h.line);
+                // Moved by a change not drawn yet.
+                let label = |x: &&Heading| x.label() == h.label;
+                let found = at_line.or_else(|| outline.headings().find(label));
+                found.cloned().map(Ask::Under)
+            }),
+        };
+        let Some(ask) = ask else {
             store().toast(
                 "The document changed just now: choose the heading again",
                 true,
             );
             return;
-        }
-        let state = st();
-        let_go();
-        state.made.set(None);
-        state.title.set(String::new());
-        state.text.set(String::new());
-        state.opener.set(line);
-        state.new.set(Some(New::open(outline, under)));
-        state.stand.set(Some(DRAWN.with(|d| {
-            let d = d.borrow();
-            stand(&d.heads, line, d.count)
-        })));
-        // Its place is in a text that is being edited: nothing is drawn there.
-        request_animation_frame(|| {
-            let has = |sel| doc().is_some_and(|d| d.query_selector(sel).ok().flatten().is_some());
-            if opened_now() && has(".doc") && !has(".make-items") {
-                let_go();
-                store().toast(
-                    "The new item goes into the text you are editing: finish that first",
-                    true,
-                );
-            }
-        });
+        };
+        let opener = match line {
+            Some(l) => format!(".doc .new-item[data-line=\"{l}\"]"),
+            None => ".doc-bar .new-item".to_string(),
+        };
+        opened(New::open(read, ask), opener, None);
     });
 }
 
-/// The places of `file` as they are on disk now.
-pub(super) async fn places(file: &str) -> Result<Outline, crate::api::ApiError> {
+/// Open the form for a new item after the item `id` named `name`, or (`down`) downstream of
+/// it: in its document where that is shown and the item will be in it, else in Browse, below
+/// the item.
+pub fn open_beside(id: &str, name: &str, down: bool) {
+    if in_the_way() {
+        return;
+    }
+    let s = store();
+    let Some(row) = s.index.with_untracked(|i| i.find(id).cloned()) else {
+        return;
+    };
+    let (project, name) = (s.project(), name.to_string());
+    let way = down.then(|| ways(&row.ty).into_iter().next()).flatten();
+    if down && way.is_none() {
+        return;
+    }
+    leptos::task::spawn_local(async move {
+        let file = match &way {
+            Some((t, _)) => down_file(&row.id, t),
+            None => row.file.clone(),
+        };
+        let read = match places(&file).await {
+            Ok(o) => o,
+            Err(e) => return s.toast(e.message, true),
+        };
+        if s.project() != project || opened_now() {
+            return;
+        }
+        let page = row.name();
+        let id = row.id;
+        let (ask, opener) = match way {
+            Some((_, link)) => (Ask::Down { id, name, link }, "down"),
+            None => (Ask::After { id, name }, "after"),
+        };
+        let shown = s.route.with_untracked(|r| {
+            r.persp == crate::state::Persp::Document && r.file.as_deref() == Some(&file)
+        });
+        let new = New::open(read, ask);
+        let here = shown
+            && drawn(&project, &file)
+            && DRAWN.with(|d| stand_of(&d.borrow(), &new).is_some());
+        let page = (!here).then_some(page);
+        opened(new, format!(".inspector [data-new={opener}]"), page);
+    });
+}
+
+/// Whether the document drawn is `file` of `project`.
+fn drawn(project: &str, file: &str) -> bool {
+    DRAWN.with(|d| {
+        let d = d.borrow();
+        d.file == file && d.project == project
+    })
+}
+
+/// The form for `new` is opened: in the document drawn, or on the page of the item `page` in
+/// Browse. `opener` finds the button that asked for it.
+fn opened(new: New, opener: String, page: Option<String>) {
+    let (s, state) = (store(), st());
+    let_go();
+    state.made.set(None);
+    state.opener.set(opener);
+    // Over the main column in a narrow window.
+    s.panes.drawer.set(None);
+    let stand = DRAWN.with(|d| stand_of(&d.borrow(), &new));
+    state.new.set(Some(new));
+    if let Some(item) = page {
+        let r = s.route.get_untracked();
+        if let Some(to) = crate::edit::editor_route(&r, &item, false) {
+            s.go(to);
+        }
+        state.page.set(Some(item));
+        return;
+    }
+    state.stand.set(stand);
+    // Its place is in a text that is being edited: nothing is drawn there.
+    request_animation_frame(|| {
+        let has = |sel| doc().is_some_and(|d| d.query_selector(sel).ok().flatten().is_some());
+        if opened_now() && has(".doc") && !has(".make-items") {
+            let_go();
+            store().toast(
+                "The new item goes into the text you are editing: finish that first",
+                true,
+            );
+        }
+    });
+}
+
+/// Where the form for `new` stands in the document drawn; `None` when the item it goes after
+/// is not written there.
+pub(super) fn stand_of(d: &Drawn, new: &New) -> Option<Stand> {
+    match &new.ask {
+        Ask::After { id, .. } => {
+            let (_, k) = d.at.iter().find(|(i, _)| i == id)?;
+            Some((*k, None))
+        }
+        _ => Some(stand(&d.heads, new.line(), d.count)),
+    }
+}
+
+/// Whether Browse, on the item it shows, shows the form of a new item too.
+pub fn on_page(item: Option<&str>) -> bool {
+    st().page.with(|p| p.is_some() && p.as_deref() == item)
+}
+
+/// The new item asked for in Browse and not finished, while another item is shown there: the
+/// form's title. One nothing was typed in goes.
+pub fn left_behind(item: Option<&str>) -> Option<String> {
+    let state = st();
+    let other = state.page.with(|p| p.is_some() && p.as_deref() != item);
+    if !other {
+        return None;
+    }
+    if !typed() {
+        request_animation_frame(|| {
+            if !typed() {
+                let_go();
+            }
+        });
+        return None;
+    }
+    state.new.with(|n| n.as_ref().map(New::title))
+}
+
+/// The item a form in Browse was opened from.
+pub fn page_of() -> Option<String> {
+    let new = st().new;
+    new.with_untracked(|n| n.as_ref().and_then(|n| n.from().map(str::to_string)))
+}
+
+/// The types an item downstream of one of type `ty` may have, with the link type of each.
+pub fn ways(ty: &str) -> Vec<(String, String)> {
+    (store().model).with_untracked(|m| crate::edit::downstream_choices(m, ty))
+}
+
+/// The file a new item of type `t` downstream of `parent` starts with.
+pub(super) fn down_file(parent: &str, t: &str) -> String {
+    (store().index).with_untracked(|i| crate::edit::downstream_file(&i.rows, parent, t))
+}
+
+/// `file` as it is on disk now.
+pub(crate) async fn places(file: &str) -> Result<Places, crate::api::ApiError> {
+    let mut out = Places {
+        file: file.to_string(),
+        ..Default::default()
+    };
+    if file.trim().is_empty() {
+        return Ok(out);
+    }
     let args = PlacesArgs {
         file: file.to_string(),
     };
     let args = serde_json::to_value(args).unwrap_or_default();
-    (crate::api::op_as(&store().project(), "places", args).await).map(|(o, _)| o)
+    match crate::api::op_as(&store().project(), "places", args).await {
+        Ok((o, _)) => out.outline = Some(o),
+        Err(e) if e.kind == "not-found" => out.fresh = true,
+        // A source file: it has no headings.
+        Err(_) if !is_markdown(file) => {}
+        Err(e) => return Err(e),
+    }
+    Ok(out)
 }
 
-/// Follow the document while the form is open: a change on disk reads its places again.
-pub(super) fn follow_changes(file: String) {
+/// Follow the project while the form is open: a change on disk, another file, and the item
+/// it was asked for from moved elsewhere read its places again.
+pub(super) fn follow_changes() {
     let s = store();
-    let key = crate::state::doc_key(&s.project(), &file);
-    let version =
-        crate::effects::memo(move || s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0)));
+    let file = crate::effects::memo(|| st().new.with(|n| n.as_ref().map(|n| n.file.file.clone())));
+    // The project's revision too: the file need not be the document shown.
+    let version = crate::effects::memo(move || {
+        let key = crate::state::doc_key(&s.project(), &file.get().unwrap_or_default());
+        let v = s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0));
+        (v, s.rev.get())
+    });
     crate::effects::effect(move || {
         // Read, not only tracked: a memo nothing reads follows nothing.
         // At once too: the file may have changed while the form was not shown.
         let _ = version.get();
-        let file = file.clone();
+        let Some(mut file) = file.get() else { return };
+        let from = |n: &New| match &n.ask {
+            Ask::After { id, .. } => Some(id.clone()),
+            _ => None,
+        };
+        let from = st().new.with_untracked(|n| n.as_ref().and_then(from));
+        let row = from.and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
+        let there = row.is_some();
+        let was = file.clone();
+        if let Some(r) = row {
+            file = r.file;
+        }
         leptos::task::spawn_local(async move {
             let Ok(now) = places(&file).await else { return };
             let new = st().new;
             let next = new.with_untracked(|n| {
-                (n.as_ref().filter(|n| n.outline.file == now.file)).map(|n| n.follow(now))
+                (n.as_ref().filter(|n| n.file.file == was)).map(|n| n.follow(now, there))
             });
-            if next.is_some() {
+            if next.is_some() && new.with_untracked(|n| *n != next) {
                 new.set(next);
             }
         });
@@ -437,15 +714,14 @@ pub fn slot(k: usize) -> AnyView {
     .into_any()
 }
 
-/// The item just made takes the keyboard once it is drawn, and Cancel gives it back to the
-/// button that opened the form.
+/// The item just made takes the keyboard once it is drawn, in Document or Browse.
 pub fn settle() {
     let landed = st().landed;
     if !landed.get_untracked() {
         return;
     }
-    let Some(e) = doc().and_then(|d| d.query_selector(".doc .doc-item.focused").ok().flatten())
-    else {
+    let sel = ".doc .doc-item.focused, .browse > .item-page";
+    let Some(e) = doc().and_then(|d| d.query_selector(sel).ok().flatten()) else {
         return;
     };
     landed.set(false);
@@ -455,7 +731,8 @@ pub fn settle() {
     }
 }
 
-/// Close the form; the button that opened a new item's has the keyboard again.
+/// Close the form; the button that opened a new item's has the keyboard again, or the item
+/// where that is not shown (in a drawer closed meanwhile).
 pub(super) fn close_form() {
     let state = st();
     if state.new.with_untracked(Option::is_none) {
@@ -466,13 +743,16 @@ pub(super) fn close_form() {
     let opener = state.opener.get_untracked();
     let_go();
     request_animation_frame(move || {
-        let sel = match opener {
-            Some(l) => format!(".doc .new-item[data-line=\"{l}\"]"),
-            None => ".doc-bar .new-item".to_string(),
-        };
-        let e = doc().and_then(|d| d.query_selector(&sel).ok().flatten());
-        if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-            let _ = e.focus();
+        let e = doc().and_then(|d| d.query_selector(&opener).ok().flatten());
+        let e = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+        match e.filter(|e| e.offset_parent().is_some()) {
+            Some(e) => {
+                let _ = e.focus();
+            }
+            None => {
+                state.landed.set(true);
+                settle();
+            }
         }
     });
 }
@@ -519,9 +799,22 @@ mod tests {
         }
     }
 
+    fn file(o: Outline) -> Places {
+        Places {
+            file: o.file.clone(),
+            outline: Some(o),
+            fresh: false,
+        }
+    }
+
     fn under(o: &Outline, line: usize) -> New {
         let h = o.headings().find(|h| h.line == line).cloned();
-        New::open(o.clone(), h)
+        New::open(file(o.clone()), Ask::Under(h.unwrap()))
+    }
+
+    /// The form follows the file as it is `now`, what it was opened from still there.
+    fn follow(n: &New, now: Outline) -> New {
+        n.follow(file(now), true)
     }
 
     fn words(n: &New) -> Vec<String> {
@@ -646,7 +939,7 @@ mod tests {
         let t = under(&o, 44);
         assert_eq!(t.title(), "New item under Tests (in Items, line 44)");
         assert_eq!(t.args()["line"], 44);
-        let end = New::open(o.clone(), None);
+        let end = New::open(file(o.clone()), Ask::End);
         assert_eq!(end.title(), "New item");
         assert_eq!(end.args(), json!({"file": "reqs/a.md"}));
         assert!(words(&end)[0].starts_with("at the end of a.md, under Tests"));
@@ -701,14 +994,14 @@ mod tests {
         n.at = Some(under_line(5, true));
         // Lines added above; its text still there, then gone.
         let moved = outline(&[(2, "Limits", 9, &["t", "R-1"]), (3, "Tests", 24, &[])]);
-        let f = n.follow(moved);
+        let f = follow(&n, moved);
         assert_eq!((f.line(), f.at), (Some(9), Some(under_line(9, true))));
         let bare = outline(&[(2, "Limits", 9, &["R-1"])]);
-        assert_eq!(n.follow(bare).at, Some(under_line(9, false)));
+        assert_eq!(follow(&n, bare).at, Some(under_line(9, false)));
         n.at = Some(Spot::Before("id-R-1".into()));
         let without = outline(&[(2, "Limits", 5, &["t"])]);
-        assert_eq!(n.follow(without).at, Some(under_line(5, false)));
-        assert_eq!(n.follow(was.clone()).at, n.at);
+        assert_eq!(follow(&n, without).at, Some(under_line(5, false)));
+        assert_eq!(follow(&n, was.clone()).at, n.at);
         // Equal headings: as many before it, or told apart alike.
         let tests = under(&was, 28);
         let shifted = outline(&[
@@ -717,7 +1010,7 @@ mod tests {
             (2, "Other", 9, &[]),
             (3, "Tests", 11, &[]),
         ]);
-        assert_eq!(tests.follow(shifted).line(), Some(11));
+        assert_eq!(follow(&tests, shifted).line(), Some(11));
         let one_more = outline(&[
             (2, "Limits", 5, &[]),
             (3, "Tests", 7, &[]),
@@ -726,7 +1019,7 @@ mod tests {
             (2, "Other", 10, &[]),
             (3, "Tests", 12, &[]),
         ]);
-        assert_eq!(tests.follow(one_more).line(), Some(12));
+        assert_eq!(follow(&tests, one_more).line(), Some(12));
         // The chapters around them change places: under the same one still.
         let swapped = outline(&[
             (2, "Other", 5, &[]),
@@ -734,25 +1027,125 @@ mod tests {
             (2, "Limits", 12, &[]),
             (3, "Tests", 15, &[]),
         ]);
-        assert_eq!(tests.follow(swapped).line(), Some(7));
+        assert_eq!(follow(&tests, swapped).line(), Some(7));
         // Told apart by their lines alone: the one with as many before it.
         let twins = outline(&[(2, "Tests", 5, &[]), (2, "Tests", 9, &[])]);
         let moved = outline(&[(2, "Tests", 9, &[]), (2, "Tests", 13, &[])]);
-        assert_eq!(under(&twins, 9).follow(moved).line(), Some(13));
+        assert_eq!(follow(&under(&twins, 9), moved).line(), Some(13));
         // One of two left: which one it is cannot be said.
-        let lost = tests.follow(outline(&[(3, "Tests", 7, &[])]));
+        let lost = follow(&tests, outline(&[(3, "Tests", 7, &[])]));
         assert_eq!((lost.line(), lost.at.clone()), (None, None));
-        assert_eq!(lost.gone.as_deref(), Some("Tests (in Other)"));
+        assert_eq!(lost.gone.as_deref(), Some("The heading Tests (in Other)"));
         assert_eq!(lost.args(), json!({}));
         assert_eq!(words(&lost), ["at the end of a.md, under Tests"]);
         // Still said, and nothing chosen for the user, at the next change; the end once
         // chosen stays.
-        let next = lost.follow(was.clone());
+        let next = follow(&lost, was.clone());
         assert!(next.gone.is_some() && next.at.is_none());
         let end = New {
             at: Some(Spot::End),
             ..lost
         };
-        assert_eq!(end.follow(was).at, Some(Spot::End));
+        assert_eq!(follow(&end, was).at, Some(Spot::End));
+    }
+
+    /// <tyr-item id="db88ccd0-2a61-404e-a314-b54b5e3798c0" type="unittest">
+    /// New after offers, in the core's words, after the item, before it, and the end of the
+    /// text under its heading where that is elsewhere; it stays with the item and the place
+    /// chosen while the file changes, also into another file, and once the item is gone the
+    /// end is offered and nothing chosen. A source file has the place after the item only.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_after_offers_the_places_by_the_item() {
+        let o = outline(&[
+            (2, "Limits", 5, &["t", "R-1", "R-2"]),
+            (2, "Other", 24, &["t"]),
+        ]);
+        let after = |o: &Outline, n: &str| {
+            let ask = Ask::After {
+                id: format!("id-{n}"),
+                name: n.to_string(),
+            };
+            New::open(file(o.clone()), ask)
+        };
+        let n = after(&o, "R-1");
+        assert_eq!(n.title(), "New item after R-1");
+        let first = ["after R-1", "before R-1"];
+        assert_eq!(words(&n)[..2], first);
+        assert!(
+            words(&n)[2].starts_with("under Limits, after R-2"),
+            "{:?}",
+            words(&n)
+        );
+        assert_eq!(n.args(), json!({"after": "id-R-1"}));
+        // After the last under its heading: that place once.
+        assert!(
+            !words(&after(&o, "R-2"))
+                .iter()
+                .any(|w| w.starts_with("under"))
+        );
+        assert_eq!(n.near().0[0], "id-R-1");
+
+        // The place chosen under its heading goes with that.
+        let chosen = New {
+            at: Some(under_line(5, false)),
+            ..n.clone()
+        };
+        let moved = outline(&[(2, "New", 3, &[]), (2, "Limits", 9, &["R-1", "R-2"])]);
+        assert_eq!(
+            follow(&chosen, moved.clone()).at,
+            Some(under_line(9, false))
+        );
+        assert_eq!(follow(&n, moved).at, n.at);
+        let gone = follow(&n, outline(&[(2, "Limits", 5, &["R-2"])]));
+        assert_eq!((gone.gone.as_deref(), &gone.at), (Some("R-1"), &None));
+        assert_eq!(words(&gone).len(), 1);
+        assert_eq!(gone.args(), json!({}));
+        // Its undo brings the place back.
+        assert_eq!(follow(&gone, o.clone()).gone, None);
+
+        let code = Places {
+            file: "src/a.rs".into(),
+            ..Default::default()
+        };
+        let n = New::open(code.clone(), n.ask);
+        assert_eq!(words(&n), ["after R-1"]);
+        assert!(n.follow(code.clone(), true).at.is_some());
+        assert_eq!(n.follow(code, false).gone.as_deref(), Some("R-1"));
+    }
+
+    /// <tyr-item id="a79abb51-9d3f-459d-9a8d-b9a239db9f32" type="unittest">
+    /// New downstream goes to its file's end, named in the core's words, also when the
+    /// file is new or a source file, and sends that file.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_downstream_goes_to_the_end_of_its_file() {
+        let ask = Ask::Down {
+            id: "id-S-1".into(),
+            name: "S-1".into(),
+            link: "refines".into(),
+        };
+        let n = New::open(file(outline(&[(2, "Limits", 5, &["R-1"])])), ask.clone());
+        assert_eq!(n.title(), "New item downstream of S-1");
+        assert!(words(&n)[0].starts_with("at the end of a.md, under Limits"));
+        assert_eq!(n.args(), json!({"file": "reqs/a.md"}));
+        let new = Places {
+            file: "reqs/new.md".into(),
+            outline: None,
+            fresh: true,
+        };
+        assert_eq!(
+            words(&New::open(new.clone(), ask.clone())),
+            ["in new.md, a new file"]
+        );
+        let code = Places {
+            file: "src/a.rs".into(),
+            ..Default::default()
+        };
+        let n = New::open(code, ask);
+        assert_eq!(words(&n), ["at the end of a.rs"]);
+        assert_eq!(n.follow(new, true).at, Some(Spot::End));
     }
 }

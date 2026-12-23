@@ -230,11 +230,7 @@ pub(super) fn Palette() -> impl IntoView {
         }
         let p = s.project();
         leptos::task::spawn_local(async move {
-            if let Ok(v) = crate::api::read(&p, "doc", serde_json::json!({"all": true})).await {
-                let files = (v["documents"].as_array().into_iter().flatten())
-                    .filter(|d| d["items"] == 0 && d.get("refs").is_none())
-                    .filter_map(|d| d["file"].as_str().map(str::to_string))
-                    .collect();
+            if let Some(files) = unitemized_files(&p).await {
                 unitemized.try_set(files);
             }
         });
@@ -370,4 +366,14 @@ pub(super) fn Palette() -> impl IntoView {
             </div>
         </Show>
     }
+}
+
+/// The Markdown files of the project without items yet, which the index does not hold.
+pub async fn unitemized_files(project: &str) -> Option<Vec<String>> {
+    let v = crate::api::read(project, "doc", serde_json::json!({"all": true}));
+    let v = v.await.ok()?;
+    let files = (v["documents"].as_array().into_iter().flatten())
+        .filter(|d| d["items"] == 0 && d.get("refs").is_none())
+        .filter_map(|d| d["file"].as_str().map(str::to_string));
+    Some(files.collect())
 }

@@ -44,6 +44,24 @@ fn other_card(l: &Value, served: &[String]) -> AnyView {
     }
 }
 
+/// The page of an item that a new one is asked for from, with the form below its text.
+fn new_item_page() -> AnyView {
+    let s = store();
+    let id = crate::itemize::page_of().unwrap_or_default();
+    view! {
+        <div class="browse">
+            <article class="item-page">
+                {move || match s.index.with(|x| x.find(&id).cloned()) {
+                    Some(row) => item_body(&row, None),
+                    None => view! { <p class="muted">"The item was deleted meanwhile."</p> }.into_any(),
+                }}
+                <div class="form-slot">{crate::itemize::form_body()}</div>
+            </article>
+        </div>
+    }
+    .into_any()
+}
+
 pub(super) fn browse() -> AnyView {
     let s = store();
     // An editor on another item than the focused one closes (its draft is kept): it does
@@ -66,9 +84,14 @@ pub(super) fn browse() -> AnyView {
             s.field_edit.set(None);
         }
     });
+    let item = crate::effects::memo(move || s.route.with(|r| r.item.clone()));
     view! {
+        {move || item.with(|i| crate::itemize::left_behind(i.as_deref())).map(|title| view! {
+            <p class="notice left-form">{format!("{title}: not finished, what you typed is kept.")}
+                <button class="sm" on:click=move |_| crate::itemize::reveal()>"Continue"</button></p>
+        })}
         {move || {
-            let item = s.route.with(|r| r.item.clone());
+            let item = item.get();
             let focused_id = item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone())));
             // A Markdown field edited with the text editor, as the text is (ADR 0027).
             if let Some((fid, field)) = s.field_edit.get()
@@ -100,9 +123,17 @@ pub(super) fn browse() -> AnyView {
                     </div>
                 }.into_any();
             }
+            // The form of a new item after or downstream of this one: built once, below the
+            // item's text, so that a change to the project takes nothing typed away. The
+            // item may be gone meanwhile.
+            if crate::itemize::on_page(item.as_deref()) {
+                return new_item_page();
+            }
             let Some(row) = item.and_then(|i| s.index.with(|x| x.find(&i).cloned())) else {
                 return overview();
             };
+            // A new item just made has the keyboard.
+            request_animation_frame(crate::itemize::settle);
             let (up, down) = s.index.with(|idx| {
                 let up: Vec<(Row, String)> = row.links.iter().filter(|l| !idx.down_types.contains(&l.ty))
                     .filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone())))

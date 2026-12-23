@@ -580,12 +580,21 @@ shows its error and a link to the Source.
   always shown (`.always`, muted) where no item stands in the heading's own text, since that
   is where people look for a way to add the first; else on hover and focus, and always under
   `hover: none`. Its accessible name is `New item under Limits`. The document bar has New
-  item (`sm`), and an empty document "Nothing here yet." with the button. The form is the one
-  above with its title, the place (a select of the core's words; plain text when there is
-  one), type (when there is a choice), title and text, which are set once, so that another type
-  keeps them. It stands where the item will be (`stand`: below a part, `slot`, or within a
-  text) and does not move when another place is chosen. The keyboard goes to Title, after
-  Create to the item, after closing back to the button.
+  item (`sm`), and an empty document "Nothing here yet." with the button.
+  New after and New downstream (the item pane) open the same form. The form is the one
+  above with its title, the file (downstream only: a text field with the project's files), the
+  place (a select of the core's words; plain text when there is one), type (when there is a
+  choice), title and text, which are set once, so that another type keeps them, then the key,
+  the required fields in the model's order and the links.
+  It stands where the item will be (`stand`: below a part, `slot`, or within a
+  text) and does not move when another place is chosen; when that document is not the one
+  shown, on the item's page in Browse, below its text (`on_page`; built once). Another item
+  looked at there meanwhile has a line above it (`.left-form`: "New item after SW-1: not
+  finished, what you typed is kept.") with **Continue**. The keyboard goes to Title, Tab from
+  there into the text, after Create to the item, after closing back to the button.
+  The text (`text_row`) is the item editor (`mode_switch`, `rich_editor`), its headings off on
+  the first line (`Headings::Below`): that is the title, which a pasted heading fills when it
+  is empty. While empty a muted line below says that the template's text is written.
 
 ## Behaviour
 

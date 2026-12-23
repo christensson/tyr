@@ -179,6 +179,10 @@ pre-release and builds from source.
   place in the file, and `move` a line starting with `moved:`. The id is in the JSON.
 - A new item put `--after` or `--before` another in a Markdown document (`n` in the terminal
   UI, New after in the web UI) gets a title of that item's level, not the template's.
+- The web UI's New after and New downstream open the form of New item, in the document or
+  below the item in Browse instead of in the item pane: with the place to choose, the text
+  written in the item editor (rich text or Markdown) and the command shown. What is typed is
+  kept when the project changes meanwhile, also when the item it was opened from goes.
 - The web UI's Make items starts a required link on the target the nearest item of the type
   in the document has, else on nothing chosen: before, an unrelated item could be linked
   unnoticed. Escape and Cancel ask once more when something was given in the form.

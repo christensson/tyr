@@ -934,6 +934,27 @@ pub fn heading_of(tag: &str) -> u8 {
     }
 }
 
+/// The headings an editor offers.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Headings {
+    /// A document's prose: one button per level of [`LEVELS`], the one at the caret
+    /// pressed, and `/` offers Heading 4 too.
+    Levels,
+    /// An item's text, its title the heading it starts with.
+    One,
+    /// The text of an item whose title is asked for beside it: a heading anywhere but
+    /// first, where it would be the title a second time.
+    Below,
+}
+
+/// Whether the caret is in the first block of the editor `root`, or in none yet.
+fn in_first_block(root: &Element) -> bool {
+    match (caret_block(root), root.first_element_child()) {
+        (Some(b), Some(first)) => first.contains(Some(&b)),
+        _ => true,
+    }
+}
+
 /// A number of its own for each editor, so that two open at once (an item's and a
 /// document's prose) never share an element id.
 fn editor_number() -> usize {
@@ -952,17 +973,17 @@ fn editor_number() -> usize {
 /// copy the whole editor into the wasm. They run with `try_run`: a blur may come after
 /// the editor's owner is gone.
 ///
-/// `levels` (a document's prose): the toolbar's Heading is one button per level of
-/// [`LEVELS`], the one at the caret pressed, and `/` offers Heading 4 too.
+/// `headings`: which it offers ([`Headings`]).
 pub fn rich_editor(
     text: RwSignal<String>,
     label_text: String,
     changed: Callback<String>,
     save: Callback<()>,
     refs_in: Option<String>,
-    levels: bool,
+    headings: Headings,
 ) -> AnyView {
     let s = store();
+    let levels = headings == Headings::Levels;
     let refs = refs_in.is_some();
     // The builder open at the caret (`/` List of items…, Table of items…).
     let inserting = RwSignal::new(None::<crate::build::Kind>);
@@ -973,7 +994,15 @@ pub fn rich_editor(
     let opt_id = move |k: usize| format!("popup-opt-{n}-{k}");
     // The heading level at the caret (0: not in a heading), for the level buttons.
     let level = RwSignal::new(0u8);
+    // No heading where the caret is: in the first block below a title of its own.
+    let no_heading = RwSignal::new(headings == Headings::Below);
     let read_level = move || {
+        if headings == Headings::Below {
+            let first = (root.try_get_untracked().flatten()).is_none_or(|r| in_first_block(&r));
+            if no_heading.try_get_untracked() != Some(first) {
+                no_heading.try_set(first);
+            }
+        }
         if !levels {
             return;
         }
@@ -1022,7 +1051,9 @@ pub fn rich_editor(
     // Show the text; again when it changes from outside (Use theirs, the item followed).
     crate::effects::effect(move || {
         let t = text.get();
-        if root.get().is_some() && t != shown.get_value() {
+        // An empty text too: its first line is a paragraph, as those after it.
+        let blank = |r: &web_sys::HtmlDivElement| r.first_element_child().is_none() && t.is_empty();
+        if (root.get()).is_some_and(|r| blank(&r) || t != shown.get_value()) {
             render(&t);
         }
         exec("defaultParagraphSeparator", "p");
@@ -1101,6 +1132,7 @@ pub fn rich_editor(
             .filter(|(_, l)| l.to_lowercase().contains(&q))
             .filter(|(w, _)| refs || !matches!(*w, "ref" | "list" | "items-table"))
             .filter(|(w, _)| levels || *w != "h4")
+            .filter(|(_, l)| !no_heading.get() || !l.starts_with("Heading"))
             .copied()
             .collect::<Vec<_>>()
     });
@@ -1166,7 +1198,7 @@ pub fn rich_editor(
     let on_key = move |ev: web_sys::KeyboardEvent| {
         // The level buttons follow the caret once the key moved it. (No handler of its
         // own on the editor: each attribute more copies its whole view in the wasm.)
-        if levels {
+        if headings != Headings::One {
             set_timeout(read_level, std::time::Duration::from_millis(0));
         }
         let in_source = ev
@@ -1307,6 +1339,9 @@ pub fn rich_editor(
             ]
             .into_iter()
             .find(|(m, _)| t.starts_with(m))
+            .filter(|(m, _)| {
+                !(m.starts_with('#') && headings == Headings::Below && in_first_block(&r))
+            })
             // Only a marker just typed at the start of the line: not a `- ` read from
             // the text, with the caret elsewhere.
             .filter(|(m, _)| {
@@ -1569,6 +1604,7 @@ pub fn rich_editor(
                 aria-pressed=move || (levels && cmd.starts_with('h')).then(|| {
                     (level.get() == heading_of(&cmd.to_uppercase())).to_string()
                 })
+                prop:disabled=move || cmd == "h2" && no_heading.get()
                 on:mousedown=move |ev| ev.prevent_default()
                 on:click=move |_| {
                     match cmd {
@@ -1609,7 +1645,7 @@ pub fn rich_editor(
                 <span class="sep" aria-hidden="true"></span>
                 {tool("p", Icon::Paragraph, "", "Paragraph")}
                 {levels.then(|| LEVELS.map(|(h, i, title)| tool(h, i, "", title)))}
-                {(!levels).then(|| tool("h2", Icon::Heading, "", "Heading"))}
+                {(!levels).then(|| tool("h2", Icon::Heading, "", if headings == Headings::Below { "Heading (not on the first line: the title is above)" } else { "Heading" }))}
                 {tool("insertUnorderedList", Icon::List, "", "Bulleted list")}
                 {tool("insertOrderedList", Icon::ListOrdered, "", "Numbered list")}
                 {tool("quote", Icon::Quote, "", "Quote")}
@@ -1845,7 +1881,8 @@ mod tests {
     /// Editing a document's prose, the toolbar's Heading is a group of levels 1 to 4, each
     /// named for a screen reader, saying the Markdown it writes (level 4: not in the
     /// outline), pressed at a heading of its level; an item's text keeps the one Heading
-    /// button; `/` offers Heading 4 in prose only, and the prose editor saves with
+    /// button, and the text of a new item, its title asked for beside it, offers none on its
+    /// first line (toolbar, `/`, `# `); `/` offers Heading 4 in prose only, and the prose editor saves with
     /// `edit_doc`, its references written after the save.
     /// <tyr-link type="verifies" target="48a3b6d2-41ca-4520-9ff0-8249d2aefea5"></tyr-link>
     /// </tyr-item>
@@ -1866,15 +1903,18 @@ mod tests {
         let src = include_str!("wysiwyg.rs");
         for part in [
             r#"{levels.then(|| LEVELS.map(|(h, i, title)| tool(h, i, "", title)))}"#,
-            r#"{(!levels).then(|| tool("h2", Icon::Heading, "", "Heading"))}"#,
+            r#"{(!levels).then(|| tool("h2", Icon::Heading, "", if headings == Headings::Below"#,
             "aria-pressed=move || (levels && cmd.starts_with('h'))",
             r#".filter(|(w, _)| levels || *w != "h4")"#,
+            r#"prop:disabled=move || cmd == "h2" && no_heading.get()"#,
+            r#".filter(|(_, l)| !no_heading.get() || !l.starts_with("Heading"))"#,
+            "m.starts_with('#') && headings == Headings::Below && in_first_block(&r)",
         ] {
             assert!(src.contains(part), "{part}");
         }
         let build = include_str!("build.rs");
         let prose = &build[build.find("pub fn prose_editor(").unwrap()..];
-        assert!(prose.contains(r#"rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), true)"#));
+        assert!(prose.contains(r#"rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels)"#));
         assert!(prose.contains(r#""assign_ids""#));
         assert!(prose.contains(r#"saved("tyr-editor")"#));
         let css = include_str!("../static/tyr.css");

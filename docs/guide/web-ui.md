@@ -74,9 +74,7 @@ Unless started with `--readonly`, it edits as the command line does: fields and 
 (**Edit** beside Fields), the text as written (**Edit text**, at the top right of the item
 in Browse, above its title and fields, and in the item pane beside **Key** and
 **Id** in every perspective, opening the editor where the item is shown, else in Browse),
-links (**Add link**, and ×, which asks first), new items after or downstream of an item (asking for the title, the text, the fields
-its type requires and its key, filled in with the [next free one](model.md#templates); a key
-the type leaves optional may be emptied), obsolete, delete (the confirm
+links (**Add link**, and ×, which asks first), new items after or downstream of an item (**New after**, **New downstream**, below), obsolete, delete (the confirm
 lists the references, lists and tables that name the item, which then dangle), review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
 when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
@@ -122,15 +120,20 @@ A new item goes under a heading of the document with **New item** beside the hea
 always there where the heading holds no item yet, else under the pointer or the keyboard
 (Tab reaches it; so does `V` to the heading, then `c`). **New item** in the document's bar
 puts one at the document's end, also in a document without headings or with nothing in it.
-The form opens where the item will be, the cursor in its title: **Place** says where in the words
-`tyr create --under` answers with (`under Limits, after SW-PED-1`) and offers the other
-places there, first under the heading, above its text, and before its first item; then the
-type, title, text, key and the choices and links the type requires, nothing chosen for you
-but a link the nearest item of that type in the document has. **Create** (`Ctrl+Enter`) runs the
+**New after** in the item pane puts one after the item, and **New downstream** one linked to
+it, at the end of a file you may change, or name anew. All open the same form, where the item
+will be: in the document shown, else in Browse below the item. The cursor is in its title.
+**Place** says where in the words `tyr create --under` answers with (`under Limits, after
+SW-PED-1`) and offers the other places there, such as first under the heading, above its
+text, and before its first item; then the type, title, text, key (filled in with the [next
+free one](model.md#templates); one the type leaves optional may be emptied) and the fields
+and links the type requires, nothing chosen for you but a link the nearest item of that type
+in the document has. The text is written in the same editor as an item's text, as **Rich
+text** or **Markdown**; leave it empty for the template's. **Create** (`Ctrl+Enter`) runs the
 command shown and selects the item. What you type stays when the file changes meanwhile
-(the document waits, the places follow; were the heading to go, the form asks for the place
-again), when the write is refused, and on the first `Escape` or **Cancel**, which asks once
-more.
+(the document waits, the places follow; were the heading or the item to go, the form asks
+for the place again), when you look at another item in Browse (**Continue** comes back), when
+the write is refused, and on the first `Escape` or **Cancel**, which asks once more.
 
 Items are made of a document's text where they stand (see [Items of an existing
 document](items.md#items-of-an-existing-document)): in Document, the handle beside a block of the

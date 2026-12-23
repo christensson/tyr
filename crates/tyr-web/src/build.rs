@@ -645,7 +645,7 @@ pub fn prose_editor(
             // Prose never holds a CR: `doc` gives it without, `edit_doc` writes the file's.
             {crate::edit::mode_switch(rich, Signal::stored(false))}
             {move || if rich.get() {
-                crate::wysiwyg::rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), true)
+                crate::wysiwyg::rich_editor(draft, "Text between items".into(), changed, saving, file.try_get_value(), crate::wysiwyg::Headings::Levels)
             } else {
                 view! {
                     <textarea rows=rows aria-label="Text between items" prop:value=move || draft.get()

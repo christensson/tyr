@@ -26,7 +26,7 @@ mod requests;
 mod top_bar;
 
 pub use help::*;
-pub use palette::fuzzy;
+pub use palette::{fuzzy, unitemized_files};
 
 use feed::*;
 use inspector::*;
@@ -1538,7 +1538,9 @@ mod tests {
     #[test]
     fn writes_show_they_are_busy() {
         let files = [
-            ("edit.rs", include_str!("edit.rs"), &["Save", "Create"][..]),
+            ("edit.rs", include_str!("edit.rs"), &["Save"][..]),
+            // Create, or Make items.
+            ("form.rs", include_str!("itemize/form.rs"), &["{label}"]),
             (
                 "build.rs",
                 include_str!("build.rs"),

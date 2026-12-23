@@ -24,8 +24,13 @@ use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 
 mod form;
 mod new_item;
+pub use form::form_body;
 use form::*;
-pub use new_item::{in_the_way, open_new, settle, slot};
+use new_item::Places;
+use new_item::stand_of;
+pub use new_item::{
+    in_the_way, left_behind, on_page, open_beside, open_new, page_of, reveal, settle, slot, ways,
+};
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
 /// the one the range reaches (indices among the part's blocks).
@@ -71,6 +76,8 @@ struct Drawn {
     parts: Vec<Part>,
     /// Items of the document: (id, type, the number of prose parts before it).
     items: Vec<(String, String, usize)>,
+    /// Which part each of them is.
+    at: Vec<(String, usize)>,
     heads: Vec<new_item::DrawnHead>,
     /// How many parts it has, of any kind.
     count: usize,
@@ -85,8 +92,10 @@ struct State {
     /// A new item asked for, and where its form stands (set and gone together).
     new: ArcRwSignal<Option<new_item::New>>,
     stand: ArcRwSignal<Option<new_item::Stand>>,
-    /// The heading's line whose button opened it.
-    opener: ArcRwSignal<Option<usize>>,
+    /// The item whose page in Browse the form stands on instead, as the address names it.
+    page: ArcRwSignal<Option<String>>,
+    /// The selector of the button that opened it.
+    opener: ArcRwSignal<String>,
     /// What is typed in the form: kept here, so that the document drawn again keeps it.
     title: ArcRwSignal<String>,
     text: ArcRwSignal<String>,
@@ -99,6 +108,8 @@ struct State {
     values: ArcRwSignal<Vec<(String, String)>>,
     per_item: ArcRwSignal<Vec<Vec<(String, String)>>>,
     links: ArcRwSignal<Vec<(String, String)>>,
+    /// The file was typed: another type leaves it.
+    file_typed: ArcRwSignal<bool>,
     /// Counts the forms let go: whether the one a write was sent from is still open.
     gone: ArcRwSignal<u32>,
     /// An item was made: the keyboard goes to it once it is drawn.
@@ -118,7 +129,8 @@ fn st() -> State {
             made: ArcRwSignal::new(None),
             new: ArcRwSignal::new(None),
             stand: ArcRwSignal::new(None),
-            opener: ArcRwSignal::new(None),
+            page: ArcRwSignal::new(None),
+            opener: ArcRwSignal::new(String::new()),
             title: ArcRwSignal::new(String::new()),
             text: ArcRwSignal::new(String::new()),
             said: ArcRwSignal::new(String::new()),
@@ -127,6 +139,7 @@ fn st() -> State {
             values: ArcRwSignal::new(Vec::new()),
             per_item: ArcRwSignal::new(Vec::new()),
             links: ArcRwSignal::new(Vec::new()),
+            file_typed: ArcRwSignal::new(false),
             gone: ArcRwSignal::new(0),
             landed: ArcRwSignal::new(false),
         })
@@ -145,6 +158,7 @@ pub fn let_go() {
     s.choice.set(None);
     s.form.set(false);
     s.stand.set(None);
+    s.page.set(None);
     s.new.set(None);
     forget();
 }
@@ -158,16 +172,21 @@ fn forget() {
     s.text.set(String::new());
     s.said.set(String::new());
     s.answered.set(false);
+    s.values.set(Vec::new());
+    s.per_item.set(Vec::new());
+    s.links.set(Vec::new());
+    s.file_typed.set(false);
 }
 
-/// Whether a form is open: the document then waits with changes, as for an editor.
+/// Whether a form is open in the document: it then waits with changes, as for an editor.
 pub fn open() -> bool {
     let s = st();
     s.stand.with(Option::is_some) || (s.form.get() && s.choice.with(Option::is_some))
 }
 
+/// Whether a form is open, in the document or in Browse.
 fn opened_now() -> bool {
-    untrack(open)
+    untrack(open) || st().page.with_untracked(Option::is_some)
 }
 
 /// Whether something was typed or answered in the form open.
@@ -198,7 +217,7 @@ pub fn drawing(file: &str, parts: &[Value]) {
         count: parts.len(),
         ..Default::default()
     };
-    for p in parts {
+    for (k, p) in parts.iter().enumerate() {
         if let Some(t) = p["text"].as_str() {
             let blocks = choosable(t);
             d.parts.push(Part {
@@ -214,6 +233,7 @@ pub fn drawing(file: &str, parts: &[Value]) {
                 None => it["id"].as_str().unwrap_or("").to_string(),
                 Some(_) => continue,
             };
+            d.at.push((id.clone(), k));
             d.items.push((
                 id,
                 it["type"].as_str().unwrap_or("").to_string(),
@@ -223,8 +243,8 @@ pub fn drawing(file: &str, parts: &[Value]) {
     }
     // Another document: what was chosen in the one before goes.
     let chosen = st().choice.with_untracked(Option::is_some);
-    if other && (chosen || opened_now()) {
-        if opened_now() && typed() {
+    if other && (chosen || untrack(open)) {
+        if untrack(open) && typed() {
             store().toast(
                 "The form left open in the other document is closed, with what you typed",
                 true,
@@ -232,12 +252,14 @@ pub fn drawing(file: &str, parts: &[Value]) {
         }
         let_go();
     }
-    // Drawn again with the form open (back from another perspective): below its heading.
-    let line = st().new.with_untracked(|n| n.as_ref().map(|n| n.line()));
-    if let Some(line) = line {
-        let at = new_item::stand(&d.heads, line, d.count);
-        if st().stand.get_untracked() != Some(at) {
-            st().stand.set(Some(at));
+    // Drawn again with the form open (back from another perspective): where the item will be.
+    if untrack(open) {
+        let at = (st().new).with_untracked(|n| {
+            n.as_ref()
+                .map(|n| stand_of(&d, n).unwrap_or((d.count.saturating_sub(1), None)))
+        });
+        if at.is_some() && st().stand.get_untracked() != at {
+            st().stand.set(at);
         }
     }
     let made = st().made;
@@ -420,7 +442,7 @@ fn blocked() -> Option<String> {
     if file.is_empty() {
         return Some("No document is shown".into());
     }
-    if !(file.ends_with(".md") || file.ends_with(".markdown")) {
+    if !is_markdown(&file) {
         return Some("Only a Markdown document's text is made items of".into());
     }
     None
@@ -666,8 +688,9 @@ fn heading_chosen() -> Option<usize> {
 /// Whether a new item may be written into `file`, a Markdown document: some type may be
 /// in it (tracked).
 pub fn can_new(file: &str) -> bool {
-    let markdown = file.ends_with(".md") || file.ends_with(".markdown");
-    markdown && crate::edit::writable() && (store().model).with(|m| !types_for(m, file).is_empty())
+    is_markdown(file)
+        && crate::edit::writable()
+        && (store().model).with(|m| !types_for(m, file).is_empty())
 }
 
 /// The bar under Document's bar: what is chosen, or what was made.
@@ -737,7 +760,7 @@ pub fn turn_back(ids: Vec<String>) {
 /// file of this project, nothing linking to it. Else why not.
 pub fn turn_back_blocked(v: &Value) -> Option<String> {
     let file = v["file"].as_str().unwrap_or("");
-    if !(file.ends_with(".md") || file.ends_with(".markdown")) {
+    if !is_markdown(file) {
         return Some("It is in a source file: its text has no place as prose".into());
     }
     let id = v["id"].as_str().unwrap_or("");
@@ -781,10 +804,18 @@ fn glob(pat: &str, path: &str) -> bool {
     go(pat.as_bytes(), path.as_bytes())
 }
 
-/// The item types Markdown file `file` may hold, by the model's `files` and `paths`.
-fn types_for(m: &Value, file: &str) -> Vec<(String, Vec<String>)> {
-    let markdown: Vec<String> = (m["files"].as_array().into_iter().flatten())
-        .filter(|f| f["syntax"] == "markdown")
+fn is_markdown(file: &str) -> bool {
+    file.ends_with(".md") || file.ends_with(".markdown")
+}
+
+/// The item types `file` may hold, by the model's `files` and `paths`.
+pub(crate) fn types_for(m: &Value, file: &str) -> Vec<(String, Vec<String>)> {
+    let ends = |f: &Value| {
+        (f["extensions"].as_array().into_iter().flatten())
+            .any(|x| x.as_str().is_some_and(|x| file.ends_with(x)))
+    };
+    let kinds: Vec<String> = (m["files"].as_array().into_iter().flatten())
+        .filter(|f| ends(f))
         .filter_map(|f| f["name"].as_str().map(str::to_string))
         .collect();
     let list = |v: &Value| -> Vec<String> {
@@ -796,7 +827,7 @@ fn types_for(m: &Value, file: &str) -> Vec<(String, Vec<String>)> {
         .filter(|t| {
             let files = list(&t["files"]);
             let paths = list(&t["paths"]);
-            (files.is_empty() || files.iter().any(|f| markdown.contains(f)))
+            (files.is_empty() || files.iter().any(|f| kinds.contains(f)))
                 && (paths.is_empty() || paths.iter().any(|p| glob(p, file)))
         })
         .map(|t| {

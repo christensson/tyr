@@ -539,6 +539,13 @@ pub fn spinner() -> impl IntoView {
     }
 }
 
+/// [`spinner`] as HTML, for controls written as a string.
+pub fn spinner_html() -> String {
+    format!(
+        "<svg class=\"i spin\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\">{MARK}</svg>"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
