@@ -1774,6 +1774,46 @@ Malfunction it reveals: the items of the lost type passed as of an unknown type 
 ```
 
 ```xml tyr
+<tyr-item id="007b3cb8-6560-49c9-b296-f81cb198b0dd" type="case">
+```
+
+### The rules of a link type taken from another project hold for this project's items
+
+Fault: the link types `satisfies` and `verifies` are taken from `product` with the item types `req` and `test`, but not `prd_req`. `R-2` has no test, and `R-3` satisfies no product requirement; the product's rules require both.
+
+Near miss: `R-1` has both. Nothing here links to `PRD-2`, which the product's rule requires of its own project, not of this one.
+
+Expected: a `missing-incoming-link` error on `R-2` and a `missing-outgoing-link` error on `R-3`; `coverage` has two rules, both at 2 of 3, and none for the product's items.
+
+Malfunction it reveals: a required link lost on the way so that a requirement without a test or without its link upstream passes, the rules read as the product's own items', or this project asked to satisfy every requirement of the product.
+
+```xml tyr
+<tyr-field name="case">shared-link-type</tyr-field>
+<tyr-link type="verifies" target="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c7c4b8d1-e94a-4846-b527-ba06f53452de" type="case">
+```
+
+### A taken rule into item types of both projects asks for the link of this project's only
+
+Fault: the product's rule lets a `test` verify a `req` or a `prd_req` and requires a test of each. This project takes `req` and `test`. `R-2` has no test.
+
+Near miss: `R-1` has one, and `T-1` verifies a requirement of the product too, which is allowed; `PRD-2` has no test here, which is not asked for.
+
+Expected: one `missing-incoming-link` error on `R-2`; the link into the product is no finding, and `coverage` has one rule, at 1 of 2.
+
+Malfunction it reveals: the rule dropped because one of its targets is another project's, or the product's requirements reported here.
+
+```xml tyr
+<tyr-field name="case">shared-link-type-split</tyr-field>
+<tyr-link type="verifies" target="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e4a8248e-4862-4cdd-a524-e0a332d9c6dd" type="case">
 ```
 

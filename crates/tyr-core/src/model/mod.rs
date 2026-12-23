@@ -719,6 +719,9 @@ pub struct LinkRule {
     /// Links of this type are reviewed: they record a fingerprint of their target and are
     /// suspect when it changes (`review: true`).
     pub review: bool,
+    /// Taken from another project with the link type (`uses: {links: […]}`; ADR 0048), not
+    /// written in this model.
+    pub taken: bool,
 }
 
 impl LinkRule {

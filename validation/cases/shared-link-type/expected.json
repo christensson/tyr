@@ -1,0 +1,345 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 6,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-3",
+        "line": 11,
+        "message": "needs at least one outgoing 'satisfies' link to product:prd_req (`tyr link R-3 satisfies TARGET`)",
+        "severity": "error"
+      }
+    ],
+    "errors": 2,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 4,
+    "ok": false,
+    "warnings": 0
+  },
+  "codes": [
+    "missing-incoming-link",
+    "missing-outgoing-link"
+  ],
+  "coverage": {
+    "rules": [
+      {
+        "covered": 2,
+        "direction": "outgoing",
+        "item_types": [
+          "req"
+        ],
+        "link": "satisfies",
+        "other_types": [
+          "product:prd_req"
+        ],
+        "percent": 66.7,
+        "rule": "req → satisfies to product:prd_req",
+        "sentence": "Every req needs a satisfies link to product:prd_req",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 13,
+            "file": "r.md",
+            "id": "bbbbbbbb-0000-4000-8000-000000000003",
+            "key": "R-3",
+            "line": 11,
+            "short_id": "bbbbbbbb-0000-4000-8000-000000000003",
+            "title": "A requirement that satisfies nothing.",
+            "type": "req"
+          }
+        ]
+      },
+      {
+        "covered": 2,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 66.7,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 9,
+            "file": "r.md",
+            "id": "bbbbbbbb-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 6,
+            "short_id": "bbbbbbbb-0000-4000-8000-000000000002",
+            "title": "A requirement without a test.",
+            "type": "req"
+          }
+        ]
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 2,
+        "links": 2,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 3,
+      "test": 1
+    },
+    "links": 4,
+    "links_by_type": {
+      "satisfies": 2,
+      "verifies": 2
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "684be338a06624c5",
+          "id": "bbbbbbbb-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A requirement with its link and its test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b41178bacde6ddab",
+          "id": "bbbbbbbb-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 6,
+          "title": "A requirement without a test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "1abf6f49198619ab",
+          "id": "bbbbbbbb-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 11,
+          "title": "A requirement that satisfies nothing.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "bd0314805e475174",
+          "id": "bbbbbbbb-0000-4000-8000-000000000004",
+          "key": "T-1",
+          "line": 15,
+          "title": "A test of two requirements.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "21e708b085c951df94c1e5c3827700ccf1def1b942507a21f10e4bd46c30b19e"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "116fa92ac092eb3f334f163f202640a393b4efbf18968c3f2c32e4f31bdc9135"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 6,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-3",
+            "line": 11,
+            "message": "needs at least one outgoing 'satisfies' link to product:prd_req (`tyr link R-3 satisfies TARGET`)",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "bbbbbbbb-0000-4000-8000-000000000003",
+              "name": "R-3",
+              "title": "A requirement that satisfies nothing."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "product:PRD-1",
+                "title": "A requirement of the product the part satisfies."
+              },
+              "linked": [
+                "R-1",
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req → satisfies to product:prd_req",
+        "sentence": "Every req needs a satisfies link to product:prd_req",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "A requirement with its link and its test."
+              },
+              "linked": [
+                "product:PRD-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "A requirement without a test."
+              },
+              "linked": [
+                "product:PRD-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      },
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "bbbbbbbb-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "A requirement without a test."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000004",
+                "name": "T-1",
+                "title": "A test of two requirements."
+              },
+              "linked": [
+                "R-1",
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "A requirement with its link and its test."
+              },
+              "linked": [
+                "T-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "A requirement that satisfies nothing."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 2,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": false,
+        "rules": 2
+      }
+    }
+  }
+}

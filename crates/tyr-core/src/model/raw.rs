@@ -161,7 +161,7 @@ pub(super) struct RawExternal {
     #[serde(default)]
     pub(super) readonly: bool,
     /// Definitions of the project's model this one takes as they are, by kind and name
-    /// (ADR 0048): `{items: [test], event_sources: [rig-run], events: [testrun]}`.
+    /// (ADR 0048): `{items: [test], links: [verifies], events: [testrun]}`.
     /// Field types they use come with them; to add to one, take it with `from:` on its
     /// entry instead. The project must be found: the model is not read without them.
     pub(super) uses: Option<RawUses>,
@@ -185,9 +185,10 @@ pub(super) struct RawUses {
     /// type with `from:` on an entry under `items` instead.
     #[serde(default)]
     pub(super) items: Vec<String>,
-    /// Link types: not taken yet.
+    /// Link types, by name: every rule of each. An item type taken too is this project's own
+    /// in them, another one the other project's as a target and left out as a source; rules
+    /// written here under the same name are added.
     #[serde(default)]
-    #[schemars(skip)]
     pub(super) links: Vec<String>,
 }
 
@@ -559,13 +560,15 @@ pub(super) struct RawItem {
     pub(super) autolinks: Option<Vec<String>>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "LinkType")]
 pub(super) struct RawLink {
     /// The link type's name, as written in `<tyr-link type="…">`.
     pub(super) name: String,
-    /// The item types a link is written in; any type of this project when left out.
+    /// The item types a link is written in; any type of this project when left out. Not a
+    /// project: a link type is taken from another one with `uses: {links: […]}` under
+    /// `externals`, and a rule written here under its name adds to it (ADR 0048).
     #[serde(default)]
     pub(super) from: OneOrMany,
     /// The item types it may point to; any when left out. `<project id>:<type>` names a
@@ -589,11 +592,14 @@ pub(super) struct RawLink {
     /// the link as suspect until `review` confirms it.
     #[serde(default)]
     pub(super) review: bool,
+    /// Taken from another project, never written.
+    #[serde(skip)]
+    pub(super) taken: bool,
 }
 
 /// `true`, `false`, `warn`, or `{any_of: [link names], except: [{items, reason}],
 /// severity: error|warn|off}`.
-#[derive(schemars::JsonSchema, Default)]
+#[derive(schemars::JsonSchema, Default, Clone)]
 #[schemars(untagged, rename = "Requirement")]
 pub(super) enum RawRequire {
     #[default]
@@ -624,9 +630,20 @@ impl<'de> Deserialize<'de> for RawRequire {
     }
 }
 
+impl Serialize for RawRequire {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            RawRequire::No => s.serialize_bool(false),
+            RawRequire::Bool(b) => s.serialize_bool(*b),
+            RawRequire::Word(w) => s.serialize_str(w),
+            RawRequire::Object(o) => o.serialize(s),
+        }
+    }
+}
+
 /// A requirement that links of any of several names meet, or that some items are excepted
 /// from.
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawRequirement {
     /// Names of the links that meet the requirement; this rule's own name always does.
@@ -645,7 +662,7 @@ pub(super) struct RawRequirement {
 }
 
 /// An exception from a required link: `{items: 'QUERY', reason: …}`.
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Exception")]
 pub(super) struct RawException {

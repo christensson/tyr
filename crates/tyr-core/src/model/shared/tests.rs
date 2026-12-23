@@ -3,6 +3,7 @@ use std::path::Path;
 use super::*;
 use crate::model::Model;
 
+mod links;
 mod types;
 
 fn project(dir: &Path, text: &str) {
@@ -105,7 +106,7 @@ events:
 /// Every problem with what a model takes is refused in one message: a project not among
 /// its externals, a definition the source lacks (with those it has), a name defined here
 /// and taken, one named in both `uses:` and `from:`, keys a `from:` entry may not give,
-/// and links, which cannot be taken yet.
+/// and a link type none of whose rules starts at an item type of this model.
 /// <tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -130,7 +131,7 @@ events:
     );
     let e = load(&a).unwrap_err().message;
     for want in [
-        "uses: link types cannot be taken from another project yet",
+        "link type 'verifies' taken from tyr/p: its rules start at test, which this model does not take; take one too (`uses: {items: [test]}` under externals 'tyr/p')",
         "field_types 'feature': taken from tyr/p: give only name and from",
         "events 'testrun': taken with `from: tyr/p` and under externals 'tyr/p': uses; keep one of them",
         "field_types 'grade': from: 'tyr/q' is not among externals",

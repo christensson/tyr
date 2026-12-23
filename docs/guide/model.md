@@ -187,7 +187,8 @@ Several rules may share a link name, and a `require_*` requirement counts a
 link of its name under any of them; it applies to the items of its own rule (`to` for
 `require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
 count too (ADR 0012). An item type may not be called `any`: coverage says `any` for a
-rule over every type.
+rule over every type. Rules can be taken [from another
+project](several-projects.md#item-types-and-link-types-from-another-project).
 
 **Items that need no such link** are named with `except`, a list of queries, each with a
 reason of one line ([ADR 0049](../adr/0049-exceptions-to-a-required-link.md)). Requirements

@@ -16,8 +16,8 @@ its versions identified.
 ## Decision
 
 - **Taken live from a project the model lists under `externals`.** `uses:` on the
-  external names definitions taken as they are (`field_types`, `items`, `event_sources`,
-  `events`);
+  external names definitions taken as they are (`field_types`, `items`, `links`,
+  `event_sources`, `events`);
   `from: PROJECT` on an entry takes one and adds to it. Every read of the model reads the
   source's model file; a change there applies at once, and `check` reports the items that
   no longer fit. There is no copy and no adoption step.
@@ -59,8 +59,19 @@ its versions identified.
   taken; an entry with `from:` gives it, and may add fields with new names. The one thing of
   a taken type a project may give differently is the type of its key: a key's prefix says
   whose item it is.
-- **Not yet.** Link types are refused with an error saying so: a link rule's `from` already
-  names item types. Taking every definition of a kind is a later step.
+- **Link types** (amended 2026-12) are taken with all their rules, by `uses:` only, since a
+  rule's `from` names item types; a project adds rules by writing them under the same name.
+- **Whose type a rule means.** In a taken rule an item type the model takes too, by where it
+  is defined and not by its name, is its own. Any other is the source's: as a target
+  `PROJECT:TYPE`, and as the start of a rule left out, which `tyr model` shows; a link type
+  none of whose rules starts here is refused. A link into the source's items is asked of
+  this project's items (`require_outgoing`), which nobody else can check, and never of the
+  source's (`require_incoming`), which is the source's duty. The latter is written as
+  an exception of every item with `severity: off` (ADR 0049), so that `tyr events` does not
+  report another project's part as `no link`. A rule into types of both projects becomes two.
+  A definition taken through a third project reads as that project has it: a type that
+  project takes, and this one does not, is that project's.
+- **Not yet.** Taking every definition of a kind.
 
 ## Alternatives turned down
 
@@ -75,6 +86,14 @@ its versions identified.
   fixed prefix, and one project could write another's.
 - Changing more of a taken item type (a stricter enum, `required` on its fields, other words):
   a project that needs less defines its own type; one that needs more asks the owner.
+- `from: PROJECT` or `from: PROJECT:NAME` on a link rule: `from` names item types there, and
+  `PROJECT:NAME` an item type of another project.
+- Taking item types or link rules nobody named, because a taken rule names them: a model
+  lists what it takes.
+- Dropping `require_outgoing` with `require_incoming`: no project would then check that this
+  one's items have their link.
+- Dropping an exception whose query names a type that is not taken: tyr would have to know
+  what the query means, and a needed link could be excused, or asked for, without a word.
 - Reading the source's whole project (its items, its externals): loading one project would
   load a product line, and mutual externals would load each other.
 
@@ -84,7 +103,10 @@ its versions identified.
   project's CI should check against the source's main branch.
 - `tyr model`, its JSON and the Model perspective of both UIs say what each external gives.
 - New validation cases `shared-field-type`, `events-shared`, `shared-unavailable` and
-  `shared-circle` (U2, U7), and `shared-item-type` and `shared-item-type-missing` (U2).
+  `shared-circle` (U2, U7), `shared-item-type` and `shared-item-type-missing` (U2), and
+  `shared-link-type` and `shared-link-type-split` (U3).
+- The source's own coverage does not count links written in the projects that take from it
+  (ADR 0009): that each of its requirements is satisfied by some project is a query there.
 - An item type the source renames stops every project that takes it until the old name is
   back or their models follow: the source adds the new name, the projects move their items,
   the source removes the old one.

@@ -110,9 +110,9 @@ has the same layout.
 
 ## Definitions from another project
 
-A model can take field types, item types, event sources and event types from a project it
-lists under `externals`, so that projects of one product line check their items and runs the
-same way:
+A model can take field types, item types, link types, event sources and event types from a
+project it lists under `externals`, so that projects of one product line check their items and
+runs the same way:
 
 ```yaml
 externals:
@@ -138,8 +138,8 @@ events:
   may add `out_of_scope` rules, which come first: where one of them and one of the other
   project's both hold, the project's own reason is shown. Nothing taken can be changed but
   the key's type of an item type (below).
-- A name defined here and taken, a name in both `uses:` and `from:`, and links (not yet)
-  are refused.
+- A name defined here and taken (but for rules of a link type, which add up) and a name in
+  both `uses:` and `from:` are refused.
 - Projects may list each other as externals and take from each other; tyr follows a
   definition to the project that defines it. One whose way leads back to itself is
   refused, naming each project on the way. A taken event type names the defining
@@ -163,10 +163,11 @@ events:
 - Each project's CI needs the other project too; check against its main branch, so that a
   change there that breaks this project is seen at once.
 
-### Item types from another project
+### Item types and link types from another project
 
-A product project often owns what a software requirement is, and each project that uses it
-writes its own. Take the item type, and say where your items are:
+A product project often owns what a software requirement is and which links it needs, and each
+project that uses it writes its own requirements and tests. Take the types, and say where your
+items are:
 
 ```yaml
 externals:
@@ -174,6 +175,7 @@ externals:
     path: ../pump
     uses:
       items: [test]                  # taken as it is: allowed in any file
+      links: [satisfies, verifies]   # every rule of these
 items:
   - name: sw_req
     from: acme/pump                  # taken, and added to
@@ -181,7 +183,12 @@ items:
     fields:
       - {name: key, type: {type: pattern, regex: 'CTL-SW-\d+'}}    # this project's prefix
       - {name: bus, type: {type: enum, values: [can, lin]}}       # added
+  - name: inspection                 # this project's own type
+links:
+  - {name: verifies, from: inspection, to: sw_req}                # one more rule
 ```
+
+For the item types:
 
 - **Taken:** the fields with their field types, the title source, the wording rules
   (`required_words` and the rest) and `selection`.
@@ -194,3 +201,24 @@ items:
 - A type that is gone stops the model of every project that takes it, with an error that
   names it. So to rename one, the project that owns it adds the new name first, the others
   change their models and the `type` of their items, and then it removes the old one.
+
+For the link types:
+
+- Every rule of the name is taken, with its required links and exceptions. Rules you write
+  under the same name add to them, with the same direction and `review`.
+- **A type you take too is yours, one you don't take is theirs.** With `verifies` from `test`
+  to `sw_req` and `satisfies` from `sw_req` to `prd_req` in the pump's model, this project's
+  tests verify its own requirements, and those satisfy `acme/pump:prd_req`. A type of your own
+  that only has the same name is not the pump's.
+- A rule that starts at a type you don't take is left out, and `tyr model` lists it. When no
+  rule is left, the model is refused, and the error says which item type to take.
+- What the rules ask of your items is asked here, also a link into the other project
+  (`require_outgoing`). What they ask of the other project's items (`require_incoming`) is
+  that project's to check, and `tyr events` reads those items as `no link needed`.
+- An exception (`except`) whose query names a type you don't take is refused: take the type
+  too, or write the rule yourself.
+
+The pump's own coverage doesn't count links written in the projects that use it. To see there
+which product requirements no project satisfies, list those projects under its `externals` and
+run `tyr list -q 'type == "prd_req" && !linked_from("satisfies")'`; leave `require_incoming`
+out of that rule, or `tyr check` reports every product requirement.

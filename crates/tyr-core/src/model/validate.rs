@@ -17,6 +17,10 @@ use crate::{Result, bail, err};
 mod except;
 mod out_of_scope;
 
+/// What an error about a query of a taken definition adds: the query names what only the
+/// other project has.
+const TAKE_IT_TOO: &str = "; take what it names too, or write the definition here";
+
 /// The smallest `line_width`, to catch typos. An opening tag's first line, with a UUID id and
 /// the type, is about 60 characters, so useful widths start at 80.
 const MIN_LINE_WIDTH: usize = 40;
@@ -1096,7 +1100,10 @@ impl Model {
         let written = raw.links.len();
         for l in raw.links {
             let r: Result<()> = (|| {
-                let what = format!("links '{}'", l.name);
+                let what = match l.taken {
+                    true => format!("links '{}'{}", l.name, origin(Kind::Link, &l.name)),
+                    false => format!("links '{}'", l.name),
+                };
                 if !is_name(&l.name) {
                     bail!(
                         Model,
@@ -1114,6 +1121,13 @@ impl Model {
                             Model,
                             "{what}: from '{t}': links are written in this project, so 'from' \
                          takes its own item types only"
+                        );
+                    }
+                    if externals.iter().any(|e| e.id == *t) {
+                        bail!(
+                            Model,
+                            "{what}: from: '{t}' is a project, and a link rule's from names item types; take the link type with `uses: {{links: [{}]}}` under externals '{t}'",
+                            l.name
                         );
                     }
                     if !items.iter().any(|i| i.name == *t) {
@@ -1152,7 +1166,10 @@ impl Model {
                 // what names its link is not reported too.
                 let mut required = |key: &str, raw, subjects: &[String]| {
                     let scope = except::Scope::new(subjects, &items, &documents);
-                    requirement(&what, &l.name, key, raw, &scope).unwrap_or_else(|e| {
+                    requirement(&what, &l.name, key, raw, &scope).unwrap_or_else(|mut e| {
+                        if l.taken {
+                            e.message.push_str(TAKE_IT_TOO);
+                        }
                         errors.push(e);
                         Requirement::default()
                     })
@@ -1171,6 +1188,7 @@ impl Model {
                     incoming_except: incoming.except,
                     outgoing_except: outgoing.except,
                     review: l.review,
+                    taken: l.taken,
                 });
                 Ok(())
             })();
@@ -1188,9 +1206,18 @@ impl Model {
             }
         }
         for name in disagree {
+            let theirs = (links.iter().find(|l| l.name == name && l.taken))
+                .zip(
+                    took.taken
+                        .iter()
+                        .find(|t| t.kind == Kind::Link && t.name == name),
+                )
+                .map_or(String::new(), |(l, t)| {
+                    format!(" ({}'s says review: {})", t.from, l.review)
+                });
             errors.push(err!(
                 Model,
-                "links '{name}': its rules disagree on `review`; a link records its target's fingerprint by its name, so give every '{name}' rule the same `review`"
+                "links '{name}': its rules disagree on `review`{theirs}; a link records its target's fingerprint by its name, so give every '{name}' rule the same `review`"
             ));
         }
 
@@ -1355,6 +1382,10 @@ impl Model {
                         .contains(&format!("sources: '{b}' is not an event source type"))
                     || e.message
                         .contains(&format!("default_event: '{b}' is not an event type"))
+                    || e.message
+                        .ends_with(&format!("through: '{b}' is not a link name"))
+                    || e.message
+                        .contains(&format!("any_of names '{b}', which is not a link name"))
             })
         });
         match errors.len() {

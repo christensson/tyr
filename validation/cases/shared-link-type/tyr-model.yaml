@@ -1,0 +1,8 @@
+id: part
+externals:
+  - id: product
+    path: product
+    readonly: true
+    uses: {items: [req, test], links: [satisfies, verifies]}
+files:
+  - {name: markdown, tags: hidden}

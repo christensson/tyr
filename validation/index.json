@@ -1360,6 +1360,24 @@
       ]
     },
     {
+      "case": "shared-link-type",
+      "hash": "4ce3d6d447e62673",
+      "id": "007b3cb8-6560-49c9-b296-f81cb198b0dd",
+      "title": "The rules of a link type taken from another project hold for this project's items",
+      "verifies": [
+        "SW-MODEL-28"
+      ]
+    },
+    {
+      "case": "shared-link-type-split",
+      "hash": "81a27f1ccc4f2bc7",
+      "id": "c7c4b8d1-e94a-4846-b527-ba06f53452de",
+      "title": "A taken rule into item types of both projects asks for the link of this project's only",
+      "verifies": [
+        "SW-MODEL-28"
+      ]
+    },
+    {
       "case": "shared-unavailable",
       "hash": "63c1a39b5d27922f",
       "id": "e4a8248e-4862-4cdd-a524-e0a332d9c6dd",
@@ -2420,7 +2438,7 @@
         "events-shared",
         "shared-field-type"
       ],
-      "hash": "41be580720edd0b3",
+      "hash": "93bf753280ff2d6b",
       "id": "aa2b1098-5df3-4228-b41f-551d53f8c603",
       "key": "SW-MODEL-20",
       "title": "Definitions taken from another project",
@@ -2464,6 +2482,19 @@
       "title": "Item types taken from another project",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "shared-link-type",
+        "shared-link-type-split"
+      ],
+      "hash": "5d8d0366aab9e69b",
+      "id": "3ded0bac-136f-4d69-b8f0-4ad8ec3aee38",
+      "key": "SW-MODEL-28",
+      "title": "Link types taken from another project",
+      "uses": [
+        "U3"
       ]
     },
     {
@@ -2993,6 +3024,7 @@
         "SW-MODEL-2",
         "SW-MODEL-10",
         "SW-MODEL-12",
+        "SW-MODEL-28",
         "SW-MODEL-25",
         "SW-OBS-3",
         "SW-PROJ-6",

@@ -107,10 +107,12 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `--write-externals` (on the command line: `tyr --project ID ...`). An entry with
   `readonly: true` is maintained elsewhere: nothing writes it from here.
   To check items and runs the same way as that project, take its field types, item types,
-  event sources and event types instead of copying them: `uses: {items: [test]}` on the
-  external, or `from: ID` on an event type (which may add `out_of_scope` rules) or an item
+  link types, event sources and event types instead of copying them: `uses: {items: [test],
+  links: [verifies]}` on the external, or `from: ID` on an event type (which may add `out_of_scope` rules) or an item
   type (which gives its own `files`, `paths` and `template`, may add fields, and may give
-  the key's type, for a prefix of its own). They are read from its model each time; it must
+  the key's type, for a prefix of its own). In a taken link rule an item type taken too is
+  this project's own, another one the other project's; more rules are written here under the
+  same name, never with `from: ID`. They are read from its model each time; it must
   then be found (`tyr projects add ID PATH`).
 - **Results of a run** (test results, review decisions, analysis findings) are events,
   not items: `event_sources:` types the run (commit with `role: commit`, environment),

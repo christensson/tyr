@@ -284,7 +284,7 @@ Reading views shall show a field's name, and the value of an enum or bool field,
 
 ### Definitions taken from another project
 
-A model shall take field types, event sources and event types from a project it lists under `externals`: those its `uses:` names (`field_types`, `event_sources`, `events`) as they are, and an entry of its kind with `from: PROJECT` (item types: SW-MODEL-27), which for an event type may add `out_of_scope` rules, put before the source's so that its own reason is shown where both hold, and otherwise gives only its name. Each time the model is read, tyr shall read the source's model file (once per load, also when the source is loaded as an external then), follow a definition the source takes in turn to the project that defines it, bring the field types a taken definition uses with it, and write the item types and links a taken event type names as the defining project's (`PROJECT:TYPE`), the opened project's without a prefix. The model shall refuse, in one message: a project not among its externals, a definition the source lacks (naming those it has), a taken event type whose item types and links are of a project it does not list or whose event sources it does not have, and a taken event source whose default event it does not have, a name defined here and taken, a name taken twice with different definitions, one named both in `uses:` and with `from:`, keys a `from:` entry may not give, and links, which cannot be taken yet.
+A model shall take field types, event sources and event types from a project it lists under `externals`: those its `uses:` names (`field_types`, `event_sources`, `events`) as they are, and an entry of its kind with `from: PROJECT` (item types: SW-MODEL-27; link types: SW-MODEL-28), which for an event type may add `out_of_scope` rules, put before the source's so that its own reason is shown where both hold, and otherwise gives only its name. Each time the model is read, tyr shall read the source's model file (once per load, also when the source is loaded as an external then), follow a definition the source takes in turn to the project that defines it, bring the field types a taken definition uses with it, and write the item types and links a taken event type names as the defining project's (`PROJECT:TYPE`), the opened project's without a prefix. The model shall refuse, in one message: a project not among its externals, a definition the source lacks (naming those it has), a taken event type whose item types and links are of a project it does not list or whose event sources it does not have, and a taken event source whose default event it does not have, a name defined here and taken, a name taken twice with different definitions, one named both in `uses:` and with `from:`, and keys a `from:` entry may not give.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-20</tyr-field>
@@ -372,6 +372,20 @@ A model shall take an item type from a project it lists under `externals`, by `u
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-27</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38" type="sw-req" status="implemented" uses="U3">
+```
+
+### Link types taken from another project
+
+A model shall take every rule of a link type named under an external's `uses:` (`links`), with its direction, `review` and required links. In a taken rule an item type the model takes too, by the project that defines it and not by its name alone, shall read as this project's own; another one shall be left out where links start at it and be the other project's (`PROJECT:TYPE`) as a target, and a target the rule writes with its project shall stay that project's. That this project's items have the link (`require_outgoing`) shall be asked for, once, also where the target is another project's; that another project's items have it (`require_incoming`) shall not, and `tyr events` shall read those items as excepted. Rules written here under the same name shall add to the taken ones. The model shall refuse, naming what to add or change: a taken link type none of whose rules starts at an item type of this project, a link type that meets a required link (`any_of`) and that the model does not have, a rule written here with another direction or `review`, and a rule whose `from` names a project. What of a taken link type is left out shall be shown with the model.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-28</tyr-field>
 <tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
 </tyr-item>
 ```
