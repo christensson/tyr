@@ -301,6 +301,7 @@ fn build_fields(
             value_case: shown.case,
             labels: shown.labels,
             as_written: false,
+            here: None,
         });
     }
     // Two names reading the same could not be told apart in a view: refused where the
@@ -842,7 +843,7 @@ impl Model {
                     }
                     None => None,
                 };
-                let fields = build_fields(
+                let mut fields = build_fields(
                     it.fields,
                     &what,
                     &named,
@@ -850,6 +851,15 @@ impl Model {
                     &display,
                     names_set,
                 )?;
+                if let Some(t) = took.find(Kind::Item, &it.name) {
+                    for f in &mut fields {
+                        if t.fields_added.contains(&f.name) {
+                            f.here = Some(Here::Added);
+                        } else if t.key_type_here.as_ref() == Some(&f.name) {
+                            f.here = Some(Here::Type);
+                        }
+                    }
+                }
                 let text_links = match (&it.autolinks, &autolinks) {
                     (Some(names), Some(a)) => Some(
                         a.resolve(names)
@@ -1207,11 +1217,7 @@ impl Model {
         }
         for name in disagree {
             let theirs = (links.iter().find(|l| l.name == name && l.taken))
-                .zip(
-                    took.taken
-                        .iter()
-                        .find(|t| t.kind == Kind::Link && t.name == name),
-                )
+                .zip(took.find(Kind::Link, name))
                 .map_or(String::new(), |(l, t)| {
                     format!(" ({}'s says review: {})", t.from, l.review)
                 });

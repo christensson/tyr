@@ -186,7 +186,10 @@ makes and receives, its template and wording rules, and its fields with their va
 marks as the terminal UI words them (`required`, `unique`, `shown`, `several`, `not in
 review fingerprints`, `derived` with its template). Then the link types with their direction, coverage, review and number of links,
 the external projects with their items and the links from here, the documents' fields,
-autolinks and layouts. The **Source** is the file as written. **Edit** changes it as
+autolinks and layouts. What the model takes [from another project](several-projects.md)
+says so: the card (**Taken from**; a field `added here`, a key's `type set here`), the link
+type (`taken`) and, with what was left out of a link type, the external project. The
+**Source** is the file as written. **Edit** changes it as
 text: **Check** validates it without writing, and **Save** writes only a valid model,
 refused when the file changed since you opened it, with **Keep mine** and **Use theirs**
 (`tyr model --replace`). An edit not saved stays while you look at the Summary (a dot on

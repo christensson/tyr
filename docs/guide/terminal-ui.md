@@ -128,7 +128,9 @@ like items; a file with only references is in the outline with their count,
   are not covered, with what its exceptions excuse and why; each item type with its number of items, where it is written, its links
   and its fields in columns (marks such as `several` after the values, under them when the
   row does not fit); then the link types, external projects, documents, layouts and
-  autolinks. `↑` `↓` move from rule to type, and `Enter` opens Search with a rule's items
+  autolinks. What the model takes [from another project](several-projects.md) says so, with
+  the fields added here and what was left out of a taken link type. `↑` `↓` move from rule to
+  type, and `Enter` opens Search with a rule's items
   that lack the link (`Esc` comes back) or with a type's items. `v` shows `tyr-model.yaml`
   as written. An outline of the sections sits at the left from 120 columns (`t` shows or
   hides it, `Tab` goes to it, `Enter` shows a section). The model is changed with

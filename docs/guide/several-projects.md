@@ -210,7 +210,8 @@ For the link types:
   to `sw_req` and `satisfies` from `sw_req` to `prd_req` in the pump's model, this project's
   tests verify its own requirements, and those satisfy `acme/pump:prd_req`. A type of your own
   that only has the same name is not the pump's.
-- A rule that starts at a type you don't take is left out, and `tyr model` lists it. When no
+- A rule that starts at a type you don't take is left out, and `tyr model` lists it, in the
+  other project's names (`left out of verifies, taken from acme/pump: hw_test → sw_req`). When no
   rule is left, the model is refused, and the error says which item type to take.
 - What the rules ask of your items is asked here, also a link into the other project
   (`require_outgoing`). What they ask of the other project's items (`require_incoming`) is

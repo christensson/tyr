@@ -427,6 +427,8 @@ pub struct FieldDef {
     /// Views show its name as written: converted, it would read as another field's name
     /// in a model that leaves `display.names` at its default (ADR 0037).
     pub as_written: bool,
+    /// What this model says itself of the field, of an item type taken from another project.
+    pub here: Option<Here>,
 }
 
 /// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
@@ -436,6 +438,16 @@ pub enum FieldOp {
     Set,
     Add,
     Remove,
+}
+
+/// What a model says itself of a field of an item type it takes from another project
+/// (ADR 0048).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Here {
+    /// The field is added here.
+    Added,
+    /// Its type is given here: the item type's key.
+    Type,
 }
 
 impl FieldDef {
@@ -898,6 +910,22 @@ impl Model {
             .map(|(k, n)| format!("{} {}", k.words(), n.join(", ")))
             .collect::<Vec<_>>()
             .join("; ")
+    }
+
+    /// The projects the definition is taken from, in words: `taken from acme/pump`.
+    pub fn taken_words(&self, kind: shared::Kind, name: &str) -> Option<String> {
+        self.taken(kind, name)
+            .map(|t| format!("taken from {}", t.through().join(", ")))
+    }
+
+    /// What of the link types taken from the external `id` does not hold here, since rules
+    /// start at item types this model does not take, one line each:
+    /// `left out of verifies: hw_test → hw_req (it is not taken)`.
+    pub fn left_out(&self, id: &str) -> Vec<String> {
+        (self.taken.iter())
+            .filter(|t| t.through().contains(&id))
+            .flat_map(|t| (t.left_out.iter()).map(|l| format!("left out of {}: {l}", t.name)))
+            .collect()
     }
 
     /// Whether this model's `externals` entry for `id` says `readonly: true`: tyr does not

@@ -8576,6 +8576,54 @@ fn model_says_what_is_taken() {
     assert!(s.contains(&format!("takes {want}")), "{s}");
 }
 
+/// <tyr-item id="97f55374-b3e4-4612-bc6d-8d385751b7fe" type="unittest">
+/// The Model perspective says which project an item type and a link rule are taken from,
+/// marks the field added here and the key whose type is given here, and names what was left
+/// out of a taken link type.
+/// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_shows_taken_types() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path().canonicalize().unwrap();
+    let write = |dir: &str, text: &str| {
+        std::fs::create_dir_all(top.join(dir)).unwrap();
+        std::fs::write(top.join(dir).join("tyr-model.yaml"), text).unwrap();
+    };
+    write(
+        "p",
+        concat!(
+            "id: t/p\nitems:\n  - name: req\n",
+            "    fields: [{name: key, type: string, unique: true}]\n",
+            "  - name: test\n  - name: rig\n",
+            "links:\n  - {name: verifies, from: [test, rig], to: req}\n",
+        ),
+    );
+    write(
+        "a",
+        concat!(
+            "id: t/a\nexternals:\n",
+            "  - {id: t/p, path: ../p, uses: {items: [test], links: [verifies]}}\n",
+            "items:\n  - name: req\n    from: t/p\n    fields:\n",
+            "      - {name: key, type: {type: pattern, regex: 'A-[0-9]+'}}\n",
+            "      - {name: bus, type: string}\n",
+        ),
+    );
+    let ws = Workspace::open(&top.join("a"), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 200, 60);
+    for want in [
+        "taken from t/p",
+        "type set here",
+        "added here",
+        "takes item types req, test; link types verifies",
+        "left out of verifies: rig → req (it is not taken)",
+    ] {
+        assert!(s.contains(want), "{want}\n{s}");
+    }
+}
+
 /// <tyr-item id="b4e8d2a6-7c1f-4a3e-9d5b-2f8c6a1e4b97" type="unittest">
 /// With text rendered, the item pane, the Document's lines after an item, Search's
 /// headings and cells, the tree's status and the Model's field list show names and fixed

@@ -154,6 +154,8 @@ pre-release and builds from source.
 - Link types taken from another project with `uses: {links: [verifies]}`: its rules, read for
   this project's items, and more rules written here under the same name (ADR 0048). An event
   type taken with its target type and links judges this project's tests.
+- `tyr model` and the Model perspective of both UIs show where a taken item type and link
+  rule come from, the fields added here, and what was left out of a taken link type.
 - `tyr self-test`: the validation cases built into the binary and run against it, with a
   report per use, requirement and case.
 - `--stamp` on `check`, `coverage`, `info` and `review --list`: reports name the tyr, model

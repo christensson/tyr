@@ -732,11 +732,14 @@ pub struct Took {
 }
 
 impl Took {
+    pub(super) fn find(&self, kind: Kind, name: &str) -> Option<&Taken> {
+        (self.taken.iter()).find(|t| t.kind == kind && t.name == name)
+    }
+
     /// What a message about a definition says after its name when it is another project's
     /// (` (taken from acme/pump)`), whose model has the text; else nothing.
     pub(super) fn origin(&self, kind: Kind, name: &str) -> String {
-        (self.taken.iter())
-            .find(|t| t.kind == kind && t.name == name)
+        self.find(kind, name)
             .map_or(String::new(), |t| format!(" (taken from {})", t.from))
     }
 }

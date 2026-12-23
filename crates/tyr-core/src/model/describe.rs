@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::shared::Kind;
 use super::*;
 
 impl Model {
@@ -108,6 +109,9 @@ impl Model {
             if i.selection {
                 s.push_str("  selection (the items its lists and tables name)");
             }
+            if let Some(t) = m.taken_words(Kind::Item, &i.name) {
+                s.push_str(&format!("  {t}"));
+            }
             s.push('\n');
             describe_fields(&mut s, &i.fields, m);
             if let Some(w) = wording(i) {
@@ -172,13 +176,27 @@ impl Model {
             if l.review {
                 flags.push("reviewed");
             }
+            let taken = (l
+                .taken
+                .then(|| m.taken_words(Kind::Link, &l.name))
+                .flatten())
+            .map_or(String::new(), |t| format!("  {t}"));
             s.push_str(&format!(
-                "  {}: {} → {} ({})\n",
+                "  {}: {} → {} ({}){taken}\n",
                 l.name,
                 side(&l.from),
                 side(&l.to),
                 flags.join(", ")
             ));
+        }
+        for t in &m.taken {
+            for l in &t.left_out {
+                s.push_str(&format!(
+                    "  left out of {}, taken from {}: {l}\n",
+                    t.name,
+                    t.through().join(", ")
+                ));
+            }
         }
         if !m.event_sources.is_empty() {
             s.push_str("event sources:\n");
@@ -190,8 +208,8 @@ impl Model {
                 if let Some(c) = &e.commit {
                     s.push_str(&format!("  commit in {c}"));
                 }
-                if let Some(t) = m.taken(super::shared::Kind::EventSource, &e.name) {
-                    s.push_str(&format!("  taken from {}", t.through().join(", ")));
+                if let Some(t) = m.taken_words(Kind::EventSource, &e.name) {
+                    s.push_str(&format!("  {t}"));
                 }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
@@ -209,8 +227,8 @@ impl Model {
                 if !e.sources.is_empty() {
                     s.push_str(&format!("  from {}", e.sources.join(", ")));
                 }
-                if let Some(t) = m.taken(super::shared::Kind::Event, &e.name) {
-                    s.push_str(&format!("  taken from {}", t.through().join(", ")));
+                if let Some(t) = m.taken_words(Kind::Event, &e.name) {
+                    s.push_str(&format!("  {t}"));
                 }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
@@ -457,6 +475,10 @@ impl Model {
                         .collect::<serde_json::Map<String, Value>>()
                         .into();
                 }
+                let left_out = self.left_out(&e.id);
+                if !left_out.is_empty() {
+                    x["left_out"] = json!(left_out);
+                }
                 x
             }).collect::<Vec<_>>(),
             "name": self.name,
@@ -512,7 +534,7 @@ impl Model {
                 if let Some(l) = &i.autolinks {
                     v["autolinks"] = json!(self.autolink_list(l));
                 }
-                v
+                taken_json(self, Kind::Item, &i.name, v)
             }).collect::<Vec<_>>(),
             "documents": {
                 "type": DOC_TYPE,
@@ -527,13 +549,13 @@ impl Model {
                     "left": r.left, "right": r.right, "before": r.before, "after": r.after,
                 }))).collect::<serde_json::Map<String, Value>>(),
             })).collect::<Vec<_>>(),
-            "event_sources": self.event_sources.iter().map(|e| taken_json(self, super::shared::Kind::EventSource, &e.name, json!({
+            "event_sources": self.event_sources.iter().map(|e| taken_json(self, Kind::EventSource, &e.name, json!({
                 "name": e.name,
                 "default_event": e.default_event,
                 "commit": e.commit,
                 "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
             }))).collect::<Vec<_>>(),
-            "events": self.events.iter().map(|e| taken_json(self, super::shared::Kind::Event, &e.name, json!({
+            "events": self.events.iter().map(|e| taken_json(self, Kind::Event, &e.name, json!({
                 "name": e.name,
                 "label": e.label,
                 "sources": e.sources,
@@ -546,7 +568,8 @@ impl Model {
                     "items": r.items, "sources": r.sources, "reason": r.reason,
                 })).collect::<Vec<_>>(),
             }))).collect::<Vec<_>>(),
-            "links": self.links.iter().map(|l| json!({
+            "links": self.links.iter().map(|l| {
+                let v = json!({
                 "name": l.name,
                 "from": l.from,
                 "to": l.to,
@@ -554,21 +577,26 @@ impl Model {
                 "require_incoming": requirement_json(&l.name, l.require_incoming, &l.incoming_any_of, &l.incoming_except),
                 "require_outgoing": requirement_json(&l.name, l.require_outgoing, &l.outgoing_any_of, &l.outgoing_except),
                 "review": l.review,
-            })).collect::<Vec<_>>(),
+                });
+                match l.taken {
+                    true => taken_json(self, Kind::Link, &l.name, v),
+                    false => v,
+                }
+            }).collect::<Vec<_>>(),
         })
     }
 }
 
-/// An item type's wording rules, which `check --strict` applies, in one line; `None`
-/// without any.
 /// `v` with `taken_from`, the externals it comes through, when the model takes it (ADR 0048).
-fn taken_json(m: &Model, kind: super::shared::Kind, name: &str, mut v: Value) -> Value {
+fn taken_json(m: &Model, kind: Kind, name: &str, mut v: Value) -> Value {
     if let Some(t) = m.taken(kind, name) {
         v["taken_from"] = json!(t.through());
     }
     v
 }
 
+/// An item type's wording rules, which `check --strict` applies, in one line; `None`
+/// without any.
 pub fn wording(i: &ItemType) -> Option<String> {
     let mut parts = Vec::new();
     if !i.required_words.is_empty() {
@@ -614,6 +642,10 @@ pub enum FieldMark {
     Multiple,
     /// `suspect: false`: a change to the field does not make a reviewed link suspect.
     NotSuspect,
+    /// Of an item type taken from another project: a field this model adds.
+    AddedHere,
+    /// Of an item type taken from another project: the key, whose type this model gives.
+    TypeHere,
 }
 
 impl FieldMark {
@@ -625,6 +657,8 @@ impl FieldMark {
             FieldMark::Shown => "shown",
             FieldMark::Multiple => "multiple",
             FieldMark::NotSuspect => "not in review fingerprints",
+            FieldMark::AddedHere => "added here",
+            FieldMark::TypeHere => "type set here",
         }
     }
 
@@ -645,6 +679,8 @@ pub fn field_marks(f: &FieldDef) -> Vec<FieldMark> {
         (f.show, FieldMark::Shown),
         (f.multiple, FieldMark::Multiple),
         (!f.suspect, FieldMark::NotSuspect),
+        (f.here == Some(Here::Added), FieldMark::AddedHere),
+        (f.here == Some(Here::Type), FieldMark::TypeHere),
     ]
     .into_iter()
     .filter_map(|(on, m)| on.then_some(m))
@@ -702,6 +738,11 @@ fn field_json(f: &FieldDef, m: &Model) -> Value {
     if let Some(l) = &f.autolinks {
         o.insert("autolinks".into(), json!(m.autolink_list(l)));
     }
+    match f.here {
+        Some(Here::Added) => o.insert("added_here".into(), json!(true)),
+        Some(Here::Type) => o.insert("type_here".into(), json!(true)),
+        None => None,
+    };
     if let Some(l) = &f.label {
         o.insert("label".into(), json!(l));
     }

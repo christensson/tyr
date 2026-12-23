@@ -683,3 +683,166 @@ fn definitions_taken_from_a_root_project() {
     let r = tyr(&a, &["check"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
 }
+
+/// The product of [`types_taken_from_a_product`], with its own requirements and rules.
+const PRODUCT: &str = "id: t/p
+externals:
+  - {id: t/a, path: ../a}
+  - {id: t/b, path: ../b}
+  - {id: t/c, path: ../c}
+  - {id: t/d, path: ../d}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: prd_req
+    fields: [{name: key, type: {type: pattern, regex: 'PRD-\\d+'}, required: true, unique: true}]
+  - name: sw_req
+    fields:
+      - {name: key, type: {type: pattern, regex: 'SW-\\d+'}, required: true, unique: true}
+      - {name: level, type: {type: enum, values: [low, high]}, required: true}
+  - name: test
+links:
+  - {name: satisfies, from: sw_req, to: prd_req, require_outgoing: true}
+  - {name: verifies, from: test, to: sw_req, require_incoming: true}
+event_sources:
+  - {name: ci, default_event: testrun}
+events:
+  - name: testrun
+    sources: [ci]
+    targets: [test]
+    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+";
+
+/// <tyr-item id="ff517252-0c32-4a07-8769-5794cab15411" type="integrationtest">
+/// Four projects list a product as external and are listed by it, and take its item types,
+/// link types and event type, each with its own key prefix and one with a field more. In
+/// each, `create` and `set` number with its own prefix, `check` and `coverage` ask its
+/// requirements for the product's links, and a run of its own test is judged. The product
+/// sees in a query which requirement no project satisfies. A type it renames is an error in
+/// the projects that says which name is missing.
+/// <tyr-link type="verifies" target="6b46c0ce-eacf-441a-bfe6-7d6df74043f7"></tyr-link>
+/// <tyr-link type="verifies" target="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38"></tyr-link>
+/// <tyr-link type="verifies" target="f5d0cf16-2250-4819-aedc-9acc4185d4ba"></tyr-link>
+/// </tyr-item>
+#[test]
+fn types_taken_from_a_product() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let p = top.join("p");
+    write_file(&top, "p/tyr-model.yaml", PRODUCT);
+    for name in ["a", "b", "c", "d"] {
+        let up = name.to_uppercase();
+        let more = match name {
+            "a" => "      - {name: bus, type: {type: enum, values: [can, lin]}}\n",
+            _ => "",
+        };
+        write_file(
+            &top,
+            &format!("{name}/tyr-model.yaml"),
+            &format!(
+                "id: t/{name}
+externals:
+  - id: t/p
+    path: ../p
+    uses: {{items: [test], links: [satisfies, verifies], event_sources: [ci], events: [testrun]}}
+files:
+  - {{name: markdown, tags: hidden}}
+items:
+  - name: sw_req
+    from: t/p
+    fields:
+      - {{name: key, type: {{type: pattern, regex: '{up}-SW-\\d+'}}}}
+{more}"
+            ),
+        );
+    }
+    let ok = |dir: &str, args: &[&str]| {
+        let r = tyr(&top.join(dir), args);
+        assert_eq!(r.code, 0, "{dir}: {args:?}: {}{}", r.stdout, r.stderr);
+        r.stdout
+    };
+    let has = |text: String, want: &str| assert!(text.contains(want), "{want}\n{text}");
+    for n in ["1", "2"] {
+        let title = format!("Need {n}");
+        let args = [
+            "create", "prd_req", "p.md", "--title", &title, "--text", "Shall.",
+        ];
+        ok("p", &args);
+    }
+    for name in ["a", "b", "c", "d"] {
+        let up = name.to_uppercase();
+        let req = [
+            "create",
+            "sw_req",
+            "r.md",
+            "--title",
+            "One",
+            "--text",
+            "It shall.",
+            "-f",
+            "level=low",
+        ];
+        // Each project numbers its own requirements, with its own prefix.
+        has(ok(name, &req), &format!("created {up}-SW-1 "));
+        let key = format!("{up}-SW-1");
+        let r = tyr(&top.join(name), &["check"]);
+        assert_eq!(r.code, 1, "{}", r.stdout);
+        has(
+            r.stdout.clone(),
+            "needs at least one outgoing 'satisfies' link to t/p:prd_req",
+        );
+        has(
+            r.stdout,
+            "needs at least one incoming 'verifies' link from test",
+        );
+        ok(name, &["link", &key, "satisfies", "PRD-1"]);
+        let link = format!("verifies={key}");
+        ok(
+            name,
+            &[
+                "create", "test", "t.md", "--title", "T", "--text", "Checks.", "-l", &link,
+            ],
+        );
+        has(ok(name, &["check", "--strict"]), "0 errors, 0 warnings");
+        let coverage = ok(name, &["coverage", "--strict"]);
+        has(
+            coverage.clone(),
+            "Every sw_req needs a satisfies link to t/p:prd_req: 1/1",
+        );
+        has(
+            coverage,
+            "Every sw_req needs a verifies link from test: 1/1",
+        );
+
+        let list = ok(name, &["list", "-t", "test", "--format", "json"]);
+        let v: Value = serde_json::from_str(&list).unwrap();
+        let id = v["items"][0]["id"].as_str().unwrap();
+        write_file(
+            &top,
+            &format!("{name}/run.log"),
+            &format!(
+                "<tyr-event-source type=\"ci\"/>\n<tyr-event target=\"{id}\" status=\"passed\"/>\n"
+            ),
+        );
+        has(ok(name, &["events", "run.log", "--strict"]), &key);
+    }
+    has(ok("a", &["set", "A-SW-1", "key=A-SW-#"]), "A-SW-2");
+    ok("a", &["set", "A-SW-2", "bus=can"]);
+    assert_ne!(tyr(&top.join("b"), &["set", "B-SW-1", "bus=can"]).code, 0);
+
+    // The product: nothing asked of it here, and what no project satisfies.
+    ok("p", &["check", "--strict"]);
+    let q = r#"type == "prd_req" && !linked_from("satisfies")"#;
+    let open = ok("p", &["list", "-q", q]);
+    assert!(open.contains("PRD-2") && !open.contains("PRD-1"), "{open}");
+
+    let renamed = PRODUCT
+        .replace("name: test\n", "name: unit_test\n")
+        .replace("[test]", "[unit_test]");
+    let renamed = renamed.replace("from: test,", "from: unit_test,");
+    std::fs::write(p.join("tyr-model.yaml"), renamed).unwrap();
+    let r = tyr(&top.join("a"), &["check"]);
+    assert_ne!(r.code, 0);
+    has(r.stderr, "t/p has no item type 'test'");
+}

@@ -404,6 +404,8 @@ pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<F
                 (f["show"] == true, FieldMark::Shown),
                 (f["multiple"] == true, FieldMark::Multiple),
                 (f["suspect"] == false, FieldMark::NotSuspect),
+                (f["added_here"] == true, FieldMark::AddedHere),
+                (f["type_here"] == true, FieldMark::TypeHere),
             ];
             let mut marks: Vec<Mark> = (on.into_iter())
                 .filter(|(yes, _)| *yes)
@@ -416,6 +418,8 @@ pub fn field_rows(fields: &Value, display: &tyr_core::display::Display) -> Vec<F
                         FieldMark::NotSuspect => {
                             ("dim", "a change to it does not make links suspect")
                         }
+                        FieldMark::AddedHere => ("dim", "not in the type as taken"),
+                        FieldMark::TypeHere => ("dim", "the type taken has another"),
                     };
                     mark(m.ui_word(), kind, tip)
                 })
@@ -494,6 +498,8 @@ pub struct TypeCard {
     /// `selection: true`: its items select the items their lists and tables name.
     pub selection: bool,
     pub fields: Vec<FieldRow>,
+    /// The external projects the type is taken from (ADR 0048); empty: defined here.
+    pub taken: String,
 }
 
 fn reach(out: &mut Vec<Reach>, link: &str, t: &str, need: Option<Severity>) {
@@ -599,6 +605,7 @@ pub fn type_cards(m: &Value) -> Vec<TypeCard> {
                 wording: (!wording.is_empty()).then(|| wording.join("; ")),
                 autolinks: t.get("autolinks").map(autolink_names),
                 selection: t["selection"] == true,
+                taken: list(&t["taken_from"]).join(", "),
                 fields: field_rows(&t["fields"], &display),
                 name,
             }
@@ -619,6 +626,8 @@ pub struct LinkTypeRow {
     /// `outgoing required`, `incoming wanted`, …, with the rule in words.
     pub coverage: Vec<(String, &'static str, String)>,
     pub review: bool,
+    /// The external projects the rule is taken from (ADR 0048); empty: written here.
+    pub taken: String,
 }
 
 /// The model's link rules, in its order.
@@ -626,7 +635,8 @@ pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
     let mut seen: Vec<String> = Vec::new();
     rules(m)
         .into_iter()
-        .map(|r| {
+        .zip(m["links"].as_array().into_iter().flatten())
+        .map(|(r, l)| {
             let first = !seen.contains(&r.name);
             if first {
                 seen.push(r.name.clone());
@@ -679,6 +689,7 @@ pub fn link_rows(m: &Value) -> Vec<LinkTypeRow> {
                 up: r.up,
                 coverage,
                 review: r.review,
+                taken: list(&l["taken_from"]).join(", "),
                 name: r.name,
                 from: r.from,
                 to: r.to,
@@ -699,12 +710,16 @@ pub struct ExternalRow {
     pub links: Option<u64>,
     /// What the model takes from it, in words as `tyr model` says them (ADR 0048).
     pub takes: String,
+    /// What of the link types taken does not hold here, a line each.
+    pub left_out: Vec<String>,
 }
 
 /// What `externals[].takes` lists, in words: `field types verdict; event types testrun`.
 fn takes_words(e: &Value) -> String {
     [
         ("field_types", "field types"),
+        ("items", "item types"),
+        ("links", "link types"),
         ("event_sources", "event sources"),
         ("events", "event types"),
     ]
@@ -733,6 +748,7 @@ pub fn external_rows(m: &Value, info: Option<&Value>) -> Vec<ExternalRow> {
                 items: i.and_then(|i| i["items"].as_u64()),
                 links: i.and_then(|i| i["links"].as_u64()),
                 takes: takes_words(e),
+                left_out: list(&e["left_out"]),
                 id,
             }
         })
@@ -972,6 +988,14 @@ mod tests {
         assert_eq!(
             external_rows(&m, None)[0].takes,
             "field types verdict, feature; event types testrun"
+        );
+        m["externals"][0]["takes"] = json!({"items": ["test"], "links": ["verifies"]});
+        m["externals"][0]["left_out"] = json!(["left out of verifies: a → b (it is not taken)"]);
+        let e = &external_rows(&m, None)[0];
+        assert_eq!(e.takes, "item types test; link types verifies");
+        assert_eq!(
+            e.left_out,
+            ["left out of verifies: a → b (it is not taken)"]
         );
         assert_eq!(
             layout_rows(&m),

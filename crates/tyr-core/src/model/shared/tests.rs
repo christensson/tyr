@@ -5,6 +5,7 @@ use crate::model::Model;
 
 mod events;
 mod links;
+mod shown;
 mod types;
 
 fn project(dir: &Path, text: &str) {

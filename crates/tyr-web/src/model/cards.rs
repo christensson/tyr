@@ -190,6 +190,9 @@ fn card(o: &mut String, t: &TypeCard, count: Option<u64>, search: SearchHref) {
             o.push_str("the items its lists and tables name")
         });
     }
+    if !t.taken.is_empty() {
+        fact("Taken from", &|o| code(o, "", &t.taken));
+    }
     if !facts.is_empty() {
         o.push_str(&format!("<dl class=\"mt-facts\">{facts}</dl>"));
     }
@@ -253,6 +256,9 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
                 "a change to the target makes the link suspect",
             );
         }
+        if !l.taken.is_empty() {
+            pill(o, "taken", "dim", &format!("taken from {}", l.taken));
+        }
         o.push_str("</td><td class=\"num mt-num\">");
         if l.first
             && let Some(i) = info
@@ -297,6 +303,9 @@ fn externals(o: &mut String, m: &Value, info: Option<&Value>) {
                 "<div class=\"mt-takes\">takes {}</div>",
                 escape(&e.takes)
             ));
+        }
+        for l in &e.left_out {
+            o.push_str(&format!("<div class=\"mt-takes\">{}</div>", escape(l)));
         }
         o.push_str(&format!(
             "</td><td class=\"num mt-num\">{}</td><td class=\"num mt-num\">{}</td><td>",
@@ -518,5 +527,43 @@ mod tests {
             d.value("req", "status", &json!("draft")).as_deref(),
             Some("Draft")
         );
+    }
+
+    /// <tyr-item id="e51147a4-3420-4143-974b-b581bfeeef66" type="unittest">
+    /// A card says which project its item type is taken from, marks the field added here
+    /// and the key whose type is given here, and a taken link rule and what was left out of
+    /// its link type say so in their tables; nothing of it for a model that takes none.
+    /// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn taken_types_in_cards() {
+        let mut m = json!({
+            "items": [{"name": "req", "fields": [{"name": "key", "type": "string"},
+                {"name": "bus", "type": "string"}]}],
+            "links": [{"name": "verifies", "from": ["req"], "to": ["req"]}],
+            "externals": [{"id": "t/p", "path": "../p"}]
+        });
+        let page = |m: &Value| html(m, None, &|q: &str| q.to_string());
+        let h = page(&m);
+        assert!(
+            !h.contains("aken from") && !h.contains("here</span>"),
+            "{h}"
+        );
+        m["items"][0]["taken_from"] = json!(["t/<p>"]);
+        m["items"][0]["fields"][0]["type_here"] = json!(true);
+        m["items"][0]["fields"][1]["added_here"] = json!(true);
+        m["links"][0]["taken_from"] = json!(["t/p"]);
+        m["externals"][0]["left_out"] = json!(["left out of verifies: <a>"]);
+        let h = page(&m);
+        for want in [
+            "Taken from",
+            "t/&lt;p&gt;",
+            ">type set here</span>",
+            ">added here</span>",
+            "title=\"taken from t/p\"",
+            "left out of verifies: &lt;a&gt;",
+        ] {
+            assert!(h.contains(want), "{want}\n{h}");
+        }
     }
 }

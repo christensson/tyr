@@ -19,6 +19,7 @@ use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::{Snapshot, Workspace};
 use tyr_core::diagnostic::Severity;
 use tyr_core::model::describe::{FieldMark, field_marks, wording};
+use tyr_core::model::shared::Kind;
 use tyr_core::model::trace::Part;
 use tyr_core::model::{Direction, FieldDef, FieldKind, Model};
 
@@ -572,6 +573,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
         if t.selection {
             detail.push("selection: the items its lists and tables name".into());
         }
+        detail.extend(m.taken_words(Kind::Item, &t.name));
         for line in detail {
             push(
                 &mut d,
@@ -618,6 +620,9 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             if l.review {
                 marks.push("reviewed".into());
             }
+            if l.taken {
+                marks.extend(m.taken_words(Kind::Link, &l.name));
+            }
             GridRow {
                 name: Span::styled(l.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
                 written: None,
@@ -650,6 +655,7 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                     if !takes.is_empty() {
                         marks.push(format!("takes {takes}"));
                     }
+                    marks.extend(m.left_out(&e.id));
                     marks.join(" · ")
                 },
             })

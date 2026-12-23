@@ -340,7 +340,7 @@ Where tyr reads the model of an old version (`diff`, `log`, `report --base`, `re
 
 ### Where each definition comes from
 
-`tyr model` shall show, for each external, what the model takes from it, and for each taken event source and event type every external it comes through, in text and JSON (`externals[].takes`, `taken_from`): a definition two externals take from one project is shown with both. The Model perspective of the terminal UI and of the web UI shall show what the model takes from each external.
+`tyr model` shall show, for each external, what the model takes from it, and for each taken item type, link rule, event source and event type every external it comes through, in text and JSON (`externals[].takes`, `taken_from`): a definition two externals take from one project is shown with both. Of a taken item type it shall mark the fields added here and the key whose type is given here (`added_here`, `type_here`), and below the links and in `externals[].left_out` name the rules and start types of taken link types that were left out. The Model perspective of the terminal UI and of the web UI shall show the same.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-24</tyr-field>

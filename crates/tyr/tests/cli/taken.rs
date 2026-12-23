@@ -542,3 +542,39 @@ fn log_of_two_projects_in_a_repository_of_their_own() {
     }
     assert_eq!(paged, long);
 }
+
+/// <tyr-item id="20eb8295-10d7-419c-9e86-6e9a9033fe84" type="integrationtest">
+/// `diff` and `log` show a change of an item type and of a link type the model takes from
+/// another project of the repository, as changes of what it took, with the project's name.
+/// <tyr-link type="verifies" target="6b46c0ce-eacf-441a-bfe6-7d6df74043f7"></tyr-link>
+/// <tyr-link type="verifies" target="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38"></tyr-link>
+/// <tyr-link type="verifies" target="2b24334e-5292-435f-bc1c-038830948c1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn history_shows_taken_item_and_link_types() {
+    let Some(r) = Repos::new(&[""]) else { return };
+    let product = |required: bool, incoming: bool| {
+        format!(
+            "id: t/p\nitems:\n  - name: spec\n    fields: [{{name: level, type: string, required: {required}}}]\n  - name: test\nlinks:\n  - {{name: verifies, from: test, to: spec, require_incoming: {incoming}}}\n"
+        )
+    };
+    r.write("p/tyr-model.yaml", &product(false, false));
+    r.write(
+        "a/tyr-model.yaml",
+        "id: t/a\nvcs: git\nexternals:\n  - {id: t/p, path: ../p, uses: {items: [spec, test], links: [verifies]}}\n",
+    );
+    r.commit("", "take");
+    r.write("p/tyr-model.yaml", &product(true, true));
+    let c = r.commit("", "ask for more");
+    let v = r.json(&["diff", "-c", &c]);
+    let lines = strings(&v["model"]);
+    let want = [
+        "items[spec] (from t/p).fields[level].required: false → true",
+        "links[verifies] (from t/p).require_incoming: false → true",
+    ];
+    assert_eq!(lines, want);
+    let log = r.tyr(&["log"]);
+    for w in want {
+        assert!(log.contains(w), "{w}\n{log}");
+    }
+}
