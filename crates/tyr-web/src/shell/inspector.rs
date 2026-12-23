@@ -48,6 +48,10 @@ pub(super) fn Inspector() -> impl IntoView {
         };
         s.shown.set(v);
     });
+    // What else the body is drawn by. Every write moves the project's revision in `hello`,
+    // so the body itself tracks nothing: an open form keeps what is typed in it.
+    let served =
+        crate::effects::memo(move || s.served().map(|p| format!("{} {}", p.id, p.readonly)));
     view! {
         <aside class="inspector" id="inspector" aria-label="Item" class:closed=move || !crate::panes::is_open(Pane::Inspector)
             class:drawer=move || crate::panes::is_drawer(Pane::Inspector)>
@@ -57,7 +61,11 @@ pub(super) fn Inspector() -> impl IntoView {
                 None => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
                 Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
                 Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{e.message}</p></div> }.into_any(),
-                Some(Some(Ok(v))) => inspector_body(v),
+                Some(Some(Ok(v))) => {
+                    served.track();
+                    s.display.track();
+                    untrack(|| inspector_body(v))
+                }
             }}
         </aside>
     }

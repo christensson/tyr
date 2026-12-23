@@ -183,6 +183,8 @@ pre-release and builds from source.
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled
   in with the same next free key; clear it for none. A key taken meanwhile is refused at its
   question, the other answers kept.
+- A form open in the web UI's item pane is no longer closed, with what was typed in it, by a
+  write elsewhere in the project.
 - The web UI's New after and New downstream no longer fail for a type whose first unique
   field is derived.
 - `tyr move` within a Markdown document keeps the blank line between the text above and the

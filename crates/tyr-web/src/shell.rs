@@ -930,6 +930,20 @@ mod tests {
         assert!(body.contains(r##"<a class="title" href="#" tabindex="-1""##));
     }
 
+    /// <tyr-item id="bae3c199-49bd-456a-8c87-ecb0609b83b0" type="unittest">
+    /// The item pane's body tracks nothing itself: a write elsewhere in the project, which
+    /// moves its revision, leaves a form open in the pane with what is typed in it.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_elsewhere_keeps_the_panes_form() {
+        let shell = crate::shell::SOURCE;
+        let pane = &shell[shell.find("fn Inspector()").unwrap()..];
+        let pane = &pane[..pane.find("\n}\n").unwrap()];
+        assert_eq!(pane.matches("inspector_body(v)").count(), 1);
+        assert!(pane.contains("untrack(|| inspector_body(v))"));
+    }
+
     /// <tyr-item id="0c014a2e-0d7c-482e-994e-831906bb899b" type="unittest">
     /// The tree's close button is in the pane's head at its very top, with the pane's
     /// name, above the pinned items and Current, as the inspector's is at its top; the
