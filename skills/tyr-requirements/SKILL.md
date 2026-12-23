@@ -11,7 +11,7 @@ re-read and placed for you); people, and assistants without the tools, edit the 
 described in "Editing files by hand" below. The model too goes through the tools: `tyr_model {raw: true}` shows the file as written, `tyr_edit_model {replace, with}`
 (or `{edits: [{replace, with}, …]}` for several) changes it and writes it only when it is valid (every problem is reported at once).
 One MCP server serves a project and the projects it links into: tools take `project`
-(see "A separate project" below). `tyr guide` prints this text, and
+(see "A separate project" in the section "The model"). `tyr guide` prints this text, and
 `tyr_guide {section}` gives one section of it (`all`: the whole).
 
 ## Order of work
@@ -23,8 +23,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
    at the top writes a `tyr-index.yaml` that opens the project in `reqs/` from there (and a
    starter model in it when it has none); paths are then relative to `reqs/`, the project
    root. Where there is no model, the error names projects found below.
-2. Look before writing: `tyr_list` with `count`, `group_by` or `select` (see below);
-   `tyr_doc {file}` for a document's outline with its prose (any Markdown file of the
+2. Look before writing: `tyr_list` with `count`, `group_by` or `select` (see "Cheap answers"
+   and "The tools in detail"); `tyr_doc {file}` for a document's outline with its prose (any Markdown file of the
    project reads so, a README too; `all` lists them).
 3. Write: `tyr_create` (several at once with `items`), `tyr_set`, `tyr_link`,
    `tyr_ref` for references in text, `tyr_edit_doc` for headings and prose between items.
@@ -102,8 +102,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
 - **A separate project** for what has its own owner and life: regulations, standards, a
   customer's specification, a platform shared by products. Give it an `id`, list it under
   `externals` with a `path`, and link to it as `<id>:<type>` in a rule's `to`.
-  `tyr_list {project}` reads its items as seen from here. Every other tool takes `project`
-  too and runs in that project with its own model: `tyr_init {project}` starts it,
+  `tyr_list {project}` reads its items as seen from here. Every other tool but
+  `tyr_guide` takes `project` too and runs in that project with its own model: `tyr_init {project}` starts it,
   `tyr_create {project, ...}` writes into it, when the server was started with
   `--write-externals` (on the command line: `tyr --project ID ...`). An entry with
   `readonly: true` is maintained elsewhere: nothing writes it from here.

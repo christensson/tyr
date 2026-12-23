@@ -795,11 +795,12 @@ fn guidance_for_an_assistant() {
 }
 
 /// <tyr-item id="86877782-5a61-4461-93d3-9f51230e4109" type="integrationtest">
-/// `tyr_guide` answers without a project and on a read-only server: without arguments the
-/// introduction and the sections with their sizes, in under 3 kB; with `section` that
-/// section as `tyr guide` prints it, in any letter case, and with `all` the whole guide. An
-/// unknown section is refused as not found, naming the sections. The tool is marked
-/// read-only and takes no `project`, and file mode's instructions name a section it gives.
+/// `tyr_guide` answers without a project and on a read-only server: without `section`, or
+/// with an empty one, the introduction and the sections with their sizes, in under 3 kB;
+/// with `section` that section as `tyr guide` prints it, named in any letter case or by its
+/// heading line, and with `all` the whole guide. An unknown section is refused as not
+/// found, naming the sections. The tool is marked read-only and takes no `project`, and
+/// file mode's instructions name a section it gives.
 /// <tyr-link type="verifies" target="19692e7c-7e74-4bb3-925d-ca9c531d7ff0"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -846,6 +847,10 @@ fn guide_by_section() {
                 json!({"section": title, "text": part})
             );
         }
+        let empty = c.call("tyr_guide", json!({"section": " "}));
+        assert_eq!(empty["structuredContent"], r["structuredContent"]);
+        let r = c.call("tyr_guide", json!({"section": " ## The model "}));
+        assert_eq!(r["structuredContent"]["section"], "The model", "{r}");
         let r = c.call("tyr_guide", json!({"section": "all"}));
         assert_eq!(r["content"][0]["text"], guide, "the whole guide");
 

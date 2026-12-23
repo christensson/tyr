@@ -128,7 +128,6 @@ impl TyrServer {
 
     fn tools(&self) -> Vec<Tool> {
         let externals = self.takes_project();
-        #[allow(unused_mut)]
         let mut tools: Vec<Tool> = ops::operations()
             .into_iter()
             .filter(|o| self.access == Access::ReadWrite || o.kind == Kind::Read)

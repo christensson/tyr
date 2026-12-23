@@ -21,7 +21,7 @@ is valid in a library.
 
 ## Decision
 
-- **Every tool takes `project`**: the id of the opened project or of one of its externals,
+- **Every tool takes `project`** (but `tyr_guide`, the same in every project): the id of the opened project or of one of its externals,
   or the id's last part when no other project ends the same way. The server locates the
   project as `tyr projects` shows it and runs the operation there, as if it had been started
   in that directory: with that project's model, its paths and its own externals. The opened

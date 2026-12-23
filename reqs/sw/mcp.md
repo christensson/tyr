@@ -34,7 +34,7 @@ With `--readonly`, `tyr mcp` shall offer only the tools that do not change files
 
 ### Start a project over MCP
 
-A read-write `tyr mcp` shall start where there is no `tyr-model.yaml`, say in its instructions that there is none and how to start one, and offer the `init` operation as `tyr_init`, which writes the starter model in the directory the server was started for. The other tools shall then fail with a message that names `init`. Operations that need no project (`init`, and `model` with `schema`) shall run without one. A read-only server shall still refuse to start without a project, since it could not create one.
+A read-write `tyr mcp` shall start where there is no `tyr-model.yaml`, say in its instructions that there is none and how to start one, and offer the `init` operation as `tyr_init`, which writes the starter model in the directory the server was started for. The other tools shall then fail with a message that names `init`. What needs no project (`init`, `model` with `schema`, and `tyr_guide`, SW-MCP-12) shall run without one. A read-only server shall still refuse to start without a project, since it could not create one.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-3</tyr-field>
@@ -162,7 +162,7 @@ The MCP server shall offer `tyr_pins`, the items and documents the user pinned i
 
 ### The guide as a tool
 
-The MCP server shall offer the guide of `tyr guide` as the read-only tool `tyr_guide`, an assistant being seldom able to open the prompt: without arguments its introduction and its sections, each with its title, a line on what it holds and its size; with `section` that section's text (its title in any letter case), or with `all` the whole guide, as written. An unknown section shall be refused as not found, naming those there are. It shall answer without a project and on a read-only server, over stdio and HTTP alike, and take no `project`, being the same in every project. The server's instructions shall point to it.
+The MCP server shall offer the guide of `tyr guide` as the read-only tool `tyr_guide`, an assistant being seldom able to open the prompt: without `section`, or with an empty one, its introduction and its sections, each with its title, a line on what it holds and its size; with `section` that section's text (its title in any letter case), or with `all` the whole guide, as written. An unknown section shall be refused as not found, naming those there are. It shall answer without a project and on a read-only server, over stdio and HTTP alike, and take no `project`, being the same in every project. The server's instructions shall point to it.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-12</tyr-field>

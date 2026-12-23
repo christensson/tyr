@@ -26,7 +26,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "Writing a requirement",
-        "wording, acceptance criteria and sources; changing, retiring and moving items",
+        "wording and the model's rules for it, acceptance criteria, sources; changing, retiring and moving items",
     ),
     (
         "Cheap answers",
@@ -42,7 +42,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "Documents",
-        "writing one, placing items, lists and tables, a document's fields, making items of an existing text",
+        "writing one, placing items (a test's above its code), lists and tables, a document's fields, making items of an existing text",
     ),
     (
         "Editing files by hand",
@@ -81,24 +81,13 @@ fn parts() -> (&'static str, Vec<&'static str>) {
     (intro, texts)
 }
 
-/// Run `tyr_guide`: (structured result, text). Without `section` the introduction and the
-/// list of sections.
+/// Run `tyr_guide`: (structured result, text). Without `section`, or with an empty one,
+/// the introduction and the list of sections.
 pub(super) fn call(args: &Value) -> tyr_core::Result<(Value, String)> {
     let (intro, texts) = parts();
     let asked = match &args["section"] {
-        Value::Null => {
-            let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1000.0);
-            let mut out = format!("{intro}Sections, each with `{GUIDE} {{section: TITLE}}`:\n\n");
-            let mut list = Vec::new();
-            for ((title, about), text) in SECTIONS.iter().zip(texts) {
-                out.push_str(&format!("- {title} ({}): {about}\n", kb(text.len())));
-                list.push(json!({"section": title, "about": about, "bytes": text.len()}));
-            }
-            let whole = kb(crate::guide().len());
-            out.push_str(&format!("\n`{ALL}` gives the whole guide ({whole}).\n"));
-            return Ok((json!({"intro": intro, "sections": list}), out));
-        }
-        Value::String(s) => s.trim_start_matches('#').trim(),
+        Value::Null => "",
+        Value::String(s) => s.trim().trim_start_matches('#').trim(),
         _ => {
             return Err(tyr_core::err!(
                 InvalidInput,
@@ -106,6 +95,18 @@ pub(super) fn call(args: &Value) -> tyr_core::Result<(Value, String)> {
             ));
         }
     };
+    if asked.is_empty() {
+        let kb = |bytes: usize| format!("{:.1} kB", bytes as f64 / 1000.0);
+        let mut out = format!("{intro}Sections, each with `{GUIDE} {{section: TITLE}}`:\n\n");
+        let mut list = Vec::new();
+        for ((title, about), text) in SECTIONS.iter().zip(texts) {
+            out.push_str(&format!("- {title} ({}): {about}\n", kb(text.len())));
+            list.push(json!({"section": title, "about": about, "bytes": text.len()}));
+        }
+        let whole = kb(crate::guide().len());
+        out.push_str(&format!("\n`{ALL}` gives the whole guide ({whole}).\n"));
+        return Ok((json!({"intro": intro, "sections": list}), out));
+    }
     let (title, text) = if asked.eq_ignore_ascii_case(ALL) {
         (ALL, crate::guide())
     } else {
