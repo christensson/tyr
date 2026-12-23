@@ -172,9 +172,10 @@ fn compute(world: &World) -> Selections {
     }
 }
 
-/// Whether the query `source` calls `selected`.
+/// Whether the query `source` calls `selected`: compiled only when the word is in it.
 pub fn calls_selected(source: &str) -> bool {
-    crate::query::Query::compile(source).is_ok_and(|q| q.calls("selected"))
+    source.contains("selected")
+        && crate::query::Query::compile(source).is_ok_and(|q| q.calls("selected"))
 }
 
 /// The type names `selected` is called with in `e`: `Some` for a string literal, `None`
@@ -273,8 +274,9 @@ mod tests {
     /// obsolete selection item selects nothing; a type that is no selection type, or no
     /// type, is refused naming the selection types; a query in a selection item that calls
     /// `selected` selects nothing, `check` reports it, a table gets no rows from it,
-    /// `--fix` writes none into its list and the item's text shows it refused; the
-    /// selections are computed once per state; `tyr model` says which types select.
+    /// `--fix` writes none into its list, no item is listed by it, and in the item's text
+    /// as a reader sees it the list shows it refused; the selections are computed once per
+    /// state; `tyr model` says which types select.
     /// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -384,7 +386,15 @@ mod tests {
         assert_eq!(crate::refs::query_fixes(&w).get("m.md"), None);
         let fixes = crate::refs::table_fixes(&w);
         let lines = &fixes["m.md"].iter().find(|f| f.nth == li).unwrap().lines;
-        assert!(lines.iter().all(|l| !l.contains('X')), "{lines:?}");
+        assert_eq!(lines, &["| Key | Title |", "| --- | ----- |"]);
+        for t in 0..own.items.len() {
+            let r = crate::graph::ItemRef {
+                project: 0,
+                item: t,
+            };
+            let by = crate::refs::listing_queries(&w, r);
+            assert!(by.iter().all(|q| q.item != Some(host)), "{t}");
+        }
         let shown = crate::refs::display_item(
             &w,
             crate::graph::ItemRef {
