@@ -836,7 +836,7 @@ impl Model {
             .into_iter()
             .filter_map(|k| {
                 let names: Vec<&str> = (self.taken.iter())
-                    .filter(|t| t.kind == k && t.from == id)
+                    .filter(|t| t.kind == k && t.through().contains(&id))
                     .map(|t| t.name.as_str())
                     .collect();
                 (!names.is_empty()).then_some((k, names))

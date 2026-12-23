@@ -340,7 +340,7 @@ Where tyr reads the model of an old version (`diff`, `report --base`, `report --
 
 ### Where each definition comes from
 
-`tyr model` shall show, for each external, what the model takes from it, and for each taken event source and event type the project it comes from, in text and JSON (`externals[].takes`, `from`). The Model perspective of the terminal UI and of the web UI shall show what the model takes from each external.
+`tyr model` shall show, for each external, what the model takes from it, and for each taken event source and event type every external it comes through, in text and JSON (`externals[].takes`, `taken_from`): a definition two externals take from one project is shown with both. The Model perspective of the terminal UI and of the web UI shall show what the model takes from each external.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-24</tyr-field>

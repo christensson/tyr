@@ -191,7 +191,7 @@ impl Model {
                     s.push_str(&format!("  commit in {c}"));
                 }
                 if let Some(t) = m.taken(super::shared::Kind::EventSource, &e.name) {
-                    s.push_str(&format!("  taken from {}", t.from));
+                    s.push_str(&format!("  taken from {}", t.through().join(", ")));
                 }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
@@ -210,7 +210,7 @@ impl Model {
                     s.push_str(&format!("  from {}", e.sources.join(", ")));
                 }
                 if let Some(t) = m.taken(super::shared::Kind::Event, &e.name) {
-                    s.push_str(&format!("  taken from {}", t.from));
+                    s.push_str(&format!("  taken from {}", t.through().join(", ")));
                 }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
@@ -561,10 +561,10 @@ impl Model {
 
 /// An item type's wording rules, which `check --strict` applies, in one line; `None`
 /// without any.
-/// `v` with `taken_from`, the external it comes from, when the model takes it (ADR 0048).
+/// `v` with `taken_from`, the externals it comes through, when the model takes it (ADR 0048).
 fn taken_json(m: &Model, kind: super::shared::Kind, name: &str, mut v: Value) -> Value {
     if let Some(t) = m.taken(kind, name) {
-        v["taken_from"] = json!(t.from);
+        v["taken_from"] = json!(t.through());
     }
     v
 }

@@ -81,6 +81,8 @@ pub struct Taken {
     pub name: String,
     /// The external this model takes it from.
     pub from: String,
+    /// Further externals it comes through, the same definition from the same `home`.
+    pub also: Vec<String>,
     /// The project that defines it: `from`, or one that project takes it from in turn.
     pub home: String,
     pub how: How,
@@ -88,6 +90,16 @@ pub struct Taken {
     /// `diff` and `log` compare.
     #[serde(skip)]
     pub value: Value,
+}
+
+impl Taken {
+    /// Every external it comes through, `from` first.
+    pub fn through(&self) -> Vec<&str> {
+        std::iter::once(&self.from)
+            .chain(&self.also)
+            .map(String::as_str)
+            .collect()
+    }
 }
 
 /// A source project's model as read.
@@ -859,10 +871,16 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         {
             None => out.push((t, e)),
             Some((o, _)) if o.home == t.home && o.value == t.value => {
-                if matches!(o.how, How::With(_)) && !matches!(t.how, How::With(_)) {
+                let more = if matches!(o.how, How::With(_)) && !matches!(t.how, How::With(_)) {
                     o.how = t.how;
-                    o.from = t.from;
+                    std::mem::replace(&mut o.from, t.from)
+                } else {
+                    t.from
+                };
+                if o.from != more && !o.also.contains(&more) {
+                    o.also.push(more);
                 }
+                o.also.retain(|a| *a != o.from);
             }
             Some((o, _)) if o.from == t.from => errors.push(err!(
                 Model,
@@ -947,6 +965,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                     Entry::Event(x) => x.name.clone(),
                 },
                 from: by.clone(),
+                also: Vec::new(),
                 home: home.clone(),
                 how,
                 value: entry.value(),

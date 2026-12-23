@@ -375,3 +375,77 @@ events:
     assert!(e.contains("externals 'tyr/gone'"), "{e}");
     assert!(!e.contains("problems"), "{e}");
 }
+
+/// <tyr-item id="068b7b71-1c28-4921-8a40-e60ff8cba14b" type="unittest">
+/// A definition that comes through two externals, which both take it from a third
+/// project, is shown with both in `tyr model`, text and JSON: an event source and the
+/// field type it uses, also when one of the two externals gives that field type by
+/// itself.
+/// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_definition_through_two_externals() {
+    let d = tempfile::tempdir().unwrap();
+    project(
+        &d.path().join("d"),
+        "id: tyr/d
+field_types:
+  - {name: verdict, type: enum, values: [passed]}
+items:
+  - name: r
+event_sources:
+  - {name: rig, fields: [{name: v, type: verdict}]}
+",
+    );
+    for x in ["b", "c"] {
+        project(
+            &d.path().join(x),
+            &format!(
+                "id: tyr/{x}
+externals:
+  - {{id: tyr/d, path: ../d, uses: {{field_types: [verdict], event_sources: [rig]}}}}
+items:
+  - name: r
+"
+            ),
+        );
+    }
+    let a = d.path().join("a");
+    for (from_c, first) in [
+        ("event_sources: [rig]", "tyr/b"),
+        ("field_types: [verdict], event_sources: [rig]", "tyr/c"),
+    ] {
+        project(
+            &a,
+            &format!(
+                "id: tyr/a
+externals:
+  - {{id: tyr/b, path: ../b, uses: {{event_sources: [rig]}}}}
+  - {{id: tyr/c, path: ../c, uses: {{{from_c}}}}}
+items:
+  - name: r
+"
+            ),
+        );
+        let m = load(&a).unwrap();
+        for id in ["tyr/b", "tyr/c"] {
+            assert_eq!(
+                m.takes_words(id),
+                "field types verdict; event sources rig",
+                "{id}"
+            );
+        }
+        // The one that names the field type itself comes first.
+        let verdict = m.taken(Kind::FieldType, "verdict").unwrap();
+        assert_eq!(verdict.through()[0], first);
+        assert_eq!(verdict.through().len(), 2);
+        let text = m.describe();
+        assert!(text.contains("  rig  taken from tyr/b, tyr/c\n"), "{text}");
+        let j = m.to_json();
+        assert_eq!(
+            j["event_sources"][0]["taken_from"],
+            serde_json::json!(["tyr/b", "tyr/c"])
+        );
+        assert_eq!(j["externals"][0]["takes"], j["externals"][1]["takes"]);
+    }
+}
