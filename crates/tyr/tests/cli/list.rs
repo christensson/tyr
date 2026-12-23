@@ -730,7 +730,10 @@ fn impossible_queries_are_refused() {
             "'rian' is no value of needs",
         ),
         (vec!["-f", "safety=qm,ASIL B"], "use 'asil_b'"),
-        (vec!["-f", "saftey"], "'saftey' is not a field of the model"),
+        (
+            vec!["-f", "saftey"],
+            "'saftey' is not a field of the model; did you mean 'safety'?",
+        ),
         (
             vec!["--type", "tyr-doc", "-f", "needs=rian"],
             "did you mean 'rain'?",

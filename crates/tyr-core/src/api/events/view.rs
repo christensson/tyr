@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use super::{EventsResult, Matching, scope::judged_projects};
+use super::{EventsResult, Matching, QueryProblem, scope::judged_projects};
 use crate::api::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::model::EventType;
@@ -41,11 +41,6 @@ pub(super) fn compile(ws: &Workspace, types: &[String], q: &str) -> Result<Query
         };
         bail!(InvalidInput, "{}{missing}", r.for_events());
     }
-    for &k in &projects {
-        if let Some(m) = world.member(k) {
-            query.check_multiple(m.project.model.items.iter())?;
-        }
-    }
     Ok(query)
 }
 
@@ -62,9 +57,7 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
         let item = *world.member(project)?.graph.by_id.get(&item.id)?;
         Some(ItemRef { project, item })
     };
-    // The opened project is always asked, so that a query that fails whatever it is run on
-    // is reported for a run without items too.
-    let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::from([(0, Vec::new())]);
+    let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for t in &result.types {
         let items = t
             .through
@@ -80,34 +73,46 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
             rows.entry(r.project).or_default().push(r.item);
         }
     }
+    // In a run without items the opened project is asked, so that a query that fails whatever
+    // it is run on is reported there too.
+    if rows.is_empty() {
+        rows.insert(0, Vec::new());
+    }
     let mut found: HashSet<ItemRef> = HashSet::new();
-    let mut failed = None;
+    let mut problems: Vec<QueryProblem> = Vec::new();
     for (project, mut items) in rows {
         items.sort_unstable();
         items.dedup();
         let Some(m) = world.member(project) else {
             continue;
         };
-        match query.filter_across(&world, project, m.graph, &items) {
-            Ok(hits) => found.extend(hits.into_iter().map(|item| ItemRef { project, item })),
-            Err(e) => failed = failed.or(Some(e)),
-        }
+        let failed = match query.filter_across(&world, project, m.graph, &items) {
+            Ok((hits, failed)) => {
+                found.extend(hits.into_iter().map(|item| ItemRef { project, item }));
+                failed
+            }
+            Err(e) => Some(e.to_string()),
+        };
+        problems.extend(failed.map(|error| QueryProblem {
+            project: world.ids[project].map(str::to_string),
+            error,
+        }));
     }
-    // It may fail over one project and match in another, such as one that names an item of
-    // the other; nothing found because it failed is no answer.
-    if let Some(e) = failed
-        && found.is_empty()
+    // It may fail over one project and match in another; nothing found because it failed is
+    // no answer, and an answer it failed for part of says so.
+    if found.is_empty()
+        && let Some(p) = problems.first()
     {
-        return Err(e);
+        bail!(InvalidInput, "{}", p.error);
     }
     let matches = |item: &ItemSummary| at(item).is_some_and(|r| found.contains(&r));
     for t in &mut result.types {
-        let mut evidence: HashSet<String> = HashSet::new();
+        let mut evidence: HashSet<ItemRef> = HashSet::new();
         for x in &mut t.through {
             let all = x.items.len();
             x.items.retain(|i| matches(&i.item));
             for i in &x.items {
-                evidence.extend(i.targets.iter().map(|l| l.id.clone()));
+                evidence.extend(i.targets.iter().map(|l| l.at));
             }
             x.matching = Some(Matching::of(x.items.iter().map(|i| Some(i.status))));
             // Counted, not listed: nothing of the run speaks of them.
@@ -115,10 +120,12 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
             x.left_out += all - x.items.len();
         }
         let all = t.targets.len();
-        (t.targets).retain(|r| matches(&r.item) || evidence.contains(&r.item.id));
+        (t.targets)
+            .retain(|r| at(&r.item).is_some_and(|r| found.contains(&r) || evidence.contains(&r)));
         t.matching = Some(Matching::of(t.targets.iter().map(|r| r.outcome)));
         t.left_out += all - t.targets.len();
     }
+    result.query_problems = problems;
     result.query = Some(query.source().to_string());
     Ok(())
 }
@@ -138,6 +145,7 @@ mod tests {
         let rest = |r: &EventsResult| {
             let mut v = json!(r);
             v.as_object_mut().unwrap().remove("query");
+            v.as_object_mut().unwrap().remove("query_problems");
             for t in v["types"].as_array_mut().unwrap() {
                 for k in ["targets", "left_out", "matching"] {
                     t.as_object_mut().unwrap().remove(k);

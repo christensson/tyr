@@ -19,7 +19,11 @@ question, and it changes with the reader.
 - **The query runs over the items judged**, in whichever loaded project they are, so it names
   no project. It lists the items it matches, and the targets it matches or that link to an
   item it matches: a requirement comes with its evidence. Not the other way round: a test
-  with a safety level does not bring in a requirement that has another.
+  with a safety level does not bring in a requirement that has another. An event type
+  without an `outcome` follows no links, so there a target is listed only when it matches.
+- **A query that fails over one project says so.** Two projects may give a field of the same
+  name another shape; the items it failed on are named as such beside the result, not
+  silently taken for items that do not match.
 - **A filtered output says so**, in its first line, its last line and the JSON (`query`), and
   counts what it does not show per outcome and status, failures included. `counts` in JSON
   stay the whole run's: a script that ignores `query` reads whole numbers, never those of a

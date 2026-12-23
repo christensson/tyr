@@ -1,0 +1,13 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: market, type: {type: enum, values: [eu, us]}, multiple: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: req}

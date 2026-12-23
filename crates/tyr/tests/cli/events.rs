@@ -635,3 +635,54 @@ fn part_of_a_run() {
         r.stderr
     );
 }
+
+/// <tyr-item id="16ed5e0e-ed17-4a59-90a8-155a29dcf7bb" type="integrationtest">
+/// A query that fails over one of two projects names it in a second line, and the other
+/// form of it, right for that project alone, finds its items; a requirement brings its own
+/// test, not the one of the same id in the other project. When all that match are out of
+/// scope the last line of `--strict` does not say that they pass.
+/// <tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_query_failing_over_one_project() {
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../validation/cases");
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(&cases.join("events-query-fails"), p);
+    // The product's test takes the id of the vehicle's, and only the vehicle's has an event.
+    let product = read(p, "product/p.md").replace(
+        "bbbbbbbb-0000-4000-8000-000000000011",
+        "aaaaaaaa-0000-4000-8000-000000000011",
+    );
+    write_file(p, "product/p.md", &product);
+    let log = read(p, "run.log");
+    let log: Vec<&str> = log.lines().filter(|l| !l.contains("bbbbbbbb")).collect();
+    write_file(p, "run.log", &log.join("\n"));
+    let r = tyr(p, &["events", "run.log", "-q", r#""eu" in market"#]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let second = r.stdout.lines().nth(1).unwrap();
+    let start = "filtered: the query fails over vehicle, on items then counted as not shown: ";
+    assert!(second.starts_with(start), "{second}");
+    assert!(second.contains("(on VEH-1)"), "{second}");
+    assert!(r.stdout.contains("  matching: 0 targets; "), "{}", r.stdout);
+    let r = tyr(p, &["events", "run.log", "-q", r#"market == "eu""#]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("    fail  VEH-1 "), "{}", r.stdout);
+    let second = r.stdout.lines().nth(1).unwrap();
+    assert!(second.contains("over product, "), "{second}");
+    assert!(second.contains(r#"use "eu" in market"#), "{second}");
+
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(&cases.join("events-query-external"), p);
+    let r = tyr(
+        p,
+        &["events", "run.log", "--strict", "-q", r#"key == "PRD-5""#],
+    );
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let last = r.stdout.lines().last().unwrap();
+    assert!(
+        last.ends_with("; not all pass; filtered, judged as a whole"),
+        "{last}"
+    );
+}

@@ -237,7 +237,11 @@ failed: 7 events in 1 file; 0 errors, 0 warnings; not all pass, though all that 
 
 - The query runs over the items the run judges, whichever project they are in: no
   `--project`, and no need to repeat the project's selection. A requirement is listed when
-  it matches itself, not when its test does.
+  it matches itself, not when its test does. An event type without an `outcome` follows no
+  links: there a target is listed only when it matches itself.
+- Two projects may give a field of the same name another shape (one value in one, several in
+  the other). When the query fails over one of them, a second line `filtered: …` names it:
+  its items were not found because they could not be asked.
 - **Nothing is judged differently.** Each status comes from all the targets linking to the
   item, and the exit status, `--strict` too, is the whole run's. `not shown` counts the
   failures outside what you asked for.

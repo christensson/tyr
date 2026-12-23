@@ -29,7 +29,7 @@ pre-release and builds from source.
 - U7: `tyr events --query` (ADR 0050) lists only the items a query matches and the targets
   linking to them; every status, the counts, `ok` and the exit status stay the whole run's.
   New cases `events-query`, `events-query-strict`, `events-query-tests`,
-  `events-query-external` and `events-query-value`; no other case changed.
+  `events-query-external`, `events-query-fails` and `events-query-value`; no other case changed.
 - U2: `check` reports a `<tyr-query>` that can never match as an `invalid-query` error: a
   name that is no field, a value its enum does not have, an item type the model lacks.
   Such a query passed before, with an empty list or, for a negation, every item. New case

@@ -366,17 +366,17 @@ impl Query {
 
     /// [`Query::filter`] over one of several projects whose items are asked together, the
     /// names checked over all of them ([`Query::refusal_over`]): an item of a project that
-    /// lacks a field does not match a query that needs it.
+    /// lacks a field does not match a query that needs it. Beside the matches, what failed
+    /// first on an item that has what the query reads: such an item does not match either,
+    /// which is no answer about it.
     pub fn filter_across(
         &self,
         world: &World,
         k: usize,
         graph: &Arc<Graph>,
         candidates: &[usize],
-    ) -> Result<Vec<usize>> {
-        Ok(self
-            .filter_with(world, k, graph, candidates, Given::Across)?
-            .0)
+    ) -> Result<(Vec<usize>, Option<String>)> {
+        self.filter_with(world, k, graph, candidates, Given::Across)
     }
 
     /// Refuse a field of several values treated as one (`market == "eu"`) in a query over
@@ -631,6 +631,9 @@ impl Query {
                     // Type errors and the like. Report them when no item could be evaluated,
                     // since the query is then most likely wrong rather than the data.
                     errors += 1;
+                    if given == Given::Across {
+                        fails(e.to_string());
+                    }
                     if first_error.is_none() {
                         first_error = Some(e.to_string());
                     }
@@ -643,7 +646,7 @@ impl Query {
                 "query failed for every item: {}",
                 first_error.unwrap_or_default()
             );
-            if given != Given::Values {
+            if !matches!(given, Given::Values | Given::Across) {
                 return Err(e);
             }
             problem.get_or_insert_with(|| e.to_string());

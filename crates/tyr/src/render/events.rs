@@ -325,6 +325,14 @@ impl Text for EventsResult {
                 tyr_core::model::query_line(q)
             ));
         }
+        for p in &self.query_problems {
+            out.push_str(&format!(
+                "{}: the query fails over {}, on items then counted as not shown: {}\n",
+                s.warn("filtered"),
+                p.project.as_deref().unwrap_or("this project"),
+                p.error
+            ));
+        }
         for t in &self.types {
             section_text(s, t, &mut out);
         }

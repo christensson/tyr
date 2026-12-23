@@ -202,6 +202,9 @@ pub struct Linking {
     pub name: String,
     pub id: String,
     pub outcome: Verdict,
+    /// The target itself: its id may be another project's too.
+    #[serde(skip)]
+    pub(crate) at: ItemRef,
     /// Out of scope of the run without an event, by this rule (an index into the
     /// section's `out_of_scope`): left out of the item's status.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -401,12 +404,25 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// Why a `query` could not be answered for items of a project.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct QueryProblem {
+    /// The project's id; absent for the opened one when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub error: String,
+}
+
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventsResult {
     /// Only the items this query matches are listed, and the targets linking to them:
     /// `matching` counts them, `ok` and every `counts` are of the whole run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
+    /// The projects the query failed over, for some items at least: those do not match, but
+    /// not because the query says so.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub query_problems: Vec<QueryProblem>,
     pub files: Vec<EventFile>,
     /// One section per event type with events (or asked for), in the model's order.
     pub types: Vec<TypeSection>,
@@ -421,8 +437,8 @@ pub struct EventsResult {
 }
 
 impl EventsResult {
-    /// With a `query`: whether it matches something and all it matches passes, whatever
-    /// the rest of the run does.
+    /// With a `query`: whether something it matches passes and nothing it matches does
+    /// not, whatever the rest of the run does.
     pub fn matching_pass(&self) -> bool {
         let targets = || self.types.iter().filter_map(|t| t.matching.as_ref());
         let items = || {
@@ -430,9 +446,10 @@ impl EventsResult {
                 .flat_map(|t| t.through.iter())
                 .filter_map(|x| x.matching.as_ref())
         };
-        targets().map(|m| m.count).sum::<usize>() + items().map(|m| m.count).sum::<usize>() > 0
-            && targets().all(|m| passes(&m.counts))
+        targets().all(|m| passes(&m.counts))
             && items().all(|m| accepts(&m.counts))
+            && (targets().any(|m| m.counts.contains_key(&Verdict::Pass))
+                || items().any(|m| m.counts.contains_key(&Status::Pass)))
     }
 }
 
@@ -1045,6 +1062,7 @@ impl<'a> Judged<'a> {
         sort_diagnostics(&mut self.diagnostics);
         EventsResult {
             query: None,
+            query_problems: Vec::new(),
             files: std::mem::take(&mut self.files),
             types,
             diagnostics: std::mem::take(&mut self.diagnostics),
@@ -1228,6 +1246,7 @@ impl<'a> Judged<'a> {
                     .map(|&t| Linking {
                         name: self.name(t),
                         id: w.item(t).id.clone(),
+                        at: t,
                         outcome: outcomes.get(&t).copied().flatten().unwrap_or(Verdict::None),
                         // Out of scope without an event: left out of the status.
                         out_of_scope: match outcomes.contains_key(&t) {

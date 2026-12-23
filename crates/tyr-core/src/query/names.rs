@@ -190,11 +190,7 @@ pub fn field_refusal(
         if docs && (name == "file" || name != "fields" && DOC_KEYS.contains(&name)) {
             return None;
         }
-        let whose = if docs {
-            "documents"
-        } else {
-            "the model defines"
-        };
+        let whose = if docs { "documents" } else { "the model" };
         return Some(Refusal {
             message: format!(
                 "'{name}' is not a field of {whose}{}",
@@ -404,9 +400,14 @@ impl Query {
         let (own, own_doc) = (of(types), of(docs));
         let whose = match types {
             [t, ..] if t.name == DOC_TYPE => "documents".to_string(),
-            _ => (types.iter().map(|t| t.name.as_str()))
-                .collect::<Vec<_>>()
-                .join(" or "),
+            _ => {
+                // Each once: several projects may have a type of the same name.
+                let mut names: BTreeSet<&str> = types.iter().map(|t| t.name.as_str()).collect();
+                (types.iter().map(|t| t.name.as_str()))
+                    .filter(|n| names.remove(n))
+                    .collect::<Vec<_>>()
+                    .join(" or ")
+            }
         };
         for n in &reads.names {
             let known = variables.contains(&n.as_str()) || CEL_NAMES.contains(&n.as_str());

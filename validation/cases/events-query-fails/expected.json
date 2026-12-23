@@ -1,0 +1,490 @@
+{
+  "args": [
+    "--events",
+    "run.log",
+    "--query",
+    "\"eu\" in market"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 1,
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "4ee47e9a982ab063b75ce8cf99d53b88b86c53e5b919faa8eeef897b1fa339c6",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "query": "\"eu\" in market",
+    "query_problems": [
+      {
+        "error": "found no matching overload for '@in' applied to '(string, string)' (on VEH-1)",
+        "project": "vehicle"
+      }
+    ],
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "pass": 1
+        },
+        "events": 2,
+        "label": "Test results",
+        "left_out": 1,
+        "matching": {
+          "count": 1,
+          "counts": {
+            "pass": 1
+          }
+        },
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies",
+            "product:verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 8,
+              "file": "p.md",
+              "id": "bbbbbbbb-0000-4000-8000-000000000011",
+              "key": "PRD-T-1",
+              "line": 5,
+              "project": "product",
+              "short_id": "bbbbbbbb-0000-4000-8000-00000000001",
+              "title": "The test of PRD-1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                  "key": "PRD-1",
+                  "line": 1,
+                  "project": "product",
+                  "short_id": "bbbbbbbb-0000-4000-8000-00000000000",
+                  "title": "The wiper shall run at two speeds.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-000000000011",
+                    "name": "product:PRD-T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "left_out": 1,
+            "link": "verifies",
+            "matching": {
+              "count": 1,
+              "counts": {
+                "pass": 1
+              }
+            }
+          },
+          {
+            "counts": {
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                  "key": "PRD-1",
+                  "line": 1,
+                  "project": "product",
+                  "short_id": "bbbbbbbb-0000-4000-8000-00000000000",
+                  "title": "The wiper shall run at two speeds.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-000000000011",
+                    "name": "product:PRD-T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "product:verifies",
+            "matching": {
+              "count": 1,
+              "counts": {
+                "pass": 1
+              }
+            }
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 2,
+        "links": 0,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "4ee47e9a982ab063b75ce8cf99d53b88b86c53e5b919faa8eeef897b1fa339c6",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "pass": 1
+          },
+          "events": 2,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies",
+              "product:verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "VEH-T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+                "title": "The test of VEH-1.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "p.md",
+                "id": "bbbbbbbb-0000-4000-8000-000000000011",
+                "key": "PRD-T-1",
+                "line": 5,
+                "project": "product",
+                "short_id": "bbbbbbbb-0000-4000-8000-00000000001",
+                "title": "The test of PRD-1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "VEH-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                    "title": "The horn shall sound while pressed.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "VEH-T-1",
+                      "outcome": "fail"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "key": "PRD-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "bbbbbbbb-0000-4000-8000-00000000000",
+                    "title": "The wiper shall run at two speeds.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-000000000011",
+                      "name": "product:PRD-T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            },
+            {
+              "counts": {
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "key": "PRD-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "bbbbbbbb-0000-4000-8000-00000000000",
+                    "title": "The wiper shall run at two speeds.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-000000000011",
+                      "name": "product:PRD-T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "product:verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "b5463423e452537f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "VEH-1",
+          "line": 1,
+          "title": "The horn shall sound while pressed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "47aefe5d9a4e20f7",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "VEH-T-1",
+          "line": 5,
+          "title": "The test of VEH-1.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "4ee47e9a982ab063b75ce8cf99d53b88b86c53e5b919faa8eeef897b1fa339c6"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "13bb3851a29566cde06fa400c16e83dc7ef3f71777f2549516d2a75c87da8c11"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "574ccb56fa7f453fe87fb2b395c08c35bbf7041032274f1b02e3b54a358dfcf2"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 2,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "pass": 1
+            },
+            "targets": 2,
+            "through": {
+              "product:verifies": {
+                "pass": 1
+              },
+              "verifies": {
+                "fail": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

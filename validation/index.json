@@ -669,6 +669,15 @@
       ]
     },
     {
+      "case": "events-query-fails",
+      "hash": "b45e1f4b6b2c8533",
+      "id": "5901bffd-ba83-4188-a004-49443b11704c",
+      "title": "A query that fails over one of two projects",
+      "verifies": [
+        "SW-EVT-13"
+      ]
+    },
+    {
       "case": "events-query-strict",
       "hash": "92d753a5f8191525",
       "id": "c633e2ad-4e7d-42fd-b663-d74347db8561",
@@ -2170,11 +2179,12 @@
       "cases": [
         "events-query",
         "events-query-external",
+        "events-query-fails",
         "events-query-strict",
         "events-query-tests",
         "events-query-value"
       ],
-      "hash": "64458b78478e7a57",
+      "hash": "a56f23c32a4b5137",
       "id": "1d1232a2-a929-46ca-b3a5-106e36ca156e",
       "key": "SW-EVT-13",
       "title": "Looking at part of a run",

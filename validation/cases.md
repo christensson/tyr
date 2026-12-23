@@ -1265,6 +1265,26 @@ Malfunction it reveals: A query over the product refused, matching nothing, or a
 ```
 
 ```xml tyr
+<tyr-item id="5901bffd-ba83-4188-a004-49443b11704c" type="case">
+```
+
+### A query that fails over one of two projects
+
+Fault: `market` holds one value in the vehicle and several in the product; `"eu" in market` fails on `VEH-1`, whose test failed.
+
+Near miss: `PRD-1` of the product matches, and its test passed.
+
+Expected: `events` lists `PRD-1` alone, names the vehicle and the error under `query_problems`, and counts `VEH-1`'s `fail` in `counts`.
+
+Malfunction it reveals: A failing requirement left out as if the query had been answered for it.
+
+```xml tyr
+<tyr-field name="case">events-query-fails</tyr-field>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="db037c36-2236-4be2-ad7b-13cc17ff8866" type="case">
 ```
 
