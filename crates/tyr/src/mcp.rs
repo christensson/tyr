@@ -144,19 +144,13 @@ impl TyrServer {
                         ann = ann.idempotent(true);
                     }
                 }
-                let mut schema: JsonObject = match compact((o.args_schema)()) {
+                let mut schema: JsonObject = match compact(inline_types((o.args_schema)())) {
                     Value::Object(m) => m,
                     _ => JsonObject::new(),
                 };
                 // The tool's description says it: not the arguments' type name and doc.
                 schema.remove("title");
                 schema.remove("description");
-                // An argument type's own doc: the property using it describes it.
-                if let Some(Value::Object(defs)) = schema.get_mut("$defs") {
-                    for d in defs.values_mut().filter_map(Value::as_object_mut) {
-                        d.remove("description");
-                    }
-                }
                 if externals && o.name != "list" {
                     let props = schema.entry("properties").or_insert_with(|| json!({}));
                     if let Some(props) = props.as_object_mut() {
@@ -514,6 +508,7 @@ fn compact(v: Value) -> Value {
                 .filter(|(k, x)| match k.as_str() {
                     "$schema" | "format" => false,
                     "minimum" => x != &json!(0),
+                    "additionalProperties" => x != &json!(true),
                     "default" => {
                         !matches!(x, Value::Null | Value::Bool(false))
                             && x != &json!([])
@@ -540,6 +535,36 @@ fn compact(v: Value) -> Value {
         Value::Array(a) => Value::Array(a.into_iter().map(compact).collect()),
         x => x,
     }
+}
+
+/// `schema` with every argument type written where it is used, and no `$defs`: shorter,
+/// as each is used once or twice in a tool, and read by the clients that do not follow a
+/// `$ref`. A type's own doc is left out: the property using it describes it. The
+/// arguments themselves (`$ref: "#"`, a batch's items) stay a reference.
+fn inline_types(mut schema: Value) -> Value {
+    fn inline(v: &mut Value, defs: &JsonObject) {
+        if let Some(m) = v.as_object_mut()
+            && let Some(name) =
+                (m.get("$ref").and_then(Value::as_str)).and_then(|r| r.strip_prefix("#/$defs/"))
+            && let Some(Value::Object(def)) = defs.get(name)
+        {
+            m.remove("$ref");
+            for (k, x) in def {
+                if k != "description" {
+                    m.entry(k.clone()).or_insert_with(|| x.clone());
+                }
+            }
+        }
+        match v {
+            Value::Object(m) => m.values_mut().for_each(|x| inline(x, defs)),
+            Value::Array(a) => a.iter_mut().for_each(|x| inline(x, defs)),
+            _ => {}
+        }
+    }
+    if let Some(Value::Object(defs)) = schema.as_object_mut().and_then(|m| m.remove("$defs")) {
+        inline(&mut schema, &defs);
+    }
+    schema
 }
 
 /// Whether a schema is `anyOf` one schema or `null`.

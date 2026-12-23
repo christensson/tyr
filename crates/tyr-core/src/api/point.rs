@@ -86,12 +86,28 @@ impl Place {
     }
 }
 
-/// A kind of place: its name, what it shows, and its fields (name, JSON type, required,
-/// description; empty: the name says it), for the schema and the help.
+/// A kind of place: its name, what it shows, and its fields (name, JSON type, required),
+/// for the schema and the help.
 pub struct Kind {
     pub name: &'static str,
     pub about: &'static str,
-    pub fields: &'static [(&'static str, &'static str, bool, &'static str)],
+    pub fields: &'static [(&'static str, &'static str, bool)],
+}
+
+impl Kind {
+    /// Its fields, the optional ones in brackets: "file, [line]".
+    fn fields_in_words(&self) -> String {
+        let fields: Vec<String> = (self.fields.iter())
+            .map(|(n, _, req)| {
+                if *req {
+                    n.to_string()
+                } else {
+                    format!("[{n}]")
+                }
+            })
+            .collect();
+        fields.join(", ")
+    }
 }
 
 /// Every kind of place, in the order the help lists them.
@@ -99,53 +115,36 @@ pub const KINDS: &[Kind] = &[
     Kind {
         name: "item",
         about: "an item, in Browse (or its document with perspective doc)",
-        fields: &[
-            ("item", "string", true, ""),
-            ("perspective", "string", false, "browse (default) or doc."),
-        ],
+        fields: &[("item", "string", true), ("perspective", "string", false)],
     },
     Kind {
         name: "document",
         about: "a file as a document, at a line when given",
-        fields: &[
-            ("file", "string", true, "Relative to the project root."),
-            ("line", "integer", false, ""),
-        ],
+        fields: &[("file", "string", true), ("line", "integer", false)],
     },
     Kind {
         name: "perspective",
         about: "a perspective: browse, doc, search, check, review, impact, log or model",
-        fields: &[("perspective", "string", true, "")],
+        fields: &[("perspective", "string", true)],
     },
     Kind {
         name: "link",
         about: "a link as written on an item, in Review: its change, to mark it reviewed",
         fields: &[
-            ("item", "string", true, "The item the link is written on."),
-            ("link_type", "string", true, ""),
-            ("target", "string", true, ""),
+            ("item", "string", true),
+            ("link_type", "string", true),
+            ("target", "string", true),
         ],
     },
     Kind {
         name: "change",
         about: "what changed in an item since a commit (default: the last), in Impact",
-        fields: &[
-            ("item", "string", true, ""),
-            (
-                "base",
-                "string",
-                false,
-                "The commit or branch to compare with.",
-            ),
-        ],
+        fields: &[("item", "string", true), ("base", "string", false)],
     },
     Kind {
         name: "problems",
         about: "the check's findings for an item or a file, in Check",
-        fields: &[
-            ("item", "string", false, ""),
-            ("file", "string", false, "Relative to the project root."),
-        ],
+        fields: &[("item", "string", false), ("file", "string", false)],
     },
 ];
 
@@ -568,57 +567,46 @@ fn cut(s: &str, n: usize) -> String {
     t
 }
 
-/// The JSON Schema of `targets`: one object per kind, from [`KINDS`].
+/// The JSON Schema of `targets`: one flat object with the fields of every kind of
+/// [`KINDS`], the kinds' own fields in words. No `oneOf` of six objects: that takes three
+/// times the bytes, and not every client passes one on. [`targets_of`] checks each place.
 pub fn targets_schema() -> Value {
-    let kinds: Vec<Value> = KINDS
-        .iter()
-        .map(|k| {
-            let mut props = serde_json::Map::new();
-            props.insert("kind".into(), json!({"const": k.name}));
-            let mut required = vec![json!("kind")];
-            for (name, ty, req, about) in k.fields {
-                let mut p = json!({"type": ty});
-                if !about.is_empty() {
-                    p["description"] = json!(about);
-                }
-                props.insert((*name).into(), p);
-                if *req {
-                    required.push(json!(name));
-                }
-            }
-            props.insert(
-                "note".into(),
-                json!({"type": "string"}),
-            );
-            json!({"type": "object", "description": k.about, "properties": props, "required": required})
-        })
-        .collect();
+    let mut props = serde_json::Map::new();
+    let names: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
+    props.insert(
+        "kind".into(),
+        json!({"type": "string", "enum": names, "description": kinds_in_words()}),
+    );
+    for (name, ty, _) in KINDS.iter().flat_map(|k| k.fields) {
+        props.entry(*name).or_insert_with(|| json!({"type": ty}));
+    }
+    props["perspective"]["description"] = json!("For an item: browse (default) or doc.");
+    props["base"]["description"] = json!("The version to compare with (default: the last commit).");
+    props.insert(
+        "note".into(),
+        json!({"type": "string", "description": "What to look for (≤ 300 characters)."}),
+    );
     json!({
         "type": "array",
         "maxItems": MAX_PLACES,
-        "description": "The places to show, in order, each with an optional `note`: what to look for (≤ 300 characters).",
-        "items": {"oneOf": kinds},
+        "description": "The places, in order. `link`: a suspect link to review; `change`: an item's diff; `problems`: the check's findings for an item or file.",
+        "items": {"type": "object", "properties": props, "required": ["kind"]},
     })
+}
+
+/// The fields each kind takes, optional ones in brackets: "document: file, [line]; …".
+fn kinds_in_words() -> String {
+    let kinds: Vec<String> = (KINDS.iter())
+        .map(|k| format!("{}: {}", k.name, k.fields_in_words()))
+        .collect();
+    kinds.join("; ")
 }
 
 /// The kinds for the help: "  item         an item, in Browse …".
 pub fn kinds_help() -> String {
     KINDS
         .iter()
-        .map(|k| {
-            let fields: Vec<String> = k
-                .fields
-                .iter()
-                .map(|(n, _, req, _)| {
-                    if *req {
-                        n.to_string()
-                    } else {
-                        format!("[{n}]")
-                    }
-                })
-                .collect();
-            format!("  {:<12} {}: {}\n", k.name, fields.join(", "), k.about)
-        })
+        .map(|k| format!("  {:<12} {}: {}\n", k.name, k.fields_in_words(), k.about))
         .collect()
 }
 
@@ -631,7 +619,8 @@ mod tests {
     /// a kind a newer tyr sends is read as unknown, not refused, while a request naming
     /// one is refused with the kinds listed, as are arguments that contradict each other.
     /// The shorthand makes one place before the listed ones; the message and notes are cut
-    /// to their length.
+    /// to their length. The schema names every kind and its fields, and a place without a
+    /// field its kind needs is refused with a message naming it.
     /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -717,11 +706,42 @@ mod tests {
         ] {
             assert!(targets_of(&bad).is_err(), "{bad}");
         }
-        // The schema has one entry per kind.
-        assert_eq!(
-            targets_schema()["items"]["oneOf"].as_array().unwrap().len(),
-            KINDS.len()
-        );
+        // The schema only requires `kind`: a place without a field its kind needs is refused
+        // here, by number, kind and field.
+        for k in KINDS {
+            for (field, ..) in k.fields.iter().filter(|(_, _, req)| *req) {
+                let mut place = json!({"kind": k.name});
+                for (other, ty, _) in k.fields.iter().filter(|(n, ..)| n != field) {
+                    place[*other] = if *ty == "integer" {
+                        json!(1)
+                    } else {
+                        json!("x")
+                    };
+                }
+                let e = targets_of(&json!({"targets": [place]})).unwrap_err();
+                assert!(
+                    e.message.contains(&format!("place 1 ({})", k.name))
+                        && e.message.contains(&format!("`{field}`")),
+                    "{}",
+                    e.message
+                );
+            }
+        }
+        // The schema names every kind and every field, and says which kind takes which.
+        let schema = &targets_schema()["items"]["properties"];
+        let about = schema["kind"]["description"].as_str().unwrap();
+        for k in KINDS {
+            assert!(
+                schema["kind"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(k.name))
+            );
+            assert!(about.contains(&format!("{}: ", k.name)), "{about}");
+            for (field, ty, _) in k.fields {
+                assert_eq!(schema[*field]["type"], *ty, "{field}");
+            }
+        }
     }
 
     /// <tyr-item id="5f512dae-c45a-41ed-b5e6-8f913658b8f9" type="unittest">
