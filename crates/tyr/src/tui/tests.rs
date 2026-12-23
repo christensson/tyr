@@ -8397,6 +8397,76 @@ fn model_at_70_columns() {
     assert!(screen(&app, 70, 50).contains("Outline"));
 }
 
+/// <tyr-item id="6d1f4b8a-2e9c-4a73-b0d5-9c3e7a1f5b26" type="unittest">
+/// The Model's external projects say what the model takes from each, as `tyr model`
+/// does: a field type, an event source with the field type it uses, an event type.
+/// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
+/// </tyr-item>
+#[test]
+fn model_says_what_is_taken() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (p, a) = (tmp.path().join("p"), tmp.path().join("a"));
+    for d in [&p, &a] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "id: t/p
+",
+            "field_types:
+",
+            "  - {name: verdict, type: enum, values: [passed, failed]}
+",
+            "  - {name: feature, type: enum, values: [rain]}
+",
+            "items:
+",
+            "  - name: test
+",
+            "event_sources:
+",
+            "  - {name: rig, fields: [{name: features, type: feature, multiple: true}]}
+",
+            "events:
+",
+            "  - {name: run, targets: [test], fields: [{name: status, type: verdict}]}
+",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        a.join("tyr-model.yaml"),
+        concat!(
+            "id: t/a
+",
+            "externals:
+",
+            "  - id: t/p
+",
+            "    path: ../p
+",
+            "    uses: {field_types: [verdict], event_sources: [rig], events: [run]}
+",
+            "items:
+",
+            "  - name: req
+",
+        ),
+    )
+    .unwrap();
+    let ws = Workspace::open(&a, tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, None).unwrap();
+    app.handle_key(key(KeyCode::Char('8')));
+    let s = screen(&app, 200, 60);
+    let want = app.ws.project().model.takes_words("t/p");
+    assert_eq!(
+        want,
+        "field types feature, verdict; event sources rig; event types run"
+    );
+    assert!(s.contains(&format!("takes {want}")), "{s}");
+}
+
 /// <tyr-item id="b4e8d2a6-7c1f-4a3e-9d5b-2f8c6a1e4b97" type="unittest">
 /// With text rendered, the item pane, the Document's lines after an item, Search's
 /// headings and cells, the tree's status and the Model's field list show names and fixed

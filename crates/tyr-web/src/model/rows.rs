@@ -650,6 +650,26 @@ pub struct ExternalRow {
     pub available: bool,
     pub items: Option<u64>,
     pub links: Option<u64>,
+    /// What the model takes from it, in words as `tyr model` says them (ADR 0048).
+    pub takes: String,
+}
+
+/// What `externals[].takes` lists, in words: `field types verdict; event types testrun`.
+fn takes_words(e: &Value) -> String {
+    [
+        ("field_types", "field types"),
+        ("event_sources", "event sources"),
+        ("events", "event types"),
+    ]
+    .iter()
+    .filter_map(|(key, words)| {
+        let names: Vec<&str> = (e["takes"][key].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        (!names.is_empty()).then(|| format!("{words} {}", names.join(", ")))
+    })
+    .collect::<Vec<_>>()
+    .join("; ")
 }
 
 pub fn external_rows(m: &Value, info: Option<&Value>) -> Vec<ExternalRow> {
@@ -665,6 +685,7 @@ pub fn external_rows(m: &Value, info: Option<&Value>) -> Vec<ExternalRow> {
                 available: i.is_none_or(|i| i["available"] != false),
                 items: i.and_then(|i| i["items"].as_u64()),
                 links: i.and_then(|i| i["links"].as_u64()),
+                takes: takes_words(e),
                 id,
             }
         })
@@ -801,8 +822,10 @@ mod tests {
     /// values, a pattern, a derive template, a number's range) and marks in tyr-core's
     /// order and words, then derived; each link rule with its direction, types (any type when it names none),
     /// coverage in words and review, a repeated name marked as such; the external
-    /// projects with what `info` counts; and the layouts.
+    /// projects with what `info` counts and what the model takes from them; and the
+    /// layouts.
     /// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+    /// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
     /// </tyr-item>
     #[test]
     fn model_rows() {
@@ -897,6 +920,12 @@ mod tests {
         );
         assert!(!ext[1].available && ext[1].items.is_none());
         assert!(external_rows(&m, None)[1].available);
+        m["externals"][0]["takes"] =
+            json!({"field_types": ["verdict", "feature"], "events": ["testrun"]});
+        assert_eq!(
+            external_rows(&m, None)[0].takes,
+            "field types verdict, feature; event types testrun"
+        );
         assert_eq!(
             layout_rows(&m),
             [(

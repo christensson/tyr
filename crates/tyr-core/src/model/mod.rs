@@ -784,6 +784,34 @@ pub struct ExternalDecl {
 }
 
 impl Model {
+    /// The definition of `kind` named `name` when the model takes it from another project
+    /// (ADR 0048).
+    pub fn taken(&self, kind: shared::Kind, name: &str) -> Option<&shared::Taken> {
+        self.taken.iter().find(|t| t.kind == kind && t.name == name)
+    }
+
+    /// What the model takes from the external `id`, by kind, in the model's order of kinds.
+    pub fn takes(&self, id: &str) -> Vec<(shared::Kind, Vec<&str>)> {
+        shared::Kind::ALL
+            .into_iter()
+            .filter_map(|k| {
+                let names: Vec<&str> = (self.taken.iter())
+                    .filter(|t| t.kind == k && t.from == id)
+                    .map(|t| t.name.as_str())
+                    .collect();
+                (!names.is_empty()).then_some((k, names))
+            })
+            .collect()
+    }
+
+    /// [`Model::takes`] in words: `field types verdict, feature; event sources rig-run`.
+    pub fn takes_words(&self, id: &str) -> String {
+        (self.takes(id).into_iter())
+            .map(|(k, n)| format!("{} {}", k.words(), n.join(", ")))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
     /// Whether this model's `externals` entry for `id` says `readonly: true`: tyr does not
     /// change that project from this one (only this model's entries count).
     pub fn readonly_external(&self, id: &str) -> bool {

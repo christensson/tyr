@@ -292,6 +292,12 @@ fn externals(o: &mut String, m: &Value, info: Option<&Value>) {
         code(o, "", &e.id);
         o.push_str("</th><td>");
         code(o, "", &e.path);
+        if !e.takes.is_empty() {
+            o.push_str(&format!(
+                "<div class=\"mt-takes\">takes {}</div>",
+                escape(&e.takes)
+            ));
+        }
         o.push_str(&format!(
             "</td><td class=\"num mt-num\">{}</td><td class=\"num mt-num\">{}</td><td>",
             n(e.items),

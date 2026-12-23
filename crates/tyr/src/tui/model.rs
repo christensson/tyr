@@ -620,10 +620,16 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                     .as_ref()
                     .map(|p| format!("at {p}"))
                     .unwrap_or_default(),
-                marks: if e.readonly {
-                    "read-only from here".into()
-                } else {
-                    String::new()
+                marks: {
+                    let mut marks = Vec::new();
+                    if e.readonly {
+                        marks.push("read-only from here".to_string());
+                    }
+                    let takes = m.takes_words(&e.id);
+                    if !takes.is_empty() {
+                        marks.push(format!("takes {takes}"));
+                    }
+                    marks.join(" · ")
                 },
             })
             .collect();

@@ -1105,6 +1105,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-stat .bar { width: 80px; }
 .mt-stat .mt-pill { margin-left: 0; }
 .mt-num { font-family: var(--mono); }
+.mt-takes { color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .mt-review { font-size: var(--t-sm); margin: var(--s2) 0 0; overflow-wrap: anywhere; }
 .mt-review .mt-pill { margin: 0 6px 0 0; }
 .mt-pill.uni { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }

@@ -334,3 +334,16 @@ Where tyr reads the model of an old version (`diff`, `log`, `report --base`, `re
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="830654e5-01c7-44c0-a363-bee8c1f79da4" type="sw-req" status="implemented">
+```
+
+### Where each definition comes from
+
+`tyr model` shall show, for each external, what the model takes from it, and for each taken event source and event type the project it comes from, in text and JSON (`externals[].takes`, `from`). The Model perspective of the terminal UI and of the web UI shall show what the model takes from each external.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-24</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```

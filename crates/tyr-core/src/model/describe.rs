@@ -49,6 +49,10 @@ impl Model {
                 if e.readonly {
                     s.push_str("  read-only from here");
                 }
+                let takes = m.takes_words(&e.id);
+                if !takes.is_empty() {
+                    s.push_str(&format!("  takes {takes}"));
+                }
                 s.push('\n');
             }
         }
@@ -175,6 +179,9 @@ impl Model {
                 if let Some(c) = &e.commit {
                     s.push_str(&format!("  commit in {c}"));
                 }
+                if let Some(t) = m.taken(super::shared::Kind::EventSource, &e.name) {
+                    s.push_str(&format!("  taken from {}", t.from));
+                }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
             }
@@ -190,6 +197,9 @@ impl Model {
                 ));
                 if !e.sources.is_empty() {
                     s.push_str(&format!("  from {}", e.sources.join(", ")));
+                }
+                if let Some(t) = m.taken(super::shared::Kind::Event, &e.name) {
+                    s.push_str(&format!("  taken from {}", t.from));
                 }
                 s.push('\n');
                 describe_fields(&mut s, &e.fields, m);
@@ -416,9 +426,18 @@ impl Model {
     fn full_json(&self) -> Value {
         json!({
             "id": self.id,
-            "externals": self.externals.iter().map(|e| json!({
-                "id": e.id, "path": e.path, "readonly": e.readonly,
-            })).collect::<Vec<_>>(),
+            "externals": self.externals.iter().map(|e| {
+                let mut x = json!({"id": e.id, "path": e.path, "readonly": e.readonly});
+                let takes = self.takes(&e.id);
+                if !takes.is_empty() {
+                    x["takes"] = takes
+                        .into_iter()
+                        .map(|(k, names)| (k.key().to_string(), json!(names)))
+                        .collect::<serde_json::Map<String, Value>>()
+                        .into();
+                }
+                x
+            }).collect::<Vec<_>>(),
             "name": self.name,
             "root": self.root.to_string_lossy(),
             "vcs": self.vcs.map_or("none", |v| v.name()),
@@ -487,13 +506,13 @@ impl Model {
                     "left": r.left, "right": r.right, "before": r.before, "after": r.after,
                 }))).collect::<serde_json::Map<String, Value>>(),
             })).collect::<Vec<_>>(),
-            "event_sources": self.event_sources.iter().map(|e| json!({
+            "event_sources": self.event_sources.iter().map(|e| taken_json(self, super::shared::Kind::EventSource, &e.name, json!({
                 "name": e.name,
                 "default_event": e.default_event,
                 "commit": e.commit,
                 "fields": e.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-            "events": self.events.iter().map(|e| json!({
+            }))).collect::<Vec<_>>(),
+            "events": self.events.iter().map(|e| taken_json(self, super::shared::Kind::Event, &e.name, json!({
                 "name": e.name,
                 "label": e.label,
                 "sources": e.sources,
@@ -505,7 +524,7 @@ impl Model {
                 "out_of_scope": e.out_of_scope.iter().map(|r| json!({
                     "items": r.items, "sources": r.sources, "reason": r.reason,
                 })).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            }))).collect::<Vec<_>>(),
             "links": self.links.iter().map(|l| json!({
                 "name": l.name,
                 "from": l.from,
@@ -521,6 +540,14 @@ impl Model {
 
 /// An item type's wording rules, which `check --strict` applies, in one line; `None`
 /// without any.
+/// `v` with `taken_from`, the external it comes from, when the model takes it (ADR 0048).
+fn taken_json(m: &Model, kind: super::shared::Kind, name: &str, mut v: Value) -> Value {
+    if let Some(t) = m.taken(kind, name) {
+        v["taken_from"] = json!(t.from);
+    }
+    v
+}
+
 pub fn wording(i: &ItemType) -> Option<String> {
     let mut parts = Vec::new();
     if !i.required_words.is_empty() {

@@ -602,11 +602,12 @@ fn coverage_without_an_external_project() {
 
 /// <tyr-item id="7f3b9d2e-1c4a-4e86-b5d0-8a2e6c9f1b37" type="integrationtest">
 /// A root project lists two projects as externals, and each lists it and takes its field
-/// type: `check` runs in all three, and an item outside the taken type's values is an
-/// error. A root that cannot be found stops the model with
+/// type: `check` runs in all three, an item outside the taken type's values is an error,
+/// and `tyr model` says what is taken. A root that cannot be found stops the model with
 /// where tyr looked and `tyr projects add`, which then says where it is.
 /// <tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"></tyr-link>
 /// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// <tyr-link type="verifies" target="830654e5-01c7-44c0-a363-bee8c1f79da4"></tyr-link>
 /// </tyr-item>
 #[test]
 fn definitions_taken_from_a_root_project() {
@@ -650,6 +651,12 @@ fn definitions_taken_from_a_root_project() {
     assert!(
         r.stdout
             .contains("'maybe' is not one of the allowed values: passed, failed"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(&top.join("a"), &["model"]);
+    assert!(
+        r.stdout.contains("t/p  at ../p  takes field types verdict"),
         "{}",
         r.stdout
     );
