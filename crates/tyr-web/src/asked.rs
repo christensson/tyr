@@ -7,7 +7,7 @@ use tyr_core::api::create::key::{Keyed, next_key, says_taken};
 use tyr_core::api::create::pattern_prefix;
 use tyr_core::model::key_of;
 
-use crate::state::{Row, other_names};
+use crate::state::{Index, other_names};
 
 /// A field a new item is asked for.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,7 +78,8 @@ pub fn why_refused<'r>(r: &'r Refused, name: &str) -> Option<&'r str> {
 
 /// The next free value of the unique field `f` of a new item of type `ty` that goes `at`
 /// (empty: none to offer); after a refused one, the next with its prefix.
-pub fn offered(rows: &[Row], m: &Value, ty: &str, f: &Asked, at: At, refused: &Refused) -> String {
+pub fn offered(idx: &Index, m: &Value, ty: &str, f: &Asked, at: At, refused: &Refused) -> String {
+    let below = (at.upstream.and_then(|u| idx.by_id.get(u))).map(|u| &idx.children()[*u]);
     let nth = other_names(m).iter().position(|n| *n == f.name);
     // Not in the index yet, or it would not have been offered.
     let refused = why_refused(refused, &f.name).map(|_| Keyed {
@@ -89,7 +90,7 @@ pub fn offered(rows: &[Row], m: &Value, ty: &str, f: &Asked, at: At, refused: &R
         beside: true,
         sibling: false,
     });
-    let items = (rows.iter()).filter_map(|r| {
+    let items = (idx.rows.iter().enumerate()).filter_map(|(i, r)| {
         let value = match nth {
             Some(k) => r.names.get(k).filter(|v| !v.is_empty())?,
             // The index gives another unique value for the key where there is none.
@@ -101,8 +102,7 @@ pub fn offered(rows: &[Row], m: &Value, ty: &str, f: &Asked, at: At, refused: &R
             line: r.line,
             value: value.into(),
             beside: at.beside == Some(r.id.as_str()),
-            sibling: (r.links.iter())
-                .any(|l| l.project.is_none() && Some(l.target.as_str()) == at.upstream),
+            sibling: below.is_some_and(|b| b.contains(&i)),
         })
     });
     let items: Vec<Keyed> = refused.into_iter().chain(items).collect();
@@ -170,7 +170,7 @@ mod tests {
     /// terminal UI's and the command line's): next to each item, downstream of each, and
     /// at places in each file; for a key that is optional, named otherwise, beside a
     /// derived and another unique field, with several prefixes in use and items without
-    /// one. A key refused as taken gives the next one with its prefix.
+    /// one, and links written from either end. A key refused as taken gives the next one with its prefix.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
     /// </tyr-item>
@@ -192,6 +192,7 @@ mod tests {
                 "      - {name: serial, type: string, unique: true}\n",
                 "      - {name: key, type: {type: pattern, regex: 'NEED-\\d+'}, unique: true}\n",
                 "links:\n  - {name: refines, from: [req], to: [need]}\n",
+                "  - {name: splits, from: [need], to: [req], direction: down}\n",
             ),
         );
         let id = |n: u32| format!("{n}aaaaaaa-0000-4000-8000-000000000000");
@@ -208,7 +209,13 @@ mod tests {
             "need.md",
             &of(&[
                 item(1, "need", "serial=\"X-7\"", None),
-                item(2, "need", "", None),
+                item(2, "need", "", None).replace(
+                    "</tyr-item>",
+                    &format!(
+                        "<tyr-link type=\"splits\" target=\"{}\"/>\n</tyr-item>",
+                        id(5)
+                    ),
+                ),
             ]),
         );
         write(
@@ -240,13 +247,15 @@ mod tests {
             .unwrap()
             .into_rows();
         assert_eq!(rows.len(), 7);
+        let idx = Index::new(rows, ["splits".to_string()].into(), 1);
+        let rows = &idx.rows;
         let mut seen = std::collections::BTreeSet::new();
         for (ty, key) in [("req", "ref"), ("need", "key")] {
             let f = asked(&m, ty);
             assert_eq!(f.len(), 1);
             assert_eq!(f[0].name, key);
             let mut same = |web: At, core: KeyAt| {
-                let web = offered(&rows, &m, ty, &f[0], web, &Refused::default());
+                let web = offered(&idx, &m, ty, &f[0], web, &Refused::default());
                 let core = suggest_key(&ws, ty, key, &core).unwrap_or_default();
                 assert_eq!(web, core, "{ty}");
                 seen.insert(core);
@@ -296,7 +305,7 @@ mod tests {
             "HRN-4".to_string(),
             "field 'ref' must be unique, but 'HRN-4' is already used by x at y".to_string(),
         );
-        assert_eq!(offered(&rows, &m, "req", f, at, &refused), "HRN-5");
+        assert_eq!(offered(&idx, &m, "req", f, at, &refused), "HRN-5");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1289,7 +1289,7 @@ fn new_item_form(
                     line: i.find(id).filter(|_| !down).map(|r| r.line),
                 };
                 s.model
-                    .with_untracked(|m| offered(&i.rows, m, t, f, at, &refused.get()))
+                    .with_untracked(|m| offered(i, m, t, f, at, &refused.get()))
             })
         })
     };

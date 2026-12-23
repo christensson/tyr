@@ -9823,8 +9823,9 @@ fn an_optional_key_for_a_documents_text() {
 /// <tyr-item id="653cf642-2b30-4483-8f14-f854a78d7714" type="unittest">
 /// A key taken by another writer after it was suggested is refused at its own question,
 /// not the last, with the next free one filled in and the reason; Enter there writes the
-/// item with the title before it and the choice after it, neither asked again. A required
-/// key left empty is refused there too.
+/// item with the title before it and the choice after it, neither asked again. A write
+/// that then fails for another reason reopens the last question, with that choice still
+/// made. A required key left empty is refused at its question too.
 /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -9866,6 +9867,13 @@ fn a_key_taken_meanwhile_is_asked_again() {
             && error.ends_with("the next free is SW-BRK-4"),
         "{error}"
     );
+    app.lock_wait = std::time::Duration::from_millis(100);
+    let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert!(error.is_some_and(|e| e.contains("write lock")));
+    assert_eq!(value, "C", "{title}");
+    drop(held);
     press(&mut app, KeyCode::Enter);
     assert!(app.status.starts_with("created SW-BRK-4"), "{}", app.status);
     let it = app.ws.item_ref(app.focus.unwrap());

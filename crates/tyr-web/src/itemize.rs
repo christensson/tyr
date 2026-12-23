@@ -764,14 +764,14 @@ fn form_body() -> AnyView {
     // The key offered: the next free one where the text is, `#` counting up for several.
     let key_for = move |f: &Asked| -> String {
         let items = items();
-        let key = s.index.with(|i| {
+        let key = s.index.with_untracked(|i| {
             file.with_value(|file| {
                 let at = At {
                     file,
                     line: items.first().map(|p| p.line as usize),
                     ..Default::default()
                 };
-                model.with_value(|m| offered(&i.rows, m, &ty.get(), f, at, &refused.get()))
+                model.with_value(|m| offered(i, m, &ty.get(), f, at, &refused.get()))
             })
         });
         match number_prefix(&key).filter(|_| items.len() > 1) {
@@ -856,13 +856,23 @@ fn form_body() -> AnyView {
         ty.set(t);
     };
     take(ty.get_untracked());
+    // Kept as offered while the form is open, whatever others write: the key made is the
+    // one shown.
+    let keys = crate::effects::memo(move || {
+        fields.with(|f| {
+            (f.iter().filter(|f| f.unique && f.values.is_empty()))
+                .map(|f| (f.name.clone(), key_for(f)))
+                .collect::<Vec<_>>()
+        })
+    });
     let value_of = move |f: &Asked| {
         let typed = values
             .with(|v| (v.iter().find(|(n, _)| *n == f.name)).map(|(_, x)| x.trim().to_string()));
         match typed {
             Some(v) => v,
-            None if f.unique && f.values.is_empty() => key_for(f),
-            None => String::new(),
+            None => keys.with(|k| {
+                (k.iter().find(|(n, _)| *n == f.name)).map_or_else(String::new, |(_, x)| x.clone())
+            }),
         }
     };
     let set_value = move |name: String, x: String| {
@@ -1210,6 +1220,14 @@ fn form_body() -> AnyView {
             let _ = e
                 .class_list()
                 .toggle_with_force("unchosen", value.is_empty());
+            // Why the key before was refused: not said of the one typed.
+            let why = e.closest("label").ok().flatten();
+            if let Some(why) = why.and_then(|l| l.next_element_sibling())
+                && why.class_list().contains("error-text")
+            {
+                why.remove();
+                refused.update_untracked(|r| *r = Default::default());
+            }
             set_value(name, value);
         } else if let Some(name) = e.get_attribute("data-link") {
             links.update(|l| match l.iter_mut().find(|(x, _)| *x == name) {

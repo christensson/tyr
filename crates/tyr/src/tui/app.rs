@@ -269,6 +269,23 @@ impl Picker {
         }
     }
 
+    /// Choose what `answer` (as [`Picker::answer`] gave it) chose.
+    pub fn choose(&mut self, answer: &str) {
+        if self.checked.is_some() {
+            for v in answer.split(',') {
+                if let Some(i) = self.options.iter().position(|o| o.value == v) {
+                    self.toggle(i);
+                }
+            }
+            return;
+        }
+        let at = |&i: &usize| self.options[i].value == answer;
+        if let Some(k) = self.filtered.iter().position(at) {
+            self.selected = k;
+            self.unchosen = false;
+        }
+    }
+
     /// Tick or untick option `i` of a checklist.
     pub fn toggle(&mut self, i: usize) {
         if let Some(c) = self.checked.as_mut() {

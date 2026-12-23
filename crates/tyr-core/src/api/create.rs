@@ -111,7 +111,8 @@ pub struct CreateResult {
     /// Field values tyr chose: next free keys (`key=SW-ARCH-#`, or a missing required key).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub assigned: BTreeMap<String, String>,
-    /// Written without a key, which its type leaves optional: the command that adds one.
+    /// Written without a key, which its type leaves optional: a note with the command
+    /// that adds one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_key: Option<Box<str>>,
 }

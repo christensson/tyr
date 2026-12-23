@@ -186,7 +186,9 @@ impl App {
     /// the answers after that one are given again once it is answered.
     pub(super) fn advance(&mut self, mut w: Wizard) {
         let mut next = self.next_prompt(&w);
-        if matches!(next, Ok(Some(_))) && !w.later.is_empty() {
+        // The question open is then no longer the one last answered.
+        let given_again = matches!(next, Ok(Some(_))) && !w.later.is_empty();
+        if given_again {
             w.answers.append(&mut w.later);
             next = self.next_prompt(&w);
         }
@@ -220,7 +222,7 @@ impl App {
             }
             Err(e) => e,
         };
-        if w.kind.creates() && !e.is::<Stop>() && self.ask_again(&mut w, &e) {
+        if w.kind.creates() && !e.is::<Stop>() && self.ask_again(&mut w, &e, given_again) {
             self.mode = Mode::Wizard(w);
             self.status = self.said.take().unwrap_or_default();
         } else {
@@ -230,8 +232,9 @@ impl App {
 
     /// Open the question that `e` is about again: the first whose answer is refused now (a
     /// key taken since it was suggested), else the last. What was answered stays in it, or
-    /// for a taken key the next free one. False when nothing was answered.
-    fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error) -> bool {
+    /// for a taken key the next free one. `moved`: the prompt open is not the last
+    /// answer's. False when nothing was answered.
+    fn ask_again(&self, w: &mut Wizard, e: &anyhow::Error, moved: bool) -> bool {
         if w.answers.is_empty() {
             return false;
         }
@@ -241,22 +244,25 @@ impl App {
             let e = self.next_prompt(&early).err()?;
             Some((n, e))
         });
-        let mut earlier = false;
+        let mut moved = moved;
         let e = match &refused {
             Some((n, early)) => {
-                earlier = *n < w.answers.len();
-                if earlier {
-                    w.later = w.answers.split_off(*n);
+                if *n < w.answers.len() {
+                    moved = true;
+                    let mut later = w.answers.split_off(*n);
+                    later.append(&mut w.later);
+                    w.later = later;
                 }
                 early
             }
             None => e,
         };
         let answer = w.answers.pop().unwrap_or_default();
-        if earlier && let Ok(Some(p)) = self.next_prompt(w) {
+        if moved && let Ok(Some(p)) = self.next_prompt(w) {
             w.prompt = p;
-            if let Prompt::Input(i) = &mut w.prompt {
-                i.value = answer;
+            match &mut w.prompt {
+                Prompt::Input(i) => i.value = answer,
+                Prompt::Pick(p) => p.choose(&answer),
             }
         }
         if let (Prompt::Input(i), Some(Taken { free, .. })) =

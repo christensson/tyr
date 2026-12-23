@@ -50,10 +50,10 @@
 ### Next free key
 
 `tyr create` shall give a field value ending in `#` the next free number after that prefix over all items, and shall fill a missing required unique field whose pattern is a fixed prefix and a number the same way; it shall report the values it chose. `tyr set` shall take `#` the same way in a unique field, and completion shall offer `PREFIX#` values for both.
-`tyr create`
-`tyr create` The core shall decide for every front end which field is a type's key: the field named `key`, else its first unique field, leaving out derived fields and those with a list of values (a type with no other has none). It shall decide the key to offer too: the next free number after the prefix of the nearest numbered key of the type, which is that of the item the new one goes next to, else in its file that of the last item downstream of the same item, of the item above its place or of the first below, else that of the last item downstream of the same item elsewhere, else the prefix most items of the type have, else the one the field's pattern gives. Both UIs shall ask for the key whenever they make an item, with that key filled in; emptied, an optional one shall not be written and a required one shall be refused at its question. A key taken since it was offered shall be refused with the next free one offered, every other answer kept.
-`tyr create`
-`tyr create` An item `tyr create` writes without a key, its type leaving it optional, shall stay without; the result shall say so with the command that gives it one (`tyr set 1a2b3c4d key=SW-BRK-#`, the prefix found as above). The model `tyr init` writes shall require its types' keys.
+
+The core shall decide for every front end which field is a type's key: the field named `key`, else its first unique field, leaving out derived fields and those with a list of values (a type with no other has none). It shall decide the key to offer too: the next free number after the prefix of the nearest numbered key of the type, which is that of the item the new one goes next to, else in its file that of the last item downstream of the same item, of the item above its place or of the first below, else that of the last item downstream of the same item elsewhere, else the prefix most items of the type have, else the one the field's pattern gives. Both UIs shall ask for the key whenever they make an item, with that key filled in; emptied, an optional one shall not be written and a required one shall be refused at its question. A key taken since it was offered shall be refused with the next free one offered, every other answer kept.
+
+An item `tyr create` writes without a key, its type leaving it optional, shall stay without; the result shall say so with the command that gives it one (`tyr set 1a2b3c4d key=SW-BRK-#`, the prefix found as above). The model `tyr init` writes shall require its types' keys.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-4</tyr-field>

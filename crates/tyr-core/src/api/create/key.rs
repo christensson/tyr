@@ -168,12 +168,12 @@ pub fn says_taken(message: &str, field: &str, value: &str) -> bool {
     message.contains(&must_be_unique(field, value))
 }
 
-/// For an item written without a key though its type has a field for one: how to give it
-/// one (`` no key: `tyr set 1a2b3c4d key=SW-BRK-#` gives it the next free one ``).
+/// For an item written without a key though its type has a field for one, also when
+/// another unique field names it: how to give it one (`` no key: `tyr set 1a2b3c4d key=SW-BRK-#` gives it the next free one ``).
 pub(crate) fn how_to_key(ws: &Workspace, i: usize) -> Option<String> {
     let it = ws.item(i);
     let f = ws.project().model.item_type(&it.item_type)?.key_field()?;
-    if crate::graph::item_key(ws.project(), it).is_some() {
+    if it.fields.contains_key(&f.name) {
         return None;
     }
     let at = KeyAt {
