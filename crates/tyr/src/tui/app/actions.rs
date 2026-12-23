@@ -94,7 +94,7 @@ impl App {
             MenuItem {
                 on: None,
                 key: 'm',
-                label: "move it: under a heading, before or after an item".into(),
+                label: "move it in this document, or to another".into(),
                 blocked: w((!f.is_local()).then(|| "it is in another project".to_string())),
             },
             MenuItem {

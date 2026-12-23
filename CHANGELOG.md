@@ -133,8 +133,10 @@ pre-release and builds from source.
 - **Move…** in the web UI's item pane: an item under another heading, beside another item or
   into another file, from three lists.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
-  document's row or in a document without items at its end, each question saying where; Move
-  (`space` `m`) lists the headings too. `e` on a heading opens its line.
+  document's row or in a document without items at its end, each question saying where.
+  `e` on a heading opens its line.
+- Terminal UI: Move (`space` `m`) lists the places of the item's own document in their order
+  and opens on the one the item has; other files are behind its last row.
 - `tyr events --group-by FIELD`, and the same for `tyr report --events` (MCP `group_by`): how
   many requirements pass, fail, … per safety level or any other field (ADR 0050).
 - `tyr list --group-by` counts an item once per value: one that repeats a value, or a field

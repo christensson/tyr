@@ -431,7 +431,7 @@ impl Outline {
     }
 
     /// The chapter of the item `id`, and its index there.
-    fn find(&self, id: &str) -> Option<(usize, usize)> {
+    pub fn find(&self, id: &str) -> Option<(usize, usize)> {
         self.chapters.iter().enumerate().find_map(|(c, ch)| {
             let at = |p: &Part| matches!(p, Part::Item { id: i, .. } if i == id);
             Some((c, ch.parts.iter().position(at)?))
@@ -439,7 +439,7 @@ impl Outline {
     }
 
     /// The chapter `at` is in, and the index an item put there gets.
-    fn index(&self, at: &At) -> Option<(usize, usize)> {
+    pub fn index(&self, at: &At) -> Option<(usize, usize)> {
         match at {
             At::Under { line, first } => {
                 let c = (self.chapters.iter())
@@ -515,16 +515,32 @@ impl Outline {
                 .all(|(p, want)| matches!(p, Part::Item { id, .. } if id == want))
     }
 
-    /// Every place an item can go to, in document order, each once and in the words of the
+    /// Every place an item can go to, by chapter, each once and in the words of the
     /// nearest way to say it: under each heading; first under it where that is above its
     /// text; before and after its items (after the last one is `under`); and at the end of a
     /// document without headings. For items being moved, those of [`Outline::without`].
     pub fn places(&self) -> Vec<(At, Place)> {
+        let all = self.places_at().into_iter();
+        all.map(|(_, at, place)| (at, place)).collect()
+    }
+
+    /// [`Outline::places`] in the order they have down the page: last under a heading after
+    /// the places among its items.
+    pub fn places_down(&self) -> Vec<(At, Place)> {
+        let mut all = self.places_at();
+        all.sort_by_key(|(index, ..)| *index);
+        (all.into_iter())
+            .map(|(_, at, place)| (at, place))
+            .collect()
+    }
+
+    /// [`Outline::places`], each with its chapter and its index there.
+    fn places_at(&self) -> Vec<((usize, usize), At, Place)> {
         let mut out = Vec::new();
         for (c, ch) in self.chapters.iter().enumerate() {
             let mut add = |at: At, i: usize| {
                 let place = self.describe(c, i, (&at).into(), None);
-                out.push((at, place));
+                out.push(((c, i), at, place));
             };
             if let Some(h) = &ch.heading {
                 let (line, n) = (h.line, ch.parts.len());
@@ -861,7 +877,8 @@ mod tests {
     }
 
     /// <tyr-item id="51d9e302-cbcf-40b4-8026-c2205a37244e" type="unittest">
-    /// The places of a document, once each, in the words every front end shows; equal
+    /// The places of a document, once each, in the words every front end shows, by chapter
+    /// or as they come down the page (one without headings too); equal
     /// headings told apart by the heading around them, else by their line; those left when an
     /// item is moved; and a note when a title is not at the level of the item beside it.
     /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
@@ -895,6 +912,31 @@ mod tests {
                 "under Empty (in Doc, line 45)",
             ]
         );
+        // The same places as they come down the page.
+        let down = |o: &Outline| -> Vec<String> {
+            let (down, mut left) = (o.places_down(), o.places());
+            for p in &down {
+                left.remove(left.iter().position(|q| q == p).unwrap());
+            }
+            assert!(left.is_empty(), "{left:?}");
+            let at: Vec<_> = down.iter().map(|(at, _)| o.index(at).unwrap()).collect();
+            assert!(at.is_sorted(), "{at:?}");
+            down.into_iter().map(|(_, p)| p.text).collect()
+        };
+        assert_eq!(
+            down(&o)[..7],
+            [
+                "before R-1",
+                "after R-1",
+                "under Doc, after R-2",
+                "first under Limits, above its text",
+                "before R-3",
+                "under Limits, after R-3",
+                "under Tests (in Limits)",
+            ]
+        );
+        let bare = outline_of(&m, &doc(&m, &item(A, "R-1", 3)));
+        assert_eq!(down(&bare), ["before R-1", "at the end of d.md"]);
         // Each listed place is found again by what it answers.
         for (at, p) in o.places() {
             assert_eq!(o.place(&at).unwrap(), p);

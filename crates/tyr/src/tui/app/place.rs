@@ -1,6 +1,8 @@
 //! A new item under a heading or at the end of a document (`n` on one; ADR 0051): what the
-//! cursor is on, where the item goes ([`Spot`]) and the questions for it.
+//! cursor is on, where the item goes ([`Spot`]) and the questions for it. And where an item
+//! moves to: the places of its document ([`App::move_picker`]).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::itemize::{Links, first_type};
@@ -83,6 +85,11 @@ impl Spot {
         })
     }
 
+    /// Whether it is the last place under a heading.
+    pub(super) fn last_under(&self) -> bool {
+        matches!(self.at, At::Under { first: false, .. })
+    }
+
     /// The other place under the same heading, where there is one: right below it, or last
     /// in its text. Under a heading with nothing below it the two are one.
     pub(in crate::tui) fn other(&self) -> Option<At> {
@@ -144,6 +151,22 @@ impl Spot {
 
     /// The arguments of `create` and `move` for this place in the document as it is now.
     pub(super) fn args(&self, ws: &Workspace) -> Result<PlaceArgs> {
+        // Next to an item: also in a source file, which has no outline.
+        match &self.at {
+            At::Before(id) => {
+                return Ok(PlaceArgs {
+                    before: Some(id.clone()),
+                    ..Default::default()
+                });
+            }
+            At::After(id) => {
+                return Ok(PlaceArgs {
+                    after: Some(id.clone()),
+                    ..Default::default()
+                });
+            }
+            At::Under { .. } | At::End => {}
+        }
         let at = self.found(ws)?;
         let now = place::outline(ws, &self.file).ok();
         Ok(now.and_then(|o| o.args(&at)).unwrap_or_default())
@@ -200,8 +223,11 @@ fn headings_around(o: &Outline, line: usize) -> Vec<String> {
     out
 }
 
-/// The answer of a picker's option that is a place ([`PlaceRow`]); others answer an item's id.
+/// The answer of a picker's option that is a place ([`PlaceRow`]).
 pub(super) const PLACE_OPT: &str = "\u{1}place";
+
+/// The answer of the last option of Move's places: another document.
+pub(super) const OTHER_OPT: &str = "\u{1}other";
 
 /// An option of a picker that is a place of a document.
 #[derive(Debug, Clone)]
@@ -211,9 +237,10 @@ pub struct PlaceRow {
     pub spot: Spot,
     /// The spot in words, as its label.
     pub place: Place,
-    /// In another document than the item's: its path without the folders all listed ones
-    /// share, which a narrow row keeps.
-    pub short: Option<String>,
+    /// The title of the item its words name; empty: none.
+    pub title: String,
+    /// Where the item being moved stands now.
+    pub here: bool,
 }
 
 /// The next question of [`WizardKind::Under`], or what its answers make.
@@ -478,84 +505,219 @@ impl App {
         Ok(created(&r, read))
     }
 
-    /// Where item `from` can go: the headings of its own document, then the items there,
-    /// then the other documents its type may be in likewise, by path; where it stands now
-    /// is left out. A heading's row is `under` it, above its text and before its first item
-    /// where those differ; an item asks before or after next.
-    pub(super) fn move_picker(&self, from: usize) -> Result<Picker> {
+    /// Where item `from` can go in `file`, or in its own document: every place in the order
+    /// they have there, under the document's headings, opened on the one it has now. In
+    /// another file nothing is chosen, so that the Enter that chose the file moves nothing.
+    /// The last row leads to the other files.
+    pub(super) fn move_picker(&self, from: usize, file: Option<&str>) -> Result<Picker> {
         let p = self.ws.project();
-        let (model, it) = (&p.model, &p.items[from]);
-        let shown = |i: &usize| {
-            let x = &p.items[*i];
-            *i != from && !x.id.is_empty() && (self.tree.show_obsolete || !x.obsolete)
+        let it = &p.items[from];
+        let own = file.is_none();
+        let file = file.unwrap_or(&it.file);
+        let markdown = (p.model.file_type_for(&p.model.root.join(file)))
+            .is_some_and(|ft| ft.layout().markdown);
+        let (rows, headers) = match markdown {
+            true => self.places_down(place::outline(&self.ws, file)?, it),
+            false => (self.places_in_source(file, it), Vec::new()),
         };
-        let mut files: Vec<String> = tyr_core::scan::markdown_files(model)
-            .into_iter()
-            .filter(|(_, types)| types.contains(&it.item_type))
-            .map(|(f, _)| f)
-            .collect();
-        let documents = files.clone();
-        for x in &p.items {
-            let one = std::iter::once(it);
-            if !files.contains(&x.file)
-                && tyr_core::api::moving::allowed_in(model, one, &x.path).is_ok()
-            {
-                files.push(x.file.clone());
-            }
+        let mut options: Vec<Opt> = rows.iter().map(place_opt).collect();
+        let others = !self.other_files(from).is_empty();
+        if others {
+            options.push(Opt::new("another document…", OTHER_OPT));
         }
-        // Its own file first; the others by path.
-        files.sort_by(|a, b| (*a != it.file, a).cmp(&(*b != it.file, b)));
-        let shared = shared_folder(&files);
-        let mut options: Vec<Opt> = Vec::new();
-        let mut places = Vec::new();
-        for file in files {
-            if documents.contains(&file)
-                && let Ok(outline) = place::outline(&self.ws, &file)
-            {
-                for (spot, place) in move_places(outline, it, &file) {
-                    options.push(place_opt(&spot, &place));
-                    places.push(PlaceRow {
-                        option: options.len() - 1,
-                        spot,
-                        place,
-                        short: (file != it.file).then(|| file[shared..].to_string()),
-                    });
-                }
-            }
-            for i in (0..p.items.len()).filter(|&i| p.items[i].file == file && shown(&i)) {
-                options.push(Opt {
-                    aside: file.clone(),
-                    ..self.item_opt(ItemRef::local(i))
-                });
-            }
-        }
-        if options.is_empty() {
-            anyhow::bail!("there is no other place for it");
-        }
+        let here = rows.iter().position(|r| r.here);
         Ok(Picker {
-            places,
-            ..Picker::new(format!("Move {} to", self.name_of(from)), options)
+            places: rows,
+            headers,
+            keep_last: others,
+            unchosen: !own || here.is_none(),
+            selected: here.unwrap_or(0),
+            ..Picker::new(format!("Move {} to: {file}", self.name_of(from)), options)
         })
     }
 
-    /// Move the item the wizard started from where its answers say: `tyr move`.
-    pub(super) fn make_move(&mut self, w: &Wizard) -> Result<String> {
-        let (to, at) = match (&w.spot, w.answers.as_slice()) {
-            (Some(spot), [_]) => {
-                let at = spot.args(&self.ws)?;
-                let to = at.before.is_none().then(|| spot.file.clone());
-                (to, at)
+    /// The places of the document `outline` for item `it`, and its headings before their
+    /// first place, stepped in by level. An obsolete item not shown gives none.
+    fn places_down(
+        &self,
+        outline: Outline,
+        it: &tyr_core::scan::Item,
+    ) -> (Vec<PlaceRow>, Vec<(usize, String)>) {
+        let own = outline.find(&it.id);
+        let rest = Rc::new(outline.without(std::slice::from_ref(&it.id)));
+        let mut places: Vec<((usize, usize), At, Place)> = (rest.places_down().into_iter())
+            .filter_map(|(at, place)| Some((rest.index(&at)?, at, place)))
+            .collect();
+        // Between two texts, which no other item could be told to go to.
+        if let Some(own) = own
+            && !places.iter().any(|(index, ..)| *index == own)
+            && let Some(place) = outline.landed(
+                &it.id,
+                &At::Under {
+                    line: 0,
+                    first: false,
+                },
+            )
+        {
+            let k = places.partition_point(|(index, ..)| *index < own);
+            places.insert(k, (own, At::After(it.id.clone()), place));
+        }
+        let top = rest.headings().map(|h| h.level).min().unwrap_or(1);
+        let mut rows: Vec<PlaceRow> = Vec::new();
+        let mut headers = Vec::new();
+        let mut chapter = None;
+        for (index, at, place) in places {
+            let here = own == Some(index);
+            let named = match &at {
+                At::Before(id) | At::After(id) => Some(id.as_str()),
+                At::Under { first: true, .. } => None,
+                // The item it comes after.
+                _ => match rest.chapters[index.0].parts.last() {
+                    Some(Part::Item { id, .. }) => Some(id.as_str()),
+                    _ => None,
+                },
+            };
+            let beside = (named.filter(|id| *id != it.id))
+                .and_then(|id| self.ws.graph().by_id.get(id))
+                .map(|&i| self.ws.item(i));
+            let beside_only = matches!(at, At::Before(_) | At::After(_));
+            if beside_only
+                && !here
+                && !self.tree.show_obsolete
+                && beside.is_some_and(|x| x.obsolete)
+            {
+                continue;
             }
-            (_, [item, side]) => {
-                let mut at = PlaceArgs::default();
-                match side.as_str() {
-                    "before" => at.before = Some(item.clone()),
-                    _ => at.after = Some(item.clone()),
+            if chapter != Some(index.0) {
+                chapter = Some(index.0);
+                if let Some(h) = &rest.chapters[index.0].heading {
+                    let step = "  ".repeat(h.level - top);
+                    headers.push((rows.len(), format!("{step}{}", h.label())));
                 }
-                (None, at)
             }
-            _ => anyhow::bail!("no place is chosen"),
+            rows.push(PlaceRow {
+                option: rows.len(),
+                spot: Spot {
+                    file: rest.file.clone(),
+                    outline: Some(rest.clone()),
+                    at,
+                },
+                place,
+                title: beside.map(|x| x.title.clone()).unwrap_or_default(),
+                here,
+            });
+        }
+        (rows, headers)
+    }
+
+    /// The places of the source file `file` for item `it`: after each item, and at the end.
+    /// Where the first one stands has no name.
+    fn places_in_source(&self, file: &str, it: &tyr_core::scan::Item) -> Vec<PlaceRow> {
+        let p = self.ws.project();
+        let above = self.above_in_file(&it.id);
+        let mut rows = Vec::new();
+        let mut add = |at: At, text: String, title: &str, here: bool| {
+            rows.push(PlaceRow {
+                option: rows.len(),
+                spot: Spot {
+                    file: file.to_string(),
+                    outline: None,
+                    at,
+                },
+                place: Place {
+                    text,
+                    ..Default::default()
+                },
+                title: title.to_string(),
+                here,
+            });
         };
+        for (i, x) in p.items.iter().enumerate().filter(|(_, x)| x.file == file) {
+            let here = above == Some(i);
+            let shown = here || self.tree.show_obsolete || !x.obsolete;
+            if x.id != it.id && !x.id.is_empty() && shown {
+                let text = format!("after {}", self.name_of(i));
+                add(At::After(x.id.clone()), text, &x.title, here);
+            }
+        }
+        let name = file.rsplit('/').next().unwrap_or(file);
+        add(At::End, format!("at the end of {name}"), "", false);
+        rows
+    }
+
+    /// The item before the item `id` in its file.
+    fn above_in_file(&self, id: &str) -> Option<usize> {
+        let items = &self.ws.project().items;
+        let i = *self.ws.graph().by_id.get(id)?;
+        (0..i).rev().find(|&k| items[k].file == items[i].file)
+    }
+
+    /// The files but its own the type of item `from` may be in: Markdown documents, also
+    /// those without items, then source files, each by path.
+    fn other_files(&self, from: usize) -> Vec<String> {
+        let p = self.ws.project();
+        let (model, it) = (&p.model, &p.items[from]);
+        let mut files: Vec<(bool, String)> = tyr_core::scan::markdown_files(model)
+            .into_iter()
+            .filter(|(_, types)| types.contains(&it.item_type))
+            .map(|(f, _)| (false, f))
+            .collect();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for x in p.items.iter().filter(|x| seen.insert(&x.file)) {
+            let one = std::iter::once(it);
+            if !files.iter().any(|(_, f)| *f == x.file)
+                && tyr_core::api::moving::allowed_in(model, one, &x.path).is_ok()
+            {
+                let markdown =
+                    (model.file_type_for(&x.path)).is_some_and(|ft| ft.layout().markdown);
+                files.push((!markdown, x.file.clone()));
+            }
+        }
+        files.retain(|(_, f)| *f != it.file);
+        files.sort();
+        files.into_iter().map(|(_, f)| f).collect()
+    }
+
+    /// Which other file item `from` goes to, each with its number of items.
+    pub(super) fn other_file_picker(&self, from: usize) -> Picker {
+        let mut count: HashMap<&str, usize> = HashMap::new();
+        for x in &self.ws.project().items {
+            if self.tree.show_obsolete || !x.obsolete {
+                *count.entry(&x.file).or_default() += 1;
+            }
+        }
+        let options = (self.other_files(from).into_iter())
+            .map(|f| Opt {
+                aside: match count.get(f.as_str()) {
+                    None => "no items".into(),
+                    Some(1) => "1 item".into(),
+                    Some(n) => format!("{n} items"),
+                },
+                ..Opt::new(f.clone(), f)
+            })
+            .collect();
+        Picker::new(
+            format!("Move {}: which document", self.name_of(from)),
+            options,
+        )
+    }
+
+    /// Move the item the wizard started from to the place chosen: `tyr move`.
+    pub(super) fn make_move(&mut self, w: &Wizard) -> Result<String> {
+        let spot = (w.spot.as_ref()).ok_or_else(|| anyhow::anyhow!("no place is chosen"))?;
+        // What the core has no words for, or no place to compare with in a source file.
+        let there = match &spot.at {
+            At::After(id) if *id == w.origin => true,
+            At::After(id) if spot.outline.is_none() => (self.above_in_file(&w.origin))
+                .is_some_and(|i| self.ws.item(i).id == *id && self.ws.item(i).file == spot.file),
+            _ => false,
+        };
+        if there {
+            let name = self.origin(w).map(|i| self.name_of(i)).unwrap_or_default();
+            let place = w.place.as_ref().map_or("there", |p| &p.text);
+            return Ok(format!("{name} is already {place}; nothing written"));
+        }
+        let at = spot.args(&self.ws)?;
         let r = tyr_core::api::moving::run(
             &mut self.ws,
             &tyr_core::api::moving::MoveArgs {
@@ -565,7 +727,8 @@ impl App {
                 under: at.under,
                 first: at.first,
                 line: at.line,
-                to,
+                // Also beside an item: refused when that went to another file meanwhile.
+                to: Some(spot.file.clone()),
                 expected: Vec::new(),
             },
         )?;
@@ -586,85 +749,20 @@ impl App {
     }
 }
 
-/// The places of `outline`, the document `file`, item `it` can move to but for where it
-/// stands: under each heading, above its text, and before its first item; the end of a
-/// document without headings.
-fn move_places(outline: Outline, it: &tyr_core::scan::Item, file: &str) -> Vec<(Spot, Place)> {
-    let ids = [it.id.clone()];
-    let rest = Rc::new(outline.without(&ids));
-    let first_items: Vec<&str> = (rest.chapters.iter())
-        .filter_map(|c| {
-            c.parts.iter().find_map(|p| match p {
-                Part::Item { id, .. } => Some(id.as_str()),
-                Part::Text => None,
-            })
-        })
-        .collect();
-    // Where it stands: its chapter, and its index there, which is also that of the place it
-    // leaves (`Outline::stand_at`, worked out once for all places).
-    let own = outline.chapters.iter().enumerate().find_map(|(c, ch)| {
-        let is = |p: &Part| matches!(p, Part::Item { id, .. } if *id == it.id);
-        Some((c, ch.parts.iter().position(is)?))
-    });
-    let stands = |at: &At| {
-        let Some((c, i)) = own else { return false };
-        let chapter = &rest.chapters[c];
-        match at {
-            At::Under { line, first } => {
-                chapter.heading.as_ref().is_some_and(|h| h.line == *line)
-                    && i == if *first { 0 } else { chapter.parts.len() }
-            }
-            At::Before(next) => {
-                matches!(chapter.parts.get(i), Some(Part::Item { id, .. }) if id == next)
-            }
-            At::After(_) => false,
-            At::End => c + 1 == rest.chapters.len() && i == chapter.parts.len(),
-        }
-    };
-    (rest.places().into_iter())
-        .filter(|(at, _)| match at {
-            At::Under { .. } | At::End => true,
-            At::Before(id) => first_items.contains(&id.as_str()),
-            At::After(_) => false,
-        })
-        .filter(|(at, _)| !stands(at))
-        .map(|(at, place)| {
-            let spot = Spot {
-                file: file.to_string(),
-                outline: Some(rest.clone()),
-                at,
-            };
-            (spot, place)
-        })
-        .collect()
-}
-
-/// How many bytes of each of `files` are the folders they all share.
-fn shared_folder(files: &[String]) -> usize {
-    let Some(first) = files.first() else { return 0 };
-    let folders = first.match_indices('/').map(|(i, _)| i + 1);
-    folders
-        .take_while(|&i| files.iter().all(|f| f.starts_with(&first[..i])))
-        .last()
-        .unwrap_or(0)
-}
-
-/// The picker's option for `place`: its words, found by the heading's (whole words before
-/// those of an item), `first` finding the place above its text or before its first item.
-fn place_opt(spot: &Spot, place: &Place) -> Opt {
+/// The picker's option for a place: found by its words, the heading it is under and the
+/// title of the item beside it; by `first` also before the first item under a heading.
+fn place_opt(row: &PlaceRow) -> Opt {
+    let (spot, place) = (&row.spot, &row.place);
     let label = (spot.outline.as_ref())
         .and_then(|o| o.headings().find(|h| Some(h.line) == place.line))
-        .map(|h| h.label())
+        .map(|h| format!("under {}", h.label()))
         .unwrap_or_default();
     let first = match &spot.at {
-        At::Under { first: false, .. } | At::End => "",
-        _ => "first ",
+        At::Before(_) if place.first => "first",
+        _ => "",
     };
     Opt {
-        // The comma after a key: typed in full, it finds the item itself before this.
-        search: format!("{first}under {label} {}, {}", place.text, spot.file),
-        label: place.text.clone(),
-        value: PLACE_OPT.into(),
-        aside: spot.file.clone(),
+        search: format!("{} {} {first} {label}", place.text, row.title),
+        ..Opt::new(place.text.clone(), PLACE_OPT)
     }
 }

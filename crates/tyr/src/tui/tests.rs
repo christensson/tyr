@@ -2344,28 +2344,71 @@ fn answer(app: &mut App, text: &str) {
     app.handle_key(key(KeyCode::Enter));
 }
 
+/// The picker open in a dialog.
+fn picker(app: &App) -> &super::app::Picker {
+    match &app.mode {
+        Mode::Wizard(w) => match &w.prompt {
+            super::app::Prompt::Pick(p) => p,
+            _ => panic!("no picker"),
+        },
+        _ => panic!("no wizard: {}", app.status),
+    }
+}
+
+/// The rows of the open picker as listed, `▶` before the one chosen, `(here now)` after the
+/// item's own place.
+fn rows(app: &App) -> Vec<String> {
+    let p = picker(app);
+    (p.filtered.iter().enumerate())
+        .map(|(k, &i)| {
+            let chosen = if k == p.selected && !p.unchosen {
+                "▶ "
+            } else {
+                ""
+            };
+            let here = p.place(i).is_some_and(|r| r.here);
+            let here = if here { " (here now)" } else { "" };
+            format!("{chosen}{}{here}", p.options[i].label)
+        })
+        .collect()
+}
+
 /// <tyr-item id="5205ef4c-4d75-4cfc-b064-b2b449654bdb" type="unittest">
-/// The actions menu's `m` moves the focused item next to another item picked from a
-/// list of the items in files its type may be in, before or after it in Markdown and
-/// only after it in a source file, and the status line says where it is now.
+/// The actions menu's `m` opens on the place the focused item has in its document, marked:
+/// Enter there writes nothing and says so, ↓ and Enter move the item one place down, and the
+/// status line says where it is now. In a source file the places are after each of its items
+/// and at its end, one Enter too; the first item's own place has no name there, so nothing is
+/// chosen.
 /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
 /// </tyr-item>
 #[test]
 fn move_from_the_actions_menu() {
     let (d, mut app) = example();
     let sw = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&sw).unwrap();
     app.focus_key_for_test("SW-BRK-2");
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Char('m')));
-    let s = screen(&app, 120, 40);
-    assert!(s.contains("Move SW-BRK-2 to"), "{s}");
-    answer(&mut app, "SW-BRK-1");
+    let start = |app: &mut App| {
+        press(app, KeyCode::Char(' '));
+        press(app, KeyCode::Char('m'));
+    };
+    start(&mut app);
     let s = screen(&app, 120, 40);
     assert!(
-        s.contains("before SW-BRK-1") && s.contains("after SW-BRK-1"),
+        s.contains("Move SW-BRK-2 to: requirements/software/brake-sw.md"),
         "{s}"
     );
-    answer(&mut app, "before");
+    assert!(
+        s.contains("▶ ") && s.contains("after SW-BRK-1  ") && s.contains("  (here now)"),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.status,
+        "SW-BRK-2 is already after SW-BRK-1; nothing written"
+    );
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+    start(&mut app);
+    answer(&mut app, "before SW-BRK-1");
     assert!(
         app.status
             .starts_with("moved SW-BRK-2 before SW-BRK-1, requirements/software/brake-sw.md:"),
@@ -2375,41 +2418,73 @@ fn move_from_the_actions_menu() {
     let t = std::fs::read_to_string(&sw).unwrap();
     assert!(t.find("SW-BRK-2").unwrap() < t.find("SW-BRK-1").unwrap());
     assert_eq!(focused_key(&app), "SW-BRK-2");
+    // One place down again: the file is as it was.
+    start(&mut app);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("moved SW-BRK-2 "), "{}", app.status);
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+
     // Next to an item in a source file: after it only.
     app.handle_key(key(KeyCode::Char('/')));
-    typed(&mut app, "4a31d54d");
+    typed(&mut app, "a40ea637");
     app.handle_key(key(KeyCode::Enter));
-    app.handle_key(key(KeyCode::Char(' ')));
-    app.handle_key(key(KeyCode::Char('m')));
-    // Only items in files a test may be in.
-    match &app.mode {
-        Mode::Wizard(w) => match &w.prompt {
-            super::app::Prompt::Pick(p) => {
-                let labels: Vec<&str> = p.options.iter().map(|o| o.label.as_str()).collect();
-                assert!(labels.iter().all(|l| l.contains("  test  ")), "{labels:?}");
-                assert!(
-                    labels.iter().any(|l| l.starts_with("a40ea637")),
-                    "{labels:?}"
-                );
-            }
-            _ => panic!("no picker"),
-        },
-        _ => panic!("no wizard: {}", app.status),
-    }
-    answer(&mut app, "a40ea637");
-    let s = screen(&app, 120, 40);
+    start(&mut app);
+    let file = picker(&app).title.split(": ").nth(1).unwrap().to_string();
+    assert_eq!(file, "src/lib.rs");
     assert!(
-        s.contains("after a40ea637") && !s.contains("before a40ea637"),
-        "{s}"
+        rows(&app)
+            .iter()
+            .all(|r| r.contains("after ") || r.contains("at the end of ") || r.contains("another")),
+        "{:?}",
+        rows(&app)
     );
-    answer(&mut app, "after");
+    let src = d.path().join(&file);
+    let mut text = std::fs::read_to_string(&src).unwrap();
+    text.push_str(concat!(
+        "\n/// <tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"test\">\n",
+        "/// Horn\n/// </tyr-item>\nfn a() {}\n",
+        "\n/// <tyr-item id=\"bbbbbbbb-0000-4000-8000-000000000001\" type=\"test\">\n",
+        "/// Lamp\n/// </tyr-item>\nfn b() {}\n",
+    ));
+    press(&mut app, KeyCode::Esc);
+    std::fs::write(&src, &text).unwrap();
+    app.rescan().unwrap();
+    let go = |app: &mut App, id: &str| {
+        press(app, KeyCode::Char('/'));
+        typed(app, id);
+        press(app, KeyCode::Enter);
+    };
+    go(&mut app, "bbbbbbbb");
+    start(&mut app);
     assert!(
-        app.status.starts_with("moved 4a31d54d to src/lib.rs:"),
+        rows(&app).contains(&"▶ after aaaaaaaa (here now)".to_string()),
+        "{:?}",
+        rows(&app)
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.status,
+        "bbbbbbbb is already after aaaaaaaa; nothing written"
+    );
+    assert_eq!(std::fs::read_to_string(&src).unwrap(), text);
+    let first = app.ws.project().items.iter().find(|i| i.file == file);
+    let (first, short) = first
+        .map(|i| (i.id.clone(), i.short_id().to_string()))
+        .unwrap();
+    go(&mut app, &short);
+    start(&mut app);
+    assert!(picker(&app).unchosen);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    answer(&mut app, "after bbbbbbbb");
+    assert!(
+        app.status.starts_with(&format!("moved {short} to {file}:")),
         "{}",
         app.status
     );
-    let rs = std::fs::read_to_string(d.path().join("src/lib.rs")).unwrap();
-    assert_eq!(rs.matches("<tyr-item").count(), 2, "{rs}");
+    let now = std::fs::read_to_string(&src).unwrap();
+    assert!(now.find(&first).unwrap() > now.find("bbbbbbbb").unwrap());
 }
 
 /// <tyr-item id="a25a41ee-1f9e-4430-8645-4b1d2bb28389" type="unittest">
@@ -10077,21 +10152,30 @@ fn an_equal_heading_never_stands_in_for_one_gone() {
 }
 
 /// <tyr-item id="9648d7e1-d6af-40e5-a674-18987f973f08" type="unittest">
-/// Two documents with the same heading can be told apart in Move's list at 160, 100 and 70
-/// columns: a row that has no room for the path keeps the document's name, a long one cut
-/// in its middle. A heading in an HTML comment is no row of the outline.
+/// Move's last row, there whatever is typed, leads to the other files the item's type may be
+/// in: documents by path, also one without items, then source files, each with its number of
+/// items. The places of the one chosen are listed under its path with nothing chosen: a
+/// second Enter asks to choose, and the row leads to the other files again. The item is then
+/// shown in its new document. The path keeps both its ends at 70 columns. A heading in an
+/// HTML comment is no row of the outline.
 /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
 /// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
 /// </tyr-item>
 #[test]
-fn move_names_the_document_of_equal_headings() {
+fn move_to_another_document() {
     let (d, mut app) = chapters();
-    for name in ["brake", "lamp"] {
-        let file = format!("reqs/{name}-software-requirements.md");
-        let text = "# Diagnostics and faults\n\nWhat is told.\n\n<!--\n# Hidden\n-->\n";
-        std::fs::write(d.path().join(file), text).unwrap();
-    }
-    app.open_document("reqs/lamp-software-requirements.md");
+    let model = d.path().join("tyr-model.yaml");
+    let open = std::fs::read_to_string(&model).unwrap();
+    let open = open.replace("paths: ['reqs/*.md']", "paths: ['reqs/*.md', 'src/*.rs']");
+    std::fs::write(&model, open).unwrap();
+    std::fs::create_dir_all(d.path().join("src")).unwrap();
+    let code = "/// <tyr-item id=\"9aaaaaaa-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-HORN-1\" asil=\"A\">\n/// Horn\n/// </tyr-item>\nfn horn() {}\n";
+    std::fs::write(d.path().join("src/horn.rs"), code).unwrap();
+    let long = "reqs/lamp-and-horn-software-requirements-of-the-cart.md";
+    let text = "# Diagnostics and faults\n\nWhat is told.\n\n<!--\n# Hidden\n-->\n";
+    std::fs::write(d.path().join(long), text).unwrap();
+    app.rescan().unwrap();
+    app.open_document(long);
     screen(&app, 160, 40);
     let headings: Vec<String> = (app.outline().iter())
         .filter_map(|r| match r {
@@ -10103,16 +10187,64 @@ fn move_names_the_document_of_equal_headings() {
     app.focus_key_for_test("SW-PED-1");
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Char('m'));
-    typed(&mut app, "under and faults");
-    for w in [160, 100, 70] {
-        let s = screen(&app, w, 40);
-        for name in ["brake-so", "lamp-sof"] {
-            let rows = s
-                .lines()
-                .filter(|l| l.contains(name) && l.contains("under Dia"));
-            assert_eq!(rows.count(), 2, "{w} {name}: {s}");
-        }
-    }
+    typed(&mut app, "no such words");
+    assert_eq!(rows(&app), ["▶ another document…"]);
+    assert_eq!(picker(&app).counts(), (0, 11));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).0, "Move SW-PED-1: which document");
+    assert_eq!(
+        rows(&app),
+        [
+            &format!("▶ {long}"),
+            "reqs/plain.md",
+            "reqs/system.md",
+            "src/horn.rs"
+        ]
+    );
+    let s = screen(&app, 100, 40);
+    assert!(s.contains("reqs/plain.md  no items"), "{s}");
+    assert!(s.contains("reqs/system.md  2 items"), "{s}");
+    assert!(s.contains("src/horn.rs  1 item "), "{s}");
+
+    answer(&mut app, "system");
+    assert_eq!(question(&app).0, "Move SW-PED-1 to: reqs/system.md");
+    assert_eq!(
+        rows(&app),
+        [
+            "before SYS-1",
+            "after SYS-1",
+            "under System, after SYS-2",
+            "another document…"
+        ]
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    // Typed and deleted again: still nothing chosen.
+    typed(&mut app, "s");
+    press(&mut app, KeyCode::Backspace);
+    assert!(picker(&app).unchosen);
+
+    typed(&mut app, "nowhere");
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "lamp");
+    let s = screen(&app, 70, 40);
+    let title = s.lines().find(|l| l.contains("Move SW-PED-1")).unwrap();
+    assert!(
+        title.contains("…") && title.contains("the-cart.md (2/2) "),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        (app.status).starts_with(&format!(
+            "moved SW-PED-1 under Diagnostics and faults, after its text, {long}:"
+        )),
+        "{}",
+        app.status
+    );
+    assert_eq!(focused_key(&app), "SW-PED-1");
+    assert_eq!(app.doc.as_ref().unwrap().doc.file, long);
 }
 
 /// <tyr-item id="96ccb9aa-ee8b-46bf-88d5-a87b81108170" type="unittest">
@@ -10155,13 +10287,14 @@ fn the_first_item_of_a_project() {
 }
 
 /// <tyr-item id="9e096f9a-7309-4f22-ba79-b36682c561b3" type="unittest">
-/// Move lists the item's own document first, its headings, then its items, then the other
-/// documents, also one without items or headings, each place in the core's words and the
-/// place it stands at left out. What is typed finds a heading by its text, the plain
-/// `under` before `first under`, two equal ones by the chapter around them, and a key the
-/// item itself. A heading moves it there without a second question, also one that moved
-/// to another line meanwhile, and the status says where it stands; next to the item it
-/// stands by already, nothing is written.
+/// Move lists the places of the item's own document only, in their order and the core's
+/// words, under its headings stepped in by level, opened on the one the item has, marked,
+/// also between two texts. What is typed finds a place by its heading, the last under it
+/// first and two equal headings by the chapter around them, and by the item beside it, its
+/// key or title; words the document does not have find none. Cleared again, the item's own
+/// place is chosen. A place under a heading that moved to another line meanwhile is found,
+/// and the status says where the item stands. At 70 columns titles are cut, then the
+/// heading's middle, never the mark. An obsolete item not shown gives no row.
 /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -10171,69 +10304,66 @@ fn move_under_a_heading() {
         press(app, KeyCode::Char(' '));
         press(app, KeyCode::Char('m'));
     };
-    let shown = |app: &App| -> Vec<String> {
-        let Mode::Wizard(w) = &app.mode else {
-            panic!("no wizard: {}", app.status)
-        };
-        let app::Prompt::Pick(p) = &w.prompt else {
-            panic!("no picker")
-        };
-        assert_eq!(p.title, "Move SW-PED-1 to");
-        (p.filtered.iter())
-            .map(|&i| {
-                let o = &p.options[i];
-                let label = o.label.split("  ").next().unwrap_or_default();
-                format!("{label} | {}", o.aside)
-            })
-            .collect()
-    };
     start(&mut app);
+    assert_eq!(picker(&app).title, "Move SW-PED-1 to: reqs/pedal.md");
     let long = "What the pedal does while the cart rolls backwards in the rain";
     assert_eq!(
-        shown(&app),
+        rows(&app),
         [
-            "under Pedal | reqs/pedal.md",
-            "first under Limits, above its text | reqs/pedal.md",
-            "under Tests (in Limits) | reqs/pedal.md",
-            "under Empty chapter | reqs/pedal.md",
-            "under Prose chapter, after its text | reqs/pedal.md",
-            "first under Prose chapter, above its text | reqs/pedal.md",
-            "under Diagnostics, after SW-PED-2 | reqs/pedal.md",
-            "before SW-PED-2 | reqs/pedal.md",
-            "under Tests (in Diagnostics) | reqs/pedal.md",
-            &format!("under {long} | reqs/pedal.md"),
-            "SW-PED-2 | reqs/pedal.md",
-            "at the end of plain.md | reqs/plain.md",
-            "under System, after SYS-2 | reqs/system.md",
-            "before SYS-1 | reqs/system.md",
-            "SYS-1 | reqs/system.md",
-            "SYS-2 | reqs/system.md",
+            "under Pedal",
+            "first under Limits, above its text",
+            "▶ under Limits, after its text (here now)",
+            "under Tests (in Limits)",
+            "under Empty chapter",
+            "first under Prose chapter, above its text",
+            "under Prose chapter, after its text",
+            "before SW-PED-2",
+            "under Diagnostics, after SW-PED-2",
+            "under Tests (in Diagnostics)",
+            &format!("under {long}"),
+            "another document…",
         ]
     );
-    // Narrow: the path gives way, then the heading's middle.
+    let heads: Vec<(usize, &str)> = (picker(&app).headers.iter())
+        .map(|(i, h)| (*i, h.as_str()))
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            (0, "Pedal"),
+            (1, "  Limits"),
+            (3, "    Tests (in Limits)"),
+            (4, "  Empty chapter"),
+            (5, "  Prose chapter"),
+            (7, "  Diagnostics"),
+            (9, "    Tests (in Diagnostics)"),
+            (10, &format!("  {long}")),
+        ]
+    );
     let s = screen(&app, 70, 40);
     let row = s.lines().find(|l| l.contains("  under What the")).unwrap();
     assert!(row.contains("…") && row.contains("in the rain│"), "{s}");
     let find = |app: &mut App, text: &str| {
         app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
         typed(app, text);
-        shown(app)[0].clone()
+        rows(app)[0].clone()
     };
     for (text, first) in [
-        (
-            "prose",
-            "under Prose chapter, after its text | reqs/pedal.md",
-        ),
-        (
-            "first pro",
-            "first under Prose chapter, above its text | reqs/pedal.md",
-        ),
-        ("diag tests", "under Tests (in Diagnostics) | reqs/pedal.md"),
-        ("SW-PED-2", "SW-PED-2 | reqs/pedal.md"),
-        ("before sys", "before SYS-1 | reqs/system.md"),
+        ("prose", "▶ under Prose chapter, after its text"),
+        ("first pro", "▶ first under Prose chapter, above its text"),
+        ("diag tests", "▶ under Tests (in Diagnostics)"),
+        ("SW-PED-2", "▶ under Diagnostics, after SW-PED-2"),
+        ("before sw-ped-2", "▶ before SW-PED-2"),
+        ("first diag", "▶ before SW-PED-2"),
+        ("item 4", "▶ under Diagnostics, after SW-PED-2"),
+        // Its letters stand in the prose chapter's row, in that order, but no such word.
+        ("case", "▶ another document…"),
+        ("sys", "▶ another document…"),
     ] {
         assert_eq!(find(&mut app, text), first, "{text}");
     }
+    find(&mut app, "");
+    assert_eq!(rows(&app)[2], "▶ under Limits, after its text (here now)");
     find(&mut app, "diag tests");
     let file = d.path().join("reqs/pedal.md");
     let text = std::fs::read_to_string(&file).unwrap();
@@ -10247,25 +10377,73 @@ fn move_under_a_heading() {
     assert_eq!(focused_key(&app), "SW-PED-1");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.find("SW-PED-1").unwrap() > text.find("SW-PED-2").unwrap());
-
     start(&mut app);
-    find(&mut app, "plain");
+    answer(&mut app, "before SW-PED-2");
+    assert!(
+        (app.status).starts_with("moved SW-PED-1 before SW-PED-2, reqs/pedal.md:"),
+        "{}",
+        app.status
+    );
+
+    // Between two texts; a long title; an obsolete item beside.
+    let item = |n: u32, title: &str, more: &str| {
+        format!(
+            "<tyr-item id=\"{n}aaaaaaa-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-PED-{}\" asil=\"B\"{more}>\n\n### {title}\n\nIt holds.\n\n</tyr-item>\n\n",
+            n - 2
+        )
+    };
+    let title = "The pedal springs back within half a second in frost";
+    let text = format!(
+        "## Limits\n\nHow far.\n\n{}How fast.\n\n{}{}{}",
+        item(3, "Travel", ""),
+        item(4, title, ""),
+        item(5, "Old", " obsolete=\"true\""),
+        item(6, "Force", ""),
+    );
+    std::fs::write(&file, &text).unwrap();
+    app.rescan().unwrap();
+    app.focus_key_for_test("SW-PED-1");
+    start(&mut app);
+    assert_eq!(
+        rows(&app),
+        [
+            "first under Limits, above its text",
+            "▶ under Limits, after its text (here now)",
+            "before SW-PED-2",
+            "after SW-PED-2",
+            "under Limits, after SW-PED-4",
+            "another document…",
+        ]
+    );
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.status,
-        "moved SW-PED-1 at the end of plain.md, reqs/plain.md:5"
+        "SW-PED-1 is already under Limits, after its text; nothing written"
     );
-    for said in [
-        "moved SW-PED-1 before SW-PED-2, reqs/pedal.md:",
-        "SW-PED-1 is already before SW-PED-2; nothing written",
-    ] {
-        start(&mut app);
-        find(&mut app, "SW-PED-2");
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(question(&app).0, "Put SW-PED-1");
-        press(&mut app, KeyCode::Enter);
-        assert!(app.status.starts_with(said), "{}", app.status);
-    }
+    app.focus_key_for_test("SW-PED-4");
+    start(&mut app);
+    // Its own place is named by the obsolete item it stands after.
+    let own = "▶ under Limits, after SW-PED-3 (here now)";
+    assert_eq!(rows(&app)[5], own, "{:?}", rows(&app));
+    press(&mut app, KeyCode::Esc);
+    let swapped = text.replace(&item(5, "Old", " obsolete=\"true\""), "");
+    std::fs::write(&file, swapped).unwrap();
+    app.rescan().unwrap();
+    app.focus_key_for_test("SW-PED-4");
+    start(&mut app);
+    let s = screen(&app, 70, 40);
+    let row = s.lines().find(|l| l.contains("(here now)")).unwrap();
+    assert!(
+        row.contains("after SW-PED-2  The pedal") && row.contains("…  (here now)"),
+        "{s}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .matches("<tyr-item")
+            .count(),
+        3
+    );
 }
 
 /// The open question of a wizard: its title, what is typed or chosen, and its error.

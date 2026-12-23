@@ -165,8 +165,8 @@ ticked in a checklist for a multiple field; a field of [several lines](model.md#
 in your editor, in a file of its own, `.md` for Markdown, which an emptied file removes; a
 [derived field](model.md#derived-fields) is not set, and choosing one says what to set
 instead), read its fields of several lines whole (`space` `v`),
-add or remove a link, new child or sibling, mark obsolete or bring back, move it under a
-heading or before or after another item (below), refer to an item
+add or remove a link, new child or sibling, mark obsolete or bring back, move it in
+its document or to another (below), refer to an item
 its text mentions, list one in it, list the items a query finds or add a table of them (as
 `tyr ref` does), in Document take an item out of the list or table that names it, or,
 after asking, remove the list or table whose query finds it (`space` `d`, as
@@ -195,10 +195,26 @@ until you choose, and so has a required link when no item of the same type stand
 document; `no link yet` leaves it for later. The new item is then the one selected: `n` again makes
 the next one after it, and `e` writes its text.
 
-**`space` `m`** moves the item as `tyr move` does. Its list has the headings of the item's own document, then
-the items there, then the other documents. Type a few words of a heading (`limits`, or
-`diag tests` for one of two called Tests), or a key: a heading takes the item at once, an item
-asks before or after.
+**`space` `m`** moves the item as `tyr move` does. It lists the places of the item's own document
+in their order, under its headings, and opens on the one the item has:
+
+```text
+╭ Move SW-PED-3 to: reqs/pedal.md (14/14) ──────╮
+│  ──   Limits                                  │
+│  first under Limits, above its text           │
+│  before SW-PED-1  Pedal travel                │
+│  after SW-PED-1  Pedal travel                 │
+│▶ after SW-PED-2  Pedal force  (here now)      │
+│  after SW-PED-4  Return spring                │
+│  under Limits, after SW-PED-5  Dead band      │
+╰───────────────────────────────────────────────╯
+```
+
+`↓` `↓` `Enter` moves it two places down; `Enter` at once writes nothing. Type a few words of a
+heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to get there
+faster. The last row, **another document…**, leads to the other files the item may be in, and then
+to the places of the one you choose. To take a move back, move the item back: the file is then as
+it was.
 
 The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key, filled in
 with the [next free one](model.md#templates); where it says "empty: no key", you may clear it.

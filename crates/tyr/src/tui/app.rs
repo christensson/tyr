@@ -36,7 +36,7 @@ mod actions;
 mod fields;
 mod itemize;
 mod mouse;
-mod place;
+pub(in crate::tui) mod place;
 mod requests;
 mod view_menu;
 mod wizard;
@@ -229,8 +229,12 @@ pub struct Picker {
     /// default (making items of text).
     pub unchosen: bool,
     /// The options that are places of a document, by index, in order: a row too narrow for
-    /// one cuts its heading in the middle.
+    /// one cuts its heading in the middle. They are found by words as typed only, since
+    /// Enter on one writes: what this document does not have finds none of them.
     pub places: Vec<place::PlaceRow>,
+    /// The last option is no match but a way on: listed last whatever is typed, and not
+    /// counted.
+    pub keep_last: bool,
 }
 
 impl Picker {
@@ -246,6 +250,7 @@ impl Picker {
             headers: Vec::new(),
             unchosen: false,
             places: Vec::new(),
+            keep_last: false,
         };
         p.refilter();
         p
@@ -327,16 +332,35 @@ impl Picker {
     }
 
     pub fn refilter(&mut self) {
-        let mut scored: Vec<(i64, usize)> = self
-            .options
-            .iter()
-            .enumerate()
-            .filter_map(|(i, o)| fuzzy::score(&self.input, &o.search).map(|s| (s, i)))
+        let typed = !self.input.trim().is_empty();
+        let n = self.options.len() - usize::from(self.keep_last);
+        // By score, then for places the one last under a heading (what its words are most
+        // often typed for), then in option order.
+        let mut scored: Vec<(i64, bool, usize)> = (self.options[..n].iter().enumerate())
+            .filter(|(_, o)| self.places.is_empty() || fuzzy::as_typed(&self.input, &o.search))
+            .filter_map(|(i, o)| {
+                let last = self.place(i).is_some_and(|r| r.spot.last_under());
+                Some((fuzzy::score(&self.input, &o.search)?, typed && last, i))
+            })
             .collect();
-        // Stable: equal scores keep option order.
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        self.filtered = scored.into_iter().map(|(_, i)| i).collect();
+        scored.sort_by_key(|&(score, last, i)| (std::cmp::Reverse((score, last)), i));
+        self.filtered = scored.into_iter().map(|(.., i)| i).collect();
+        self.filtered.extend(n..self.options.len());
         self.selected = 0;
+        // With nothing typed again, places are as when opened: on where the item stands,
+        // else with none chosen.
+        if !typed && !self.places.is_empty() {
+            match self.places.iter().find(|r| r.here) {
+                Some(r) => self.selected = r.option,
+                None => self.unchosen = true,
+            }
+        }
+    }
+
+    /// How many options match, and how many there are.
+    pub fn counts(&self) -> (usize, usize) {
+        let last = usize::from(self.keep_last);
+        (self.filtered.len() - last, self.options.len() - last)
     }
 
     /// The place option `i` stands for, if it is one.
@@ -476,7 +500,7 @@ pub struct Wizard {
     pub error: Option<String>,
     /// The heading or document an item goes to ([`WizardKind::Under`], [`WizardKind::Move`]).
     pub spot: Option<place::Spot>,
-    /// Where the new item goes, once it is known: a line of each question.
+    /// Where the item goes, once it is known: for a new one a line of each question.
     pub place: Option<Box<tyr_core::api::place::Place>>,
 }
 
@@ -1587,6 +1611,7 @@ impl App {
                                     && let Some(row) = p.chosen_place()
                                 {
                                     w.spot = Some(row.spot.clone());
+                                    w.place = Some(Box::new(row.place.clone()));
                                 }
                                 w.answers.push(a);
                                 // A field of several lines is written in your editor.

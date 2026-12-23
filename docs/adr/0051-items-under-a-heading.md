@@ -31,6 +31,12 @@ for an item: after "Limits" it would stand under Limits' last subsection.
   named; equal headings are told apart by the heading around them. The same file lists a
   document's headings and places as data, for the terminal UI and the web UI to offer.
   `create` and `move` answer the place in words and as data.
+- **A move offers the item's own document**, in both UIs: its places in the order they have
+  down the page, opened on the one the item has. Another file is a step of its own: whoever
+  reads a document wants its places, and where the model does not limit files every source
+  file is a target too. Items are not moved by a key, buttons or dragging: each slip would
+  write a file, and there is no undo. Dragging would need another way beside it anyway
+  (WCAG 2.2, 2.5.7).
 - **The web UI reads a document's places with `ops/places`**, a read of the server's outside
   the registry, against ADR 0020's rule: its answer is the outline as data, which only a form
   needs. Assistants and the command line name a heading in words and are told where the item

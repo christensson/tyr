@@ -672,7 +672,7 @@ As a project lead of a product line, I need my project to take field types, item
 
 ### Put a requirement under a chapter
 
-As a requirements author, I need to put a new requirement, or one I move, under a chapter's heading, also one that holds no requirement yet, in the terminal UI, the web UI, on the command line and through an assistant, and to be told where it goes, so that I can fill a document's structure without an editor and nothing lands in the wrong chapter.
+As a requirements author, I need to put a new requirement, or one I move, under a chapter's heading, also one that holds no requirement yet, in the terminal UI, the web UI, on the command line and through an assistant, to be told where it goes, and, when I move one, to be offered the places of its own document in their order, others only when I ask for them, so that I can fill a document's structure without an editor and nothing lands in the wrong chapter.
 
 ```xml tyr
 <tyr-field name="key">STK-52</tyr-field>

@@ -2987,10 +2987,15 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
         (area.height * 3 / 4).max(8),
     );
     f.render_widget(Clear, r);
-    let mut outer = block(
-        format!(" {} ({}/{}) ", p.title, p.filtered.len(), p.options.len()),
-        true,
-    );
+    let (found, all) = p.counts();
+    let count = format!("({found}/{all})");
+    let room = (r.width as usize).saturating_sub(count.len() + 5);
+    // The file a list of places is of keeps both its ends.
+    let title = match p.places.is_empty() {
+        true => p.title.clone(),
+        false => cut_middle(&p.title, room),
+    };
+    let mut outer = block(format!(" {title} {count} "), true);
     if let Some(other) = asked.other {
         let keys = format!(" enter: ok  {other}  esc: cancel ");
         let faint = Style::new().fg(Color::DarkGray);
@@ -3039,7 +3044,14 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
                 .bg(Color::DarkGray)
                 .add_modifier(Modifier::BOLD),
         )
-        .highlight_symbol("▶ ");
+        .highlight_symbol("▶ ")
+        // Its column also with nothing chosen: the rows do not jump at the first ↓.
+        .highlight_spacing(ratatui::widgets::HighlightSpacing::Always)
+        // Places have a before and an after: the one chosen stands in the middle.
+        .scroll_padding(match p.places.is_empty() {
+            true => 0,
+            false => list.height as usize / 2,
+        });
     let mut state = ListState::default()
         .with_selected((!p.filtered.is_empty() && !p.unchosen).then_some(selected));
     f.render_stateful_widget(l, list, &mut state);
@@ -3057,41 +3069,57 @@ fn picker_row(p: &Picker, i: usize, width: usize, selected: bool) -> ListItem<'s
             Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
         ));
     }
-    // The highlight symbol, the box and the label come first; the aside goes whole or not,
-    // but a place in another document always names it: two may have the same headings.
+    // The highlight symbol, the box and the label come first; the aside goes whole or not.
     let before = 2 + if p.checked.is_some() { 4 } else { 0 };
     let room = width.saturating_sub(before);
-    let whole = o.label.chars().count() + 2 + o.aside.chars().count() <= room;
-    let aside = match p.place(i).and_then(|row| row.short.as_ref()) {
-        // What the words leave, at least a third.
-        Some(short) if !whole => {
-            let left = room.saturating_sub(o.label.chars().count() + 2);
-            cut_middle(short, left.max(room / 3))
-        }
-        _ => o.aside.clone(),
-    };
-    let room = match p.place(i) {
-        Some(row) if row.short.is_some() => room.saturating_sub(2 + aside.chars().count()),
-        _ => room,
-    };
-    let mut label = match p.place(i) {
-        Some(row) => place_text(&row.place, room),
-        None => o.label.clone(),
-    };
+    if let Some(row) = p.place(i) {
+        return place_row(row, room, selected);
+    }
+    let mut label = o.label.clone();
     if label.chars().count() > room {
         label = label.chars().take(room.saturating_sub(1)).collect();
         label.push('…');
     }
     let used = before + label.chars().count();
     spans.push(Span::raw(label));
-    if !aside.is_empty() && used + 2 + aside.chars().count() <= width {
-        let grey = if selected {
-            Color::Gray
-        } else {
-            Color::DarkGray
-        };
-        spans.push(Span::styled(format!("  {aside}"), Style::new().fg(grey)));
+    if !o.aside.is_empty() && used + 2 + o.aside.chars().count() <= width {
+        let aside = format!("  {}", o.aside);
+        spans.push(Span::styled(aside, beside_label(selected)));
     }
+    ListItem::new(Line::from(spans))
+}
+
+/// The style of what stands faint after a picker row's label.
+fn beside_label(selected: bool) -> Style {
+    Style::new().fg(if selected {
+        Color::Gray
+    } else {
+        Color::DarkGray
+    })
+}
+
+/// A place in a picker, in `room` columns: its words, the title of the item they name faint
+/// after them, cut at its end, and whether the item stands there, which is never cut.
+fn place_row(row: &super::app::place::PlaceRow, room: usize, selected: bool) -> ListItem<'static> {
+    let here = if row.here { "  (here now)" } else { "" };
+    let room = room.saturating_sub(here.len());
+    let mut words = place_text(&row.place, room);
+    if words.chars().count() > room {
+        words = words.chars().take(room.saturating_sub(1)).collect();
+        words.push('…');
+    }
+    let left = room.saturating_sub(words.chars().count() + 2);
+    let mut title: String = row.title.chars().take(left).collect();
+    if row.title.chars().count() > left {
+        title.pop();
+        title.push('…');
+    }
+    let mut spans = vec![Span::raw(words)];
+    // Less than a few letters say nothing.
+    if !title.is_empty() && (title.chars().count() > 6 || title == row.title) {
+        spans.push(Span::styled(format!("  {title}"), beside_label(selected)));
+    }
+    spans.push(Span::raw(here));
     ListItem::new(Line::from(spans))
 }
 
@@ -3600,15 +3628,13 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                lines in your editor; a derived one, ref = …, is never set),\n",
             "                read its fields of several lines whole (v), add or remove a\n",
             "                link, new child or sibling, mark obsolete or bring back, move\n",
-            "                it (m) under a heading, before or after an item: type a\n",
-            "                heading's words or a key; turn it back into text\n",
-            "                (b), refer to an item the text mentions or list one, list or\n",
-            "                tabulate\n",
-            "                the items a query finds (tyr ref), review its links (with\n",
-            "                review: true in the model), open in the editor, copy its key\n",
-            "                or id; what cannot be done says why. Each has its key; a, c, n,\n",
-            "                e, u, y and Y also work without space. On a heading: a new\n",
-            "                item under it, or your editor at its line.",
+            "                it (m) to a place in its document or in another; turn it back\n",
+            "                into text (b), refer to an item the text mentions or list one,\n",
+            "                list or tabulate the items a query finds (tyr ref), review its\n",
+            "                links (with review: true in the model), open in the editor,\n",
+            "                copy its key or id; what cannot be done says why. Each has its\n",
+            "                key; a, c, n, e, u, y and Y also work without space. On a\n",
+            "                heading: a new item under it, or your editor at its line.",
         ),
     ),
     (
@@ -3646,6 +3672,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                outline (shift+tab) or with V\n",
             "  ctrl+t        in those questions: right below the heading, above its text\n",
             "                and items, or last again\n",
+            "  space m       move the item: the list opens on its place in the document,\n",
+            "                ↑ ↓ choose another, enter moves it there; type a heading's\n",
+            "                words, a key or a title to get there faster; the last row,\n",
+            "                another document…, leads to the other files it may be in\n",
             "  space b       turn the item back into text (tyr delete --keep-text)\n",
             "  u             also the links of the text: one to a Markdown file of the\n",
             "                project opens it here at its heading, esc comes back; a\n",

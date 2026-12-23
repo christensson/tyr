@@ -16,6 +16,12 @@ pub fn score(query: &str, text: &str) -> Option<i64> {
     Some(total)
 }
 
+/// Whether every word of `query` occurs in `text` as typed, upper and lower case alike.
+pub fn as_typed(query: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    (query.split_whitespace()).all(|w| text.contains(&w.to_lowercase()))
+}
+
 /// The least score of a word found as it is typed (a substring).
 const SUBSTRING: i64 = 1000;
 /// The bonus of a word that is a whole whitespace-separated word of the text.

@@ -1,4 +1,4 @@
-use super::place::{PLACE_OPT, Spot, Step};
+use super::place::{OTHER_OPT, PLACE_OPT, Spot, Step};
 use super::*;
 use tyr_core::api::place::{self, At, Place};
 
@@ -372,38 +372,13 @@ impl App {
                 let from = self
                     .origin(w)
                     .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                match a.len() {
-                    0 => Ok(Some(Prompt::Pick(self.move_picker(from)?))),
-                    // A heading, or a document's end: nothing more to ask.
-                    1 if a[0] == PLACE_OPT => Ok(None),
-                    1 => {
-                        let to = self.ws.resolve_own(&a[0], "move next to")?;
-                        let markdown = (model.file_type_for(&self.ws.item(to).path))
-                            .is_some_and(|ft| ft.layout().markdown);
-                        // Before an item only in Markdown; in a source file, after it.
-                        let name = {
-                            let s = self.ws.summary(to);
-                            s.key.unwrap_or(s.short_id)
-                        };
-                        let mut places = vec!["after"];
-                        if markdown {
-                            places.insert(0, "before");
-                        }
-                        Ok(Some(Prompt::Pick(Picker::new(
-                            format!("Put {}", self.name_of(from)),
-                            places
-                                .iter()
-                                .map(|p| Opt {
-                                    aside: String::new(),
-                                    label: format!("{p} {name}"),
-                                    search: p.to_string(),
-                                    value: p.to_string(),
-                                })
-                                .collect(),
-                        ))))
-                    }
-                    _ => Ok(None),
-                }
+                // The last answer says what is next: another document may be asked for again.
+                Ok(match a.last() {
+                    None => Some(Prompt::Pick(self.move_picker(from, None)?)),
+                    Some(a) if a == PLACE_OPT => None,
+                    Some(a) if a == OTHER_OPT => Some(Prompt::Pick(self.other_file_picker(from))),
+                    Some(file) => Some(Prompt::Pick(self.move_picker(from, Some(file))?)),
+                })
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 // The example names a type the model has.
