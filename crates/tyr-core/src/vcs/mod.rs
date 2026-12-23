@@ -195,6 +195,10 @@ pub trait Vcs {
     /// every file as added for the first commit, and a merge against the line it was
     /// merged into. Fails with `NotFound` for an unknown revision.
     fn show(&self, rev: &str) -> Result<CommitChanges>;
+    /// The name of the version before commit `commit` (its full id), which [`Vcs::show`]
+    /// compares it with. Before the first commit it names nothing: [`Vcs::read_at`] finds no
+    /// file there.
+    fn before(&self, commit: &str) -> String;
     /// The content a [`FileChange`] handle names; `None` when there is none.
     fn read_content(&self, handle: &str) -> Result<Option<String>>;
     /// Write the files under the project's root as revision `rev` has them into the empty

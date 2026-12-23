@@ -12,10 +12,15 @@ use super::from_text::{Found, Prose};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::diff::Options;
+use crate::model::shared::Repositories;
 use crate::model::{Direction, MODEL_NAMES, Model};
 use crate::scan::{Item, scan_text};
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
 use crate::{Result, bail};
+
+mod model;
+use model::model_file_diff;
+pub(super) use model::{Between, model_diff};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ImpactArgs {
@@ -216,109 +221,6 @@ fn version(
         At::Nowhere => None,
     };
     Ok(text.map(|t| Rc::new(scan_version(model, rel, t))))
-}
-
-/// What changed in the model file among `changes` (not filtered to item files), one line
-/// each (see [`crate::model::model_changes`]), and in the definitions it takes from other
-/// projects; empty when nothing did. With it, what the readers of those projects said (one
-/// read as it is now).
-pub(super) fn model_diff(
-    model: &Model,
-    vcs: &dyn Vcs,
-    at: (At, At),
-    changes: &[FileChange],
-) -> Result<(Vec<String>, Vec<String>)> {
-    let rel = model.rel_path(&model.model_path);
-    let mut lines = model_file_diff(model, vcs, at, changes)?;
-    let mut notes = Vec::new();
-    // The definitions taken from other projects, at both versions (ADR 0048): they may
-    // change where the file does not. Only where both versions are named (not a commit of
-    // `log`, read through its handles).
-    let read = |at: At| -> Result<Option<std::result::Result<Model, String>>> {
-        let text = match at {
-            At::Rev(rev) => vcs.read_at(Some(rev), &rel)?,
-            At::WorkingTree => vcs.read_at(None, &rel)?,
-            At::Nowhere => None,
-        };
-        Ok(text.map(|t| {
-            match at {
-                At::Rev(rev) => Model::from_str_at(&t, &model.root, &model.model_path, vcs, rev),
-                _ => Model::from_str(&t, &model.root, &model.model_path),
-            }
-            .map_err(|e| e.message)
-        }))
-    };
-    let named = |a: At| !matches!(a, At::Nowhere);
-    if named(at.0) && named(at.1) && (!model.taken.is_empty() || !lines.is_empty()) {
-        let (old, new) = (read(at.0)?, read(at.1)?);
-        // A version whose model does not load: its definitions are not compared, rather
-        // than all shown as taken or no longer taken.
-        let failed = [(&old, at.0), (&new, at.1)]
-            .into_iter()
-            .find_map(|(m, a)| match m {
-                Some(Err(why)) => Some((a, why.clone())),
-                _ => None,
-            });
-        if let Some((a, why)) = failed {
-            if model.taken.is_empty() {
-                return Ok((lines, notes));
-            }
-            let version = match a {
-                At::Rev(rev) => rev.to_string(),
-                _ => "the working tree".to_string(),
-            };
-            notes.push(format!(
-                "the definitions the model takes are not compared: its model at {version} does not load: {why}"
-            ));
-            return Ok((lines, notes));
-        }
-        let (old, new) = (old.and_then(|m| m.ok()), new.and_then(|m| m.ok()));
-        let taken = |m: &Option<Model>| m.as_ref().map(|m| m.taken.clone()).unwrap_or_default();
-        let more = crate::model::shared::taken_changes(&taken(&old), &taken(&new));
-        lines.extend(more);
-        // A project read as it is now, not at the version: said even when nothing
-        // changed, since a change there would not show.
-        for m in [&old, &new].into_iter().flatten() {
-            for n in &m.taken_notes {
-                if !notes.contains(n) {
-                    notes.push(n.clone());
-                }
-            }
-        }
-    }
-    Ok((lines, notes))
-}
-
-/// What changed in the model file itself among `changes`.
-fn model_file_diff(
-    model: &Model,
-    vcs: &dyn Vcs,
-    at: (At, At),
-    changes: &[FileChange],
-) -> Result<Vec<String>> {
-    let rel = model.rel_path(&model.model_path);
-    let Some(c) = changes.iter().find(|c| c.path == rel) else {
-        return Ok(Vec::new());
-    };
-    let read = |handle: Option<&str>, at: At| -> Result<Option<String>> {
-        if let Some(h) = handle {
-            return vcs.read_content(h);
-        }
-        match at {
-            At::Rev(rev) => vcs.read_at(Some(rev), &rel),
-            At::WorkingTree => vcs.read_at(None, &rel),
-            At::Nowhere => Ok(None),
-        }
-    };
-    let old = match c.status {
-        FileStatus::Added => None,
-        _ => read(c.old.as_deref(), at.0)?,
-    };
-    let new = match c.status {
-        FileStatus::Deleted => None,
-        _ => read(c.new.as_deref(), at.1)?,
-    };
-    Ok(crate::model::model_changes(old.as_deref(), new.as_deref()))
 }
 
 /// The lines of `it` in `text`, from its opening tag to its closing tag.
@@ -1590,7 +1492,8 @@ pub fn project_log_each(
         Ok(changes) => {
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let model_lines = if with_model {
-                model_diff(model, vcs.as_ref(), at, &changes)?.0
+                let between = Between::Versions(at.0, at.1);
+                model_diff(model, &Repositories::new(vcs.as_ref()), between, &changes)?.lines
             } else {
                 Vec::new()
             };
@@ -1749,7 +1652,7 @@ pub fn project_log_each(
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Nowhere);
         let model_lines = if with_model {
-            model_diff(model, vcs.as_ref(), at, &cc.files)?.0
+            model_file_diff(model, vcs.as_ref(), at, &cc.files)?
         } else {
             Vec::new()
         };

@@ -1168,7 +1168,20 @@ impl Model {
         vcs: &dyn crate::vcs::Vcs,
         rev: &str,
     ) -> Result<Model> {
-        Model::from_str_with(text, root, model_path, &shared::AtRevision::new(vcs, rev))
+        Model::from_str_in(text, root, model_path, &shared::Repositories::new(vcs), rev)
+    }
+
+    /// [`Model::from_str_at`], for a caller that reads several versions: the repositories
+    /// of the projects taken from are opened once.
+    pub fn from_str_in(
+        text: &str,
+        root: &Path,
+        model_path: &Path,
+        repositories: &shared::Repositories,
+        rev: &str,
+    ) -> Result<Model> {
+        let sources = shared::AtRevision::new(repositories, rev);
+        Model::from_str_with(text, root, model_path, &sources)
     }
 
     /// [`Model::discover`], with the projects it takes definitions from found through

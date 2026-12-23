@@ -509,6 +509,11 @@ impl Vcs for Git {
         }
     }
 
+    fn before(&self, commit: &str) -> String {
+        // The first parent, for a merge too.
+        format!("{commit}^")
+    }
+
     fn read_content(&self, handle: &str) -> Result<Option<String>> {
         if !handle.chars().all(|c| c.is_ascii_hexdigit()) || handle.is_empty() {
             bail!(InvalidInput, "'{handle}' is not a git object id");
@@ -1195,7 +1200,8 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// <tyr-item id="b1ef68de-5f3d-4158-912c-eff795fe5716" type="unittest">
     /// One commit with the files it changed and their contents before and after: the
     /// first commit adds every file, a merge is compared with the line it was merged
-    /// into, and an unknown revision is not found.
+    /// into, and an unknown revision is not found; the version before a commit is read by
+    /// the name the backend gives it, and before the first commit there is no file.
     /// <tyr-link type="verifies" target="1673d887-70f0-49f1-8d0d-15dcad8e7ba2"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1250,6 +1256,13 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         assert_eq!(merge.commit.summary, "Merge");
         let paths: Vec<&str> = merge.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, ["b.md"]);
+
+        // The version before a commit is the one its changes are against.
+        let at = |c: &CommitChanges, f: &str| g.read_at(Some(&g.before(&c.commit.id)), f).unwrap();
+        assert_eq!(at(&second, "a.md").as_deref(), Some("one\n"));
+        assert_eq!(at(&merge, "a.md").as_deref(), Some("two\n"));
+        assert_eq!(at(&merge, "b.md"), None);
+        assert_eq!(at(&first, "a.md"), None);
 
         assert_eq!(g.show("nope").unwrap_err().kind, crate::ErrorKind::NotFound);
         assert!(g.show("-x").is_err());

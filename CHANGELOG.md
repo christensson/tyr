@@ -155,3 +155,5 @@ pre-release and builds from source.
 - The terminal UI's Impact says which external projects the comparison leaves out.
 - Going to the changes of an item an agent pointed at, when Impact does not list it, shows
   the first change and says so in both UIs; the web UI waited for the item.
+- `tyr diff -c COMMIT` shows the changes of definitions taken from another project, as
+  `tyr diff --base` does.

@@ -276,7 +276,8 @@ fn written_out(model: &Model, at_model: Model, vcs: &dyn Vcs, rev: &str) -> Resu
     let rel = model.rel_path(&model.model_path);
     let text = (crate::store::read_utf8(&root.join(&rel)).ok().flatten()).unwrap_or_default();
     // Its externals are found from the project's own directory, not the copy's.
-    let mut sources = crate::model::shared::AtRevision::new(vcs, rev);
+    let repositories = crate::model::shared::Repositories::new(vcs);
+    let mut sources = crate::model::shared::AtRevision::new(&repositories, rev);
     sources.stands_for = Some((root.clone(), model.root.clone()));
     let there = Model::from_str_with(&text, &root, &root.join(&rel), &sources)?;
     // Kept whole, with the text: the check reads plain keys from it, not from the files

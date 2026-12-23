@@ -1,0 +1,185 @@
+//! What changed in the model between two versions, for `diff` and `log`: its file, and the
+//! definitions it takes from other projects (ADR 0048).
+
+use super::At;
+use crate::Result;
+use crate::model::Model;
+use crate::model::shared::Repositories;
+use crate::vcs::{FileChange, FileStatus, Vcs};
+
+/// The two versions a model is compared between.
+#[derive(Clone, Copy)]
+pub(in crate::api) enum Between<'a> {
+    Versions(At<'a>, At<'a>),
+    /// A commit (its full id) and the version before it.
+    Commit(&'a str),
+}
+
+/// What changed in the model between two versions.
+#[derive(Default)]
+pub(in crate::api) struct ModelDiff {
+    /// One line each (see [`crate::model::model_changes`]): the model file's, then those of
+    /// the definitions it takes from other projects.
+    pub(in crate::api) lines: Vec<String>,
+    /// What the readers of those projects said: one read as it is now.
+    pub(in crate::api) notes: Vec<String>,
+    /// Why those definitions are not compared: the version whose model does not load, and
+    /// what is wrong with it.
+    pub(in crate::api) failed: Option<(String, String)>,
+}
+
+impl ModelDiff {
+    /// The lines, and all there is to say about them.
+    pub(in crate::api) fn with_notes(self) -> (Vec<String>, Vec<String>) {
+        let mut notes = self.notes;
+        notes.extend(self.failed.map(|(version, why)| {
+            format!(
+                "the definitions the model takes are not compared: its model at {version} does not load: {why}"
+            )
+        }));
+        (self.lines, notes)
+    }
+}
+
+/// What changed in the model file among `changes` (not filtered to item files), and in the
+/// definitions the model takes from other projects, which may change where the file does
+/// not (ADR 0048); no lines when nothing did.
+pub(in crate::api) fn model_diff(
+    model: &Model,
+    repositories: &Repositories,
+    between: Between,
+    changes: &[FileChange],
+) -> Result<ModelDiff> {
+    // A commit's changes carry their content handles.
+    let at = match between {
+        Between::Versions(old, new) => (old, new),
+        Between::Commit(_) => (At::Nowhere, At::Nowhere),
+    };
+    let lines = model_file_diff(model, repositories.vcs, at, changes)?;
+    let mut out = if model.taken.is_empty() && !model_file_in(model, changes) {
+        ModelDiff::default()
+    } else {
+        taken_diff(model, repositories, between, None)?
+    };
+    out.lines.splice(0..0, lines);
+    Ok(out)
+}
+
+/// Whether the model's file is among `changes`.
+fn model_file_in(model: &Model, changes: &[FileChange]) -> bool {
+    let rel = model.rel_path(&model.model_path);
+    changes.iter().any(|c| c.path == rel)
+}
+
+/// What changed in the definitions `model` takes from other projects, read at both versions;
+/// with `text`, by what that text of the model takes, instead of the model's at each.
+fn taken_diff(
+    model: &Model,
+    repositories: &Repositories,
+    between: Between,
+    text: Option<&str>,
+) -> Result<ModelDiff> {
+    let vcs = repositories.vcs;
+    let before;
+    let (at, names) = match between {
+        Between::Versions(old, new) => {
+            let name = |a: At| match a {
+                At::Rev(rev) => rev.to_string(),
+                _ => "the working tree".to_string(),
+            };
+            ((old, new), (name(old), name(new)))
+        }
+        Between::Commit(id) => {
+            before = vcs.before(id);
+            let name = crate::api::diff::short(id).to_string();
+            (
+                (At::Rev(&before), At::Rev(id)),
+                (format!("the commit before {name}"), name),
+            )
+        }
+    };
+    let rel = model.rel_path(&model.model_path);
+    let read = |at: At| match (text, at) {
+        (Some(t), _) => Ok(Some(t.to_string())),
+        (None, At::Rev(rev)) => vcs.read_at(Some(rev), &rel),
+        (None, At::WorkingTree) => vcs.read_at(None, &rel),
+        (None, At::Nowhere) => Ok(None),
+    };
+    let texts = (read(at.0)?, read(at.1)?);
+    let takes = |t: &Option<String>| t.as_deref().is_some_and(crate::model::shared::takes);
+    if model.taken.is_empty() && !takes(&texts.0) && !takes(&texts.1) {
+        return Ok(ModelDiff::default());
+    }
+    let mut out = ModelDiff::default();
+    let mut taken = Vec::new();
+    for (text, at, name) in [(&texts.0, at.0, &names.0), (&texts.1, at.1, &names.1)] {
+        let Some(text) = text else {
+            taken.push(Vec::new());
+            continue;
+        };
+        let m = match at {
+            At::Rev(rev) => {
+                Model::from_str_in(text, &model.root, &model.model_path, repositories, rev)
+            }
+            _ => Model::from_str(text, &model.root, &model.model_path),
+        };
+        match m {
+            Ok(m) => {
+                // A project read as it is now, not at the version: said even when nothing
+                // changed, since a change there would not show.
+                for n in m.taken_notes {
+                    if !out.notes.contains(&n) {
+                        out.notes.push(n);
+                    }
+                }
+                taken.push(m.taken);
+            }
+            // A version whose model does not load: its definitions are not compared, rather
+            // than all shown as taken or no longer taken.
+            Err(e) => {
+                let why = match at {
+                    At::Rev(rev) => e.message.replace(rev, name),
+                    _ => e.message,
+                };
+                return Ok(ModelDiff {
+                    failed: Some((name.clone(), why)),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    out.lines = crate::model::shared::taken_changes(&taken[0], &taken[1]);
+    Ok(out)
+}
+
+/// What changed in the model file itself among `changes`.
+pub(super) fn model_file_diff(
+    model: &Model,
+    vcs: &dyn Vcs,
+    at: (At, At),
+    changes: &[FileChange],
+) -> Result<Vec<String>> {
+    let rel = model.rel_path(&model.model_path);
+    let Some(c) = changes.iter().find(|c| c.path == rel) else {
+        return Ok(Vec::new());
+    };
+    let read = |handle: Option<&str>, at: At| -> Result<Option<String>> {
+        if let Some(h) = handle {
+            return vcs.read_content(h);
+        }
+        match at {
+            At::Rev(rev) => vcs.read_at(Some(rev), &rel),
+            At::WorkingTree => vcs.read_at(None, &rel),
+            At::Nowhere => Ok(None),
+        }
+    };
+    let old = match c.status {
+        FileStatus::Added => None,
+        _ => read(c.old.as_deref(), at.0)?,
+    };
+    let new = match c.status {
+        FileStatus::Deleted => None,
+        _ => read(c.new.as_deref(), at.1)?,
+    };
+    Ok(crate::model::model_changes(old.as_deref(), new.as_deref()))
+}

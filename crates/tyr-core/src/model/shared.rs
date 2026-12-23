@@ -179,28 +179,64 @@ impl Sources for Live {
     }
 }
 
+/// A history and the source projects in the same repository, found and opened once however
+/// many of its versions are read ([`AtRevision`]).
+pub struct Repositories<'a> {
+    pub vcs: &'a dyn crate::vcs::Vcs,
+    live: Live,
+    /// The repository of `vcs`, asked when a source is read first: it runs the version
+    /// control.
+    own: std::cell::OnceCell<Option<PathBuf>>,
+    /// By a source's directory: how to read it at a revision, when it is in the repository
+    /// of `vcs`.
+    opened: std::cell::RefCell<BTreeMap<PathBuf, Option<SourceVcs>>>,
+}
+
+type SourceVcs = std::rc::Rc<dyn crate::vcs::Vcs>;
+
+impl<'a> Repositories<'a> {
+    pub fn new(vcs: &'a dyn crate::vcs::Vcs) -> Repositories<'a> {
+        Repositories {
+            vcs,
+            live: Live::process(),
+            own: std::cell::OnceCell::new(),
+            opened: Default::default(),
+        }
+    }
+
+    /// The version control of the source in `dir`, when it is in this repository.
+    fn same(&self, dir: &Path) -> Option<SourceVcs> {
+        if let Some(v) = self.opened.borrow().get(dir) {
+            return v.clone();
+        }
+        let found = crate::vcs::git_at(dir)
+            .filter(|g| {
+                let own = self.own.get_or_init(|| self.vcs.repository());
+                own.is_some() && g.repository() == *own
+            })
+            .map(SourceVcs::from);
+        (self.opened.borrow_mut()).insert(dir.to_path_buf(), found.clone());
+        found
+    }
+}
+
 /// The projects at revision `rev` of the repository the project's history is in: a
 /// project in that repository as the revision has it, any other as it is now, saying so
 /// (ADR 0048).
 pub struct AtRevision<'a> {
-    pub live: Live,
-    pub vcs: &'a dyn crate::vcs::Vcs,
+    pub repositories: &'a Repositories<'a>,
     pub rev: String,
     /// A directory the model was read from that stands for another (a version written out
     /// elsewhere, ADR 0041): its externals are found from the other.
     pub stands_for: Option<(PathBuf, PathBuf)>,
-    /// The repository of `vcs`, worked out once.
-    own: Option<PathBuf>,
 }
 
 impl<'a> AtRevision<'a> {
-    pub fn new(vcs: &'a dyn crate::vcs::Vcs, rev: &str) -> AtRevision<'a> {
+    pub fn new(repositories: &'a Repositories<'a>, rev: &str) -> AtRevision<'a> {
         AtRevision {
-            live: Live::process(),
-            vcs,
+            repositories,
             rev: rev.to_string(),
             stands_for: None,
-            own: vcs.repository(),
         }
     }
 }
@@ -211,14 +247,9 @@ impl Sources for AtRevision<'_> {
             Some((given, real)) if given == declaring_root => real.as_path(),
             _ => declaring_root,
         };
-        let now = self.live.read(declaring_root, decl)?;
-        let there = crate::vcs::git_at(&now.dir);
-        let same = match (&there, &self.own) {
-            (Some(g), Some(own)) => g.repository().as_ref() == Some(own),
-            _ => false,
-        };
-        match (there, same) {
-            (Some(g), true) => match g.read_at(Some(&self.rev), &now.file) {
+        let now = self.repositories.live.read(declaring_root, decl)?;
+        match self.repositories.same(&now.dir) {
+            Some(g) => match g.read_at(Some(&self.rev), &now.file) {
                 Ok(Some(text)) => Ok(SourceText { text, ..now }),
                 Ok(None) => Err(format!(
                     "{} has no {} at {}",
@@ -228,7 +259,7 @@ impl Sources for AtRevision<'_> {
                 )),
                 Err(e) => Err(e.message),
             },
-            _ => Ok(SourceText {
+            None => Ok(SourceText {
                 note: Some(format!(
                     "the definitions taken from {} are as it is now: it is not in this project's repository",
                     decl.id
@@ -700,6 +731,13 @@ fn takes_any(raw: &RawModel) -> bool {
         || raw.event_sources.iter().any(|s| s.from.is_some())
         || raw.events.iter().any(|e| e.from.is_some())
         || raw.items.iter().any(|i| i.from.is_some())
+}
+
+/// Whether the model in `text` takes anything from another project, read without checking
+/// it; false for one that does not parse.
+pub fn takes(text: &str) -> bool {
+    let opts = serde_saphyr::options! { strict_booleans: true };
+    serde_saphyr::from_str_with_options::<RawModel>(text, opts).is_ok_and(|raw| takes_any(&raw))
 }
 
 /// What [`take`] gives: the definitions taken and what the readers said about them.

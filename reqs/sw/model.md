@@ -326,7 +326,7 @@ When a project the model takes definitions from cannot be found or read, the mod
 
 ### Taken definitions of an old version
 
-Where tyr reads the model of an old version (`diff`, `report --base`, `report --version`), it shall read each project the model takes definitions from at that commit when the project is in the same repository, and as it is now otherwise, saying so. `diff` and `report --base` shall list the changes of the taken definitions between the two versions, also when the model file did not change; where a version's model does not load, they shall say so instead of comparing them. `log` lists the changes of the model file only.
+Where tyr reads the model of an old version (`diff`, `report --base`, `report --version`), it shall read each project the model takes definitions from at that commit when the project is in the same repository, and as it is now otherwise, saying so. `diff` (also of one commit, `-c`) and `report --base` shall list the changes of the taken definitions between the two versions, also when the model file did not change, each naming the project that defines it; where a version's model does not load, they shall say so instead of comparing them. `log` lists the changes of the model file only.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-23</tyr-field>

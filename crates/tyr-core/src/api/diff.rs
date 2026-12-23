@@ -11,11 +11,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::from_text::Prose;
-use super::history::{At, ItemsById, ScanCache, Versions, in_project, item_lines, versions};
+use super::history::{
+    At, Between, ItemsById, ScanCache, Versions, in_project, item_lines, versions,
+};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::diff::{self, Hunk, Options};
 use crate::graph::item_key;
+use crate::model::shared::Repositories;
 use crate::scan::{Item, Link, canonical_id};
 use crate::vcs::{self, Commit, FileChange, Vcs};
 use crate::{ErrorKind, Result, bail};
@@ -91,7 +94,7 @@ pub struct Version {
     pub commit: Option<Commit>,
 }
 
-fn short(id: &str) -> &str {
+pub(super) fn short(id: &str) -> &str {
     &id[..id.len().min(8)]
 }
 
@@ -333,7 +336,12 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let (base, head, changes, at) = versions_named(vcs.as_ref(), args)?;
     let (model_lines, model_notes) = if args.item.is_none() && scope.is_all() && sel.everything() {
-        super::history::model_diff(model, vcs.as_ref(), at, &changes)?
+        let between = match &head.commit {
+            Some(c) if args.commit.is_some() => Between::Commit(&c.id),
+            _ => Between::Versions(at.0, at.1),
+        };
+        super::history::model_diff(model, &Repositories::new(vcs.as_ref()), between, &changes)?
+            .with_notes()
     } else {
         (Vec::new(), Vec::new())
     };

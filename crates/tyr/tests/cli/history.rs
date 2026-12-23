@@ -1,7 +1,7 @@
 use super::*;
 
 /// Run git as [`git`] does, with author and commit date `date`.
-fn git_at(dir: &std::path::Path, date: &str, args: &[&str]) -> bool {
+pub(super) fn git_at(dir: &std::path::Path, date: &str, args: &[&str]) -> bool {
     tyr_core::vcs::command_outside_repository("git")
         .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
         .args([
