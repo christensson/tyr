@@ -1594,7 +1594,7 @@ pub fn text_editor(
                         }></textarea>
                 }.into_any()
             }}
-            {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
+            {move || saved_err.get().map(|e| view! { <p class="error-text">{crate::shell::said(&e)}</p> })}
             <div class="form-actions">
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))

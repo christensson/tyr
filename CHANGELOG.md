@@ -247,6 +247,8 @@ pre-release and builds from source.
 - `tyr report --base` failed when an external project is in a git repository of its own;
   it now leaves that project out of the comparison and says so.
 - A table whose query fails says why in a document and in the terminal UI, as a list does.
+- The web UI shows the commands in its error messages, notices and problems as code instead of
+  between backticks.
 - The terminal UI shows a message longer than its line on up to three rows: it was cut, so on a
   narrow terminal the note on a new or moved item's title level could not be read.
 - The terminal UI's Impact says which external projects the comparison leaves out.

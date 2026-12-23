@@ -72,6 +72,11 @@ impl md::Resolve for InDoc<'_> {
     }
 }
 
+/// A message of tyr's, such as an error: its `commands` as code, nothing else marked up.
+pub fn said(text: &str) -> AnyView {
+    view! { <span inner_html=md::code_spans(text)></span> }.into_any()
+}
+
 /// Render Markdown with the project's items as links. No autolinks: editors render with
 /// it, and a link must never be written back into the text (ADR 0031).
 pub fn markdown(text: &str, skip_title: bool) -> String {
@@ -268,7 +273,7 @@ pub enum Note {
 pub fn note_view(n: Note) -> AnyView {
     match n {
         Note::Loading(w) => loading(w).into_any(),
-        Note::Failed(e) => view! { <span class="error-text">{e}</span> }.into_any(),
+        Note::Failed(e) => view! { <span class="error-text">{said(&e)}</span> }.into_any(),
         Note::Said(t) => t.into_any(),
     }
 }
@@ -416,7 +421,7 @@ pub fn App() -> impl IntoView {
     });
     view! {
         {move || match state.get() {
-            (Some(e), _) => view! { <div class="fatal"><h1>"tyr"</h1><p>{e}</p></div> }.into_any(),
+            (Some(e), _) => view! { <div class="fatal"><h1>"tyr"</h1><p>{said(&e)}</p></div> }.into_any(),
             (None, false) => ().into_any(),
             (None, true) => view! {
                 <div class="app">

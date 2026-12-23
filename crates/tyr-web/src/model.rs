@@ -273,7 +273,7 @@ pub fn model() -> AnyView {
                                 }></textarea>
                             <div role="status" aria-live="polite">
                                 {move || verdict.get().map(|(t, err)| view! {
-                                    <pre class=if err { "verdict error-text" } else { "verdict" }>{t}</pre>
+                                    <pre class=if err { "verdict error-text" } else { "verdict" }>{crate::shell::said(&t)}</pre>
                                 })}
                             </div>
                             {move || theirs.get().map(|(t, h)| {
@@ -308,7 +308,7 @@ pub fn model() -> AnyView {
                 } else {
                     match raw.get() {
                         Some(Ok(v)) => view! { <pre class="source">{v["text"].as_str().unwrap_or("").to_string()}</pre> }.into_any(),
-                        Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                        Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                         None => crate::shell::loading_block("Loading…"),
                     }
                 }}

@@ -363,7 +363,7 @@ pub(super) fn review() -> AnyView {
             <div class="pad list-pane" id="review-list" tabindex="0" role="region" aria-label="Links to review">
                 {move || match list.get() {
                     None => crate::shell::loading_block("Reading links to review…"),
-                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     Some(Ok(v)) => {
                         let links = v["links"].as_array().cloned().unwrap_or_default();
                         let others = elsewhere_view(&v);
@@ -478,7 +478,7 @@ pub(super) fn review() -> AnyView {
                     <div class="rcard-body" tabindex="0">{move || if finding.get() {
                         crate::shell::loading_block("Finding the version reviewed…")
                     } else if let Some(e) = failed.get() {
-                        view! { <p class="error-text">{format!("Cannot find the version reviewed: {e}")}</p> }.into_any()
+                        view! { <p class="error-text">{crate::shell::said(&format!("Cannot find the version reviewed: {e}"))}</p> }.into_any()
                     } else { match why.get() {
                         Some((w, t)) => view! {
                             <p class="warn why">{sentence(w)}</p>
@@ -558,7 +558,9 @@ fn shown_now(id: String) -> AnyView {
     });
     let body = move || match shown.get() {
         None => crate::shell::loading_block("Loading…"),
-        Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+        Some(Err(e)) => {
+            view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any()
+        }
         Some(Ok(v)) => {
             let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
             let status = (v["fields"]["status"].as_str())

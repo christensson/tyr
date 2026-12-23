@@ -729,7 +729,7 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                 let key = |i: &str| s.index.with_untracked(|x| x.find(i).map(|r| r.name())).unwrap_or_else(|| i.to_string());
                 args().map(|a| command(&a, &key))
             }}</pre>
-            {move || Some(said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{e}</p> })}
+            {move || Some(said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
             <div class="form-actions">
                 <button type="button" class="primary" aria-keyshortcuts="Control+Enter" title="Move it (Ctrl+Enter)"
                     aria-busy=move || busy.get().to_string()

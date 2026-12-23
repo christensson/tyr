@@ -66,7 +66,7 @@ pub(super) fn Inspector() -> impl IntoView {
             {move || match shown.get() {
                 None => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
                 Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
-                Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{e.message}</p></div> }.into_any(),
+                Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{said(&e.message)}</p></div> }.into_any(),
                 Some(Some(Ok(v))) => {
                     served.track();
                     s.model.track();
@@ -341,7 +341,7 @@ fn inspector_body(v: Value) -> AnyView {
                     {diags.into_iter().map(|d| view! {
                         <li class=format!("diag {}", d.severity)>
                             <span class="sev">{icon(if d.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
-                            <span class="msg">{d.message}</span>
+                            <span class="msg">{said(&d.message)}</span>
                             <span class="code">{d.code}</span>
                         </li>
                     }).collect_view()}

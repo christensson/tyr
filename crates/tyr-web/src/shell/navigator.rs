@@ -569,7 +569,7 @@ pub(super) fn Navigator() -> impl IntoView {
                             title=move || format!("Changed: {} items changed by agents or on disk since you looked", changed.get())>{icon(Icon::Changed)}<span class="n">{move || changed.get()}</span></button>
                     </span>
                 </label>
-                {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
+                {move || query_error.get().map(|e| view! { <div class="filter-error">{said(&e)}</div> })}
             </div>
             <div class="tree" role="tree" node_ref=tree tabindex="0" aria-label="Tree"
                 // Only a row built (in view, or near): the tree builds no other.

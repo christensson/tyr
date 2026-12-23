@@ -36,7 +36,7 @@ fn broken(message: String) -> AnyView {
     let mut to = s.route.get_untracked();
     to.view = Some("source".into());
     view! {
-        <pre class="verdict error-text">{message}</pre>
+        <pre class="verdict error-text">{crate::shell::said(&message)}</pre>
         <p><a href=to.url() data-view="source">"Open the source to repair it"</a></p>
     }
     .into_any()
@@ -257,7 +257,7 @@ fn coverage(m: &Value, info: Counts) -> AnyView {
             <h3>"Coverage and review"</h3>
             {move || match info.get() {
                 None | Some(None) => crate::shell::loading_block("Counting…"),
-                Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                Some(Some(Err(e))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                 Some(Some(Ok(v))) => rules(v["coverage"].as_array().cloned().unwrap_or_default()),
             }}
             {off.into_iter().map(|(rule, lines)| view! {

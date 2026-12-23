@@ -870,6 +870,10 @@ shows its error and a link to the Source.
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
   icon), not an error: the write went through. Errors stay for writes refused.
+- **Commands in a message are code.** Errors, notices and problems are drawn by
+  `shell::said`: what stands between two backticks is `<code>` (`md::code_spans`), the rest
+  escaped text, no other Markdown. In a notice the code has no ground of its own, only an
+  edge in the notice's text colour.
 - **Stacked means one column no wider than the window.** Under 760 px a stacked grid is
   `minmax(0, 1fr)`: a `1fr` column grows to its widest nowrap row and pushes past the
   edge. The frame (`.app`) is `minmax(0, 1fr)` too, at every width, so that a long

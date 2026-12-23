@@ -150,7 +150,7 @@ pub(super) fn Toasts() -> impl IntoView {
     view! {
         <div class="toasts" role="status" aria-live="polite">
             {move || s.toasts.get().into_iter().map(|t| view! {
-                <div class="toast" class:error=t.error class:warn=t.warn>{icon(if t.error { Icon::Error } else if t.warn { Icon::Warning } else { Icon::Tick })}<span>{t.text}</span></div>
+                <div class="toast" class:error=t.error class:warn=t.warn>{icon(if t.error { Icon::Error } else if t.warn { Icon::Warning } else { Icon::Tick })}{said(&t.text)}</div>
             }).collect_view()}
         </div>
     }

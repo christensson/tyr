@@ -1189,11 +1189,11 @@ fn search_bar() -> AnyView {
             <span class="search-said" id="search-said" role="status">
                 {move || {
                     if let Some(e) = syntax.get() {
-                        return view! { <span class="error-text">{e}</span> }.into_any();
+                        return view! { <span class="error-text">{crate::shell::said(&e)}</span> }.into_any();
                     }
                     let r = st.results.get();
                     if let Some(e) = r.error {
-                        return view! { <span class="error-text">{e}</span> }.into_any();
+                        return view! { <span class="error-text">{crate::shell::said(&e)}</span> }.into_any();
                     }
                     if pending.get() {
                         return view! { <span class="muted">"Press Enter to run the query"</span> }.into_any();

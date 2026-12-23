@@ -272,7 +272,7 @@ pub(super) fn log() -> AnyView {
             <div class="pad list-pane" id="log-list" tabindex="0" role="region" aria-label="Commits">
                 {move || match res.get() {
                     None => crate::shell::loading_block("Reading history…"),
-                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     Some(Ok(_)) => {
                         let commits = pages.with(|p| p.commits.clone());
                         view! {
@@ -307,7 +307,7 @@ pub(super) fn log() -> AnyView {
                                     </button>
                                 })}
                                 <span class="muted" aria-live="polite">{move || pages.with(LogPages::note)}</span>
-                                {move || failed.get().map(|m| view! { <p class="error-text">{m}</p> })}
+                                {move || failed.get().map(|m| view! { <p class="error-text">{crate::shell::said(&m)}</p> })}
                             </div>
                         }.into_any()
                     }

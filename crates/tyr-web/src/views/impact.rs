@@ -247,7 +247,7 @@ pub(super) fn impact() -> AnyView {
                 </form>
                 {move || match here() {
                     None => crate::shell::loading_block("Loading…"),
-                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Err(e)) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     Some(Ok(v)) => {
                         let changed = v["changed"].as_array().cloned().unwrap_or_default();
                         let affected = v["affected"].as_array().cloned().unwrap_or_default();

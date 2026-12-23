@@ -541,7 +541,7 @@ pub(super) fn diff_panel_with(
                         (x, _) => view! { {bar}{move || diff_view(&v, side.get(), rich.get())}{x} }.into_any(),
                     }
                 }
-                (DiffShown::Answer, Some(Some((_, Err(e))))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                (DiffShown::Answer, Some(Some((_, Err(e))))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                 (DiffShown::NoneChosen, _) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
                 _ => crate::shell::loading_block("Comparing…"),
             }}}

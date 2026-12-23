@@ -36,6 +36,24 @@ pub fn escape(s: &str) -> String {
     o
 }
 
+/// A message as HTML: escaped, with what stands between two backticks (a command, a name)
+/// as code. No other Markdown; a backtick without its pair stays as it is.
+pub fn code_spans(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('`')
+        && let Some((code, tail)) = after.split_once('`')
+    {
+        out.push_str(&escape(before));
+        match code.is_empty() {
+            true => out.push_str("``"),
+            false => out.push_str(&format!("<code>{}</code>", escape(code))),
+        }
+        rest = tail;
+    }
+    out + &escape(rest)
+}
+
 /// [`render`] for reading: the autolinks `links` names made links first (ADR 0031), a
 /// mention `is_key` knows left to the item. Only reading views call it; editors render
 /// with [`render`], so that a link is never written back into the text.
@@ -1713,6 +1731,65 @@ mod tests {
             include_str!("wysiwyg.rs").contains("<div class=\"rich md\""),
             "the rich editor shares the Markdown rules"
         );
+    }
+
+    /// <tyr-item id="d3f5ce9a-b7b6-4724-8d7a-2c03f7e20b93" type="unittest">
+    /// A message shows what stands between two backticks as code and nothing else as markup:
+    /// tags, emphasis, links and quotes stay text, in the code too, and a backtick without
+    /// its pair is shown; every error the web UI draws, a notice, a problem and a filter's
+    /// goes that way.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn messages_show_commands_as_code() {
+        for (said, html) in [
+            (
+                "no key 'A'; `tyr list -q 'a < 2'` shows them, `tyr set A key=B` sets one",
+                "no key &#39;A&#39;; <code>tyr list -q &#39;a &lt; 2&#39;</code> shows them, <code>tyr set A key=B</code> sets one",
+            ),
+            (
+                "<b>*x*</b> [a](javascript:b) `<img src=x onerror=\"y\">`",
+                "&lt;b&gt;*x*&lt;/b&gt; [a](javascript:b) <code>&lt;img src=x onerror=&quot;y&quot;&gt;</code>",
+            ),
+            ("a ` alone, <i>", "a ` alone, &lt;i&gt;"),
+            ("`` and `a` and `b", "`` and <code>a</code> and `b"),
+            ("", ""),
+        ] {
+            assert_eq!(code_spans(said), html);
+        }
+        // No message is drawn as it came.
+        for (file, src) in [
+            ("build", include_str!("build.rs")),
+            ("edit", include_str!("edit.rs")),
+            ("form", include_str!("itemize/form.rs")),
+            ("model", include_str!("model.rs")),
+            ("summary", include_str!("model/summary.rs")),
+            ("moving", include_str!("moving.rs")),
+            ("search", include_str!("search.rs")),
+            ("shell", crate::shell::SOURCE),
+            ("views", crate::views::SOURCE),
+        ] {
+            for line in src
+                .lines()
+                .filter(|l| l.contains("view!") || l.contains("class="))
+            {
+                for class in ["error-text", "\"msg\"", "\"toast\"", "filter-error"] {
+                    let raw = [
+                        "{e}",
+                        "{e.message}",
+                        "{d.message}",
+                        "{m}",
+                        "{message}",
+                        "{t.text}",
+                    ];
+                    assert!(
+                        !line.contains(class)
+                            || !raw.iter().any(|r| line.contains(&format!(">{r}<"))),
+                        "{file}: {line}"
+                    );
+                }
+            }
+        }
     }
 
     /// <tyr-item id="87f8f0e7-c9fc-41c6-bc9b-5f477276519a" type="unittest">

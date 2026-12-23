@@ -461,7 +461,7 @@ fn refer_form_built(
                             let limit = spec.with(|sp| sp.limit.trim().parse::<usize>().ok());
                             view! { <p class="muted small preview" aria-live="polite">{found(&keys, limit)}</p> }.into_any()
                         }
-                        Err(e) => view! { <p class="error-text small preview">{e}</p> }.into_any(),
+                        Err(e) => view! { <p class="error-text small preview">{crate::shell::said(&e)}</p> }.into_any(),
                     })}
                     {move || (!spec.with(|sp| sp.query.trim().is_empty())).then(|| view! {
                         <div class="form-actions">

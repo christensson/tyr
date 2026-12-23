@@ -84,6 +84,7 @@ kbd { font: 500 var(--t-xs)/1.6 var(--mono); border: 1px solid var(--border); bo
 .hidden { display: none !important; }
 .invisible { visibility: hidden; }
 .error-text { color: var(--err); }
+.error-text code, .toast code, .diag .msg code { overflow-wrap: anywhere; }
 .ok { color: var(--ok); }
 .err { color: var(--err); }
 .warn { color: var(--warn); }
@@ -829,6 +830,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .toast { display: flex; gap: var(--s2); align-items: center; background: var(--text); color: var(--bg); padding: var(--s2) var(--s4); border-radius: var(--r); box-shadow: var(--shadow); max-width: 70vw; font-size: var(--t-ui); }
 .toast.error { background: var(--err); color: var(--panel); }
 .toast.warn { background: var(--warn-soft); color: var(--text); border: 1px solid var(--warn); }
+.toast code { color: inherit; background: none; border-color: currentColor; }
 .toast.warn svg { color: var(--warn); }
 
 /* Find in the view (Ctrl+F) */

@@ -152,7 +152,7 @@ pub(super) fn document() -> AnyView {
                         </div>
                     }.into_any()
                 }
-                Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
+                Some(Some(Err(e))) => view! { <p class="pad error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                 Some(Some(Ok(v))) => {
                     let t0 = api::perf::now();
                     // Built untracked: only a document read again, or the project becoming

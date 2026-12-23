@@ -52,7 +52,7 @@ pub(super) fn check() -> AnyView {
             {move || if tab.get() {
                 match coverage.get() {
                     Some(Some(Ok(v))) => coverage_view(v),
-                    Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Some(Err(e))) => view! { <p class="error-text">{crate::shell::said(&e.message)}</p> }.into_any(),
                     _ => crate::shell::loading_block("Loading…"),
                 }
             } else {
@@ -108,7 +108,7 @@ pub(super) fn check() -> AnyView {
                                         }
                                     }>
                                         <span class="sev">{icon(if x.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
-                                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{x.message.clone()}</span>
+                                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{crate::shell::said(&x.message)}</span>
                                         {review}
                                         <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
                                     </li>

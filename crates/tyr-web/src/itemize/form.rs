@@ -701,7 +701,9 @@ pub fn form_body() -> AnyView {
                     "<label class=\"row\"><span class=\"label\">{shown}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up{none}</span></label>",
                     escape(&now), escape(&n.hint)
                 ));
-                if let Some(why) = refused.with(|r| why_refused(r, &n.name).map(escape)) {
+                if let Some(why) =
+                    refused.with(|r| why_refused(r, &n.name).map(crate::md::code_spans))
+                {
                     h.push_str(&format!("<p class=\"error-text\" role=\"alert\">{why}</p>"));
                 }
             } else {
@@ -894,7 +896,7 @@ pub fn form_body() -> AnyView {
             {head}
             <div class="asked" inner_html=controls></div>
             <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{command}</pre>
-            {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{e}</p> })}
+            {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
             <div class="form-actions"
             on:click=move |ev| match target_with(&ev, "data-act").as_deref() {
                 Some("make") => make(),
