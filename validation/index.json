@@ -844,6 +844,17 @@
       ]
     },
     {
+      "case": "invalid-query-value",
+      "hash": "12c782324f20be1b",
+      "id": "b975b6f1-ead1-4b19-a924-a0d356a13197",
+      "title": "A query for what the project cannot have is an error",
+      "verifies": [
+        "SW-LIST-16",
+        "SW-TREF-13",
+        "SW-CHECK-5"
+      ]
+    },
+    {
       "case": "link-by-key",
       "hash": "df57fd46ec06b38a",
       "id": "22c61b0d-c886-46b8-9b36-a6450600004b",
@@ -1693,6 +1704,7 @@
         "heading-in-field",
         "invalid-id",
         "invalid-query",
+        "invalid-query-value",
         "long-tag",
         "misplaced-ref"
       ],

@@ -510,7 +510,11 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
     let s = &app.search;
     let faint = Style::new().fg(Color::DarkGray);
     if s.ran.is_none() || s.matches.is_empty() {
-        let note = if s.ran.is_none() {
+        // Why a query was not run, whole: the box shows what fits its edge.
+        let refused = (s.error.as_deref()).filter(|_| s.mode() == QueryMode::Cel);
+        let note = if let Some(e) = refused {
+            e
+        } else if s.ran.is_none() {
             "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query, ? helps."
         } else {
             "No items match: try fewer words, or another query."

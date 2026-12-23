@@ -1,0 +1,21 @@
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - name: level
+    type: enum
+    values: [low, high_b]
+    labels: {high_b: High B}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: safety, type: level, multiple: true}
+      - {name: needs, type: {type: enum, values: [rain, wash]}, multiple: true}
+      - {name: origin, type: {type: enum, values: [law, customer]}}
+  - name: note
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: origin, type: string}
+documents:
+  fields:
+    - {name: needs, type: {type: enum, values: [rain, heat]}, multiple: true}

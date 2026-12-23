@@ -9359,3 +9359,32 @@ fn exceptions_in_check_and_model() {
     );
     assert!(s.contains("(a) not needed by `verified_by"), "{s}");
 }
+
+/// <tyr-item id="26590d06-a96f-472b-947f-ca787d9d1fcb" type="unittest">
+/// Search refuses a query that can never match when it is run, not while it is typed: the
+/// box and the empty grid say why, never "No items match"; the words of a words search are
+/// not looked at. The tree's filter keeps its prompt open with the same message.
+/// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+/// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impossible_queries_in_search() {
+    let (_d, mut app) = example();
+    let q = "status == \"aproved\"";
+    let why = "'aproved' is no value of status";
+    press(&mut app, KeyCode::Char('3'));
+    typed(&mut app, q);
+    assert_eq!(app.search.error, None);
+    press(&mut app, KeyCode::Enter);
+    let error = app.search.error.clone().unwrap();
+    assert!(
+        error.contains(why) && error.contains("did you mean 'approved'?"),
+        "{error}"
+    );
+    let screen = screen(&app, 200, 40);
+    assert!(screen.matches(why).count() >= 2, "{screen}");
+    assert!(!screen.contains("No items match"), "{screen}");
+    let e = app.apply_filter(q).unwrap_err();
+    assert!(e.contains(why), "{e}");
+    assert!(app.apply_filter("status == \"approved\"").is_ok());
+}

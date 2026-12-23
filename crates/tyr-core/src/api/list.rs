@@ -214,6 +214,32 @@ fn fields_match(
     })
 }
 
+/// The query `q` over project `k`'s items (`docs`: its documents), refused when it names a
+/// field, an item type or a value of an enum the project does not have: the answer would
+/// be empty, or for a negation everything, and look like one.
+fn possible(w: &World, k: usize, docs: bool, q: &str) -> Result<Query> {
+    let query = Query::compile(q)?;
+    match query.refusal(w, k, docs) {
+        Some(r) => bail!(InvalidInput, "{}", r.for_list()),
+        None => Ok(query),
+    }
+}
+
+/// As [`possible`], for the `field` arguments.
+fn refuse_fields(
+    w: &World,
+    k: usize,
+    docs: bool,
+    fields: &[(String, Option<String>)],
+) -> Result<()> {
+    for (name, value) in fields {
+        if let Some(r) = crate::query::field_refusal(w, k, docs, name, value.as_deref()) {
+            bail!(InvalidInput, "{}", r.for_list());
+        }
+    }
+    Ok(())
+}
+
 /// The `field` arguments as name and value (`None`: only the name was given).
 fn field_args(args: &ListArgs) -> Vec<(String, Option<String>)> {
     args.field
@@ -336,12 +362,14 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         }
     }
     let fields = field_args(args);
+    refuse_fields(&w, k, false, &fields)?;
     let linked = match &args.linked_to {
         Some(r) => Some(ws.resolve_any(r)?),
         None => None,
     };
     let scope = Scope::resolve(ws, &args.paths)?;
     let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
+    let compiled = query.map(|q| possible(&w, k, false, q)).transpose()?;
     let with_obsolete = args.obsolete || query.is_some_and(mentions_obsolete);
     let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let at = |i: usize| ItemRef {
@@ -377,13 +405,13 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         // Stable: in project order within each rank.
         candidates.sort_by_key(|i| rank.get(i).copied().unwrap_or(0));
     }
-    if let Some(q) = query {
+    if let Some(q) = compiled {
         let snap = ws.snapshot();
         let graph = match k {
             0 => &snap.graph,
             k => &snap.externals[k - 1].loaded().expect("checked above").graph,
         };
-        candidates = Query::compile(q)?.filter(&w, k, graph, &candidates)?;
+        candidates = q.filter(&w, k, graph, &candidates)?;
     }
     let scope_labels = (!scope.is_all()).then(|| scope.labels().to_vec());
     let field_names: Vec<&str> = p
@@ -730,6 +758,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             bail!(InvalidInput, "'{name}' is not a field of documents");
         }
     }
+    refuse_fields(w, k, true, &fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let values = |d: &crate::scan::Document| {
@@ -749,7 +778,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         })
         .collect();
     if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
-        candidates = Query::compile(q)?.filter_docs(p, &candidates)?;
+        candidates = possible(w, k, true, q)?.filter_docs(p, &candidates)?;
     }
     let scope_labels = (!scope.is_all()).then(|| scope.labels().to_vec());
     let total = candidates.len();

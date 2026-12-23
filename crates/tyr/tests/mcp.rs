@@ -2032,3 +2032,39 @@ fn coverage_exceptions_over_mcp() {
     assert_eq!(through["counts"]["no_link_needed"], 1, "{r}");
     assert_eq!(through["exceptions"][0]["count"], 1, "{r}");
 }
+
+/// <tyr-item id="00e89c80-f362-4a85-9775-91be05197970" type="integrationtest">
+/// Over MCP, `tyr_list` refuses a query that can never match with the message of the
+/// command line, never as an empty list, and names the call that lists the other project.
+/// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impossible_queries_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let top = common::real_path(d.path());
+    for e in ["wiper-vehicle", "wiper-platform"] {
+        common::copy_dir(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples")
+                .join(e),
+            &top.join(e),
+        );
+    }
+    let mut c = Client::start(&top.join("wiper-vehicle"), true);
+    for (args, want) in [
+        (
+            json!({"project": "tyr/wiper-platform", "query": "\"rian\" in needs"}),
+            "'rian' is no value of needs (rain, heated_nozzle); did you mean 'rain'?",
+        ),
+        (
+            json!({"query": "type == \"prd_req\""}),
+            "another project has it: `tyr_list (project: tyr/wiper-platform)`",
+        ),
+    ] {
+        let r = c.call("tyr_list", args);
+        assert_eq!(r["isError"], true, "{r}");
+        let e = &r["structuredContent"]["error"];
+        assert_eq!(e["kind"], "invalid-input", "{r}");
+        assert!(e["message"].as_str().unwrap().contains(want), "{r}");
+    }
+}

@@ -82,6 +82,26 @@ impl Results {
     pub fn complete(&self) -> bool {
         self.ids.len() >= self.total
     }
+
+    /// What stands in place of the matches when there are none, a title and a line; `None`
+    /// while there are some or the answer is awaited. Why a query was refused comes before
+    /// "No items match": it was not run.
+    pub fn no_rows(&self) -> Option<(&'static str, String)> {
+        if !self.ids.is_empty() {
+            return None;
+        }
+        if let Some(e) = &self.error {
+            return Some(("No matches to show", e.clone()));
+        }
+        match self.mode {
+            None => Some((
+                "Search for items",
+                "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query.".into(),
+            )),
+            Some(_) if self.loading => None,
+            Some(_) => Some(("No items match", "Try fewer words, or another query.".into())),
+        }
+    }
 }
 
 /// Search's state, kept while the app is open: going to another perspective and back
@@ -1321,7 +1341,7 @@ fn grid() -> AnyView {
     // Redrawn only when the rows' shape changes, not each time a page arrives.
     let shape = crate::effects::memo(move || {
         st.results
-            .with(|r| (r.mode.is_none(), r.ids.is_empty(), r.loading))
+            .with(|r| (r.no_rows(), r.ids.is_empty() && r.loading))
     });
     view! {
         <div class="sgrid" id="search-results" tabindex="0" node_ref=scroller role="group"
@@ -1369,16 +1389,13 @@ fn grid() -> AnyView {
                 </span>
             </div>
             {move || {
-                let (none, empty, loading) = shape.get();
-                if none {
-                    return empty_state(Icon::Search, "Search for items", "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
+                let (note, waiting) = shape.get();
+                if let Some((what, hint)) = note {
+                    return empty_state(Icon::Search, what, hint).into_any();
                 }
                 // Nothing in titles or keys yet: the text may still hold the words.
-                if empty && loading {
+                if waiting {
                     return view! { <p class="muted pad">{crate::shell::loading("Searching…")}</p> }.into_any();
-                }
-                if empty {
-                    return empty_state(Icon::Search, "No items match", "Try fewer words, or another query.").into_any();
                 }
                 view! {
                     <div class="sgrid-rows" role="listbox" aria-multiselectable="true"
@@ -2099,6 +2116,35 @@ mod tests {
         d.title = Some("Brake old".into());
         d.obsolete = true;
         vec![a, b, c, d]
+    }
+
+    /// <tyr-item id="1c52624e-dab5-4877-8ace-7f5a17b062e4" type="unittest">
+    /// A query the server refuses is shown with why in place of the matches, never as "No
+    /// items match", also after a search that found nothing and before any; the matches of
+    /// the search before stay when there are some.
+    /// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_refused_query_is_no_empty_answer() {
+        let why = "'ASIL B' is no value of safety: use 'asil_b' (shown as ASIL B)";
+        for mode in [None, Some(QueryMode::Cel), Some(QueryMode::Text)] {
+            let mut r = Results {
+                mode,
+                ..Results::default()
+            };
+            let before = r.no_rows().unwrap();
+            assert_eq!(before.0 == "No items match", mode.is_some());
+            r.error = Some(why.into());
+            assert_eq!(r.no_rows(), Some(("No matches to show", why.to_string())));
+            r.ids.push("a".into());
+            assert_eq!(r.no_rows(), None);
+        }
+        let waiting = Results {
+            mode: Some(QueryMode::Text),
+            loading: true,
+            ..Results::default()
+        };
+        assert_eq!(waiting.no_rows(), None);
     }
 
     /// <tyr-item id="32a7fd7d-9229-45ed-8a57-a856a38d8d0f" type="unittest">

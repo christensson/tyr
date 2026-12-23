@@ -766,6 +766,16 @@ pub fn rows_of(w: &World, k: usize, q: &RefQuery) -> std::result::Result<Vec<Ite
     query_rows(w, k, &q.spec)
 }
 
+/// Why query `spec`, written in project `k`, asks for what cannot be there
+/// ([`crate::query::Query::refusal`]); `None` also where it cannot be told: the query does
+/// not compile, or its project is not loaded. It runs all the same, so that a list keeps
+/// its rows.
+pub fn refusal(w: &World, k: usize, spec: &QuerySpec) -> Option<String> {
+    let j = query_project(w, k, spec.project.as_deref()).ok()?;
+    let q = crate::query::Query::compile(&spec.q).ok()?;
+    Some(q.refusal(w, j, false)?.for_document())
+}
+
 /// The selection type of item `item` of `project` when it is one and query `q` calls
 /// `selected`, which such a query may not (ADR 0047).
 pub fn selection_calling_selected<'a>(
@@ -878,6 +888,7 @@ pub fn check_queries(
             code,
             message,
         };
+        let refused = refusal(w, 0, &q.spec);
         // A query in a selection item that calls `selected` is refused (ADR 0047).
         let rows = match rows_of(w, 0, q) {
             Ok(rows) => rows,
@@ -899,11 +910,18 @@ pub fn check_queries(
                 out.push(d(
                     Severity::Error,
                     Code::InvalidQuery,
-                    format!("<tyr-query q='{}'>: {m}", q.spec.q),
+                    format!("<tyr-query q='{}'>: {}", q.spec.q, refused.unwrap_or(m)),
                 ));
                 continue;
             }
         };
+        if let Some(m) = refused {
+            out.push(d(
+                Severity::Error,
+                Code::InvalidQuery,
+                format!("<tyr-query q='{}'>: {m}", q.spec.q),
+            ));
+        }
         // `text` is the text as read, without tyr's tags: looking for one there finds
         // nothing, which the query's rows would not show.
         if q.spec.q.contains("<tyr-")

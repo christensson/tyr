@@ -160,6 +160,21 @@ A multiple field is a list, so `market == "uk"` would match nothing: tyr refuses
 `!=`, `<`, `market in [...]` and string functions called on the list, and names the form to
 use (`"uk" in market`).
 
+A query that can never match is refused too, since its empty answer (or, with a negation,
+every item) would look like a result: a misspelt field, a value its enum does not have, an
+item type the model does not define. A value is written as the model defines it, not as a
+label shows it, and a field of another project is queried there:
+
+```text
+$ tyr list -q '"ASIL B" in safety'
+error: 'ASIL B' is no value of safety: use 'asil_b' (shown as ASIL B)
+$ tyr list -q 'type == "prd_req"'
+error: unknown item type 'prd_req' (the model defines: veh_req); another project has it: `tyr list --project acme/platform`
+```
+
+The same holds for `--field`, over MCP and in Search of both UIs; `tyr check` reports such a
+`<tyr-query>` in a document (`invalid-query`).
+
 With `--project`, `linked_from` also counts the links this project writes into the other
 one, so this lists the obligations of a regulations library that nothing here takes on:
 

@@ -511,6 +511,10 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                     crate::refs::selection_refusal(t)
                 );
             }
+            // Nor ask for what cannot be there: `tyr check` would report it at once.
+            if let Some(m) = crate::refs::refusal(&w, 0, &spec) {
+                bail!(InvalidInput, "the query fails: {m}");
+            }
             let found = match crate::refs::query_rows(&w, 0, &spec) {
                 Ok(rows) => rows.len(),
                 Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),

@@ -26,6 +26,10 @@ pre-release and builds from source.
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
   count it (KI-8, found and fixed in 0.2.0). Case `duplicate-id` changed accordingly, with
   a near miss added: an item with an id of its own and no link is still reported.
+- U2: `check` reports a `<tyr-query>` that can never match as an `invalid-query` error: a
+  name that is no field, a value its enum does not have, an item type the model lacks.
+  Such a query passed before, with an empty list or, for a negation, every item. New case
+  `invalid-query-value`; no other case changed.
 - U3, U4: `tyr coverage --strict` and `tyr review --list --strict` are gates: exit status
   1 unless every rule shown is met in full (no rule, a rule with no items, an item without
   its link, of a `warn` rule too, or a rule not checked fail it) and no link waits for

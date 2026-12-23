@@ -263,6 +263,13 @@ impl App {
             None => None,
         };
         if let Some(q) = &query {
+            // What no loaded project can match is refused as `tyr list` does; an external
+            // one may have the type or value this project lacks.
+            let loaded = (0..w.members.len()).filter(|&k| w.member(k).is_some());
+            let refused: Option<Vec<_>> = loaded.map(|k| q.refusal(&w, k, false)).collect();
+            if let Some(r) = refused.and_then(|r| r.into_iter().next()) {
+                return Err(r.for_list());
+            }
             found = q
                 .filter(&w, 0, self.ws.graph(), &found)
                 .map_err(|e| e.message)?;

@@ -1802,6 +1802,28 @@ Malfunction it reveals: A broken query passed, a query on `text` for tags not fl
 ```
 
 ```xml tyr
+<tyr-item id="b975b6f1-ead1-4b19-a924-a0d356a13197" type="case">
+```
+
+### A query for what the project cannot have is an error
+
+Fault: Five `<tyr-query>`s ask for what no item can have: a label in place of the enum's value, the same negated, a misspelt field behind an `&&`, an item type the model lacks, and an unknown value in one of two lists added up.
+
+Near miss: Queries for a value no item has yet, for any text in a field that is an enum in one type and free text in another, and for a value only the second of two lists added up can have.
+
+Expected: `invalid-query` errors at `r.md:3`, `:9`, `:19`, `:25` and `:31`, each naming what is wrong; the negated query holds the item it finds and gets no `stale-query`; nothing on the near misses.
+
+Malfunction it reveals: A query that can never match passed as an empty or a full list, or a possible one refused.
+
+```xml tyr
+<tyr-field name="case">invalid-query-value</tyr-field>
+<tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"/>
+<tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
+<tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="22c61b0d-c886-46b8-9b36-a6450600004b" type="case">
 ```
 

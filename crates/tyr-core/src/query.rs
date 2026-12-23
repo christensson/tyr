@@ -24,6 +24,7 @@ use crate::model::ItemType;
 use crate::scan::Project;
 
 mod names;
+pub use names::{Refusal, field_refusal};
 mod selection;
 pub use names::{Place, Reads};
 pub use selection::{Selecting, Selections, calls_selected, unknown_type};
@@ -590,14 +591,9 @@ impl Query {
                 Err(ExecutionError::UndeclaredReference(name)) => {
                     // A model field this item lacks: no match. Anything else is a typo.
                     if !field_names.contains(name.as_str()) {
-                        let mut known: Vec<&str> = VARIABLES.to_vec();
-                        known.extend(field_names.iter().filter(|f| !VARIABLES.contains(f)));
-                        return Err(err!(
-                            InvalidInput,
-                            "unknown variable '{name}' in query (variables: {}; functions: {}, and on strings contains, startsWith, endsWith, matches (a regular expression; (?i) ignores case), size; on lists (multiple fields, links) in, size, exists, all, filter, map)",
-                            known.join(", "),
-                            FUNCTIONS.join(", ")
-                        ));
+                        let types: Vec<&ItemType> = project.model.items.iter().collect();
+                        let (e, known) = unknown_variable(&name, &types, false);
+                        return Err(err!(InvalidInput, "{e}{known}"));
                     }
                 }
                 Err(ExecutionError::NoSuchKey(_)) => {} // e.g. fields.x on an item without x
@@ -681,13 +677,8 @@ impl Query {
                 }
                 Err(ExecutionError::UndeclaredReference(name)) => {
                     if !field_names.contains(name.as_str()) {
-                        let mut known: Vec<&str> = DOC_VARIABLES.to_vec();
-                        known.extend(field_names.iter());
-                        return Err(err!(
-                            InvalidInput,
-                            "unknown variable '{name}' in a query of documents (variables: {})",
-                            known.join(", ")
-                        ));
+                        let (e, known) = unknown_variable(&name, &[def], true);
+                        return Err(err!(InvalidInput, "{e}{known}"));
                     }
                 }
                 Err(ExecutionError::NoSuchKey(_)) => {}
@@ -707,6 +698,33 @@ impl Query {
             ));
         }
         Ok(out)
+    }
+}
+
+/// That a query over items of `types` (`docs`: over documents) reads the variable `name`,
+/// which there is not; and, apart, those there are.
+fn unknown_variable(name: &str, types: &[&ItemType], docs: bool) -> (String, String) {
+    let variables: &[&str] = if docs { &DOC_VARIABLES } else { &VARIABLES };
+    let mut known: Vec<&str> = variables.to_vec();
+    let fields: BTreeSet<&str> = (types.iter())
+        .flat_map(|t| t.fields.iter().map(|f| f.name.as_str()))
+        .filter(|f| docs || !variables.contains(f))
+        .collect();
+    known.extend(fields);
+    let near = crate::diagnostic::suggestion(name, &known);
+    let known = known.join(", ");
+    match docs {
+        true => (
+            format!("unknown variable '{name}' in a query of documents{near}"),
+            format!(" (variables: {known})"),
+        ),
+        false => (
+            format!("unknown variable '{name}' in query{near}"),
+            format!(
+                " (variables: {known}; functions: {}, and on strings contains, startsWith, endsWith, matches (a regular expression; (?i) ignores case), size; on lists (multiple fields, links) in, size, exists, all, filter, map)",
+                FUNCTIONS.join(", ")
+            ),
+        ),
     }
 }
 

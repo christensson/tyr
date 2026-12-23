@@ -1,15 +1,17 @@
 //! What a query reads, found without running it: the names it uses and the strings it
 //! compares a field with, so that a mistyped field or value of an enum is told when the
-//! query is read. A query that names neither runs all the same and only finds nothing.
+//! query is read. A query that names one runs all the same and only finds nothing, or with
+//! a negation everything: [`Query::refusal`] says why such a query is not worth running.
 
 use std::collections::BTreeSet;
 
 use cel::IdedExpr;
 use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
 
-use super::{DOC_VARIABLES, Query, VARIABLES};
+use super::{DOC_VARIABLES, Query, VARIABLES, unknown_variable};
 use crate::diagnostic::suggestion;
-use crate::model::{FieldKind, ItemType};
+use crate::graph::World;
+use crate::model::{DOC_TYPE, FieldKind, ItemType, Model};
 
 /// A field a query reads: of the item (`asil`, `fields.asil`) or of its document
 /// (`doc.status`).
@@ -31,8 +33,158 @@ pub struct Reads {
     /// The keys of `doc` it reads.
     pub doc: BTreeSet<String>,
     /// The strings it compares a field with: `==`, `!=`, `in`; not the empty one, which
-    /// asks whether there is a value.
-    pub compared: BTreeSet<(Place, String)>,
+    /// asks whether there is a value. Lists added up (`needs + doc.needs`) are compared as
+    /// one: a value of any of them will do.
+    pub compared: BTreeSet<(Vec<Place>, String)>,
+    /// The strings it compares `type` with.
+    pub types: BTreeSet<String>,
+}
+
+/// What a query asks for that nothing can have.
+enum Mistake {
+    /// A name that is neither a variable nor a field, read as a variable or as a field
+    /// (`fields.NAME`, `doc.NAME`).
+    Name {
+        name: String,
+        variable: bool,
+        message: String,
+    },
+    /// A value an enum field does not have, with the one meant when that is sure.
+    Value {
+        value: String,
+        meant: Option<String>,
+        message: String,
+    },
+}
+
+/// Why a query over a project can never match, or a negation in it always does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub message: String,
+    /// What there is instead, too long to come first; may be empty.
+    detail: String,
+    /// The other loaded projects that have the field or item type the project lacks.
+    pub elsewhere: Vec<String>,
+}
+
+impl Refusal {
+    /// The message of `tyr list`, with the command that asks the project that has the name.
+    pub fn for_list(&self) -> String {
+        self.with(|p| format!("`tyr list --project {p}`"))
+    }
+
+    /// The message of `tyr check` on a `<tyr-query>`, with the attribute to add.
+    pub fn for_document(&self) -> String {
+        self.with(|p| format!("project=\"{p}\""))
+    }
+
+    fn with(&self, how: impl Fn(&str) -> String) -> String {
+        let mut out = self.message.clone();
+        if !self.elsewhere.is_empty() {
+            let how: Vec<String> = self.elsewhere.iter().map(|p| how(p)).collect();
+            out.push_str(&format!("; another project has it: {}", how.join(" or ")));
+        }
+        out + &self.detail
+    }
+}
+
+/// Why no item can have `value` in field `name` of `types`, and the value meant when the
+/// text is how views show one; `None` when one can, or no type has the field. A type where
+/// the field is free text may have any value.
+fn wrong_value(name: &str, value: &str, types: &[&ItemType]) -> Option<(String, Option<String>)> {
+    let mut values: Vec<&str> = Vec::new();
+    let mut meant: Option<(&str, Option<&str>)> = None;
+    let fold = |t: &str| t.replace(['_', '-'], " ").to_lowercase();
+    for f in types.iter().filter_map(|t| t.field(name)) {
+        let FieldKind::Enum(all) = &f.kind else {
+            return None;
+        };
+        for v in all {
+            if !values.contains(&v.as_str()) {
+                values.push(v);
+            }
+            let label = f.labels.get(v).map(String::as_str);
+            let exact = label == Some(value);
+            if exact && meant.is_none_or(|(_, l)| l != Some(value))
+                || meant.is_none()
+                    && (label.is_some_and(|l| fold(l) == fold(value))
+                        || label.is_none() && value.contains(' ') && fold(v) == fold(value))
+            {
+                meant = Some((v, label));
+            }
+        }
+    }
+    if values.is_empty() || values.contains(&value) {
+        return None;
+    }
+    let message = match meant {
+        Some((v, Some(l))) => {
+            format!("'{value}' is no value of {name}: use '{v}' (shown as {l})")
+        }
+        Some((v, None)) => format!("'{value}' is no value of {name}: use '{v}'"),
+        None => format!(
+            "'{value}' is no value of {name} ({}){}",
+            values.join(", "),
+            suggestion(value, &values)
+        ),
+    };
+    Some((message, meant.map(|(v, _)| v.to_string())))
+}
+
+/// The other projects of `w` than `k` for which `has` holds.
+fn elsewhere(w: &World, k: usize, has: impl Fn(&Model) -> bool) -> Vec<String> {
+    (w.members.iter().enumerate())
+        .filter(|&(j, m)| j != k && m.as_ref().is_some_and(|m| has(&m.project.model)))
+        .filter_map(|(j, _)| w.ids[j].map(str::to_string))
+        .collect()
+}
+
+/// Why `--field NAME=VALUE` of `tyr list` over project `k` (its documents: `docs`) can
+/// match nothing, as [`Query::refusal`] says it of a query; `value` as written, a list with
+/// commas for a field of several.
+pub fn field_refusal(
+    w: &World,
+    k: usize,
+    docs: bool,
+    name: &str,
+    value: Option<&str>,
+) -> Option<Refusal> {
+    let model = &w.member(k)?.project.model;
+    let types: Vec<&ItemType> = match docs {
+        true => vec![&model.documents],
+        false => model.items.iter().collect(),
+    };
+    let known: Vec<&str> = (types.iter())
+        .flat_map(|t| t.fields.iter().map(|f| f.name.as_str()))
+        .collect();
+    if !known.contains(&name) {
+        // A property every document has.
+        if docs {
+            return None;
+        }
+        return Some(Refusal {
+            message: format!(
+                "'{name}' is not a field of the model{}",
+                suggestion(name, &known)
+            ),
+            detail: String::new(),
+            elsewhere: elsewhere(w, k, |m| m.items.iter().any(|t| t.field(name).is_some())),
+        });
+    }
+    let value = value?;
+    let several = (types.iter()).any(|t| t.field(name).is_some_and(|f| f.multiple));
+    let parts: Vec<&str> = match several {
+        true => value.split(',').collect(),
+        false => vec![value],
+    };
+    (parts.into_iter().map(str::trim))
+        .filter(|v| !v.is_empty())
+        .find_map(|v| wrong_value(name, v, &types))
+        .map(|(message, _)| Refusal {
+            message,
+            detail: String::new(),
+            elsewhere: Vec::new(),
+        })
 }
 
 impl Reads {
@@ -44,9 +196,9 @@ impl Reads {
     }
 }
 
-/// The variables of the macros around an expression, each with the field its values are
-/// of, when it goes over a field of several values.
-type Bound<'a> = Vec<(&'a str, Option<Place>)>;
+/// The variables of the macros around an expression, each with the fields its values are
+/// of, when it goes over fields of several values.
+type Bound<'a> = Vec<(&'a str, Vec<Place>)>;
 
 impl Query {
     /// What it reads.
@@ -60,75 +212,184 @@ impl Query {
     /// (for `doc`, of any of `docs`), or value it compares an enum field with that none of
     /// them has, in words with the likely one; `None` when it can match.
     pub fn mistake(&self, types: &[&ItemType], docs: &[&ItemType]) -> Option<String> {
+        match self.first_mistake(&self.reads_of(), types, docs, &VARIABLES)? {
+            Mistake::Name { message, .. } | Mistake::Value { message, .. } => Some(message),
+        }
+    }
+
+    /// Why a query of project `k`'s items (its documents: `docs`) asks for what nothing
+    /// there can have: a name that is neither a variable nor a field, also where an `&&`
+    /// or `||` would hide it, a value its enum lacks or an item type the model lacks.
+    pub fn refusal(&self, w: &World, k: usize, docs: bool) -> Option<Refusal> {
+        let model = &w.member(k)?.project.model;
         let reads = self.reads_of();
+        let (types, documents, variables): (Vec<&ItemType>, Vec<&ItemType>, &[&str]) = match docs {
+            true => (vec![&model.documents], Vec::new(), &DOC_VARIABLES),
+            false => (
+                model.items.iter().collect(),
+                vec![&model.documents],
+                &VARIABLES,
+            ),
+        };
+        match self.first_mistake(&reads, &types, &documents, variables) {
+            None => {}
+            Some(Mistake::Name {
+                name,
+                variable,
+                message,
+            }) => {
+                let has = |m: &Model| match reads.doc.contains(&name) {
+                    true => m.documents.field(&name).is_some(),
+                    false if docs => false,
+                    false => m.items.iter().any(|t| t.field(&name).is_some()),
+                };
+                let (message, detail) = match variable {
+                    true => unknown_variable(&name, &types, docs),
+                    false => (message, String::new()),
+                };
+                return Some(Refusal {
+                    message,
+                    detail,
+                    elsewhere: elsewhere(w, k, has),
+                });
+            }
+            Some(Mistake::Value {
+                value,
+                meant,
+                message,
+            }) => {
+                // With the value meant, how a field of several values is compared too.
+                let form = self.check_multiple(types.iter().copied()).err();
+                let message = match (meant, form) {
+                    (Some(v), Some(e)) => format!(
+                        "{message}; {}",
+                        (e.message).replace(&format!("\"{value}\""), &format!("\"{v}\""))
+                    ),
+                    _ => message,
+                };
+                return Some(Refusal {
+                    message,
+                    detail: String::new(),
+                    elsewhere: Vec::new(),
+                });
+            }
+        }
+        let known: Vec<&str> = match docs {
+            true => vec![DOC_TYPE],
+            false => model.items.iter().map(|t| t.name.as_str()).collect(),
+        };
+        let t = (reads.types.iter()).find(|t| !known.contains(&t.as_str()))?;
+        let message = match (docs, t.as_str()) {
+            (true, _) => format!("a query of documents finds no '{t}': their type is {DOC_TYPE}"),
+            (false, DOC_TYPE) => {
+                format!("documents are not items: list them with `tyr list --type {DOC_TYPE}`")
+            }
+            _ => format!(
+                "unknown item type '{t}' (the model defines: {}){}",
+                known.join(", "),
+                suggestion(t, &known)
+            ),
+        };
+        Some(Refusal {
+            message,
+            detail: String::new(),
+            elsewhere: elsewhere(w, k, |m| !docs && m.item_type(t).is_some()),
+        })
+    }
+
+    fn first_mistake(
+        &self,
+        reads: &Reads,
+        types: &[&ItemType],
+        docs: &[&ItemType],
+        variables: &[&str],
+    ) -> Option<Mistake> {
         let of = |ts: &[&ItemType]| -> Vec<String> {
             let names: BTreeSet<&str> = (ts.iter())
                 .flat_map(|t| t.fields.iter().map(|f| f.name.as_str()))
                 .collect();
             names.into_iter().map(str::to_string).collect()
         };
-        let unknown = |name: &str, known: &[String], whose: &str, variables: &[&str]| {
+        let unknown = |name: &str, known: &[String], whose: &str, variables: &[&str], variable| {
             let mut all: Vec<&str> = known.iter().map(String::as_str).collect();
             let fields = match all.is_empty() {
                 true => "none".to_string(),
                 false => all.join(", "),
             };
             all.extend(variables);
-            format!(
-                "'{name}' is no field of {whose} (fields: {fields}){}",
-                suggestion(name, &all)
-            )
+            Mistake::Name {
+                name: name.to_string(),
+                variable,
+                message: format!(
+                    "'{name}' is no field of {whose} (fields: {fields}){}",
+                    suggestion(name, &all)
+                ),
+            }
         };
         let (own, own_doc) = (of(types), of(docs));
-        let whose = (types.iter().map(|t| t.name.as_str()))
-            .collect::<Vec<_>>()
-            .join(" or ");
+        let whose = match types {
+            [t] if t.name == DOC_TYPE => "documents".to_string(),
+            _ => (types.iter().map(|t| t.name.as_str()))
+                .collect::<Vec<_>>()
+                .join(" or "),
+        };
         for n in &reads.names {
-            if !VARIABLES.contains(&n.as_str()) && !own.contains(n) {
-                return Some(unknown(n, &own, &whose, &VARIABLES));
+            if !variables.contains(&n.as_str()) && !own.contains(n) {
+                return Some(unknown(n, &own, &whose, variables, true));
             }
         }
         if let Some(n) = (reads.in_fields.iter().chain(&reads.asked)).find(|n| !own.contains(n)) {
-            return Some(unknown(n, &own, &whose, &[]));
+            return Some(unknown(n, &own, &whose, &[], false));
         }
         for n in &reads.doc {
             if !DOC_VARIABLES.contains(&n.as_str()) && !own_doc.contains(n) {
-                return Some(unknown(n, &own_doc, "documents", &DOC_VARIABLES));
+                return Some(unknown(n, &own_doc, "documents", &DOC_VARIABLES, false));
             }
         }
-        for (place, value) in &reads.compared {
-            let (name, ts) = match place {
-                Place::Item(n) => (n, types),
-                Place::Doc(n) => (n, docs),
-            };
-            let mut values: Vec<&str> = Vec::new();
-            let mut fixed = false;
-            for f in ts.iter().filter_map(|t| t.field(name)) {
-                let FieldKind::Enum(v) = &f.kind else {
-                    // Free text in one of the types: any value may be there.
-                    fixed = false;
-                    break;
-                };
-                fixed = true;
-                for v in v {
-                    if !values.contains(&v.as_str()) {
-                        values.push(v);
-                    }
-                }
-            }
-            if fixed && !values.contains(&value.as_str()) {
-                return Some(format!(
-                    "'{value}' is no value of {name} ({}){}",
-                    values.join(", "),
-                    suggestion(value, &values)
-                ));
+        for (places, value) in &reads.compared {
+            let wrong: Option<Vec<_>> = (places.iter())
+                .map(|place| match place {
+                    Place::Item(n) => wrong_value(n, value, types),
+                    Place::Doc(n) => wrong_value(n, value, docs),
+                })
+                .collect();
+            if let Some((message, meant)) = wrong.and_then(|w| {
+                // Of lists added up, the one with a likely value.
+                w.into_iter()
+                    .min_by_key(|(m, meant)| (meant.is_none(), !m.contains("did you mean")))
+            }) {
+                return Some(Mistake::Value {
+                    value: value.clone(),
+                    meant,
+                    message,
+                });
             }
         }
         None
     }
 }
 
-/// The field `e` reads, if it is one, or the field a macro's variable takes its values of.
+/// The fields whose values `e` is or holds: one, or those of the lists it adds up; none
+/// when it holds anything else too.
+fn places(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
+    match &e.expr {
+        Expr::Ident(n) if let Some((_, p)) = bound.iter().rev().find(|(b, _)| b == n) => p.clone(),
+        Expr::Call(c) if c.func_name == operators::ADD => {
+            let mut out = Vec::new();
+            for x in &c.args {
+                let p = places(x, bound);
+                if p.is_empty() {
+                    return p;
+                }
+                out.extend(p);
+            }
+            out
+        }
+        _ => place(e, bound).into_iter().collect(),
+    }
+}
+
+/// The field `e` reads, if it is one.
 fn place(e: &IdedExpr, bound: &Bound) -> Option<Place> {
     let of = |operand: &IdedExpr, name: &str| match &operand.expr {
         Expr::Ident(o) if bound.iter().any(|(b, _)| b == o) => None,
@@ -142,11 +403,9 @@ fn place(e: &IdedExpr, bound: &Bound) -> Option<Place> {
         _ => None,
     };
     match &e.expr {
-        Expr::Ident(n) => match bound.iter().rev().find(|(b, _)| b == n) {
-            Some((_, p)) => p.clone(),
-            None if VARIABLES.contains(&n.as_str()) => None,
-            None => Some(Place::Item(n.clone())),
-        },
+        Expr::Ident(n) if bound.iter().any(|(b, _)| b == n) => None,
+        Expr::Ident(n) if VARIABLES.contains(&n.as_str()) => None,
+        Expr::Ident(n) => Some(Place::Item(n.clone())),
         Expr::Select(s) => of(&s.operand, &s.field),
         Expr::Call(c) if c.func_name == operators::INDEX => match (c.args.first(), c.args.get(1)) {
             (Some(o), Some(i)) => of(o, text(i)?),
@@ -199,8 +458,15 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
                     .contains(&c.func_name.as_str())
             {
                 for (field, value) in [(a, b), (b, a)] {
-                    if let Some(p) = place(field, bound) {
-                        for v in texts(value).into_iter().filter(|v| !v.is_empty()) {
+                    if matches!(&field.expr, Expr::Ident(n) if n == "type")
+                        && !bound.iter().any(|(b, _)| *b == "type")
+                    {
+                        let values = texts(value).into_iter().filter(|v| !v.trim().is_empty());
+                        out.types.extend(values.map(str::to_string));
+                    }
+                    let p = places(field, bound);
+                    if !p.is_empty() {
+                        for v in texts(value).into_iter().filter(|v| !v.trim().is_empty()) {
                             out.compared.insert((p.clone(), v.to_string()));
                         }
                     }
@@ -214,11 +480,11 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
             walk(&c.iter_range, bound, out);
             walk(&c.accu_init, bound, out);
             let n = bound.len();
-            bound.push((&c.iter_var, place(&c.iter_range, bound)));
+            bound.push((&c.iter_var, places(&c.iter_range, bound)));
             if let Some(v) = &c.iter_var2 {
-                bound.push((v, None));
+                bound.push((v, Vec::new()));
             }
-            bound.push((&c.accu_var, None));
+            bound.push((&c.accu_var, Vec::new()));
             for x in [&c.loop_cond, &c.loop_step, &c.result] {
                 walk(x, bound, out);
             }
@@ -241,7 +507,6 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Model;
 
     fn model() -> Model {
         let text = concat!(
@@ -319,6 +584,53 @@ mod tests {
             "doc.state == \"draft\"",
         ] {
             assert_eq!(mistake(q), None, "{q}");
+        }
+    }
+
+    /// <tyr-item id="01836ec0-9dfd-44b3-b4b9-e745a8d88d89" type="unittest">
+    /// Lists added up are compared as one: a value of any of them will do, one of none is
+    /// a mistake; a label names its value, `_`, `-` and case aside only where the text is
+    /// how a value is shown, and near misses are only suggested.
+    /// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn sums_and_labels() {
+        let text = concat!(
+            "items:\n  - name: req\n    fields:\n",
+            "      - {name: needs, type: {type: enum, values: [rain, wash]}, multiple: true}\n",
+            "      - {name: level, type: {type: enum, values: [low, high_b], labels: {high_b: High B}}}\n",
+            "documents:\n  fields:\n",
+            "    - {name: needs, type: {type: enum, values: [rain, heat]}, multiple: true}\n",
+        );
+        let root = std::path::Path::new("/proj");
+        let model = Model::from_str(text, root, &root.join("tyr-model.yaml")).unwrap();
+        let of = |q: &str| {
+            let types: Vec<&ItemType> = model.items.iter().collect();
+            Query::compile(q)
+                .unwrap()
+                .mistake(&types, &[&model.documents])
+        };
+        for q in [
+            "(needs + doc.needs).all(f, f in [\"heat\", \"wash\"])",
+            "\"heat\" in needs + doc.needs",
+            "(needs + [\"other\"]).exists(f, f == \"other\")",
+        ] {
+            assert_eq!(of(q), None, "{q}");
+        }
+        for (q, want) in [
+            (
+                "(needs + doc.needs).all(f, f in [\"heta\"])",
+                "'heta' is no value of needs",
+            ),
+            ("level == \"High B\"", "use 'high_b' (shown as High B)"),
+            ("level == \"HIGH-B\"", "use 'high_b' (shown as High B)"),
+            (
+                "level == \"lwo\"",
+                "'lwo' is no value of level (low, high_b); did you mean 'low'?",
+            ),
+        ] {
+            let m = of(q).unwrap_or_else(|| panic!("nothing on {q}"));
+            assert!(m.contains(want), "{q}: {m}");
         }
     }
 }

@@ -253,3 +253,17 @@ An item type may be marked `selection: true`; the items named by the lists and t
 <tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="16ddf475-ce61-4183-b342-3f1a4a5dfb4d" type="sw-req" status="implemented">
+```
+
+### A query that can never match
+
+A CEL query that asks for what the project cannot have finds nothing, or with a negation everything, which reads as an answer. `tyr list` shall refuse such a `query`, over items or documents, and such a `field`, naming what is wrong and the likely name: a name that is neither a variable nor a field of the listed project's model, also where `&&` or `||` would hide it; a string compared with an enum field (`==`, `!=`, `in`, a macro over its values) that no item type gives the field as a value, unless some type has the field as free text; and a string compared with `type` that is no item type of the model. For a text by which a value is shown (its label) the refusal shall name the value, and for a field of several values also the list form to use; for a field or item type that another loaded project has, the command that lists that project. MCP, Search in both UIs and the filters of their trees shall refuse it with the same message, `tyr check` shall report it in a `<tyr-query>` as an error (`invalid-query`) at the query's line, the query still run so that its rows are kept, and `tyr ref` shall refuse to write one. Words searches and queries the query builder writes are not affected.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-16</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```

@@ -263,7 +263,8 @@ shows them and a change shows in the diff:
 
 In a source comment the items are plain lines (`- SYS-BRK-2`) with the comment's prefix.
 `tyr check` warns when the text is not what the query finds now (`stale-query`), and
-reports a query that fails as an error (`invalid-query`). With `write_results: false` in
+reports a query that fails, or that [can never match](commands.md#queries), as an error
+(`invalid-query`). With `write_results: false` in
 the model, or on the file type (which wins), the text stays empty and tyr shows the items
 only in its own views. The text is left out of the item's fingerprint; the query itself
 counts.

@@ -675,3 +675,86 @@ fn list_sorts_by_fields() {
         r.stderr
     );
 }
+
+/// The product line examples with a safety level, shown by labels, on the platform's
+/// requirements.
+fn safety_examples() -> common::Example {
+    let d = examples(&["wiper-vehicle", "wiper-platform"]);
+    let model = d.top().join("wiper-platform/tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    let field = "      - {name: needs, type: feature, multiple: true}   # applies";
+    assert!(m.contains(field), "{m}");
+    let safety = "      - {name: safety, type: {type: enum, values: [qm, asil_b], labels: {asil_b: ASIL B}}, multiple: true}\n";
+    std::fs::write(&model, m.replace(field, &format!("{safety}{field}"))).unwrap();
+    d
+}
+
+/// <tyr-item id="edf0fdf6-8037-43c6-a8e0-69439993ddb0" type="integrationtest">
+/// `list` refuses, with exit status 2, a query or a `--field` for what the project cannot
+/// have: a label (naming the value, and the list form), an unknown value, a misspelt field
+/// behind an `&&`, an unknown type, a field or type of the other project (naming its
+/// command), documents among items. A value no item has yet still gives an empty list.
+/// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impossible_queries_are_refused() {
+    let d = safety_examples();
+    let platform = d.top().join("wiper-platform");
+    for (args, want) in [
+        (
+            vec!["-q", r#"safety == "ASIL B""#],
+            r#"'ASIL B' is no value of safety: use 'asil_b' (shown as ASIL B); safety holds several values: use "asil_b" in safety"#,
+        ),
+        (
+            vec!["-q", r#"!("ASIL B" in safety)"#],
+            "'ASIL B' is no value of safety: use 'asil_b' (shown as ASIL B)",
+        ),
+        (
+            vec!["-q", r#""asil_c" in safety"#],
+            "'asil_c' is no value of safety (qm, asil_b); did you mean 'asil_b'?",
+        ),
+        (
+            vec!["-q", r#"type == "x" && "asil_b" in saftey"#],
+            "unknown variable 'saftey' in query; did you mean 'safety'?",
+        ),
+        (
+            vec!["-q", r#"type == "prdreq""#],
+            "unknown item type 'prdreq' (the model defines: prd_req, test); did you mean 'prd_req'?",
+        ),
+        (
+            vec!["-q", r#"type == "tyr-doc""#],
+            "list them with `tyr list --type tyr-doc`",
+        ),
+        (
+            vec!["--type", "tyr-doc", "-q", r#""rian" in needs"#],
+            "'rian' is no value of needs",
+        ),
+        (vec!["-f", "safety=qm,ASIL B"], "use 'asil_b'"),
+        (vec!["-f", "saftey"], "'saftey' is not a field of the model"),
+        (
+            vec!["--type", "tyr-doc", "-f", "needs=rian"],
+            "did you mean 'rain'?",
+        ),
+    ] {
+        let mut a = vec!["list"];
+        a.extend(&args);
+        let r = tyr(&platform, &a);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(want), "{args:?}: {}", r.stderr);
+    }
+    for args in [["-q", r#""asil_b" in safety"#], ["-f", "safety=asil_b"]] {
+        let r = tyr(&platform, &["list", "--count", args[0], args[1]]);
+        assert_eq!((r.code, r.stdout.trim()), (0, "0 items"), "{}", r.stderr);
+    }
+    let vehicle = d.top().join("wiper-vehicle");
+    for args in [
+        ["-q", r#"type == "prd_req""#],
+        ["-q", r#""asil_b" in safety"#],
+        ["-f", "safety"],
+    ] {
+        let r = tyr(&vehicle, &["list", args[0], args[1]]);
+        assert_eq!(r.code, 2, "{args:?}");
+        let want = "another project has it: `tyr list --project tyr/wiper-platform`";
+        assert!(r.stderr.contains(want), "{args:?}: {}", r.stderr);
+    }
+}
