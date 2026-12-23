@@ -4,7 +4,8 @@ use serde_json::Value;
 
 /// The changes between two versions of `tyr-model.yaml`, one line each, such as
 /// `links[satisfies].review: (none) → true` or `items[sys_req]: added`. A list whose entries
-/// all have a `name` is compared by name. Empty when nothing but comments or layout
+/// all have a `name` is compared by name, several of one name (link rules) one by one, as
+/// `links[verifies#2]`. Empty when nothing but comments or layout
 /// changed. A version that does not parse gives one line saying so.
 pub fn model_changes(old: Option<&str>, new: Option<&str>) -> Vec<String> {
     match (old, new) {
@@ -53,18 +54,23 @@ pub(super) fn walk(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
         (Value::Array(x), Value::Array(y)) if named(x) || named(y) => {
             // Entries with a name by name; any without one by their place among those.
             let name = |v: &Value| v["name"].as_str().map(str::to_string);
-            for v in x.iter().filter(|v| name(v).is_some()) {
-                let n = name(v).unwrap_or_default();
-                match y.iter().find(|w| name(w).as_deref() == Some(&n)) {
-                    Some(w) => walk(&format!("{path}[{n}]"), v, w, out),
-                    None => out.push(format!("{path}[{n}]: removed")),
+            let mut names: Vec<String> = Vec::new();
+            for n in x.iter().chain(y).filter_map(name) {
+                if !names.contains(&n) {
+                    names.push(n);
                 }
             }
-            for w in y.iter().filter(|w| name(w).is_some()) {
-                let n = name(w).unwrap_or_default();
-                if !x.iter().any(|v| name(v).as_deref() == Some(&n)) {
-                    out.push(format!("{path}[{n}]: added"));
-                }
+            let of = |l: &[Value], n: &str| -> Vec<Value> {
+                (l.iter().filter(|v| name(v).as_deref() == Some(n)))
+                    .cloned()
+                    .collect()
+            };
+            for n in names {
+                let at = |i: Option<usize>| match i {
+                    None => format!("{path}[{n}]"),
+                    Some(i) => format!("{path}[{n}#{}]", i + 1),
+                };
+                entries(at, &of(x, &n), &of(y, &n), out);
             }
             let unnamed = |l: &[Value]| -> Vec<Value> {
                 l.iter().filter(|v| name(v).is_none()).cloned().collect()
@@ -81,6 +87,39 @@ pub(super) fn walk(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
             }
         }
         _ => out.push(format!("{path}: {} → {}", shown(a), shown(b))),
+    }
+}
+
+/// The changes between the entries of one name, such as the rules of a link type: each is
+/// compared with its own earlier version. Entries that are the same in both are left out
+/// first, so that one added or removed before others does not shift them; the rest are
+/// compared in order. `at` writes the path of one: with its place among them where there
+/// are several, in the new version unless it was removed.
+pub(super) fn entries(
+    at: impl Fn(Option<usize>) -> String,
+    x: &[Value],
+    y: &[Value],
+    out: &mut Vec<String>,
+) {
+    let several = x.len() > 1 || y.len() > 1;
+    let at = |i: usize| at(several.then_some(i));
+    let mut new: Vec<usize> = (0..y.len()).collect();
+    let mut old: Vec<usize> = Vec::new();
+    for (i, v) in x.iter().enumerate() {
+        match new.iter().position(|&j| y[j] == *v) {
+            Some(k) => {
+                new.remove(k);
+            }
+            None => old.push(i),
+        }
+    }
+    for k in 0..old.len().max(new.len()) {
+        match (old.get(k), new.get(k)) {
+            (Some(&i), Some(&j)) => walk(&at(j), &x[i], &y[j], out),
+            (Some(&i), None) => out.push(format!("{}: removed", at(i))),
+            (None, Some(&j)) => out.push(format!("{}: added", at(j))),
+            (None, None) => {}
+        }
     }
 }
 
@@ -165,5 +204,37 @@ mod tests {
             model_changes(Some(old), Some("links: [")),
             vec!["the model file changed (a version of it does not parse)"]
         );
+    }
+
+    /// <tyr-item id="1768f2a4-9029-4b90-ac8a-80681871027f" type="unittest">
+    /// Link rules that share a name are compared one by one, each with its own earlier
+    /// version: a change of the second is shown as the second's, one added or removed does
+    /// not make the others look changed, and their order is no change.
+    /// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rules_of_one_name_are_compared_one_by_one() {
+        let model = |rules: &[&str]| {
+            (rules.iter()).fold("links:\n".to_string(), |s, r| {
+                format!("{s}  - {{name: verifies, {r}}}\n")
+            })
+        };
+        let changes = |a: &[&str], b: &[&str]| model_changes(Some(&model(a)), Some(&model(b)));
+        let (a, b) = ("from: test, to: a", "from: test, to: b");
+        assert_eq!(
+            changes(&[a, b], &[a, "from: test, to: b, require_incoming: true"]),
+            ["links[verifies#2].require_incoming: (none) → true"]
+        );
+        assert_eq!(changes(&[a], &[a, b]), ["links[verifies#2]: added"]);
+        assert_eq!(changes(&[a, b], &[b]), ["links[verifies#1]: removed"]);
+        assert_eq!(changes(&[a, b], &[b, a]), Vec::<String>::new());
+        assert_eq!(
+            changes(&[a, b], &["from: test, to: c", "from: rig, to: b"]),
+            [
+                "links[verifies#1].to: a → c",
+                "links[verifies#2].from: test → rig"
+            ]
+        );
+        assert_eq!(changes(&[a], &[b]), ["links[verifies].to: a → b"]);
     }
 }

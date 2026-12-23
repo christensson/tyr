@@ -152,7 +152,7 @@ The version control layer shall give, for a revision, its commit and the files t
 
 ### Model changes in diff and log
 
-For the whole project with every part compared, `tyr diff` and `tyr log` shall list what a change did to the model file, a line each: a path to the setting with its old and new value (`links[satisfies].review: (none) → true`), entries of a named list (item types, fields, link rules) by name, added or removed; comments and layout alone are no change. `log` shall list a commit that changed only the model; the Log of both UIs shall mark such commits (`model`, or `model, 2 items`) and show the lines with the commit.
+For the whole project with every part compared, `tyr diff` and `tyr log` shall list what a change did to the model file, a line each: a path to the setting with its old and new value (`links[satisfies].review: (none) → true`), entries of a named list (item types, fields, link rules) by name, added or removed; several of one name (the rules of a link type) one by one, each with its own earlier version and its place among them (`links[verifies#2]`); comments and layout alone are no change. `log` shall list a commit that changed only the model; the Log of both UIs shall mark such commits (`model`, or `model, 2 items`) and show the lines with the commit.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-11</tyr-field>

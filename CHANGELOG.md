@@ -204,6 +204,9 @@ pre-release and builds from source.
   meanwhile.
 - The web UI's New after and New downstream no longer fail for a type whose first unique
   field is derived.
+- `tyr diff`, `tyr log` and `tyr report --base` compare link rules that share a name one by
+  one (`links[verifies#2].require_incoming`). The second was compared with the first, so
+  changes nobody made were listed and the real one was not.
 - `tyr move` within a Markdown document keeps the blank line between the text above and the
   text below the item it takes out (the two could become one underlined heading), and a
   byte order mark at the start of the file.
