@@ -247,9 +247,12 @@ events:
   `!has(fields.runs_on) || !("windows" in runs_on)`. Read two such fields with `||`
   (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
   them has none.
-- A name in `items` that is no field, or a value its enum does not have, is refused when the
-  model is read. When the event type judges another project's items, `tyr check` and `tyr
-  events` report it instead (`invalid-query`, an error), and the rule excuses nothing.
+- A name in `items` that is no field, or a value compared directly (`==`, `!=`, `in`) with an
+  enum field that does not have it, is refused when the model is read. When the event type
+  judges another project's items, `tyr check` and `tyr events` report it instead once that
+  project is loaded (`invalid-query`, an error; a warning while a project is not
+  available), and the rule excuses nothing. A misspelled item type (`type != "tets"`) or
+  link name is not found: look at the number of items `tyr events` shows for the rule.
 - `sources` is a CEL expression over one source: its fields by name and `type` (the
   source type). A field the source does not have is `null`, so `lane != "web"` holds for
   a source without a lane. A name that is no field of a source type the event type

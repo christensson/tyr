@@ -1083,6 +1083,7 @@ impl Model {
 
         // Links.
         let mut links = Vec::new();
+        let written = raw.links.len();
         for l in raw.links {
             let r: Result<()> = (|| {
                 let what = format!("links '{}'", l.name);
@@ -1213,7 +1214,7 @@ impl Model {
             },
             &items,
             &documents,
-            !broken.is_empty(),
+            !broken.is_empty() || links.len() < written,
             &externals,
             &links,
             id.as_deref(),
@@ -1436,8 +1437,8 @@ fn attribute_fields(
 }
 
 /// The model's `event_sources:` and `events:`, checked (ADR 0044); each problem is added
-/// to `errors`, and the type it is about left out. `broken`: some item type or field type
-/// failed, so that its fields are not known.
+/// to `errors`, and the type it is about left out. `broken`: some item type, field type
+/// or link failed, so that the fields its rules may read are not known.
 #[allow(clippy::too_many_arguments)]
 fn events(
     raw_sources: Vec<RawEventSource>,

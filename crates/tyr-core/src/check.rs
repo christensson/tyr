@@ -989,8 +989,8 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         out.push(model_diag(model, e, Code::InvalidQuery, p));
     }
     // Rules of what a run is not meant to judge that name nothing there (ADR 0046).
-    for p in crate::api::events::scope::problems(w, &model.events) {
-        out.push(model_diag(model, e, Code::InvalidQuery, p));
+    for (severity, p) in crate::api::events::scope::problems(w, &model.events) {
+        out.push(model_diag(model, severity, Code::InvalidQuery, p));
     }
 
     // Cycles of one link type: reported once each, on the item whose link closes it.

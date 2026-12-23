@@ -408,7 +408,7 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
     // A rule with a typo over another project's items: `check` says it too.
     result.diagnostics.extend(
         (scope::problems(&world, shown.iter().copied()).into_iter())
-            .map(|p| crate::check::model_diag(model, Severity::Error, Code::InvalidQuery, p)),
+            .map(|(s, p)| crate::check::model_diag(model, s, Code::InvalidQuery, p)),
     );
     sort_diagnostics(&mut result.diagnostics);
     result.errors = (result.diagnostics.iter())

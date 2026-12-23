@@ -11,8 +11,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 
 use super::{ScopeRule, SourceRow};
+use crate::diagnostic::Severity;
 use crate::graph::{ItemRef, World};
-use crate::model::{EventType, ItemType, Model};
+use crate::model::{EventType, ItemType, Model, split_qualified};
 use crate::query::{Query, ValueExpr};
 
 /// The rules of one event type in one run.
@@ -43,7 +44,7 @@ impl Scope {
         if def.out_of_scope.is_empty() {
             return Scope::none();
         }
-        let members = judged_projects(world, model, def);
+        let (members, _) = judged_projects(world, model, def);
         let mut matched: Vec<HashSet<ItemRef>> = Vec::new();
         let mut holds: Vec<Vec<bool>> = Vec::new();
         let mistakes = mistakes(world, def);
@@ -119,54 +120,90 @@ impl Scope {
     }
 }
 
-/// The loaded projects whose items `def` judges: the opened one, those its targets are
-/// in, and those its `through` links reach.
-fn judged_projects(world: &World, model: &Model, def: &EventType) -> Vec<usize> {
-    let ids = def.other_projects(&model.links);
-    (0..world.members.len())
-        .filter(|&k| k == 0 || world.ids[k].is_some_and(|id| ids.contains(id)))
-        .filter(|&k| world.member(k).is_some())
-        .collect()
+/// The projects whose items `def` judges: those loaded, the opened one first, and the ids
+/// of those that are not.
+fn judged_projects<'a>(
+    world: &World<'a>,
+    model: &'a Model,
+    def: &'a EventType,
+) -> (Vec<usize>, BTreeSet<&'a str>) {
+    let mut ids = def.other_projects(&model.links);
+    // `PROJECT:LINK` goes on to what that project's own links of the name reach.
+    for l in def.outcome.iter().flat_map(|o| o.through.iter()) {
+        let Some((p, name)) = split_qualified(l) else {
+            continue;
+        };
+        let Some(m) = world.index_of(p).and_then(|k| world.member(k)) else {
+            continue;
+        };
+        let to = (m.project.model.links.iter())
+            .filter(|r| r.name == name)
+            .flat_map(|r| r.to.iter());
+        ids.extend(to.filter_map(|t| Some(split_qualified(t)?.0)));
+    }
+    let mut loaded = BTreeSet::from([0]);
+    let mut missing = BTreeSet::new();
+    for id in ids {
+        match world.index_of(id).filter(|&k| world.member(k).is_some()) {
+            Some(k) => {
+                loaded.insert(k);
+            }
+            None => {
+                missing.insert(id);
+            }
+        }
+    }
+    (loaded.into_iter().collect(), missing)
 }
 
 /// The rules of `def`, of the opened project's model, that name a field or a value that no
-/// type of the projects it judges has, by their places, with what is wrong. The model
-/// refuses such a rule itself unless one of the projects is another (ADR 0046); told only
-/// when all of those are loaded.
-fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, String> {
+/// type of the projects it judges has, by their places, with how bad it is and what is
+/// wrong. The model refuses such a rule itself unless one of the projects is another (ADR
+/// 0046). While one of them is not loaded, the name may be one of its own: a warning.
+fn mistakes(world: &World, def: &EventType) -> BTreeMap<usize, (Severity, String)> {
     let model = &world.own().project.model;
-    let others = def.other_projects(&model.links);
-    if def.out_of_scope.is_empty() || others.is_empty() {
+    if def.out_of_scope.is_empty() || def.other_projects(&model.links).is_empty() {
         return BTreeMap::new();
     }
-    let loaded = |p: &str| world.index_of(p).is_some_and(|k| world.member(k).is_some());
-    if !others.iter().all(|p| loaded(p)) {
-        return BTreeMap::new();
+    let (members, missing) = judged_projects(world, model, def);
+    let models: Vec<&Model> = (members.iter())
+        .filter_map(|&k| Some(&world.member(k)?.project.model))
+        .collect();
+    let types: Vec<&ItemType> = models.iter().flat_map(|m| m.items.iter()).collect();
+    let docs: Vec<&ItemType> = models.iter().map(|m| &m.documents).collect();
+    let missing: Vec<String> = missing.iter().map(|p| format!("'{p}'")).collect();
+    let mut out = BTreeMap::new();
+    for (r, x) in def.out_of_scope.iter().enumerate() {
+        let wrong = Query::compile(&x.items).ok();
+        let Some(wrong) = wrong.and_then(|q| q.misread(&types, &docs)) else {
+            continue;
+        };
+        let told = match missing.is_empty() {
+            true => (Severity::Error, wrong),
+            false => (
+                Severity::Warning,
+                format!(
+                    "{wrong} (project {} is not available, so this may be a name of its own; until it is, the rule excuses nothing)",
+                    missing.join(", ")
+                ),
+            ),
+        };
+        out.insert(r, told);
     }
-    let members = judged_projects(world, model, def);
-    let models = || {
-        members
-            .iter()
-            .filter_map(|&k| world.member(k))
-            .map(|m| &m.project.model)
-    };
-    let types: Vec<&ItemType> = models().flat_map(|m| m.items.iter()).collect();
-    let docs: Vec<&ItemType> = models().map(|m| &m.documents).collect();
-    (def.out_of_scope.iter().enumerate())
-        .filter_map(|(r, x)| Some((r, Query::compile(&x.items).ok()?.misread(&types, &docs)?)))
-        .collect()
+    out
 }
 
 /// [`mistakes`] of `defs` in words, for `tyr check` and `tyr events`.
 pub(crate) fn problems<'a>(
     world: &World,
     defs: impl IntoIterator<Item = &'a EventType>,
-) -> Vec<String> {
+) -> Vec<(Severity, String)> {
     (defs.into_iter())
         .flat_map(|def| {
-            (mistakes(world, def).into_iter()).map(|(r, m)| {
+            (mistakes(world, def).into_iter()).map(|(r, (severity, m))| {
                 let (name, rule) = (&def.name, super::letter(r));
-                format!("events '{name}': out_of_scope ({rule}): items: {m}")
+                let m = format!("events '{name}': out_of_scope ({rule}): items: {m}");
+                (severity, m)
             })
         })
         .collect()
@@ -505,7 +542,7 @@ mod tests {
     /// projects judged has is an `invalid-query` error of `tyr check` and of `tyr events`,
     /// at the model file, and puts nothing out of scope, also one added to an event type
     /// taken from that project; the rules spelled right beside it still hold. With the
-    /// project not there, nothing is told of the rule.
+    /// project not there it is a warning that names the project.
     /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -581,7 +618,13 @@ mod tests {
         };
         assert_eq!(check(&dir).len(), 1);
         std::fs::remove_dir_all(d.path().join("ext")).unwrap();
-        assert!(check(&dir).is_empty());
+        let gone = check(&dir);
+        assert_eq!(gone.len(), 1);
+        assert!(
+            gone[0].contains("Warning: ")
+                && gone[0].contains("project 'demo/ext' is not available"),
+            "{gone:?}"
+        );
     }
 
     /// <tyr-item id="c7c1becf-1be8-4dbf-b604-671c4f80bc80" type="unittest">
@@ -643,6 +686,79 @@ mod tests {
                 .collect();
             found.sort();
             assert_eq!(found, want, "{q}");
+        }
+    }
+
+    /// <tyr-item id="20a697dd-66e3-49a0-b7dd-ada97737a2a7" type="unittest">
+    /// A rule taken with its event type reads the fields of the items that the source's
+    /// links reach in a third project: it is no mistake, and puts them out of scope as it
+    /// does in the project it is from; a typo in it is told.
+    /// <tyr-link type="verifies" target="f138a668-6288-43aa-b7f0-ec3b6d3060d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_rule_reaches_through_the_links_of_another_project() {
+        let d = tempfile::tempdir().unwrap();
+        let top = crate::store::canonical(d.path()).unwrap();
+        let project = |name: &str, model: &str, text: &str| {
+            let dir = top.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let head = format!("id: demo/{name}\nfiles:\n  - {{name: markdown, tags: hidden}}\n");
+            std::fs::write(dir.join("tyr-model.yaml"), head + model).unwrap();
+            std::fs::write(dir.join("i.md"), text).unwrap();
+            dir
+        };
+        let req = |n: u8, market: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"req\" sold_in=\"{market}\">\nR{n}\n</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        project(
+            "base",
+            "items:\n  - name: req\n    fields: [{name: sold_in, type: {type: enum, values: [eu, us]}}]\n",
+            &(req(1, "eu") + &req(2, "us")),
+        );
+        let plat = |market: &str| {
+            format!(
+                concat!(
+                    "externals: [{{id: demo/base, path: ../base}}]\n",
+                    "items: [{{name: test}}]\n",
+                    "links: [{{name: verifies, from: test, to: \"demo/base:req\"}}]\n",
+                    "event_sources: [{{name: run, default_event: result}}]\n",
+                    "events:\n  - name: result\n    targets: test\n",
+                    "    fields: [{{name: status, type: {{type: enum, values: [passed]}}}}]\n",
+                    "    outcome: {{field: status, pass: [passed], through: verifies}}\n",
+                    "    out_of_scope: [{{items: 'type == \"req\" && sold_in == \"{}\"', reason: EU only.}}]\n",
+                ),
+                market
+            )
+        };
+        let tests = items(&[(0x11, "", &[1]), (0x12, "", &[2])], &[]).replace(
+            "type=\"verifies\"",
+            "type=\"verifies\" project=\"demo/base\"",
+        );
+        let log = "<tyr-event-source type=\"run\"/>\n".to_string() + &event(0x11, "passed");
+        let own = project("plat", &plat("us"), &tests);
+        let taker = project(
+            "veh",
+            concat!(
+                "externals:\n  - {id: demo/plat, path: ../plat, uses: {event_sources: [run]}}\n",
+                "  - {id: demo/base, path: ../base}\n",
+                "items: [{name: note}]\n",
+                "events: [{name: result, from: demo/plat}]\n",
+            ),
+            "",
+        );
+        for dir in [&own, &taker] {
+            let r = judge(dir, &log, false, false);
+            let found: Vec<_> = statuses(&r).into_iter().map(|s| (s.0, s.1)).collect();
+            let want = [("R1", Status::Pass), ("R2", Status::OutOfScope)];
+            assert_eq!(found, want.map(|(t, s)| (t.to_string(), s)), "{dir:?}");
+            assert_eq!(r.errors, 0, "{:?}", r.diagnostics);
+        }
+        project("plat", &plat("uss"), &tests);
+        for dir in [&own, &taker] {
+            assert_eq!(judge(dir, &log, false, false).errors, 1, "{dir:?}");
         }
     }
 }
