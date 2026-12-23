@@ -569,7 +569,8 @@ shows its error and a link to the Source.
   value and link is there; Ctrl+Enter makes, Esc closes. Its state lives in reference-counted
   signals of its own (no view owns them). While it is open the document waits with
   changes, as for an editor. With something given in it, Esc and Cancel say "Escape or
-  Cancel again drops what you typed" (`.notice`) first, and another New item, a block's
+  Cancel again drops what you typed" (`.notice`) first, beside the buttons, which stay
+  where they are, and another New item, a block's
   handle or a text's Edit shows this form, saying it is in the way, instead of its own.
   Why a write was refused is said in the form (`write_in_form`), not in a toast, which
   would lie over its buttons; the keyboard goes to the field it is about.

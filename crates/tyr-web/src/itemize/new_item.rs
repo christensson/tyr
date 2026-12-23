@@ -230,8 +230,8 @@ fn under_line(line: usize, first: bool) -> Spot {
     Spot::Under { line, first }
 }
 
-/// The heading `h` of `was` in `now`: the one with its text, of several the one told apart
-/// alike, else the one as many before it; `None` when that cannot be said.
+/// The heading `h` of `was` in `now`: the one with its text, of several the one under the
+/// same heading, else the one with as many before it; `None` when that cannot be said.
 fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<Heading> {
     let equal = |o: &Outline| -> Vec<Heading> {
         (o.headings().filter(|x| x.text == h.text))
@@ -244,14 +244,15 @@ fn same_heading(was: &Outline, h: &Heading, now: &Outline) -> Option<Heading> {
     {
         return Some(one.clone());
     }
-    if new.len() == old.len() {
-        let nth = old.iter().position(|x| x.line == h.line)?;
-        return Some(new[nth].clone());
+    // Not told apart by its line, which moves.
+    let by_line = format!("line {}", h.line);
+    if let Some(apart) = h.apart.as_ref().filter(|a| !a.ends_with(&by_line))
+        && let Some(x) = new.iter().find(|x| x.apart.as_ref() == Some(apart))
+    {
+        return Some(x.clone());
     }
-    let mut alike = new
-        .iter()
-        .filter(|x| x.level == h.level && h.apart.is_some() && x.apart == h.apart);
-    alike.next().filter(|_| alike.next().is_none()).cloned()
+    let nth = old.iter().position(|x| x.line == h.line)?;
+    new.get(nth).filter(|_| new.len() == old.len()).cloned()
 }
 
 /// The command `create`'s arguments `a` for one item stand for, a long text shortened to its
@@ -335,15 +336,19 @@ pub fn open_new(line: Option<usize>) {
     if in_the_way() {
         return;
     }
-    let (file, head) = DRAWN.with(|d| {
+    let ((project, file), head) = DRAWN.with(|d| {
         let d = d.borrow();
         let head = line.and_then(|l| d.heads.iter().find(|h| h.line == l).cloned());
-        (d.file.clone(), head)
+        ((d.project.clone(), d.file.clone()), head)
     });
     leptos::task::spawn_local(async move {
         let read = places(&file).await;
         // Another document meanwhile, or another form.
-        if DRAWN.with(|d| d.borrow().file != file) || opened_now() {
+        let shown = DRAWN.with(|d| {
+            let d = d.borrow();
+            d.file == file && d.project == project
+        });
+        if !shown || opened_now() {
             return;
         }
         let outline = match read {
@@ -375,6 +380,17 @@ pub fn open_new(line: Option<usize>) {
             let d = d.borrow();
             stand(&d.heads, line, d.count)
         })));
+        // Its place is in a text that is being edited: nothing is drawn there.
+        request_animation_frame(|| {
+            let has = |sel| doc().is_some_and(|d| d.query_selector(sel).ok().flatten().is_some());
+            if opened_now() && has(".doc") && !has(".make-items") {
+                let_go();
+                store().toast(
+                    "The new item goes into the text you are editing: finish that first",
+                    true,
+                );
+            }
+        });
     });
 }
 
@@ -393,14 +409,10 @@ pub(super) fn follow_changes(file: String) {
     let key = crate::state::doc_key(&s.project(), &file);
     let version =
         crate::effects::memo(move || s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0)));
-    let first = StoredValue::new(true);
     crate::effects::effect(move || {
         // Read, not only tracked: a memo nothing reads follows nothing.
+        // At once too: the file may have changed while the form was not shown.
         let _ = version.get();
-        if first.get_value() {
-            first.set_value(false);
-            return;
-        }
         let file = file.clone();
         leptos::task::spawn_local(async move {
             let Ok(now) = places(&file).await else { return };
@@ -448,6 +460,7 @@ pub(super) fn close_form() {
     let state = st();
     if state.new.with_untracked(Option::is_none) {
         state.form.set(false);
+        forget();
         return;
     }
     let opener = state.opener.get_untracked();
@@ -714,6 +727,18 @@ mod tests {
             (3, "Tests", 12, &[]),
         ]);
         assert_eq!(tests.follow(one_more).line(), Some(12));
+        // The chapters around them change places: under the same one still.
+        let swapped = outline(&[
+            (2, "Other", 5, &[]),
+            (3, "Tests", 7, &["t"]),
+            (2, "Limits", 12, &[]),
+            (3, "Tests", 15, &[]),
+        ]);
+        assert_eq!(tests.follow(swapped).line(), Some(7));
+        // Told apart by their lines alone: the one with as many before it.
+        let twins = outline(&[(2, "Tests", 5, &[]), (2, "Tests", 9, &[])]);
+        let moved = outline(&[(2, "Tests", 9, &[]), (2, "Tests", 13, &[])]);
+        assert_eq!(under(&twins, 9).follow(moved).line(), Some(13));
         // One of two left: which one it is cannot be said.
         let lost = tests.follow(outline(&[(3, "Tests", 7, &[])]));
         assert_eq!((lost.line(), lost.at.clone()), (None, None));

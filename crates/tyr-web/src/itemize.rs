@@ -64,6 +64,7 @@ struct Part {
 /// The items of the document drawn last, in order, with the part each stands after.
 #[derive(Clone, Default)]
 struct Drawn {
+    project: String,
     file: String,
     parts: Vec<Part>,
     /// Items of the document: (id, type, the number of prose parts before it).
@@ -91,6 +92,13 @@ struct State {
     said: ArcRwSignal<String>,
     /// Another answer was given.
     answered: ArcRwSignal<bool>,
+    /// The other answers: the type, a value for every item, values per item, links.
+    ty: ArcRwSignal<String>,
+    values: ArcRwSignal<Vec<(String, String)>>,
+    per_item: ArcRwSignal<Vec<Vec<(String, String)>>>,
+    links: ArcRwSignal<Vec<(String, String)>>,
+    /// Counts the forms let go: whether the one a write was sent from is still open.
+    gone: ArcRwSignal<u32>,
     /// An item was made: the keyboard goes to it once it is drawn.
     landed: ArcRwSignal<bool>,
 }
@@ -113,6 +121,11 @@ fn st() -> State {
             text: ArcRwSignal::new(String::new()),
             said: ArcRwSignal::new(String::new()),
             answered: ArcRwSignal::new(false),
+            ty: ArcRwSignal::new(String::new()),
+            values: ArcRwSignal::new(Vec::new()),
+            per_item: ArcRwSignal::new(Vec::new()),
+            links: ArcRwSignal::new(Vec::new()),
+            gone: ArcRwSignal::new(0),
             landed: ArcRwSignal::new(false),
         })
         .clone()
@@ -131,6 +144,14 @@ pub fn let_go() {
     s.form.set(false);
     s.stand.set(None);
     s.new.set(None);
+    forget();
+}
+
+/// Forget what the form was given: the next one starts empty.
+fn forget() {
+    let s = st();
+    s.gone.update(|n| *n += 1);
+    s.ty.set(String::new());
     s.title.set(String::new());
     s.text.set(String::new());
     s.said.set(String::new());
@@ -163,7 +184,13 @@ fn choosable(text: &str) -> Vec<Block> {
 
 /// Document starts drawing `file`: the parts and items it draws are noted.
 pub fn drawing(file: &str, parts: &[Value]) {
+    let project = untrack(|| store().project());
+    let other = DRAWN.with(|d| {
+        let d = d.borrow();
+        d.file != file || d.project != project
+    });
     let mut d = Drawn {
+        project,
         file: file.to_string(),
         heads: new_item::drawn_heads(parts),
         count: parts.len(),
@@ -193,9 +220,14 @@ pub fn drawing(file: &str, parts: &[Value]) {
         }
     }
     // Another document: what was chosen in the one before goes.
-    let other = (st().choice).with_untracked(|c| c.as_ref().is_some_and(|c| c.file != file))
-        || (st().new).with_untracked(|n| n.as_ref().is_some_and(|n| n.outline.file != file));
-    if other {
+    let chosen = st().choice.with_untracked(Option::is_some);
+    if other && (chosen || opened_now()) {
+        if opened_now() && typed() {
+            store().toast(
+                "The form left open in the other document is closed, with what you typed",
+                true,
+            );
+        }
         let_go();
     }
     // Drawn again with the form open (back from another perspective): below its heading.
@@ -885,7 +917,9 @@ fn form_body() -> AnyView {
         .and_then(|(id, _)| (s.index).with_untracked(|i| i.find(id).map(|r| r.line + 1)))
         .or(key_line);
     let nearest = StoredValue::new(near);
-    let ty = RwSignal::new(start);
+    // The answers outlive this view, as the title and text do: back from another
+    // perspective, they are as they were.
+    let ty = RwSignal::from(st().ty);
     // What the choice makes for the type and split, worked out where it is read (cheap
     // for a choice's few blocks; a memo of its own costs the wasm more).
     let hash = StoredValue::new(part.hash.clone());
@@ -919,9 +953,9 @@ fn form_body() -> AnyView {
     };
     let items = move || plan().items;
     // Values: a choice for all (nothing chosen), a key for all, others per item.
-    let values: RwSignal<Vec<(String, String)>> = RwSignal::new(Vec::new());
-    let per_item: RwSignal<Vec<Vec<(String, String)>>> = RwSignal::new(Vec::new());
-    let links: RwSignal<Vec<(String, String)>> = RwSignal::new(Vec::new());
+    let values = RwSignal::from(st().values);
+    let per_item = RwSignal::from(st().per_item);
+    let links = RwSignal::from(st().links);
     let busy = RwSignal::new(false);
     // A key refused because another item has it, and why.
     let refused = RwSignal::new(Refused::default());
@@ -972,7 +1006,9 @@ fn form_body() -> AnyView {
         );
         ty.set(t);
     };
-    take(ty.get_untracked());
+    if ty.with_untracked(String::is_empty) {
+        take(start);
+    }
     // Kept as offered while the form is open, whatever others write: the key made is the
     // one shown.
     let keys = crate::effects::memo(move || {
@@ -1143,6 +1179,7 @@ fn form_body() -> AnyView {
         busy.set(true);
         let file = file.get_value();
         st().said.set(String::new());
+        let form = st().gone.get_untracked();
         let done = if is_new { "Created" } else { "Made" };
         write_in_form("create", args(), done, move |r| {
             busy.try_set(false);
@@ -1196,9 +1233,13 @@ fn form_body() -> AnyView {
                         .to_string()
                 })
                 .collect();
-            let_go();
+            // Another form meanwhile stays, and so does what the user has gone on to.
+            let here = fields.try_get_untracked().is_some();
+            if st().gone.get_untracked() == form {
+                let_go();
+            }
             // An item just made is not in the index yet: focused by its key.
-            if let Some(first) = names.first() {
+            if let Some(first) = names.first().filter(|_| here) {
                 store().focus(first);
                 st().landed.set(is_new);
             }
@@ -1226,7 +1267,7 @@ fn form_body() -> AnyView {
     let close = move || {
         if typed() && !armed.get_untracked() {
             armed.set(true);
-            into_view(".notice");
+            into_view(".form-actions");
         } else {
             new_item::close_form();
         }
@@ -1379,6 +1420,10 @@ fn form_body() -> AnyView {
         else {
             return;
         };
+        // A field left after typing gives its value again: nothing new was answered.
+        if ev.type_() == "change" && !e.is_instance_of::<web_sys::HtmlSelectElement>() {
+            return;
+        }
         let value = match (
             e.dyn_ref::<web_sys::HtmlInputElement>(),
             e.dyn_ref::<web_sys::HtmlSelectElement>(),
@@ -1400,6 +1445,11 @@ fn form_body() -> AnyView {
         }
         if e.has_attribute("data-place") {
             let _ = (e.class_list()).toggle_with_force("unchosen", value.is_empty());
+            // Chosen again: no longer asked for.
+            let row = e.closest("label").ok().flatten();
+            if let Some(why) = row.and_then(|l| l.previous_element_sibling()) {
+                why.remove();
+            }
             state.new.update(|n| {
                 if let (Some(n), Ok(k)) = (n, value.parse::<usize>()) {
                     n.at = n.offered().into_iter().nth(k).map(|(at, _)| at);
@@ -1460,10 +1510,14 @@ fn form_body() -> AnyView {
             on:change=given>
             {head}
             <div class="asked" inner_html=controls></div>
-            <pre class="cmd">{command}</pre>
+            <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{command}</pre>
             {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{e}</p> })}
-            {move || armed.get().then(|| view! { <p class="notice" role="status">"Escape or Cancel again drops what you typed"</p> })}
-            <div class="form-actions" inner_html=move || {
+            <div class="form-actions"
+            on:click=move |ev| match target_with(&ev, "data-act").as_deref() {
+                Some("make") => make(),
+                Some("cancel") => close(),
+                _ => {}
+            }><span class="btns" inner_html=move || {
                 let n = items().len();
                 let m = missing();
                 let ready = n > 0 && m.is_empty() && !busy.get();
@@ -1477,25 +1531,26 @@ fn form_body() -> AnyView {
                     (true, false) => "Make them (Ctrl+Enter)".to_string(),
                     _ => format!("Give {} first", m.join(", ")),
                 };
-                let note = if n == 0 {
+                format!(
+                    "<button type=\"button\" class=\"primary\" data-act=\"make\" aria-keyshortcuts=\"Control+Enter\" title=\"{}\"{}>{label}</button><button type=\"button\" data-act=\"cancel\">Cancel</button>",
+                    escape(&tip), if ready { "" } else { " disabled" }
+                )
+            }></span>
+            // Beside the buttons, which stay where they are under the pointer.
+            <span role="status" class=move || if armed.get() { "notice" } else { "muted" }>{move || {
+                let (n, m) = (items().len(), missing());
+                if armed.get() {
+                    "Escape or Cancel again drops what you typed".to_string()
+                } else if n == 0 {
                     "Nothing to make: a heading alone stays the document's; choose the text under it too".to_string()
                 } else if m.is_empty() {
                     String::new()
                 } else if is_new {
-                    tip.clone()
+                    format!("Give {} first", m.join(", "))
                 } else {
                     format!("Give {} for every item", m.join(", "))
-                };
-                format!(
-                    "<button type=\"button\" class=\"primary\" data-act=\"make\" aria-keyshortcuts=\"Control+Enter\" title=\"{}\"{}>{label}</button><button type=\"button\" data-act=\"cancel\">Cancel</button><span class=\"muted\">{}</span>",
-                    escape(&tip), if ready { "" } else { " disabled" }, escape(&note)
-                )
-            }
-            on:click=move |ev| match target_with(&ev, "data-act").as_deref() {
-                Some("make") => make(),
-                Some("cancel") => close(),
-                _ => {}
-            }></div>
+                }
+            }}</span></div>
         </div>
     }
     .into_any()
@@ -1629,7 +1684,7 @@ fn type_row(types: &[String], now: &str) -> String {
 fn place_row(offered: &[(new_item::Spot, String)], gone: Option<String>) -> String {
     let now = untrack(|| st().new.with(|n| n.as_ref().and_then(|n| n.at.clone())));
     let mut h = String::new();
-    if let Some(g) = gone {
+    if let Some(g) = gone.filter(|_| now.is_none()) {
         h.push_str(&format!(
             "<p class=\"error-text\" role=\"alert\">The heading {} is no longer in the document: choose the place again</p>",
             escape(&g)
@@ -1930,6 +1985,16 @@ mod tests {
         let choose = &code[code.find("fn choose(").unwrap()..];
         assert!(choose[..choose.find("\n}\n").unwrap()].contains("if in_the_way()"));
         assert!(code.contains("write_in_form(\"create\""));
+        // Leaving a field is no new answer: it neither takes the question back nor the reason.
+        let given = &code[code.find("let given = move").unwrap()..];
+        assert!(
+            given.find("ev.type_() == \"change\"").unwrap()
+                < given.find("armed.set(false)").unwrap()
+        );
+        // Closed, a form leaves nothing for the next: neither Make items' title.
+        let new = include_str!("itemize/new_item.rs");
+        let close = &new[new.find("fn close_form()").unwrap()..];
+        assert!(close.contains("state.form.set(false);\n        forget();"));
         let document = crate::views::SOURCE;
         let busy = &document[document.find("fn busy(&self)").unwrap()..];
         assert!(busy[..busy.find("\n    }").unwrap()].contains("crate::itemize::open()"));
