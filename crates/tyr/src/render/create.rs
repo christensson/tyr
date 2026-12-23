@@ -10,13 +10,27 @@ impl Text for CreateResult {
                     .iter()
                     .map(|(k, v)| format!("  {k}={v}"))
                     .collect();
+                let findings = findings_text(s, &self.findings);
+                // In a document: where it stands, in the words every front end uses.
+                if let Some(place) = &self.place {
+                    let assigned: String = (self.assigned.iter())
+                        .filter(|(_, v)| self.key.as_ref() != Some(v))
+                        .map(|(k, v)| format!("  {k}={v}"))
+                        .collect();
+                    return format!(
+                        "created {} {}, {}{assigned}\n{}{findings}",
+                        s.id(self.key.as_deref().unwrap_or(&self.id)),
+                        place.text,
+                        s.dim(&format!("{f}:{}", self.line.unwrap_or(1))),
+                        place_note(place)
+                    );
+                }
                 let key = self
                     .key
                     .as_deref()
                     .filter(|k| !self.assigned.values().any(|v| v == k))
                     .map(|k| format!("  {k}"))
                     .unwrap_or_default();
-                let findings = findings_text(s, &self.findings);
                 let above = self
                     .code_below
                     .as_deref()

@@ -28,6 +28,7 @@ pub mod moving;
 pub mod obsolete;
 pub mod ops;
 pub mod pins;
+pub mod place;
 pub mod point;
 pub mod projects;
 pub mod reference;

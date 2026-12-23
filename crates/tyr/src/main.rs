@@ -2279,6 +2279,8 @@ fn run_project(
                 fields: long_values(ws, a.field)?,
                 after: a.after,
                 before: a.before,
+                under: a.under,
+                first: a.first,
                 line: a.line,
                 link: a.link,
                 heading: a.heading,
@@ -2309,7 +2311,9 @@ fn run_project(
                         let root = &ws.project().model.root;
                         editor::open(&root.join(file), line, 1)?;
                     }
-                    _ => bail!("--edit needs a FILE or --after: the item was only printed"),
+                    _ => {
+                        bail!("--edit needs a FILE, --after or --before: the item was only printed")
+                    }
                 }
             }
         }

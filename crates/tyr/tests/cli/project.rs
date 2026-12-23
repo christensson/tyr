@@ -529,7 +529,7 @@ fn a_command_in_an_external_project() {
         ],
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
-    assert!(r.stdout.contains("key=REQ-EU-1"), "{}", r.stdout);
+    assert!(r.stdout.contains("created REQ-EU-1 "), "{}", r.stdout);
     assert_eq!(tyr(&home, &["--project", "acme/regs", "check"]).code, 0);
     let r = tyr(&home, &["--project", "nowhere", "check"]);
     assert_ne!(r.code, 0);

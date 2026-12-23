@@ -142,7 +142,7 @@ fn obsolete_items_still_checked() {
             "asil=A",
         ],
     );
-    assert!(r.stdout.contains("key=SW-BRK-3"), "{}", r.stdout);
+    assert!(r.stdout.contains("created SW-BRK-3 "), "{}", r.stdout);
     assert_eq!(tyr(p, &["check"]).code, 1);
     assert_eq!(tyr(p, &["obsolete", "SW-BRK-3"]).code, 0);
     let r = tyr(p, &["check"]);

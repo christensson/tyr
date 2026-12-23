@@ -1672,6 +1672,7 @@ Without FILE, --after or --before, the item is printed instead of written, for p
 A test above its function: write the function, then
 tyr create unittest tests/cli.rs --line 120 -l verifies=SW-12 --title \"Show and trace agree\"
 puts the item above line 120 (and its #[test]); the answer names the code below it.
+Under a heading: tyr create sw_req reqs/brakes.md --under \"Limits\" --title \"Pedal travel\"
 Several at once: tyr create stk_req reqs/stk.md --from items.json, where items.json is
 [{\"title\": \"Start in the cold\", \"fields\": {\"priority\": \"must\"}}, {\"title\": …}]
 Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
@@ -2022,19 +2023,28 @@ pub struct CreateCli {
     /// keeps its level (the template's `level`). `-` reads it from standard input.
     #[arg(long, value_name = "TEXT")]
     pub text: Option<String>,
-    /// Insert after this item, in its file; in a source file, in its comment, about the same
-    /// code.
+    /// Insert after this item, in its file, its title at that item's level; in a source file,
+    /// in its comment, about the same code.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
-    /// Insert before this item, in its file; in a source file, in its comment, above its tag.
+    /// Insert before this item, in its file, its title at that item's level; in a source file,
+    /// in its comment, above its tag.
     #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
+    /// Put it under this heading of the Markdown document FILE: last in its own text, before
+    /// its first subheading. HEADING is its text, or its whole line with the `#`s; the title
+    /// is one level below it.
+    #[arg(long, value_name = "HEADING", requires = "file", conflicts_with_all = ["after", "before", "heading", "doc_title", "intro"])]
+    pub under: Option<String>,
+    /// With --under: right below the heading, above its text and items.
+    #[arg(long, requires = "under")]
+    pub first: bool,
     /// With FILE, a source file: insert above the code at line N, and above the attributes
     /// or decorators over it (`#[test]`, `@pytest.mark…`). An item's comment or a doc
     /// comment that ends right above takes it at its end (after the code's description, a
     /// blank comment line between). Not on a blank line, in a comment or in a string. With
-    /// --prose: the text's first place on or after line N, when it stands there more than
-    /// once.
+    /// --prose or --under: the first such text or heading on or after line N, when there is
+    /// more than one.
     #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
     pub line: Option<usize>,
     /// Make the item of this text of the Markdown document FILE, in its place and byte for
@@ -2042,7 +2052,7 @@ pub struct CreateCli {
     /// every item, as `tyr doc FILE` shows them. A leading heading is the title, else the
     /// first line; --title adds a heading one level below the section's. `-` reads it from
     /// standard input. `tyr delete ITEM --keep-text` turns it back into text.
-    #[arg(long, value_name = "TEXT", allow_hyphen_values = true, conflicts_with_all = ["text", "after", "before", "heading", "doc_title", "intro"])]
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true, conflicts_with_all = ["text", "after", "before", "under", "heading", "doc_title", "intro"])]
     pub prose: Option<String>,
     /// With --prose: the `hash` of its prose part as `tyr doc FILE --outline --format json`
     /// gave it; refused if the text changed since.
@@ -2051,7 +2061,8 @@ pub struct CreateCli {
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
     pub link: Vec<String>,
-    /// A section heading written before the item (`## ` is added unless it starts with `#`).
+    /// A new section heading written before the item (`## ` is added unless it starts with
+    /// `#`); --under for one that is there.
     #[arg(long, value_name = "TEXT")]
     pub heading: Option<String>,
     /// For a new FILE: the document's title, written first as `# TITLE`.
@@ -2064,10 +2075,10 @@ pub struct CreateCli {
     #[arg(long)]
     pub edit: bool,
     /// Create several items: a JSON list of items, each with the arguments of the `create`
-    /// operation (title, text, fields, link, type, file, after, before, line, prose), from
-    /// a file or `-` for standard input. TYPE and FILE (or --after, --before, --line) apply
-    /// to every item that lacks them; items go in order, and later ones may link to earlier
-    /// ones (after --line, each after the one before it). Items with `prose` are made of
+    /// operation (title, text, fields, link, type, file, after, before, under, first, line,
+    /// prose), from a file or `-` for standard input. TYPE and FILE (or --after, --before,
+    /// --under, --line) apply to every item that lacks them; items go in order, and later
+    /// ones may link to earlier ones (after --line or --under, each after the one before it). Items with `prose` are made of
     /// one file's text in one write, all or nothing, keys counting up down the document.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
           conflicts_with_all = ["title", "field", "text", "link", "edit", "heading", "prose"])]

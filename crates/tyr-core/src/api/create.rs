@@ -7,6 +7,7 @@ use crate::{Result, bail, err};
 use serde::{Deserialize, Serialize};
 
 use super::link::choose_link_type;
+use super::place::{self, At, Place};
 use super::{Workspace, split_field};
 use crate::edit::{self, NewItem, Placement};
 use crate::graph::value_text;
@@ -38,8 +39,15 @@ pub struct CreateArgs {
     /// Insert before this item; in a source file, in its comment.
     #[serde(default)]
     pub before: Option<String>,
-    /// In a source `file`: insert above the code at this line. With `prose`: its first
-    /// place from this line on.
+    /// Under this heading of Markdown `file`: last in its own text, before its first
+    /// subheading.
+    #[serde(default)]
+    pub under: Option<String>,
+    /// With `under`: right below the heading, above its text and items.
+    #[serde(default)]
+    pub first: bool,
+    /// In a source `file`: insert above the code at this line. With `prose` or `under`:
+    /// the first such place from this line on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.
@@ -91,6 +99,9 @@ pub struct CreateResult {
     /// (`fn show_and_trace`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_below: Option<String>,
+    /// In a Markdown document, where it stands: under which heading, next to which item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Box<Place>>,
     /// The item text, when it was rendered without writing a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -109,6 +120,9 @@ pub(crate) struct Prepared<'w> {
     pub fields: BTreeMap<String, String>,
     pub assigned: BTreeMap<String, String>,
     pub links: Vec<edit::NewLink>,
+    /// The level of its title where the place gives it: one below the heading it goes
+    /// under, or that of the item it goes next to (Markdown).
+    pub level: Option<u8>,
 }
 
 impl<'w> Prepared<'w> {
@@ -149,6 +163,24 @@ impl<'w> Prepared<'w> {
 }
 
 pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
+    run_in_list(ws, args, None)
+}
+
+/// What an item of a list takes from the heading the whole list goes under, written after
+/// the item before it.
+struct UnderList {
+    /// The title's level, unless its text gives one.
+    level: u8,
+    /// Right below the heading: only the first item is said to be there.
+    first: bool,
+}
+
+/// [`run`], for an item of a list that goes under a heading too.
+fn run_in_list(
+    ws: &Workspace,
+    args: &CreateArgs,
+    list: Option<&UnderList>,
+) -> Result<CreateResult> {
     if args.expected.is_some() {
         bail!(
             InvalidInput,
@@ -159,11 +191,12 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     let (def, ft) = (p.def, p.ft);
     let model = &ws.project().model;
     let id = edit::new_id();
-    let (title, text, level) = title_and_text(
+    let (title, text, given) = title_and_text(
         ft.is_markdown(),
         args.title.as_deref(),
         args.text.as_deref(),
     )?;
+    let level = given.or(list.map(|l| l.level)).or(p.level);
     let title = title.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string());
     let body = template::render(
         def,
@@ -221,6 +254,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 line: None,
                 end_line: None,
                 code_below: None,
+                place: None,
                 text: Some(text),
                 assigned,
             })
@@ -266,6 +300,12 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 )?;
             }
             let code_below = edit::code_below(model, &p, &id)?;
+            let place = if ft.is_markdown() {
+                let under = args.heading.is_some() || list.is_some_and(|l| !l.first);
+                edit::places::outline(model, &p)?.landed(&id, &asked(&pl, under))
+            } else {
+                None
+            };
             Ok(CreateResult {
                 id,
                 key,
@@ -274,10 +314,29 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 line: Some(line),
                 end_line: None,
                 code_below,
+                place: place.map(Box::new),
                 text: None,
                 assigned,
             })
         }
+    }
+}
+
+/// The place an item was given in Markdown, for the words of the result; with `heading`
+/// under one, that written with it or that of its list.
+fn asked(pl: &Placement, heading: bool) -> At {
+    match pl {
+        _ if heading => At::Under {
+            line: 0,
+            first: false,
+        },
+        Placement::After { id, .. } => At::After(id.clone()),
+        Placement::Before { id, .. } => At::Before(id.clone()),
+        Placement::Under { line, first, .. } => At::Under {
+            line: *line,
+            first: *first,
+        },
+        Placement::Append(_) | Placement::AtLine { .. } => At::End,
     }
 }
 
@@ -423,8 +482,25 @@ pub(crate) fn prepare<'w>(
     if args.after.is_some() || args.before.is_some() || args.file.is_some() {
         ws.require_write("create items")?;
     }
+    place::check_args(
+        args.under.as_deref(),
+        args.first,
+        &[
+            ("after", args.after.is_some()),
+            ("before", args.before.is_some()),
+            ("heading", args.heading.is_some()),
+            ("doc_title", args.doc_title.is_some()),
+            ("intro", args.intro.is_some()),
+        ],
+    )?;
     if args.after.is_some() && args.before.is_some() {
         bail!(InvalidInput, "give `after` or `before`, not both");
+    }
+    if args.under.is_some() && args.file.is_none() {
+        bail!(
+            InvalidInput,
+            "`under` needs `file`: the Markdown document with the heading"
+        );
     }
     if args.line.is_some() {
         if args.after.is_some() || args.before.is_some() {
@@ -441,9 +517,16 @@ pub(crate) fn prepare<'w>(
         }
     }
     let anchor_ref = args.after.as_ref().or(args.before.as_ref());
+    // The title's level, where the place in a document gives it.
+    let mut level = None;
     let placement = match (anchor_ref, &args.file) {
         (Some(r), file) => {
-            let a = ws.resolve_own(r, "insert next to")?;
+            let a = ws.resolve_own(r, "insert next to").map_err(|e| {
+                let path = file
+                    .as_ref()
+                    .and_then(|f| edit::project_path(model, ws.cwd(), &ws.locate(f)).ok());
+                place::or_heading(ws, e, r, path.as_deref())
+            })?;
             let anchor = ws.item(a);
             if let Some(f) = file {
                 let p = edit::project_path(model, ws.cwd(), &ws.locate(f))?;
@@ -458,6 +541,10 @@ pub(crate) fn prepare<'w>(
                 }
             }
             let (path, id) = (anchor.path.clone(), anchor.id.clone());
+            if (model.file_type_for(&path)).is_some_and(FileType::is_markdown) {
+                let outline = edit::places::outline(model, &path)?;
+                level = outline.title_level(&id).map(|l| l as u8);
+            }
             Some(if args.before.is_some() {
                 Placement::Before { path, id }
             } else {
@@ -466,9 +553,18 @@ pub(crate) fn prepare<'w>(
         }
         (None, Some(f)) => {
             let path = edit::project_path(model, ws.cwd(), &ws.locate(f))?;
-            Some(match args.line {
-                Some(line) => Placement::AtLine { path, line },
-                None => Placement::Append(path),
+            Some(match (&args.under, args.line) {
+                (Some(under), line) => {
+                    let h = place::heading(ws, &path, under, line)?;
+                    level = Some(h.item_level());
+                    Placement::Under {
+                        path,
+                        line: h.line,
+                        first: args.first,
+                    }
+                }
+                (None, Some(line)) => Placement::AtLine { path, line },
+                (None, None) => Placement::Append(path),
             })
         }
         (None, None) => None,
@@ -610,6 +706,7 @@ pub(crate) fn prepare<'w>(
         fields,
         assigned,
         links,
+        level,
     })
 }
 
@@ -722,13 +819,24 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
     if !args.fields.is_empty() || !args.link.is_empty() || args.heading.is_some() {
         bail!(
             InvalidInput,
-            "with `items`, give fields, links and headings in each item; only `type`, `file`, `after`, `before` and `line` apply to all, and `doc_title` and `intro` to the first"
+            "with `items`, give fields, links and headings in each item; only `type`, `file`, `after`, `before`, `under`, `first` and `line` apply to all, and `doc_title` and `intro` to the first"
         );
     }
     let mut created: Vec<CreateResult> = Vec::new();
-    // After `after`, and after the first at `line`, each item goes after the one before it.
+    place::check_args(
+        args.under.as_deref(),
+        args.first,
+        &[
+            ("after", args.after.is_some()),
+            ("before", args.before.is_some()),
+        ],
+    )?;
+    // After `after`, and after the first at `line` or `under` a heading, each item goes
+    // after the one before it.
     let mut after = args.after.clone();
     let mut line = args.line;
+    let mut under = args.under.clone();
+    let mut list: Option<UnderList> = None;
     for (n, it) in args.items.iter().enumerate() {
         let mut one = it.clone();
         if n == 0 {
@@ -738,18 +846,34 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         if one.item_type.is_empty() {
             one.item_type = args.item_type.clone();
         }
-        let placed =
-            one.file.is_some() || one.after.is_some() || one.before.is_some() || one.line.is_some();
+        let placed = one.file.is_some()
+            || one.after.is_some()
+            || one.before.is_some()
+            || one.under.is_some()
+            || one.line.is_some();
+        // Its own heading of the file they share.
+        if one.under.is_some() && one.file.is_none() {
+            one.file = args.file.clone();
+        }
         if !placed {
             one.file = args.file.clone();
             one.after = after.clone();
             one.before = args.before.clone();
             one.line = line;
+            one.under = under.clone();
+            one.first = args.first && under.is_some();
             if one.after.is_some() || one.before.is_some() {
                 one.file = None;
             }
         }
-        let mut r = run(ws, &one).map_err(|e| {
+        if !placed && one.under.is_some() {
+            list = heading_level(ws, &one).map(|level| UnderList {
+                level,
+                first: args.first,
+            });
+        }
+        let of = list.as_ref().filter(|_| !placed);
+        let mut r = run_in_list(ws, &one, of).map_err(|e| {
             let done: Vec<String> = created
                 .iter()
                 .map(|c| c.key.clone().unwrap_or_else(|| c.id[..8].to_string()))
@@ -771,9 +895,10 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         })?;
         if r.file.is_some() {
             settle(ws, &mut r)?;
-            if !placed && (args.after.is_some() || args.line.is_some()) {
+            if !placed && (args.after.is_some() || args.line.is_some() || args.under.is_some()) {
                 after = Some(r.id.clone());
                 line = None;
+                under = None;
             }
         }
         created.push(r);
@@ -797,6 +922,14 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         }
     }
     Ok(CreateManyResult { created })
+}
+
+/// The title's level under the heading `args` names; `None` when there is none such, which
+/// the write then says.
+fn heading_level(ws: &Workspace, args: &CreateArgs) -> Option<u8> {
+    let (path, _) = super::document::rel_file(ws, args.file.as_ref()?.to_str()?).ok()?;
+    let h = place::heading(ws, &path, args.under.as_deref()?, args.line).ok()?;
+    Some(h.item_level())
 }
 
 /// The next free value of `field` after `prefix`: the highest number that follows `prefix`

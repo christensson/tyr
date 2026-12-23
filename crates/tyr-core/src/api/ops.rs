@@ -652,7 +652,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template (or from a document's text: `prose`) in `file` (in a source file above the code at `line`) or `after`/`before` an item; `items` makes several at once. Returns ids, keys, `code_below` (source files) and `findings`.",
+            description: "Create items from their type's template (or from a document's text: `prose`) in `file` (in a source file above the code at `line`) `after`/`before` an item or `under` a heading; `items` makes several at once. Returns ids, keys, `place` (documents), `code_below` (source files) and `findings`.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,

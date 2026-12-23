@@ -27,7 +27,7 @@ fn documents_with_tyr_alone() {
         "--add",
         "# System requirements\n\nWhat the system shall do.",
     ]);
-    let id = |out: String| out.split_whitespace().next().unwrap()[..8].to_string();
+    let id = |out: String| out.split_whitespace().nth(1).unwrap()[..8].to_string();
     let start = id(ok(&[
         "create",
         "sys_req",

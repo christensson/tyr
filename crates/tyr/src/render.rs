@@ -96,6 +96,11 @@ pub fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
+/// The line under an item's place that says what is odd about it, if anything.
+fn place_note(place: &tyr_core::api::place::Place) -> String {
+    (place.note.as_ref()).map_or_else(String::new, |n| format!("  {n}\n"))
+}
+
 /// What `check` now reports about the items a write touched, one indented line each in the
 /// warning colour (`code: message`).
 fn findings_text(s: &Styles, findings: &[String]) -> String {

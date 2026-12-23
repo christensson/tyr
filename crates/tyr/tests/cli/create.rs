@@ -281,7 +281,8 @@ fn create_next_free_key() {
         ],
     );
     assert!(
-        r.stdout.lines().next().unwrap().ends_with("key=SW-NEW-2"),
+        r.stdout
+            .starts_with("created SW-NEW-2 at the end of new.md, "),
         "{}",
         r.stdout
     );
@@ -811,4 +812,219 @@ fn turn_an_item_back_into_text() {
     let r = tyr(p, &["delete", "SYS-BRK-1", "--keep-text"]);
     assert_ne!(r.code, 0);
     assert!(r.stderr.contains("is linked from"), "{}", r.stderr);
+}
+
+/// A document of the cases a heading can be: with text, with two of one text, with
+/// nothing under it, and a title far above its items.
+const CHAPTERS: &str = concat!(
+    "# Pedal\n\n## Limits\n\nWhat the limits are for.\n\n### Tests\n\n",
+    "## Empty chapter\n## Diagnostics\n\n### Tests\n"
+);
+
+/// <tyr-item id="6072332c-14bc-482c-a992-cd2e32c5d7fc" type="integrationtest">
+/// `tyr create --under HEADING` puts items last in a heading's own text, with `--first` right
+/// below it, several of a list in order, also in an empty chapter and one of two equal
+/// headings by `--line`; the answer says where in words and as data. Refused, writing
+/// nothing: two equal headings, one not there, an item's name, a source file, a missing one,
+/// and flags that do not go together; `--after` a heading names `--under`.
+/// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
+/// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_under_a_heading() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/pedal.md";
+    write_file(p, f, CHAPTERS);
+    let new = |at: &[&str], title: &str| {
+        let mut args = vec!["create", "sw_req", f, "--title", title];
+        args.extend(["-f", "key=SW-PED-#", "-f", "asil=B"]);
+        args.extend(at);
+        tyr(p, &args)
+    };
+    let first_line = |r: &Run| {
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout.lines().next().unwrap().to_string()
+    };
+    for (at, says) in [
+        (
+            &["--under", "Limits"][..],
+            "SW-PED-1 under Limits, after its text",
+        ),
+        (
+            &["--under", "## Limits"],
+            "SW-PED-2 under Limits, after SW-PED-1",
+        ),
+        (
+            &["--under", "Limits", "--first"],
+            "SW-PED-3 first under Limits, above its text",
+        ),
+        (
+            &["--under", "Empty chapter", "--first"],
+            "SW-PED-4 under Empty chapter",
+        ),
+        (
+            &["--under", "Tests", "--line", "60"],
+            "SW-PED-5 under Tests (in Diagnostics)",
+        ),
+        (
+            &[],
+            "SW-PED-6 at the end of pedal.md, under Tests (in Diagnostics)",
+        ),
+    ] {
+        let line = first_line(&new(at, "Travel"));
+        let start = format!("created {says}, {f}:");
+        assert!(line.starts_with(&start), "{line}");
+    }
+    let t = read(p, f);
+    let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s}: {t}"));
+    let order = [
+        "## Limits",
+        "SW-PED-3",
+        "What the limits",
+        "SW-PED-1",
+        "SW-PED-2",
+        "### Tests",
+        "## Empty",
+        "SW-PED-4",
+        "## Diagnostics",
+        "SW-PED-5",
+        "SW-PED-6",
+    ];
+    for w in order.windows(2) {
+        assert!(at(w[0]) < at(w[1]), "{w:?}: {t}");
+    }
+
+    // Several, each after the one before it, and the place as data.
+    let fields = json!({"key": "SW-PED-#", "asil": "B"});
+    let list = json!([
+        {"fields": fields, "text": "#### One\n\nIt shall."},
+        {"fields": fields, "title": "Two"},
+    ]);
+    let args = [
+        "create", "sw_req", f, "--under", "Pedal", "--from", "-", "--format", "json",
+    ];
+    let r = tyr_stdin(p, &args, &list.to_string());
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let made = &r.json()["created"];
+    assert_eq!(made[0]["place"]["text"], "under Pedal");
+    assert_eq!(
+        made[1]["place"],
+        json!({"text": "under Pedal, after SW-PED-7", "under": "Pedal", "line": 1,
+            "after": "SW-PED-7", "note": "its title is level 2; SW-PED-7 beside it is level 4"})
+    );
+
+    let before = read(p, f);
+    for (at, says) in [
+        (
+            &["--under", "Tests"][..],
+            "2 headings read 'Tests' in requirements/software/pedal.md: line ",
+        ),
+        (&["--under", "Limit"], "close to it: 'Limits' (line "),
+        (
+            &["--under", "SW-PED-1"],
+            "SW-PED-1 is an item, not a heading",
+        ),
+        (
+            &["--after", "Limits"],
+            "it is a heading of requirements/software/pedal.md: `under` (`--under`)",
+        ),
+        (&["--first"], "--under"),
+        (
+            &["--under", "Limits", "--after", "SW-PED-1"],
+            "cannot be used with",
+        ),
+        (
+            &["--under", "Limits", "--heading", "New"],
+            "cannot be used with",
+        ),
+    ] {
+        let r = new(at, "Travel");
+        assert_eq!(r.code, 2, "{at:?}: {}", r.stdout);
+        assert!(r.stderr.contains(says), "{at:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, f), before);
+    for (ty, file, says) in [
+        ("test", "src/lib.rs", "src/lib.rs is not one"),
+        ("sw_req", "requirements/software/none.md", "does not exist"),
+    ] {
+        let r = tyr(p, &["create", ty, file, "--under", "X", "-f", "asil=B"]);
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(r.stderr.contains(says), "{}", r.stderr);
+    }
+}
+
+/// <tyr-item id="db37eecd-fcad-4a0f-81f0-27ecd303ff32" type="integrationtest">
+/// In a document of a `#` title with `###` items, a new item under the title gets `##`,
+/// and the answer says the item beside it is level 3; one after or before an item gets that
+/// item's level; a text's own heading keeps its level; at the end of the file it is the
+/// template's.
+/// <tyr-link type="verifies" target="334e16fa-cb8e-4d2e-8739-e1c620ed7c99"></tyr-link>
+/// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_title_at_the_level_of_its_place() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/brake-sw.md";
+    let new = |at: &[&str], title: &str| {
+        let mut args = vec!["create", "sw_req", "-f", "key=SW-NEW-#", "-f", "asil=B"];
+        if !at.contains(&"--after") && !at.contains(&"--before") {
+            args.push(f);
+        }
+        args.extend(at);
+        args.extend(["--title", title]);
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout
+    };
+    let out = new(&["--under", "Software requirements: braking"], "Under");
+    let note = "its title is level 2; 224333b9 beside it is level 3";
+    assert_eq!(out.lines().nth(1).unwrap().trim(), note, "{out}");
+    for (at, title) in [
+        (&["--after", "SW-NEW-1"][..], "After"),
+        (&["--before", "SW-NEW-1"], "Before"),
+        (&["--after", "SW-BRK-1"], "Beside"),
+        (&[], "End"),
+    ] {
+        let out = new(at, title);
+        let differs = title == "End";
+        assert_eq!(
+            out.contains("its title is level"),
+            differs,
+            "{title}: {out}"
+        );
+    }
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "--after",
+            "SW-NEW-1",
+            "-f",
+            "key=SW-NEW-#",
+            "-f",
+            "asil=B",
+            "--text",
+            "##### Own\n\nIt shall.",
+        ],
+    );
+    assert!(
+        r.stdout
+            .contains("its title is level 5; SW-NEW-1 beside it is level 2"),
+        "{}",
+        r.stdout
+    );
+    let t = read(p, f);
+    for h in [
+        "\n## Under\n",
+        "\n## After\n",
+        "\n## Before\n",
+        "\n### Beside\n",
+        "\n### End\n",
+        "\n##### Own\n",
+    ] {
+        assert!(t.contains(h), "{h}: {t}");
+    }
 }

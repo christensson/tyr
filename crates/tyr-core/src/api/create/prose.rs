@@ -15,6 +15,8 @@ fn refuse_with_prose(a: &CreateArgs) -> Result<()> {
         ("text", a.text.is_some()),
         ("after", a.after.is_some()),
         ("before", a.before.is_some()),
+        ("under", a.under.is_some()),
+        ("first", a.first),
         ("heading", a.heading.is_some()),
         ("doc_title", a.doc_title.is_some()),
         ("intro", a.intro.is_some()),
@@ -27,7 +29,7 @@ fn refuse_with_prose(a: &CreateArgs) -> Result<()> {
             "text" => {
                 "the text is the prose; change it afterwards with `tyr set ITEM --replace OLD --with NEW`"
             }
-            "after" | "before" => "the item stands where its text stands",
+            "after" | "before" | "under" | "first" => "the item stands where its text stands",
             _ => {
                 "the headings around the text stay the document's; give `title` for a heading of the item's own"
             }
@@ -244,6 +246,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             line: Some(lines[k]),
             end_line: None,
             code_below: None,
+            place: None,
             text: None,
             assigned: assigned[k].clone(),
         })
