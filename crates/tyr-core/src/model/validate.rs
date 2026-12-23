@@ -7,6 +7,7 @@ use globset::{Glob, GlobSetBuilder};
 use regex::Regex;
 
 use super::raw::*;
+use super::shared::{Kind, Took};
 use super::*;
 use crate::autolink::Autolinks;
 use crate::display::{Case, Display};
@@ -525,6 +526,8 @@ impl Model {
             }
         };
 
+        let origin = |kind: Kind, name: &str| took.origin(kind, name);
+
         // File types: built-ins, overridden or extended by the model.
         let registry = Registry::builtin();
         let mut files = builtin_files(&registry);
@@ -753,7 +756,7 @@ impl Model {
                 if named.iter().any(|(n, ..)| *n == name) {
                     bail!(Model, "field_types: '{name}' is defined twice");
                 }
-                let what = format!("field_types '{name}'");
+                let what = format!("field_types '{name}'{}", origin(Kind::FieldType, &name));
                 let kind = build_kind(ft, &what)?;
                 let shown = value_display(ft, &kind, &what, &display)?;
                 named.push((name, kind, shown));
@@ -779,7 +782,7 @@ impl Model {
         for it in raw.items {
             let broken_name = Some(it.name.clone());
             let r: Result<()> = (|| {
-                let what = format!("items '{}'", it.name);
+                let what = format!("items '{}'{}", it.name, origin(Kind::Item, &it.name));
                 if !is_name(&it.name) {
                     bail!(
                         Model,
@@ -853,14 +856,13 @@ impl Model {
                 let title = it
                     .title
                     .as_ref()
-                    .map(|t| title_source(t, &format!("items '{}'", it.name), Some(&fields)))
+                    .map(|t| title_source(t, &what, Some(&fields)))
                     .transpose()?;
                 let required_words = match &it.required_words {
                     None => Vec::new(),
                     Some(w) if w.is_empty() => bail!(
                         Model,
-                        "items '{}': required_words: give at least one word, or leave it out",
-                        it.name
+                        "{what}: required_words: give at least one word, or leave it out"
                     ),
                     Some(w) => w
                         .iter()
@@ -869,8 +871,7 @@ impl Model {
                             if w.is_empty() || !w.chars().all(char::is_alphanumeric) {
                                 Err(err!(
                                     Model,
-                                    "items '{}': required_words: '{w}' is not a single word",
-                                    it.name
+                                    "{what}: required_words: '{w}' is not a single word"
                                 ))
                             } else {
                                 Ok(w.to_lowercase())
@@ -882,8 +883,7 @@ impl Model {
                     None => Vec::new(),
                     Some(w) if w.is_empty() => bail!(
                         Model,
-                        "items '{}': forbidden_words: give at least one word, or leave it out",
-                        it.name
+                        "{what}: forbidden_words: give at least one word, or leave it out"
                     ),
                     Some(w) => w
                         .iter()
@@ -896,8 +896,7 @@ impl Model {
                             } else {
                                 Err(err!(
                                     Model,
-                                    "items '{}': forbidden_words: '{w}' has no word in it",
-                                    it.name
+                                    "{what}: forbidden_words: '{w}' has no word in it"
                                 ))
                             }
                         })
@@ -907,8 +906,7 @@ impl Model {
                     None => Vec::new(),
                     Some(p) if p.is_empty() => bail!(
                         Model,
-                        "items '{}': required_paragraphs: give at least one start, or leave it out",
-                        it.name
+                        "{what}: required_paragraphs: give at least one start, or leave it out"
                     ),
                     Some(p) => p
                         .iter()
@@ -917,8 +915,7 @@ impl Model {
                             if t.is_empty() || t.contains('\n') {
                                 Err(err!(
                                     Model,
-                                    "items '{}': required_paragraphs: '{p}' is not the start of a line",
-                                    it.name
+                                    "{what}: required_paragraphs: '{p}' is not the start of a line"
                                 ))
                             } else {
                                 Ok(t.to_string())
@@ -929,8 +926,7 @@ impl Model {
                 if it.one_requirement && required_words.is_empty() {
                     bail!(
                         Model,
-                        "items '{}': one_requirement needs required_words, the words that make a sentence a requirement",
-                        it.name
+                        "{what}: one_requirement needs required_words, the words that make a sentence a requirement"
                     );
                 }
                 items.push(ItemType {
@@ -1078,7 +1074,21 @@ impl Model {
 
         // Derived fields, now that every field is known.
         for e in crate::derive::build(&mut items, &mut documents) {
-            errors.push(err!(Model, "{e}"));
+            // It starts with the item type's name.
+            let from = (items.iter())
+                .map(|t| (format!("items '{}'", t.name), origin(Kind::Item, &t.name)))
+                .find(|(w, from)| !from.is_empty() && e.starts_with(w.as_str()));
+            errors.push(match from {
+                Some((w, from)) => {
+                    let rest = &e[w.len()..];
+                    let hint = match rest.contains(", which documents do not have") {
+                        true => "; add it here under `documents: fields:`",
+                        false => "",
+                    };
+                    err!(Model, "{w}{from}{rest}{hint}")
+                }
+                None => err!(Model, "{e}"),
+            });
         }
 
         // Links.
@@ -1214,7 +1224,7 @@ impl Model {
             },
             &items,
             &documents,
-            !broken.is_empty() || links.len() < written,
+            (&took, !broken.is_empty() || links.len() < written),
             &externals,
             &links,
             id.as_deref(),
@@ -1439,7 +1449,8 @@ fn attribute_fields(
 
 /// The model's `event_sources:` and `events:`, checked (ADR 0044); each problem is added
 /// to `errors`, and the type it is about left out. `broken`: some item type, field type
-/// or link failed, so that the fields its rules may read are not known.
+/// or link failed, so that the fields its rules may read are not known; `took`: what the
+/// model takes, named in messages.
 #[allow(clippy::too_many_arguments)]
 fn events(
     raw_sources: Vec<RawEventSource>,
@@ -1447,7 +1458,7 @@ fn events(
     cx: &FieldContext,
     items: &[ItemType],
     documents: &ItemType,
-    broken: bool,
+    (took, broken): (&Took, bool),
     externals: &[ExternalDecl],
     links: &[LinkRule],
     id: Option<&str>,
@@ -1468,7 +1479,11 @@ fn events(
     let mut sources: Vec<EventSourceType> = Vec::new();
     for s in raw_sources {
         let r: Result<()> = (|| {
-            let what = format!("event_sources '{}'", s.name);
+            let what = format!(
+                "event_sources '{}'{}",
+                s.name,
+                took.origin(Kind::EventSource, &s.name)
+            );
             name_ok(&what, &s.name)?;
             if sources.iter().any(|x| x.name == s.name) {
                 bail!(Model, "{what}: defined twice");
@@ -1514,7 +1529,7 @@ fn events(
     let project = id.unwrap_or("this project");
     for e in raw_events {
         let r: Result<()> = (|| {
-            let what = format!("events '{}'", e.name);
+            let what = format!("events '{}'{}", e.name, took.origin(Kind::Event, &e.name));
             name_ok(&what, &e.name)?;
             if events.iter().any(|x| x.name == e.name) {
                 bail!(Model, "{what}: defined twice");

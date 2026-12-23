@@ -659,7 +659,7 @@ As a safety engineer of a project that uses a configurable product, I need my pr
 
 ### Share the model's definitions between projects
 
-As a project lead of a product line, I need my project to take field types, event sources and event types (later also item types and link types) from another tyr project, as that project defines them now, adding only what is my own, so that projects that share requirements, tests and runs check them the same way and each definition is owned in one place. Projects shall be able to refer to each other, and a project tyr cannot find must be named, with where tyr looked, rather than read as if it gave nothing.
+As a project lead of a product line, I need my project to take field types, item types, link types, event sources and event types from another tyr project, as that project defines them now, adding only what is my own, while where my items are and how their keys read stays mine, so that projects that share requirements, tests and runs check them the same way and each definition is owned in one place. Projects shall be able to refer to each other, and a project tyr cannot find must be named, with where tyr looked, rather than read as if it gave nothing.
 
 ```xml tyr
 <tyr-field name="key">STK-51</tyr-field>

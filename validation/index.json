@@ -1342,6 +1342,24 @@
       ]
     },
     {
+      "case": "shared-item-type",
+      "hash": "d583a4c4b4ee3e84",
+      "id": "a00bcf8f-9a83-4761-8fd9-ffa91cd0ea9b",
+      "title": "An item is checked against an item type taken from another project",
+      "verifies": [
+        "SW-MODEL-27"
+      ]
+    },
+    {
+      "case": "shared-item-type-missing",
+      "hash": "c6a40f03dec51f98",
+      "id": "7e08ce2b-4186-468c-9221-c86d66e3a5b1",
+      "title": "An item type the other project no longer has stops the model",
+      "verifies": [
+        "SW-MODEL-27"
+      ]
+    },
+    {
       "case": "shared-unavailable",
       "hash": "63c1a39b5d27922f",
       "id": "e4a8248e-4862-4cdd-a524-e0a332d9c6dd",
@@ -2402,7 +2420,7 @@
         "events-shared",
         "shared-field-type"
       ],
-      "hash": "507ecb9dfdb46e39",
+      "hash": "41be580720edd0b3",
       "id": "aa2b1098-5df3-4228-b41f-551d53f8c603",
       "key": "SW-MODEL-20",
       "title": "Definitions taken from another project",
@@ -2431,6 +2449,19 @@
       "id": "86a46f4a-aeaf-48f8-ac70-07b9ceb656c9",
       "key": "SW-MODEL-22",
       "title": "A project to take from that cannot be found",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
+        "shared-item-type",
+        "shared-item-type-missing"
+      ],
+      "hash": "45b3f907dfb2ea59",
+      "id": "6b46c0ce-eacf-441a-bfe6-7d6df74043f7",
+      "key": "SW-MODEL-27",
+      "title": "Item types taken from another project",
       "uses": [
         "U2"
       ]
@@ -2928,6 +2959,7 @@
         "SW-MODEL-20",
         "SW-MODEL-21",
         "SW-MODEL-22",
+        "SW-MODEL-27",
         "SW-OBS-1",
         "SW-OBS-3",
         "SW-PARSE-1",

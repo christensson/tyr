@@ -1,6 +1,6 @@
 # ADR 0048: Definitions shared between projects
 
-Status: accepted (2026-12). Builds on ADR 0009 (external projects), 0044 (events) and 0047
+Status: accepted (2026-12), amended for item types and link types (2026-12). Builds on ADR 0009 (external projects), 0044 (events) and 0047
 (projects that use part of a product); departs from ADR 0009 for the externals a model
 takes definitions from.
 
@@ -16,7 +16,8 @@ its versions identified.
 ## Decision
 
 - **Taken live from a project the model lists under `externals`.** `uses:` on the
-  external names definitions taken as they are (`field_types`, `event_sources`, `events`);
+  external names definitions taken as they are (`field_types`, `items`, `event_sources`,
+  `events`);
   `from: PROJECT` on an entry takes one and adds to it. Every read of the model reads the
   source's model file; a change there applies at once, and `check` reports the items that
   no longer fit. There is no copy and no adoption step.
@@ -52,9 +53,14 @@ its versions identified.
   takes now, since the two histories can't be matched. What the source changed and this
   model doesn't take stays in the source's log (amended 2026-12). A report's stamp already
   names each external's model and commit.
-- **Not yet.** Item types and link types (phase 2) and taking every definition of a kind
-  (phase 3) are refused with an error saying so. A link rule's `from` already names item
-  types, so taking a link type will need `uses:` or another key.
+- **Item types** (amended 2026-12). An item type is taken with its fields, title, wording
+  rules and `selection`. Where items are and what is written there (`files`, `paths`,
+  `template`, and the `autolinks` its own model names) is each project's own and never
+  taken; an entry with `from:` gives it, and may add fields with new names. The one thing of
+  a taken type a project may give differently is the type of its key: a key's prefix says
+  whose item it is.
+- **Not yet.** Link types are refused with an error saying so: a link rule's `from` already
+  names item types. Taking every definition of a kind is a later step.
 
 ## Alternatives turned down
 
@@ -63,6 +69,12 @@ its versions identified.
   project holding only shared definitions as the fallback should that become a problem.
 - `extends:` of a whole model: paths, templates and display are local, and a project wants
   part of a product's model.
+- Another word than `from:` for item types: a second name for what field types and event
+  types already say.
+- A key pattern in the source wide enough for every project: automatic numbering needs a
+  fixed prefix, and one project could write another's.
+- Changing more of a taken item type (a stricter enum, `required` on its fields, other words):
+  a project that needs less defines its own type; one that needs more asks the owner.
 - Reading the source's whole project (its items, its externals): loading one project would
   load a product line, and mutual externals would load each other.
 
@@ -72,6 +84,9 @@ its versions identified.
   project's CI should check against the source's main branch.
 - `tyr model`, its JSON and the Model perspective of both UIs say what each external gives.
 - New validation cases `shared-field-type`, `events-shared`, `shared-unavailable` and
-  `shared-circle` (U2, U7).
+  `shared-circle` (U2, U7), and `shared-item-type` and `shared-item-type-missing` (U2).
+- An item type the source renames stops every project that takes it until the old name is
+  back or their models follow: the source adds the new name, the projects move their items,
+  the source removes the old one.
 - `examples/wiper-vehicle` takes the platform's `verdict`, `rig-run` and `testrun`; its
   `features` is now the platform's enum.

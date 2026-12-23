@@ -110,8 +110,9 @@ has the same layout.
 
 ## Definitions from another project
 
-A model can take field types, event sources and event types from a project it lists under
-`externals`, so that projects of one product line check their items and runs the same way:
+A model can take field types, item types, event sources and event types from a project it
+lists under `externals`, so that projects of one product line check their items and runs the
+same way:
 
 ```yaml
 externals:
@@ -135,9 +136,10 @@ events:
   `tyr/wiper-platform:test`).
 - Field types and event sources are taken as they are. An event type taken with `from:`
   may add `out_of_scope` rules, which come first: where one of them and one of the other
-  project's both hold, the project's own reason is shown. Nothing taken can be changed.
-- A name defined here and taken, a name in both `uses:` and `from:`, and item types and
-  links (not yet) are refused.
+  project's both hold, the project's own reason is shown. Nothing taken can be changed but
+  the key's type of an item type (below).
+- A name defined here and taken, a name in both `uses:` and `from:`, and links (not yet)
+  are refused.
 - Projects may list each other as externals and take from each other; tyr follows a
   definition to the project that defines it. One whose way leads back to itself is
   refused, naming each project on the way. A taken event type names the defining
@@ -160,3 +162,35 @@ events:
   doesn't compare what is taken (the Log of the UIs doesn't show such notes).
 - Each project's CI needs the other project too; check against its main branch, so that a
   change there that breaks this project is seen at once.
+
+### Item types from another project
+
+A product project often owns what a software requirement is, and each project that uses it
+writes its own. Take the item type, and say where your items are:
+
+```yaml
+externals:
+  - id: acme/pump
+    path: ../pump
+    uses:
+      items: [test]                  # taken as it is: allowed in any file
+items:
+  - name: sw_req
+    from: acme/pump                  # taken, and added to
+    paths: [requirements/**]         # always this project's own
+    fields:
+      - {name: key, type: {type: pattern, regex: 'CTL-SW-\d+'}}    # this project's prefix
+      - {name: bus, type: {type: enum, values: [can, lin]}}       # added
+```
+
+- **Taken:** the fields with their field types, the title source, the wording rules
+  (`required_words` and the rest) and `selection`.
+- **Never taken:** `files`, `paths`, `template` and `autolinks`. Where your items are is
+  yours: give them in an entry with `from:`. A type under `uses:` is allowed in any file.
+- **Added:** fields with new names, and the type of the key field, so that a key says whose
+  item it is and `tyr create` numbers your prefix. The key stays required and unique as the
+  other project has it. Anything else in the entry is refused.
+- The items are this project's: seen from here, the other project's are `acme/pump:sw_req`.
+- A type that is gone stops the model of every project that takes it, with an error that
+  names it. So to rename one, the project that owns it adds the new name first, the others
+  change their models and the `type` of their items, and then it removes the old one.

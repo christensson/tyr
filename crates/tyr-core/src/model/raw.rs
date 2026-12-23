@@ -161,7 +161,7 @@ pub(super) struct RawExternal {
     #[serde(default)]
     pub(super) readonly: bool,
     /// Definitions of the project's model this one takes as they are, by kind and name
-    /// (ADR 0048): `{field_types: [verdict], event_sources: [rig-run], events: [testrun]}`.
+    /// (ADR 0048): `{items: [test], event_sources: [rig-run], events: [testrun]}`.
     /// Field types they use come with them; to add to one, take it with `from:` on its
     /// entry instead. The project must be found: the model is not read without them.
     pub(super) uses: Option<RawUses>,
@@ -181,9 +181,9 @@ pub(super) struct RawUses {
     /// Event types, by name.
     #[serde(default)]
     pub(super) events: Vec<String>,
-    /// Item types: not taken yet.
+    /// Item types, by name: allowed in any file. To say where their items are, take the
+    /// type with `from:` on an entry under `items` instead.
     #[serde(default)]
-    #[schemars(skip)]
     pub(super) items: Vec<String>,
     /// Link types: not taken yet.
     #[serde(default)]
@@ -225,7 +225,7 @@ pub(super) struct RawFileType {
 }
 
 /// `title: {regex: …}` or `title: {field: …}`.
-#[derive(Deserialize, Clone, schemars::JsonSchema)]
+#[derive(Deserialize, Clone, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Title")]
 pub(super) struct RawTitle {
@@ -509,14 +509,16 @@ pub(super) struct RawDocuments {
     pub(super) paths: OneOrMany,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ItemType")]
 pub(super) struct RawItem {
     /// The type's name, as written in `type="…"` on items.
     pub(super) name: String,
-    /// Not yet: item types cannot be taken from another project.
-    #[schemars(skip)]
+    /// Take the type from this external project (ADR 0048), with its fields, title, wording
+    /// rules and `selection`. This entry then gives `files`, `paths`, `template` and
+    /// `autolinks`, which are never taken, adds `fields` with new names, and may give the
+    /// `type` of the type's key field, such as a pattern with this project's prefix.
     pub(super) from: Option<String>,
     /// The file types items of this type may be written in; any when left out.
     #[serde(default)]
@@ -664,8 +666,8 @@ fn severity_word<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String
     }))
 }
 
-/// One name, or a list of names.
-#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
+/// One name, or a list of names; written as a list, so that the two compare alike.
+#[derive(Deserialize, schemars::JsonSchema, Clone)]
 #[serde(untagged)]
 pub(super) enum OneOrMany {
     One(String),
@@ -675,6 +677,15 @@ pub(super) enum OneOrMany {
 impl Default for OneOrMany {
     fn default() -> Self {
         OneOrMany::Many(Vec::new())
+    }
+}
+
+impl Serialize for OneOrMany {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            OneOrMany::One(v) => std::slice::from_ref(v).serialize(s),
+            OneOrMany::Many(v) => v.serialize(s),
+        }
     }
 }
 

@@ -1,0 +1,13 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: req_key, type: pattern, regex: 'REQ-\d+'}
+  - {name: status, type: enum, values: [draft, approved]}
+items:
+  - name: requirement
+    paths: [product/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: req_key, required: true, unique: true}
+      - {name: status, type: status, required: true}

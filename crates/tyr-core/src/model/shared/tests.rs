@@ -3,6 +3,8 @@ use std::path::Path;
 use super::*;
 use crate::model::Model;
 
+mod types;
+
 fn project(dir: &Path, text: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("tyr-model.yaml"), text).unwrap();
@@ -103,7 +105,7 @@ events:
 /// Every problem with what a model takes is refused in one message: a project not among
 /// its externals, a definition the source lacks (with those it has), a name defined here
 /// and taken, one named in both `uses:` and `from:`, keys a `from:` entry may not give,
-/// and item types and links, which cannot be taken yet.
+/// and links, which cannot be taken yet.
 /// <tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -117,21 +119,18 @@ fn what_cannot_be_taken_is_refused() {
 externals:
   - id: tyr/p
     path: ../p
-    uses: {field_types: [verdict, verdikt], events: [testrun], items: [req]}
+    uses: {field_types: [verdict, verdikt], events: [testrun], links: [verifies]}
 field_types:
   - {name: verdict, type: enum, values: [x]}
   - {name: feature, from: tyr/p, values: [x]}
   - {name: grade, from: tyr/q}
-items:
-  - {name: test, from: tyr/p}
 events:
   - {name: testrun, from: tyr/p}
 ",
     );
     let e = load(&a).unwrap_err().message;
     for want in [
-        "uses: item types and links cannot be taken from another project yet",
-        "items 'test': from: item types cannot be taken from another project yet",
+        "uses: link types cannot be taken from another project yet",
         "field_types 'feature': taken from tyr/p: give only name and from",
         "events 'testrun': taken with `from: tyr/p` and under externals 'tyr/p': uses; keep one of them",
         "field_types 'grade': from: 'tyr/q' is not among externals",
@@ -548,7 +547,9 @@ events:
     let none = taken();
     taker("a", "b", &["Ours.", "Ours too."]);
     let two = taken();
-    assert_eq!(two.iter().map(|t| t.added).max(), Some(2));
+    let event = two.iter().find(|t| t.kind == Kind::Event).unwrap();
+    let rules = |v: &Value| v["out_of_scope"].as_array().unwrap().len();
+    assert_eq!(rules(&event.value), rules(&event.theirs) + 2);
     taker("a", "b", &["Other."]);
     let one = taken();
     for (old, new) in [(&none, &two), (&two, &one), (&one, &none)] {

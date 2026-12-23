@@ -1734,6 +1734,46 @@ Malfunction it reveals: a taken field type not applied, an item of it accepted w
 ```
 
 ```xml tyr
+<tyr-item id="a00bcf8f-9a83-4761-8fd9-ffa91cd0ea9b" type="case">
+```
+
+### An item is checked against an item type taken from another project
+
+Fault: `PART-2` has no `status`, which the item type `req`, taken from the project `product` with `from:`, requires; the third item has the key `REQ-3`, the product's prefix, where this project gives its own.
+
+Near miss: `PART-1` has a `status`, this project's key prefix and the field `bus`, which only this project adds, and is in a file the product's `paths` do not allow.
+
+Expected: a `missing-field` error on `PART-2` and an `invalid-field-value` error on `REQ-3`, naming this project's pattern.
+
+Malfunction it reveals: a taken item type whose required fields are not asked for, its key still checked against the product's pattern, or the product's `paths` applied here.
+
+```xml tyr
+<tyr-field name="case">shared-item-type</tyr-field>
+<tyr-link type="verifies" target="6b46c0ce-eacf-441a-bfe6-7d6df74043f7"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7e08ce2b-4186-468c-9221-c86d66e3a5b1" type="case">
+```
+
+### An item type the other project no longer has stops the model
+
+Fault: the project takes the item type `req` from `product`, where it is now called `requirement`.
+
+Near miss: case `shared-item-type`, where the type is there.
+
+Expected: the project does not open: the error says that `product` has no item type `req` and names those it has.
+
+Malfunction it reveals: the items of the lost type passed as of an unknown type nobody checks, or the type read as one without fields.
+
+```xml tyr
+<tyr-field name="case">shared-item-type-missing</tyr-field>
+<tyr-link type="verifies" target="6b46c0ce-eacf-441a-bfe6-7d6df74043f7"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e4a8248e-4862-4cdd-a524-e0a332d9c6dd" type="case">
 ```
 

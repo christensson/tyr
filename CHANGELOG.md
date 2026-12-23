@@ -80,6 +80,11 @@ pre-release and builds from source.
   `from:`, read live from that project's model; one that cannot be found, or that leads
   back to itself, stops the model. New cases `shared-field-type`, `events-shared`,
   `shared-unavailable` and `shared-circle`; no expected report of an existing case changes.
+- U2: item types taken from another project (SW-MODEL-27, ADR 0048): `uses: {items: […]}` or
+  `from:` on an item type takes its fields, title, wording rules and `selection`; the
+  project gives where its items are, and may add fields and give the key's type. Models
+  that take none are checked as before. New cases `shared-item-type` and
+  `shared-item-type-missing`; no expected report of an existing case changes.
 - U3: exceptions from a required link (SW-MODEL-25, SW-CHECK-28, ADR 0049): `except` on
   `require_incoming` or `require_outgoing` names the items that need no such link, each
   with a reason; `check` does not report them, and `coverage`, `info` and `report` count
@@ -134,6 +139,9 @@ pre-release and builds from source.
 - Definitions taken from another project (ADR 0048): `uses:` on an external, or `from:` on
   a field type, event source or event type, takes it from that project's model as it is
   now; `tyr model` says what each external gives.
+- Item types taken from another project: `uses: {items: [test]}`, or `from:` on an item type
+  to give its own `files`, `paths` and `template`, more fields and a key pattern with its
+  own prefix (ADR 0048).
 - `tyr self-test`: the validation cases built into the binary and run against it, with a
   report per use, requirement and case.
 - `--stamp` on `check`, `coverage`, `info` and `review --list`: reports name the tyr, model

@@ -1,5 +1,5 @@
-//! Definitions a model takes from other projects (ADR 0048): field types, event sources and
-//! event types listed under an external's `uses:`, or named with `from:` on their entry.
+//! Definitions a model takes from other projects (ADR 0048): field types, item types, event
+//! sources and event types listed under an external's `uses:`, or named with `from:` on their entry.
 //!
 //! They are taken live, every time the model is read, from the other project's model file
 //! alone (not a scan, not its externals): [`take`] puts them into the raw model before it is
@@ -7,7 +7,8 @@
 //! turn is followed to where it is defined, one definition at a time, so projects may list
 //! each other as externals; only a definition whose way leads back to itself is refused.
 //! Field types a taken definition uses come with it; the item types and links it names are
-//! the home project's (`test` reads `tyr/platform:test`).
+//! the home project's (`test` reads `tyr/platform:test`). Where the items of a taken item
+//! type are (its files, paths and template) is never taken.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,8 @@ use serde_json::Value;
 
 use super::ExternalDecl;
 use super::raw::{
-    OneOrMany, RawEvent, RawEventSource, RawExternal, RawFieldType, RawModel, RawTypeRef,
+    OneOrMany, RawEvent, RawEventSource, RawExternal, RawField, RawFieldType, RawItem, RawModel,
+    RawTypeRef,
 };
 use crate::{Error, err};
 
@@ -32,17 +34,19 @@ pub use sources::{AtRevision, Live, Repositories, SourceText, Sources, Texts, wi
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     FieldType,
+    Item,
     EventSource,
     Event,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::FieldType, Kind::EventSource, Kind::Event];
+    pub const ALL: [Kind; 4] = [Kind::FieldType, Kind::Item, Kind::EventSource, Kind::Event];
 
-    /// The model's key for the kind: `field_types`, `event_sources`, `events`.
+    /// The model's key for the kind: `field_types`, `items`, `event_sources`, `events`.
     pub fn key(self) -> &'static str {
         match self {
             Kind::FieldType => "field_types",
+            Kind::Item => "items",
             Kind::EventSource => "event_sources",
             Kind::Event => "events",
         }
@@ -52,6 +56,7 @@ impl Kind {
     pub fn word(self) -> &'static str {
         match self {
             Kind::FieldType => "field type",
+            Kind::Item => "item type",
             Kind::EventSource => "event source",
             Kind::Event => "event type",
         }
@@ -61,6 +66,7 @@ impl Kind {
     pub fn words(self) -> &'static str {
         match self {
             Kind::FieldType => "field types",
+            Kind::Item => "item types",
             Kind::EventSource => "event sources",
             Kind::Event => "event types",
         }
@@ -91,14 +97,19 @@ pub struct Taken {
     /// The project that defines it: `from`, or one that project takes it from in turn.
     pub home: String,
     pub how: How,
-    /// The definition as taken, additions included, as the model would write it. `diff` and
-    /// `log` compare it without this model's own (`added`).
+    /// The definition as taken, additions included, as the model would write it.
     #[serde(skip)]
     pub value: Value,
-    /// How many `out_of_scope` rules of `value` this model's own entry adds; they come
-    /// first.
+    /// The definition without what this model's own entry says: the source's part, which
+    /// `diff` and `log` compare.
     #[serde(skip)]
-    pub added: usize,
+    pub theirs: Value,
+    /// Of an item type: the fields this model's entry adds.
+    #[serde(skip)]
+    pub fields_added: Vec<String>,
+    /// Of an item type: its key field, when this model's entry gives the field's type.
+    #[serde(skip)]
+    pub key_type_here: Option<String>,
 }
 
 impl Taken {
@@ -109,15 +120,6 @@ impl Taken {
             .map(String::as_str)
             .collect()
     }
-
-    /// The definition without what this model adds to it.
-    fn theirs(&self) -> Value {
-        let mut v = self.value.clone();
-        if let Some(rules) = v.get_mut("out_of_scope").and_then(Value::as_array_mut) {
-            rules.drain(..self.added.min(rules.len()));
-        }
-        v
-    }
 }
 
 /// A project whose definitions are looked up: the opened one or a source.
@@ -125,6 +127,7 @@ struct Project {
     dir: PathBuf,
     externals: Vec<(ExternalDecl, Option<super::raw::RawUses>)>,
     field_types: Vec<RawFieldType>,
+    items: Vec<RawItem>,
     event_sources: Vec<RawEventSource>,
     events: Vec<RawEvent>,
 }
@@ -135,6 +138,7 @@ impl Project {
             dir,
             externals: raw.externals.iter().map(decl_of).collect(),
             field_types: raw.field_types.clone(),
+            items: raw.items.clone(),
             event_sources: raw.event_sources.clone(),
             events: raw.events.clone(),
         }
@@ -148,6 +152,7 @@ impl Project {
                 .iter()
                 .filter_map(|f| f.name.clone())
                 .collect(),
+            Kind::Item => self.items.iter().map(|i| i.name.clone()).collect(),
             Kind::EventSource => self.event_sources.iter().map(|s| s.name.clone()).collect(),
             Kind::Event => self.events.iter().map(|e| e.name.clone()).collect(),
         };
@@ -178,6 +183,7 @@ fn decl_of(e: &RawExternal) -> (ExternalDecl, Option<super::raw::RawUses>) {
 fn uses_of(u: &super::raw::RawUses, kind: Kind) -> &[String] {
     match kind {
         Kind::FieldType => &u.field_types,
+        Kind::Item => &u.items,
         Kind::EventSource => &u.event_sources,
         Kind::Event => &u.events,
     }
@@ -187,6 +193,7 @@ fn uses_of(u: &super::raw::RawUses, kind: Kind) -> &[String] {
 #[derive(Clone)]
 enum Entry {
     FieldType(RawFieldType),
+    Item(RawItem),
     EventSource(RawEventSource),
     Event(RawEvent),
 }
@@ -195,6 +202,7 @@ impl Entry {
     fn value(&self) -> Value {
         let v = match self {
             Entry::FieldType(f) => serde_json::to_value(f),
+            Entry::Item(i) => serde_json::to_value(i),
             Entry::EventSource(s) => serde_json::to_value(s),
             Entry::Event(e) => serde_json::to_value(e),
         };
@@ -210,6 +218,7 @@ impl Entry {
     fn field_types(&self) -> Vec<String> {
         let fields = match self {
             Entry::FieldType(_) => return Vec::new(),
+            Entry::Item(i) => &i.fields,
             Entry::EventSource(s) => &s.fields,
             Entry::Event(e) => &e.fields,
         };
@@ -232,6 +241,49 @@ struct Found {
     entry: Entry,
     home: String,
     with: Vec<(String, Found)>,
+    own: Own,
+}
+
+/// What the opened project's entry with `from:` says of a definition.
+#[derive(Default)]
+struct Own {
+    /// The definition without it; `None` when no such entry adds anything.
+    theirs: Option<Entry>,
+    fields_added: Vec<String>,
+    key_type_here: Option<String>,
+}
+
+/// The definition of an item type without what is each project's own: where its items are
+/// and what `create` writes there, and the names of the model's autolinks.
+fn without_place(i: &mut RawItem) {
+    i.files = OneOrMany::default();
+    i.paths = OneOrMany::default();
+    i.template = None;
+    i.autolinks = None;
+    for f in &mut i.fields {
+        f.autolinks = None;
+    }
+}
+
+/// The key field of an item type as written, as [`super::ItemType::key_field`] finds it;
+/// `with` holds the field types its fields name.
+fn raw_key(fields: &[RawField], with: &[(String, Found)]) -> Option<usize> {
+    let listed = |f: &RawField| {
+        let kind = match &f.kind {
+            None => return false,
+            Some(RawTypeRef::Inline(t)) => t.kind.as_str(),
+            Some(RawTypeRef::Name(n)) => match with.iter().find(|(m, _)| m == n) {
+                Some((_, found)) => match &found.entry {
+                    Entry::FieldType(t) => t.kind.as_str(),
+                    _ => "",
+                },
+                None => n.as_str(),
+            },
+        };
+        kind == "enum" || kind == "bool"
+    };
+    let typed = |f: &RawField| f.unique && f.derive.is_none() && !listed(f);
+    super::key_of(fields.iter().map(|f| (f.name.as_str(), typed(f))))
 }
 
 /// One step of the way to a definition: `project` has `kind` `name`.
@@ -249,6 +301,8 @@ struct Resolver<'a> {
     checked: std::collections::BTreeSet<(String, PathBuf)>,
     projects: BTreeMap<String, Result<Project, String>>,
     notes: Vec<String>,
+    /// What is wrong with an entry that adds to a definition, told beside the rest.
+    problems: Vec<Error>,
 }
 
 impl Resolver<'_> {
@@ -348,6 +402,10 @@ impl Resolver<'_> {
                 .find(|f| f.name.as_deref() == Some(name))
                 .cloned()
                 .map(Entry::FieldType),
+            Kind::Item => (p.items.iter())
+                .find(|i| i.name == name)
+                .cloned()
+                .map(Entry::Item),
             Kind::EventSource => (p.event_sources.iter())
                 .find(|s| s.name == name)
                 .cloned()
@@ -398,25 +456,120 @@ impl Resolver<'_> {
                 let with = self.with(at, &e, way)?;
                 let mut e = e;
                 qualify(&mut e, at);
+                if let Entry::Item(i) = &mut e {
+                    without_place(i);
+                }
                 Ok(Found {
                     entry: e,
                     home: at.to_string(),
                     with,
+                    own: Own::default(),
                 })
             }
             (local, Some(d)) => {
                 self.load(at, &dir, &d)?;
                 let mut base = self.resolve(&d.id, kind, name, way)?;
-                // The rules a `from:` entry adds come first: where one of them and one of
-                // the source's both hold, the project's own reason is the one shown.
-                if let (Some(Entry::Event(add)), Entry::Event(ev)) = (local, &mut base.entry) {
-                    let theirs = std::mem::take(&mut ev.out_of_scope);
-                    ev.out_of_scope = add.out_of_scope;
-                    ev.out_of_scope.extend(theirs);
+                match (local, &mut base.entry) {
+                    // The rules a `from:` entry adds come first: where one of them and one
+                    // of the source's both hold, the project's own reason is the one shown.
+                    (Some(Entry::Event(add)), Entry::Event(ev)) => {
+                        base.own.theirs = Some(Entry::Event(ev.clone()));
+                        let theirs = std::mem::take(&mut ev.out_of_scope);
+                        ev.out_of_scope = add.out_of_scope;
+                        ev.out_of_scope.extend(theirs);
+                    }
+                    (Some(Entry::Item(add)), Entry::Item(_)) => {
+                        self.adapt(at, &d.id, add, &mut base, way)?;
+                    }
+                    _ => {}
                 }
                 Ok(base)
             }
         }
+    }
+
+    /// Add what the entry `add` of project `at` says to the item type `base`, taken from
+    /// `from`: its fields with new names, the type of the key field, and, in the opened
+    /// project, where its items are.
+    fn adapt(
+        &mut self,
+        at: &str,
+        from: &str,
+        add: RawItem,
+        base: &mut Found,
+        way: &mut Vec<Step>,
+    ) -> Result<(), Error> {
+        let Entry::Item(item) = &mut base.entry else {
+            return Ok(());
+        };
+        let key = raw_key(&item.fields, &base.with);
+        let mut theirs = item.clone();
+        let mut own = Own::default();
+        let what = match at == self.own {
+            true => format!("items '{}'", add.name),
+            false => format!("{at}: items '{}'", add.name),
+        };
+        let mut added: Vec<RawField> = Vec::new();
+        for f in &add.fields {
+            let Some(k) = item.fields.iter().position(|x| x.name == f.name) else {
+                own.fields_added.push(f.name.clone());
+                added.push(f.clone());
+                continue;
+            };
+            if Some(k) != key {
+                self.problems.push(err!(
+                    Model,
+                    "{what} field '{}': {from}'s type has it; remove it here: fields added need new names, and of the type's own fields only the key can be given another type{}",
+                    f.name,
+                    key.map_or(String::new(), |k| format!(" ('{}')", item.fields[k].name))
+                ));
+                continue;
+            }
+            let only_type = f.kind.is_some()
+                && !(f.required || f.unique || f.show || f.multiple)
+                && f.suspect.is_none()
+                && f.derive.is_none()
+                && f.label.is_none()
+                && f.autolinks.is_none()
+                && f.role.is_none();
+            if !only_type {
+                self.problems.push(err!(
+                    Model,
+                    "{what} field '{}': give only name and type; the rest of the key (required, unique, show, label, …) is {from}'s",
+                    f.name
+                ));
+                continue;
+            }
+            item.fields[k].kind = f.kind.clone();
+            theirs.fields[k].kind = None;
+            own.key_type_here = Some(f.name.clone());
+        }
+        // The type of the key given here takes the place of the source's, which then does
+        // not come along unless another field uses it.
+        let used = Entry::Item(theirs.clone()).field_types();
+        base.with.retain(|(n, _)| used.contains(n));
+        item.fields.extend(added);
+        if at == self.own {
+            item.files = add.files;
+            item.paths = add.paths;
+            item.template = add.template;
+            item.autolinks = add.autolinks;
+            own.theirs = Some(Entry::Item(theirs));
+            base.own = own;
+            return Ok(());
+        }
+        // Taken on through this project: what it adds comes with its field types.
+        let more = Entry::Item(RawItem {
+            fields: add.fields,
+            ..item.clone()
+        });
+        without_place(item);
+        for (n, f) in self.with(at, &more, way)? {
+            if !base.with.iter().any(|(m, x)| *m == n && x.home == f.home) {
+                base.with.push((n, f));
+            }
+        }
+        Ok(())
     }
 
     /// The field types `e`, defined in `at`, uses.
@@ -449,6 +602,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 fn entry_from(e: &Entry) -> Option<String> {
     match e {
         Entry::FieldType(f) => f.from.clone(),
+        Entry::Item(i) => i.from.clone(),
         Entry::EventSource(s) => s.from.clone(),
         Entry::Event(ev) => ev.from.clone(),
     }
@@ -544,6 +698,16 @@ pub struct Took {
     pub notes: Vec<String>,
 }
 
+impl Took {
+    /// What a message about a definition says after its name when it is another project's
+    /// (` (taken from acme/pump)`), whose model has the text; else nothing.
+    pub(super) fn origin(&self, kind: Kind, name: &str) -> String {
+        (self.taken.iter())
+            .find(|t| t.kind == kind && t.name == name)
+            .map_or(String::new(), |t| format!(" (taken from {})", t.from))
+    }
+}
+
 /// Put the definitions `raw` takes from other projects into it, read through `sources`
 /// from the projects its externals name; `root` is the model's directory. Every problem is
 /// returned, none applied half, with the names of the field types not taken.
@@ -596,6 +760,12 @@ pub(super) fn take(
             }
         }
         // The entries that name another project would only add errors of their own.
+        names.extend(
+            (raw.items.iter())
+                .filter(|i| i.from.is_some())
+                .map(|i| i.name.clone()),
+        );
+        raw.items.retain(|i| i.from.is_none());
         raw.field_types.retain(|f| f.from.is_none());
         raw.event_sources.retain(|x| x.from.is_none());
         raw.events.retain(|x| x.from.is_none());
@@ -605,24 +775,15 @@ pub(super) fn take(
 
 fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<Took, Vec<Error>> {
     let mut errors: Vec<Error> = Vec::new();
-    // Not yet: item types and links.
+    // Not yet: links.
     for e in &raw.externals {
         if let Some(u) = &e.uses
-            && (!u.items.is_empty() || !u.links.is_empty())
+            && !u.links.is_empty()
         {
             errors.push(err!(
                 Model,
-                "externals '{}': uses: item types and links cannot be taken from another project yet; take field_types, event_sources and events",
+                "externals '{}': uses: link types cannot be taken from another project yet",
                 e.id.trim()
-            ));
-        }
-    }
-    for i in &raw.items {
-        if i.from.is_some() {
-            errors.push(err!(
-                Model,
-                "items '{}': from: item types cannot be taken from another project yet; only field types, event sources and event types",
-                i.name
             ));
         }
     }
@@ -648,6 +809,22 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 "field_types '{}': taken from {}: give only name and from (a field type is taken as it is)",
                 f.name.as_deref().unwrap_or("?"),
                 f.from.as_deref().unwrap_or_default()
+            ));
+        }
+    }
+    for i in raw.items.iter().filter(|i| i.from.is_some()) {
+        let extra = i.title.is_some()
+            || i.required_words.is_some()
+            || i.forbidden_words.is_some()
+            || i.required_paragraphs.is_some()
+            || i.one_requirement
+            || i.selection;
+        if extra {
+            errors.push(err!(
+                Model,
+                "items '{}': taken from {}: give only name, from, fields, files, paths, template and autolinks (its title, wording rules and selection are taken as they are)",
+                i.name,
+                i.from.as_deref().unwrap_or_default()
             ));
         }
     }
@@ -683,6 +860,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         checked: Default::default(),
         projects: BTreeMap::new(),
         notes: Vec::new(),
+        problems: Vec::new(),
     };
     r.projects
         .insert(own.clone(), Ok(Project::of(root.to_path_buf(), raw)));
@@ -704,6 +882,9 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
     }
     let entries: Vec<(Kind, String, String)> = (raw.field_types.iter())
         .filter_map(|f| Some((Kind::FieldType, f.name.clone()?, f.from.clone()?)))
+        .chain(
+            (raw.items.iter()).filter_map(|i| Some((Kind::Item, i.name.clone(), i.from.clone()?))),
+        )
         .chain(
             (raw.event_sources.iter())
                 .filter_map(|s| Some((Kind::EventSource, s.name.clone(), s.from.clone()?))),
@@ -809,6 +990,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 mut entry,
                 home,
                 with,
+                own: mine,
             } = f;
             // A field type that came with a definition from the project itself: it is
             // already here.
@@ -816,20 +998,29 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 continue;
             }
             unqualify(&mut entry, &own);
-            let added = match (&entry, &how) {
-                (Entry::Event(e), How::From) => (raw.events.iter())
-                    .find(|x| x.name == e.name)
-                    .map_or(0, |x| x.out_of_scope.len()),
-                _ => 0,
+            // Of an entry of a project on the way, only what the opened one's says is own.
+            let mine = match how {
+                How::From => mine,
+                _ => Own::default(),
+            };
+            let value = entry.value();
+            let theirs = match mine.theirs {
+                None => value.clone(),
+                Some(mut t) => {
+                    unqualify(&mut t, &own);
+                    t.value()
+                }
             };
             let t = Taken {
                 kind: match &entry {
                     Entry::FieldType(_) => Kind::FieldType,
+                    Entry::Item(_) => Kind::Item,
                     Entry::EventSource(_) => Kind::EventSource,
                     Entry::Event(_) => Kind::Event,
                 },
                 name: match &entry {
                     Entry::FieldType(x) => x.name.clone().unwrap_or_default(),
+                    Entry::Item(x) => x.name.clone(),
                     Entry::EventSource(x) => x.name.clone(),
                     Entry::Event(x) => x.name.clone(),
                 },
@@ -837,8 +1028,10 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 also: Vec::new(),
                 home: home.clone(),
                 how,
-                value: entry.value(),
-                added,
+                value,
+                theirs,
+                fields_added: mine.fields_added,
+                key_type_here: mine.key_type_here,
             };
             let label = format!("{} '{}'", t.kind.word(), t.name);
             add(&mut out, t, entry, &mut errors);
@@ -848,6 +1041,8 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
         }
     }
 
+    errors.append(&mut r.problems);
+
     // A taken name the model defines itself.
     for (t, _) in &out {
         let here = match t.kind {
@@ -855,6 +1050,10 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 .field_types
                 .iter()
                 .any(|f| f.name.as_deref() == Some(&t.name) && f.from.is_none()),
+            Kind::Item => raw
+                .items
+                .iter()
+                .any(|i| i.name == t.name && i.from.is_none()),
             Kind::EventSource => raw
                 .event_sources
                 .iter()
@@ -886,7 +1085,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             || match kind {
                 Kind::EventSource => raw.event_sources.iter().any(|x| x.name == n),
                 Kind::Event => raw.events.iter().any(|x| x.name == n),
-                Kind::FieldType => true,
+                Kind::FieldType | Kind::Item => true,
             }
     };
     for (t, e) in &out {
@@ -926,7 +1125,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                     ));
                 }
             }
-            Entry::FieldType(_) => {}
+            Entry::FieldType(_) | Entry::Item(_) => {}
         }
     }
     if !errors.is_empty() {
@@ -945,6 +1144,13 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                 {
                     Some(x) => *x = f,
                     None => raw.field_types.push(f),
+                }
+            }
+            Entry::Item(mut i) => {
+                i.from = None;
+                match raw.items.iter_mut().find(|x| x.name == t.name) {
+                    Some(x) => *x = i,
+                    None => raw.items.push(i),
                 }
             }
             Entry::EventSource(mut s) => {
@@ -996,8 +1202,8 @@ pub fn said_once(notes: &mut Vec<String>) {
 
 /// The changes between the definitions two versions of a model take, one line each, as
 /// [`super::model_changes`] writes them: `events[testrun] (from tyr/p).outcome.fail: …`.
-/// The rules the model itself adds to a definition are left out: they are in its file, whose
-/// changes say so.
+/// What the model itself adds to a definition is left out: it is in its file, whose changes
+/// say so.
 pub fn taken_changes(old: &[Taken], new: &[Taken]) -> Vec<String> {
     let mut out = Vec::new();
     let key = |t: &Taken| format!("{}[{}] (from {})", t.kind.key(), t.name, t.home);
@@ -1013,7 +1219,7 @@ pub fn taken_changes(old: &[Taken], new: &[Taken]) -> Vec<String> {
             )),
             Some(o) => {
                 let mut lines = Vec::new();
-                super::changes::walk(&key(t), &o.theirs(), &t.theirs(), &mut lines);
+                super::changes::walk(&key(t), &o.theirs, &t.theirs, &mut lines);
                 out.extend(lines);
             }
         }

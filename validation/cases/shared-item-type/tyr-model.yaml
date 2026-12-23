@@ -1,0 +1,12 @@
+id: part
+externals:
+  - {id: product, path: product, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    from: product
+    paths: ['*.md']
+    fields:
+      - {name: key, type: {type: pattern, regex: 'PART-\d+'}}
+      - {name: bus, type: {type: enum, values: [can, lin]}}

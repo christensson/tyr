@@ -284,7 +284,7 @@ Reading views shall show a field's name, and the value of an enum or bool field,
 
 ### Definitions taken from another project
 
-A model shall take field types, event sources and event types from a project it lists under `externals`: those its `uses:` names (`field_types`, `event_sources`, `events`) as they are, and an entry of its kind with `from: PROJECT`, which for an event type may add `out_of_scope` rules, put before the source's so that its own reason is shown where both hold, and otherwise gives only its name. Each time the model is read, tyr shall read the source's model file (once per load, also when the source is loaded as an external then), follow a definition the source takes in turn to the project that defines it, bring the field types a taken definition uses with it, and write the item types and links a taken event type names as the defining project's (`PROJECT:TYPE`), the opened project's without a prefix. The model shall refuse, in one message: a project not among its externals, a definition the source lacks (naming those it has), a taken event type whose item types and links are of a project it does not list or whose event sources it does not have, and a taken event source whose default event it does not have, a name defined here and taken, a name taken twice with different definitions, one named both in `uses:` and with `from:`, keys a `from:` entry may not give, and item types and links, which cannot be taken yet.
+A model shall take field types, event sources and event types from a project it lists under `externals`: those its `uses:` names (`field_types`, `event_sources`, `events`) as they are, and an entry of its kind with `from: PROJECT` (item types: SW-MODEL-27), which for an event type may add `out_of_scope` rules, put before the source's so that its own reason is shown where both hold, and otherwise gives only its name. Each time the model is read, tyr shall read the source's model file (once per load, also when the source is loaded as an external then), follow a definition the source takes in turn to the project that defines it, bring the field types a taken definition uses with it, and write the item types and links a taken event type names as the defining project's (`PROJECT:TYPE`), the opened project's without a prefix. The model shall refuse, in one message: a project not among its externals, a definition the source lacks (naming those it has), a taken event type whose item types and links are of a project it does not list or whose event sources it does not have, and a taken event source whose default event it does not have, a name defined here and taken, a name taken twice with different definitions, one named both in `uses:` and with `from:`, keys a `from:` entry may not give, and links, which cannot be taken yet.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-20</tyr-field>
@@ -358,6 +358,20 @@ For the whole project with every part compared, `tyr log` shall list each commit
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-26</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6b46c0ce-eacf-441a-bfe6-7d6df74043f7" type="sw-req" status="implemented" uses="U2">
+```
+
+### Item types taken from another project
+
+A model shall take an item type from a project it lists under `externals`, by `uses:` (`items`) or by an entry with `from: PROJECT`: its fields with their field types, title source, wording rules and `selection`, and never its `files`, `paths`, `template` and `autolinks`, nor those of its fields, which say where a project's items are and what its own model names. An entry with `from:` shall give those as its own, may add fields with new names, may give the type of the item type's key field (the field `key`, else the first unique field somebody types), whose replaced field type then does not come along, and shall be refused where it says anything else, with what to give instead. An error of the model about a taken definition shall name the project it is taken from.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-27</tyr-field>
 <tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
 </tyr-item>
 ```

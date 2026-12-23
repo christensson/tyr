@@ -105,6 +105,8 @@ field_types:
 
 items:
   - name: sw_req
+    # from: acme/pump                     # optional: take the type from another project, then
+                                          # give only what is your own (several-projects.md)
     files: [markdown]                     # file types it may live in (default: any)
     paths: [requirements/software/**]     # optional globs, relative to the model file
     template: templates/sw_req.md.j2      # optional, relative to the model file

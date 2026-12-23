@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: product has no item type 'req' (it has: requirement)"
+  }
+}
