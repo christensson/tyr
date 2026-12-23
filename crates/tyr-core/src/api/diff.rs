@@ -51,35 +51,35 @@ impl Part {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct DiffArgs {
-    /// One item (also one removed since, or another project's). Without: every changed
-    /// item.
+    /// One item (a removed one too, or another project's: the versions are then that
+    /// project's). Without: every changed item.
     #[serde(default)]
     pub item: Option<String>,
     /// Only items in these files, directories or globs. Not with `item`.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// The old version, a revision (default: the last commit), of the item's project.
+    /// The old version (default: the last commit).
     #[serde(default)]
     pub base: Option<String>,
-    /// The new version, a revision (default: the working tree), of the item's project.
+    /// The new version (default: the working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// What this commit (of the item's project) changed. Not with `base` or `head`.
+    /// What this commit changed. Not with `base` or `head`.
     #[serde(default)]
     pub commit: Option<String>,
     /// Only these parts (default: all).
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Only these fields (`type`, `obsolete` count as fields).
+    /// Only these fields (`type`, `obsolete` too).
     #[serde(default)]
     pub fields: Vec<String>,
-    /// Unchanged lines around each change of the text (default 3).
+    /// Unchanged lines around each change (default 3).
     #[serde(default)]
     pub context: Option<usize>,
-    /// Ignore changes in whitespace only, such as rewrapping.
+    /// Ignore changes in whitespace only.
     #[serde(default)]
     pub ignore_whitespace: bool,
-    /// One row per item: what changed, without values and text. For many items.
+    /// One row per item, without values and text. For many items.
     #[serde(default)]
     pub summary: bool,
 }

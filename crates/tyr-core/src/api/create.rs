@@ -36,21 +36,21 @@ pub struct CreateArgs {
     #[serde(default, alias = "field", deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// Insert after this item; in a source file, in its comment.
+    /// After this item (in a source file: in its comment).
     #[serde(default)]
     pub after: Option<String>,
-    /// Insert before this item; in a source file, in its comment.
+    /// Before this item (in a source file: in its comment).
     #[serde(default)]
     pub before: Option<String>,
-    /// Under this heading (its text or whole line) of Markdown `file`: last in its own
-    /// text, before its first subheading.
+    /// Under this heading of Markdown `file` (its text or line): after its text, before its
+    /// first subheading.
     #[serde(default)]
     pub under: Option<String>,
     /// With `under`: right below the heading, above its text and items.
     #[serde(default)]
     pub first: bool,
-    /// In a source `file`: insert above the code at this line. With `prose` or `under`:
-    /// the first such place from this line on.
+    /// In a source `file`: above the code at this line. With `prose`/`under`: the first
+    /// match from this line on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.
@@ -60,24 +60,24 @@ pub struct CreateArgs {
     /// the title.
     #[serde(default)]
     pub text: Option<String>,
-    /// A section heading written before the item (Markdown only).
+    /// A section heading to write before the item (Markdown).
     #[serde(default)]
     pub heading: Option<String>,
-    /// A new document's title (`# `), Markdown only.
+    /// A new document's title.
     #[serde(default)]
     pub doc_title: Option<String>,
-    /// A new document's introduction, after its title.
+    /// A new document's introduction.
     #[serde(default)]
     pub intro: Option<String>,
     /// Text of Markdown `file` made the item in place: whole blocks, as `doc` gives them;
     /// a leading heading is the title.
     #[serde(default)]
     pub prose: Option<String>,
-    /// With `prose`: its part's `hash` from `doc`, refused if changed.
+    /// With `prose`: its part's `hash` from `doc`; refused if changed.
     #[serde(default)]
     pub expected: Option<String>,
-    /// Several items, in order; `type`, `file` outside apply to each; later ones may link to
-    /// earlier ones.
+    /// Several items, in order; `type`, `file` and the place (`under`, `after`, …) outside
+    /// apply to all.
     #[serde(default)]
     pub items: Vec<CreateArgs>,
 }

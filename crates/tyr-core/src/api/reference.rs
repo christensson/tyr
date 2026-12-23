@@ -13,19 +13,19 @@ use crate::{Result, bail};
 pub struct RefArgs {
     /// Where to write: an item, or a Markdown file for its text outside items.
     pub from: String,
-    /// The items referred to (id, key; `PROJECT:ITEM` for another project's).
+    /// The items referred to (`PROJECT:ITEM` in another project).
     #[serde(default)]
     pub to: Vec<String>,
     /// `key` (default) or `key-title`: what each reference shows.
     #[serde(default)]
     pub show: Option<String>,
-    /// The word in the text that becomes the reference (default: the target's key).
+    /// The word that becomes the reference (default: `to`'s key).
     #[serde(default)]
     pub mention: Option<String>,
     /// Add the items to the last `<tyr-list>` in `from` (new at its end if none).
     #[serde(default)]
     pub list: bool,
-    /// A CEL query whose items the list (or with `table` the table) shows, kept up to date.
+    /// A CEL query whose items the list (with `table`: the table) shows.
     #[serde(default)]
     pub query: Option<String>,
     /// With `query`: `key` or `file` (default) order.
@@ -34,11 +34,10 @@ pub struct RefArgs {
     /// With `query`: keep its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// With `query`: the project it queries, an external's id or its last part (default:
-    /// this one), written as the query's `project`.
+    /// With `query`: the external to query, by id (default: this project).
     #[serde(default)]
     pub query_project: Option<String>,
-    /// `from`'s `hash` as last read: refused if it changed.
+    /// `from`'s `hash`: refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// Add to the last `<tyr-table>` in `from` instead of a list (new one: `key, title`).
@@ -47,15 +46,14 @@ pub struct RefArgs {
     /// A new table's columns (implies `table`), as `list` `select` names them.
     #[serde(default)]
     pub columns: Vec<String>,
-    /// In a document: put a new list or table before this item or heading (default: the
-    /// end).
+    /// In a document: before this item or heading (default: at the end).
     #[serde(default)]
     pub before: Option<String>,
-    /// In a document: put it after this item, or at the end of this heading's section.
+    /// In a document: after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Remove instead: references to `to` (even to no item) in `from`, or only in the list
-    /// at `line`; with `line` alone that list or table.
+    /// Remove instead: references to `to` in `from` (with `line`: only in that list or
+    /// table); with `line` alone, that whole list or table.
     #[serde(default)]
     pub remove: bool,
     /// With `remove`: a line of the list or table (`doc` gives it).

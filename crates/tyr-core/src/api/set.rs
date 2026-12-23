@@ -21,13 +21,13 @@ pub struct SetArgs {
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// A new title, replaced where it is written (heading, first line or first sentence).
+    /// A new title, replaced where it stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// A piece of the item's text occurring once, replaced by `with`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replace: Option<String>,
-    /// What replaces `replace` (empty: remove it).
+    /// The new text (empty: remove it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with: Option<String>,
     /// Several `{replace, with}` applied in order, all or nothing.
@@ -36,7 +36,7 @@ pub struct SetArgs {
     /// The whole new text (a heading kept unless given). Not with `replace`/`edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The item's `hash` as last read (`show`): refused if it changed.
+    /// The item's `hash` (`show`): refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

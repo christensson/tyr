@@ -829,15 +829,15 @@ fn point_tool() -> Tool {
     let schema = json!({
         "type": "object",
         "properties": {
-            "item": {"type": "string", "description": "One item to point at (id, unique id prefix, or unique field value)."},
-            "file": {"type": "string", "description": "A file to point at as a document, relative to the project root."},
+            "item": {"type": "string", "description": "One item to point at."},
+            "file": {"type": "string", "description": "A document to point at, by its path in the project."},
             "line": {"type": "integer", "minimum": 1, "description": "The line of `file` to show."},
             "perspective": {"type": "string", "enum": tyr_core::api::point::PERSPECTIVES, "description": "The perspective to show it in (alone: that perspective)."},
             "targets": tyr_core::api::point::targets_schema(),
             "message": {"type": "string", "description": "What you did and why to look (Markdown, at most 2000 characters)."},
-            "project": {"type": "string", "description": "The places' project (an external's id); default: the opened one."},
-            "status": {"type": "string", "description": "A request's id: what the user did with it, and the places seen."},
-            "withdraw": {"type": "string", "description": "A request's id: take your open request back from every UI."}
+            "project": {"type": "string", "description": PROJECT_ARG},
+            "status": {"type": "string", "description": "A request's id: what the user did with it."},
+            "withdraw": {"type": "string", "description": "A request's id: take it back."}
         }
     });
     let Value::Object(schema) = schema else {

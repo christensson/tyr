@@ -15,10 +15,10 @@ use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct EditModelArgs {
-    /// Text of tyr-model.yaml to replace (it must occur once), with `with`.
+    /// A piece of tyr-model.yaml to replace, occurring once.
     #[serde(default)]
     pub replace: Option<String>,
-    /// What replaces `replace` (empty: remove it).
+    /// The new text (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
     /// The whole new tyr-model.yaml, instead of `replace`.
@@ -30,7 +30,7 @@ pub struct EditModelArgs {
     /// Only validate the result (or the current file); write nothing.
     #[serde(default)]
     pub check: bool,
-    /// The file's `hash` as last read (`model` with `raw`): refused if it changed.
+    /// The file's `hash` (`model` with `raw`): refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

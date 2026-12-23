@@ -1165,36 +1165,34 @@ pub struct EditDocArgs {
     /// Prose outside every item to replace, occurring once (see `line`).
     #[serde(default)]
     pub replace: Option<String>,
-    /// What replaces `replace` (empty: remove it).
+    /// The new text (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
-    /// With `replace`: the first place on or after this line, when it stands in several.
+    /// With `replace`: the first match from this line on.
     #[serde(default)]
     pub line: Option<usize>,
     /// Prose to add (heading, paragraph): at the end of `file` (created if missing), or by
     /// `before`/`after`.
     #[serde(default)]
     pub add: Option<String>,
-    /// Add or move just before this item, or before this heading of `file` (its text, or
-    /// its line with #s).
+    /// Add or move before this item, or this heading of `file` (its text or line).
     #[serde(default)]
     pub before: Option<String>,
-    /// Add or move just after this item, or at the end of this heading's section.
+    /// Add or move after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Move the section of `file` under this heading (its text or line) by
-    /// `before`/`after`, or to `to`.
+    /// Move this heading's section of `file` (its text or line) `before`/`after`, or into
+    /// `to`.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
-    /// With `move`: the Markdown file it goes to (created if missing; its end without
-    /// `before`/`after`).
+    /// With `move`: the file it goes to (created if missing), at its end unless
+    /// `before`/`after`.
     #[serde(default)]
     pub to: Option<String>,
-    /// With `replace`: its prose part's `hash` from `doc`; refused if changed.
+    /// With `replace`: its part's `hash` from `doc`; refused if changed.
     #[serde(default)]
     pub expected: Option<String>,
-    /// Several edits with these arguments, in order, all or nothing; `file` outside applies
-    /// to each.
+    /// Several edits, in order, all or nothing; `file` outside applies to each.
     #[serde(default)]
     pub edits: Vec<EditDocArgs>,
 }

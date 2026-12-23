@@ -906,17 +906,17 @@ pub struct LogArgs {
     /// Go on from an earlier answer's `next`, with the same other arguments.
     #[serde(default)]
     pub next: Option<String>,
-    /// With each commit, the diff of what it changed (implied by the diff options).
+    /// With each commit, its diff (implied by the diff options).
     #[serde(default)]
     pub patch: bool,
-    /// Diff only these parts; leave out commits that changed none of them.
+    /// Diff only these parts; commits that changed none are left out.
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Diff only these fields (`type`, `obsolete` count as fields); leave out commits that
-    /// changed none of them.
+    /// Diff only these fields (`type`, `obsolete` too); commits that changed none are left
+    /// out.
     #[serde(default)]
     pub fields: Vec<String>,
-    /// Unchanged lines around each change of the text (default 3).
+    /// Unchanged lines around each change (default 3).
     #[serde(default)]
     pub context: Option<usize>,
     /// Ignore changes in whitespace only.

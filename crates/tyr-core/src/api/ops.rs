@@ -524,7 +524,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model: diagnostics and counts. `strict` adds the wording rules and fails on warnings too; `summary` gives counts per code instead of every diagnostic.",
+            description: "Validate every item against the model: diagnostics and counts (`summary`: counts per code). `strict` adds the wording rules.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
@@ -620,7 +620,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "report",
             title: "Report",
-            description: "Evidence in one report. Baseline: stamp, verdicts, item hashes, trace matrices, what is open (`since`: what changed). Change (`base`): word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews, model and inputs. `since`/`base` need `vcs: git`. `summary` first.",
+            description: "The evidence in one report: of a baseline (verdicts, item hashes, trace matrices, what is open) or, with `base`, of a change (word diffs, impact, suspect links, findings and gaps introduced and closed, reviews). Ask for `summary` first. `base` and `since` need `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<super::report::ReportArgs>,
             result_schema: schema::<super::report::ReportResult>,
@@ -652,7 +652,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template (or from a document's text: `prose`) in `file` (in a source file above the code at `line`), next to an item (`after`/`before`, at its title's level) or `under` a heading (one level below); `items` makes several at once. Returns ids, keys, `place` (documents), `code_below` (source files) and `findings`.",
+            description: "Create items in `file` (in a source file: above the code at `line`), `after`/`before` an item or `under` a heading; `items` makes several at once, `prose` turns a document's text into an item. Returns their ids and keys, where each went, and `findings`.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -705,7 +705,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item or a document's prose): a mention of its key becomes the reference, or `list`/`table` add the items to a list or table, with `query` kept up to date. `remove` takes references, lists or tables out. Not a link: no coverage.",
+            description: "Refer to items in `from`'s text: a mention of `to`'s key becomes a `<tyr-ref>`, or `list`/`table` add the items to a list or table, which `query` keeps up to date. `remove` takes references, lists or tables out. Not a link: no coverage.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,
@@ -741,7 +741,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all); without `items` or with `list`, list them: a suspect one with `reviewed_version` (`diff`'s `base`) and `history`; other projects' links here in `elsewhere`, links to obsolete or not allowed items in `skipped`.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed, after reading both ends. Without `items`, or with `list`, list them: a suspect link's `reviewed_version` is the `base` for `diff`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,
@@ -750,7 +750,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "pins",
             title: "Pinned items",
-            description: "The user's pinned items and documents, here and in externals, in order, kept outside the project. `gone`: no longer there; `unavailable`: its project is not available. Pins are the user's: to suggest items, use `point`.",
+            description: "The user's pinned items and documents, here and in externals, in their order: a hint of what they work on. Only the user changes them; to suggest items, use `point`.",
             kind: Kind::Read,
             args_schema: schema::<pins::PinsArgs>,
             result_schema: schema::<pins::PinsResult>,

@@ -17,7 +17,7 @@ pub struct ObsoleteArgs {
     /// Make it active again instead.
     #[serde(default)]
     pub undo: bool,
-    /// The item's `hash` as last read: refused if it changed.
+    /// The item's `hash`: refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }
