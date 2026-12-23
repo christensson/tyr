@@ -1,0 +1,53 @@
+# ADR 0051: Items under a heading
+
+Status: accepted (2026-12). Extends ADR 0019 (moving items).
+
+## Context
+
+An item could be put next to another item or at the end of a file. A chapter without items
+was out of reach: neither `create` nor `move` could name it. `ref`, `doc --add` and
+`doc --move` take a heading as `before` or `after`, where `after` means after its whole
+section, subsections included. That is right for a section, which lands beside it, and wrong
+for an item: after "Limits" it would stand under Limits' last subsection.
+
+## Decision
+
+- **A new argument, `under`, for `create` and `move`**: last in the heading's own text, before
+  the next heading of any level outside items and code, else at the end of the file. An
+  item's own title ends no chapter. `before` and `after` keep taking items only, and name
+  `under` when given a heading.
+- **`first` with it**: right below the heading, above its text and items (a `<tyr-doc>` tag
+  there stays above). Before the other items but after the introduction is `before` the
+  first item.
+- **A heading is named by its text or its whole line.** Two that read the same are never
+  guessed: the error gives their lines, and `line` takes the first on or after it, as
+  `create --prose --line` reads it.
+- **A new title is one level below the heading**, and next to an item at that item's level:
+  one item at the right level leads to more, and documents with `###` items under a `#` title
+  go on as they are. A level the text gives is kept. `move` changes no text (ADR 0019), so no
+  level either. Where a title is not at the level of the item beside it, the answer says so.
+- **One wording for a place**, `edit/places.rs`: `under Limits, after SW-PED-1`. Beside
+  `first under Limits`, a plain `under Limits` would not say "last", so the neighbour is
+  named; equal headings are told apart by the heading around them. The same file lists a
+  document's headings and places as data, for the terminal UI and the web UI to offer.
+  `create` and `move` answer the place in words and as data.
+
+## Alternatives considered
+
+- **`--after HEADING` for items, as `ref` has it.** Rejected: it lands in the last
+  subsection.
+- **Another meaning of `after` for headings everywhere.** Rejected: it changes what `ref` and
+  `doc` do today, documented and in use.
+- **A path of headings** (`Chapter > Tests`) for equal ones. Rejected: a second way to name a
+  heading, while `line` is there already.
+- **An address by anchor.** Rejected: the anchor of the second of two equal headings
+  depends on the renderer.
+- **The nearest item's level for a new title under a heading.** Rejected: the level then
+  depends on what happens to stand above; one below the heading is the same every time.
+
+## Consequences
+
+- With `line`, a change on disk just before the write can move another equal heading to
+  it; the answer names the place.
+- `first` puts the chapter's introduction below the item, where a plain Markdown viewer
+  shows it as part of the item; the words `above its text` and the guide say so.

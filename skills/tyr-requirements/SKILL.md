@@ -150,7 +150,7 @@ One MCP server serves a project and the projects it links into: tools take `proj
 - Change text with `tyr_set {item, replace, with}` (a word or a sentence), or
   `{title}`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
   nothing else links to, several in one call.
-- Reorganize with `tyr_move {items, before|after|to}` (items keep ids, links and review
+- Reorganize with `tyr_move {items, before|after|under|to}` (items keep ids, links and review
   fingerprints) and `tyr_edit_doc {file, move: HEADING, before|after, to}` for a whole
   section; never by deleting and creating again, which gives new ids and breaks links.
 
@@ -298,8 +298,13 @@ under them. Write a new one in one call:
 writes the title, the introduction, each `heading` before its item, and the items in order.
 An item's `text` may start with its title as a heading one level below its section's
 (`heading: "### Brakes"`, `text: "#### Hold\n\nThe tractor shall …"`); the level is kept.
-`{after|before: KEY}` places next to an item; in a source file both write into KEY's
-comment, about KEY's code. For a new test, write the function first, then
+`{after|before: KEY}` places next to an item, its title at that item's level; in a source
+file both write into KEY's comment, about KEY's code. `{file, under: HEADING}` (also of
+`tyr_move`) places last in the text of a heading that is there, before its first
+subheading, the title one level below it; `first: true` right below the heading, above its
+introduction (which a plain Markdown viewer then shows as part of the item); `line` picks
+one of several equal headings. `place` in the answer says where the item went, with a
+`note` when its title's level is not that of the item beside it. For a new test, write the function first, then
 `tyr_create {type, file, line}` with the line of its `fn` or `def`: the item goes above
 it (and above its `#[test]` or decorators, after its doc comment); `code_below` in the
 answer names the code it is above. To refer to another item in text, write its

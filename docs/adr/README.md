@@ -56,5 +56,6 @@ whether it holds and which later decision amends or replaces it.
 - [0048: Definitions shared between projects](0048-definitions-shared-between-projects.md)
 - [0049: Exceptions to a required link](0049-exceptions-to-a-required-link.md)
 - [0050: Looking at part of a run](0050-looking-at-part-of-a-run.md)
+- [0051: Items under a heading](0051-items-under-a-heading.md)
 
 <!-- End of the generated list -->

@@ -105,6 +105,10 @@ pre-release and builds from source.
 
 ### Added
 
+- `--under HEADING` for `tyr create` and `tyr move` (MCP `under`): an item goes under a
+  heading of a document, also one with nothing below it; `--first` right below the heading,
+  `--line N` for one of several equal headings. The answer says where the item went
+  (`place` in JSON), and when its title is not at the level of the item beside it (ADR 0051).
 - `tyr events --group-by FIELD`, and the same for `tyr report --events` (MCP `group_by`): how
   many requirements pass, fail, … per safety level or any other field (ADR 0050).
 - `tyr list --group-by` counts an item once per value: one that repeats a value, or a field
@@ -158,6 +162,11 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr create` and `tyr move` answer with the place in a Markdown document:
+  `created SW-PED-2 after SW-PED-1, reqs/brakes.md:36`, where `create` gave the id, key and
+  place in the file, and `move` a line starting with `moved:`. The id is in the JSON.
+- A new item put `--after` or `--before` another in a Markdown document (`n` in the terminal
+  UI, New after in the web UI) gets a title of that item's level, not the template's.
 - README is an overview of tyr; the user guide is in `docs/guide/`, and the release
   archives carry it.
 

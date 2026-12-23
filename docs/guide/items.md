@@ -142,6 +142,42 @@ paired, `<tyr-link …></tyr-link>`: rustdoc warns about a self-closing tag it d
 (`self-closing-tag`) and `tyr check --fix` writes it paired. Doxygen shows tyr's tags as
 text.
 
+## Where a new item goes
+
+```sh
+tyr create sw_req reqs/brakes.md --title "Pedal travel"                    # at the end of the file
+tyr create sw_req --after SW-BRK-1 --title "Pedal travel"                  # next to an item
+tyr create sw_req reqs/brakes.md --under "Limits" --title "Pedal travel"   # under a heading
+tyr create sw_req reqs/brakes.md --under "Limits" --first --title "Pedal travel"
+tyr move SW-BRK-4 --under "Limits"                                         # in its own document
+tyr move SW-BRK-4 SW-BRK-5 --to reqs/lamps.md --under "Rear lamp"
+```
+
+`--under HEADING` puts the item last in the heading's own text: after what stands under it,
+before its first subheading, also under a heading with nothing below it yet. Two uses are
+said otherwise:
+
+- before the other requirements but after the chapter's introduction: `--before` the first one;
+- right below the heading, above its introduction: `--under HEADING --first`. The chapter's
+  introduction then follows the item; in a plain Markdown viewer it reads as part of it.
+
+HEADING is the heading's text, or its whole line with the `#`s. When several headings of the
+document read the same, tyr names their lines and `--line N` takes the first one on or after
+line N. The answer says where the item went, `place` in JSON:
+
+```text
+created SW-PED-2 under Limits, after SW-PED-1, reqs/brakes.md:36
+created SW-PED-3 first under Limits, above its text, reqs/brakes.md:8
+created SW-PED-4 under Tests (in Limits), reqs/brakes.md:52
+```
+
+In a document, a new item's title is a heading one level below the one it goes under, or at
+the level of the item it goes next to; a level the text gives (`--text "#### Title"`) is
+kept. Many documents hold `###` items right under their `#` title: there a new item under the
+title is `##`, and the answer says so (`its title is level 2; SW-BRK-1 beside it is level 3`);
+put it `--after` one of the items to get their level. `tyr move` never changes an item's text,
+so a moved title keeps its level, and the answer says when the item beside it has another.
+
 ## Items of an existing document
 
 A specification that exists already (a customer's document converted to Markdown, a

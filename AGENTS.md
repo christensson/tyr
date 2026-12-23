@@ -62,7 +62,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   serve every front end; ADR 0015),
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
   written; ADR 0031), `edit.rs` (`Doc`, the parse handoff, pairing) with a part per
-  concern in `edit/`: `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
+  concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
+  words, for every front end; `api/place.rs`, ADR 0051), `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
   `moving.rs`, `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
   keys), `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
