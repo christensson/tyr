@@ -164,17 +164,24 @@ pub(super) fn leave_out_of_scope(result: &mut EventsResult) {
 /// and of an event type that goes through none its targets by outcome.
 pub(super) fn group(ws: &Workspace, fields: &[String], result: &mut EventsResult) {
     let world = ws.snapshot().world();
+    // A field named twice is one column.
+    let mut by: Vec<String> = Vec::new();
+    for f in fields {
+        if !by.contains(f) {
+            by.push(f.clone());
+        }
+    }
     for t in &mut result.types {
         for x in &mut t.through {
             let rows = x.items.iter().map(|i| (&i.item, Some(i.status)));
-            (x.groups, x.groups_overlap) = groups(&world, fields, rows);
+            (x.groups, x.groups_overlap) = groups(&world, &by, rows);
         }
         if t.through.is_empty() {
             let rows = t.targets.iter().map(|r| (&r.item, r.outcome));
-            (t.groups, t.groups_overlap) = groups(&world, fields, rows);
+            (t.groups, t.groups_overlap) = groups(&world, &by, rows);
         }
     }
-    result.group_by = fields.to_vec();
+    result.group_by = by;
 }
 
 /// The groups of `rows` by the values of `fields`, and whether a row counts in several.
@@ -183,20 +190,14 @@ fn groups<'a, K: Ord + Copy>(
     fields: &[String],
     rows: impl Iterator<Item = (&'a ItemSummary, Option<K>)>,
 ) -> (Vec<CountGroup<K>>, bool) {
-    // The values in the order of the first item type judged that has the field.
-    let kinds: Vec<Option<&FieldKind>> = (fields.iter())
-        .map(|f| {
-            (world.members.iter().flatten())
-                .flat_map(|m| m.project.model.items.iter())
-                .find_map(|t| Some(&t.field(f)?.kind))
-        })
-        .collect();
     let mut overlap = false;
     let mut out: BTreeMap<Vec<String>, CountGroup<K>> = BTreeMap::new();
+    let mut counted: BTreeSet<(usize, &str)> = BTreeSet::new();
     for (item, k) in rows {
         let mut have = BTreeMap::new();
         if let Some((m, r)) = place(world, item).and_then(|r| Some((world.member(r.project)?, r))) {
             have.clone_from(&m.project.items[r.item].fields);
+            counted.insert((r.project, &item.item_type));
         }
         have.insert("type".to_string(), item.item_type.clone().into());
         let combos = combinations(fields, &have);
@@ -215,6 +216,20 @@ fn groups<'a, K: Ord + Copy>(
         }
     }
     let mut out: Vec<CountGroup<K>> = out.into_values().collect();
+    // The values in the order of the types counted, an enum's before any other: another
+    // type may give a field of the same name another shape.
+    let kinds: Vec<Option<&FieldKind>> = (fields.iter())
+        .map(|f| {
+            let kinds: Vec<&FieldKind> = (world.members.iter().enumerate())
+                .filter_map(|(j, m)| Some((j, m.as_ref()?)))
+                .flat_map(|(j, m)| m.project.model.items.iter().map(move |t| (j, t)))
+                .filter(|(j, t)| counted.contains(&(*j, t.name.as_str())))
+                .filter_map(|(_, t)| Some(&t.field(f)?.kind))
+                .collect();
+            let an_enum = kinds.iter().find(|k| matches!(k, FieldKind::Enum(_)));
+            an_enum.or(kinds.first()).copied()
+        })
+        .collect();
     let ascending = vec![false; fields.len()];
     let key = |g: &CountGroup<K>| -> Vec<Option<SortValue>> {
         (fields.iter().zip(&kinds))

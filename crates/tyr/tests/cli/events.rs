@@ -692,7 +692,9 @@ fn a_query_failing_over_one_project() {
 /// without a value and one that counts each once, with a note when some count twice; with
 /// `-q` its title says that it is of the matching items. `report --events --group-by` has it
 /// before the whole lists, with `--summary` without them. `type` is taken, a field no item
-/// judged has, `--summary` in `events` and a report without a run are refused.
+/// judged has, `--summary` in `events` and a report without a run are refused. A field
+/// named twice counts once (`list` too), the rows follow the enum of the type counted, not
+/// another type's field of the same name, and a value that reads as another row is quoted.
 /// <tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -792,4 +794,45 @@ fn counts_per_value_of_a_field() {
         assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
         assert!(r.stderr.contains(want), "{args:?}: {}", r.stderr);
     }
+
+    let once = tyr(p, &["events", "run.log", "--group-by", "safety"]).stdout;
+    let twice = tyr(p, &["events", "run.log", "--group-by", "safety,safety"]).stdout;
+    assert_eq!(once, twice);
+    let once = tyr(p, &["list", "--group-by", "safety"]).stdout;
+    let twice = tyr(p, &["list", "--group-by", "safety,safety"]).stdout;
+    assert_eq!(once, twice);
+
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-group-by-targets"),
+        p,
+    );
+    let first_column = || -> Vec<String> {
+        let r = tyr(p, &["events", "run.log", "--group-by", "area"]);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+        (r.stdout.lines())
+            .skip_while(|l| !l.contains("all targets by area:"))
+            .skip(2)
+            .take(4)
+            .map(|l| l.trim().split("  ").next().unwrap().to_string())
+            .collect()
+    };
+    let model = p.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let note = "items:\n  - name: note\n    fields: [{name: area, type: string}]\n";
+    std::fs::write(&model, text.replacen("items:\n", note, 1)).unwrap();
+    assert_eq!(first_column(), ["pump", "lamp", "no value", "in all"]);
+
+    let string = text.replace("{type: enum, values: [pump, lamp]}", "string");
+    assert_ne!(string, text);
+    std::fs::write(&model, string).unwrap();
+    let reqs = p.join("r.md");
+    let items = std::fs::read_to_string(&reqs).unwrap();
+    std::fs::write(&reqs, items.replace("\"lamp\"", "\"no value\"")).unwrap();
+    assert_eq!(
+        first_column(),
+        ["\"no value\"", "pump", "no value", "in all"]
+    );
 }

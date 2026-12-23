@@ -144,7 +144,17 @@ fn group_table<K: Ord + Copy>(
     for g in groups {
         let values = by.iter().map(|f| match &g.values[f] {
             serde_json::Value::Null => "no value".to_string(),
-            v => value_text(v).replace(['\r', '\n'], " "),
+            v => {
+                let text = value_text(v).replace(['\r', '\n'], " ");
+                // A text that reads as a row of another kind is quoted.
+                let taken = ["no value", "in all"].contains(&text.as_str())
+                    || (groups.iter().map(|g| &g.values[f]))
+                        .any(|o| !o.is_string() && !o.is_null() && value_text(o) == text);
+                match v.is_string() && taken {
+                    true => format!("\"{text}\""),
+                    false => text,
+                }
+            }
         });
         rows.push(row(values.collect(), g.count, &g.counts));
     }

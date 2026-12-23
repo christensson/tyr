@@ -107,6 +107,8 @@ pre-release and builds from source.
 
 - `tyr events --group-by FIELD`, and the same for `tyr report --events` (MCP `group_by`): how
   many requirements pass, fail, … per safety level or any other field (ADR 0050).
+- `tyr list --group-by` counts an item once per value: one that repeats a value, or a field
+  named twice, no longer counts it more than once.
 - `tyr events -q QUERY` (MCP `query`): look at part of a run, such as the requirements of
   one safety level; it says what it does not show and judges the run as a whole (ADR 0050).
 - Exceptions from a required link: `except` on a link rule's `require_incoming` or

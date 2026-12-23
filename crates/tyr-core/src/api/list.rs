@@ -252,13 +252,17 @@ fn field_args(args: &ListArgs) -> Vec<(String, Option<String>)> {
 }
 
 /// Every combination of the values of the fields `group_by` in `have`, each once: a multiple
-/// field gives each of its values, an empty one or a missing field gives `null`.
+/// field gives each of its values, an empty one or a missing field gives `null`. A field
+/// named twice counts as one.
 pub(crate) fn combinations(
     group_by: &[String],
     have: &BTreeMap<String, serde_json::Value>,
 ) -> Vec<BTreeMap<String, serde_json::Value>> {
     let mut combos: Vec<BTreeMap<String, serde_json::Value>> = vec![BTreeMap::new()];
-    for f in group_by {
+    for (i, f) in group_by.iter().enumerate() {
+        if group_by[..i].contains(f) {
+            continue;
+        }
         let mut options = match have.get(f).cloned() {
             Some(serde_json::Value::Array(a)) if !a.is_empty() => a,
             Some(serde_json::Value::Array(_)) | None => vec![serde_json::Value::Null],

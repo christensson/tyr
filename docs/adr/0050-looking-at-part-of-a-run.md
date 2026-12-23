@@ -56,5 +56,5 @@ question, and it changes with the reader.
   evidence by itself, since nobody has reviewed its query and it may be too narrow without
   anyone seeing it, as for a requirement with no level set. The full report, with a table
   per level, is what to cite.
-- `left_out` in JSON counts every row not listed, by `--summary` or by the query.
+- `left_out` in JSON counts every row not listed, by `--summary`, `--group-by` or the query.
 - U7 gains cases (`events-query*`, `events-group-by*`).
