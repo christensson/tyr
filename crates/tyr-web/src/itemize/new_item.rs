@@ -222,18 +222,39 @@ impl New {
     }
 
     /// The same request in the file as it is `now`: under the same heading wherever it
-    /// went, beside the item (`there`: the project still has it), at the place chosen while
-    /// that is offered; no place once the heading or the item is gone.
-    pub fn follow(&self, now: Places, there: bool) -> New {
+    /// went, beside the item (`there`: its name now, where the project still has it), at the
+    /// place chosen while that is offered; no place once the heading or the item is gone.
+    /// While the document itself is missing nothing changes: its headings are what tells
+    /// the place when it is back (**Create** is refused meanwhile).
+    pub fn follow(&self, now: Places, there: Option<&str>) -> New {
+        let same_file = now.file == self.file.file;
+        let placed = matches!(self.ask, Ask::Under(_) | Ask::After { .. });
+        if placed && same_file && self.file.outline.is_some() && now.outline.is_none() {
+            return self.clone();
+        }
         let (ask, gone) = match (&self.ask, &self.file.outline, &now.outline) {
             (Ask::Under(h), Some(was), Some(is)) => match same_heading(was, h, is) {
                 Some(h) => (Ask::Under(h), None),
                 None => (Ask::End, Some(format!("The heading {}", h.label()))),
             },
             (Ask::After { id, name }, _, o) => {
-                let has =
-                    (o.as_ref()).map_or(there, |o| o.place(&Spot::After(id.clone())).is_some());
-                (self.ask.clone(), (!has).then(|| name.clone()))
+                let has = (o.as_ref()).map_or(there.is_some(), |o| {
+                    o.place(&Spot::After(id.clone())).is_some()
+                });
+                let name = there.unwrap_or(name).to_string();
+                let gone = (!has).then(|| name.clone());
+                (
+                    Ask::After {
+                        id: id.clone(),
+                        name,
+                    },
+                    gone,
+                )
+            }
+            (Ask::Down { id, name, link }, ..) => {
+                let (id, link) = (id.clone(), link.clone());
+                let name = there.unwrap_or(name).to_string();
+                (Ask::Down { id, name, link }, None)
             }
             (ask, ..) => (ask.clone(), self.gone.clone()),
         };
@@ -244,7 +265,7 @@ impl New {
         let first = new.at.take();
         new.at = match (&self.at, &new.ask) {
             (Some(Spot::Under { first, .. }), Ask::Under(h)) => Some(under_line(h.line, *first)),
-            (Some(Spot::Under { line, first }), Ask::After { .. }) => {
+            (Some(Spot::Under { line, first }), Ask::After { .. }) if same_file => {
                 let h = (self.file.outline.as_ref())
                     .and_then(|o| Some((o, o.headings().find(|h| h.line == *line)?)));
                 let h = h.zip(new.file.outline.as_ref());
@@ -436,6 +457,7 @@ pub fn in_the_way() -> bool {
 pub fn reveal() {
     let (s, state) = (store(), st());
     let mut r = s.route.get_untracked();
+    r.project = state.home.get_untracked();
     match state.page.get_untracked() {
         Some(item) => {
             s.panes.drawer.set(None);
@@ -563,6 +585,7 @@ fn opened(new: New, opener: String, page: Option<String>) {
     let_go();
     state.made.set(None);
     state.opener.set(opener);
+    state.home.set(s.project());
     // Over the main column in a narrow window.
     s.panes.drawer.set(None);
     let stand = DRAWN.with(|d| stand_of(&d.borrow(), &new));
@@ -603,14 +626,20 @@ pub(super) fn stand_of(d: &Drawn, new: &New) -> Option<Stand> {
 
 /// Whether Browse, on the item it shows, shows the form of a new item too.
 pub fn on_page(item: Option<&str>) -> bool {
-    st().page.with(|p| p.is_some() && p.as_deref() == item)
+    at_home() && st().page.with(|p| p.is_some() && p.as_deref() == item)
+}
+
+/// Whether the project shown is the one the form was opened in.
+fn at_home() -> bool {
+    let shown = store().route.with(|r| r.project.clone());
+    st().home.with(|h| *h == shown)
 }
 
 /// The new item asked for in Browse and not finished, while another item is shown there: the
 /// form's title. One nothing was typed in goes.
 pub fn left_behind(item: Option<&str>) -> Option<String> {
     let state = st();
-    let other = state.page.with(|p| p.is_some() && p.as_deref() != item);
+    let other = state.page.with(|p| p.is_some()) && !on_page(item);
     if !other {
         return None;
     }
@@ -680,22 +709,28 @@ pub(super) fn follow_changes() {
         // At once too: the file may have changed while the form was not shown.
         let _ = version.get();
         let Some(mut file) = file.get() else { return };
-        let from = |n: &New| match &n.ask {
-            Ask::After { id, .. } => Some(id.clone()),
-            _ => None,
-        };
+        // The view of another project is about to take this one's place.
+        if !untrack(at_home) {
+            return;
+        }
+        let from = |n: &New| Some((n.from()?.to_string(), matches!(n.ask, Ask::After { .. })));
         let from = st().new.with_untracked(|n| n.as_ref().and_then(from));
-        let row = from.and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
-        let there = row.is_some();
+        let row = from.and_then(|(id, after)| {
+            Some((s.index.with_untracked(|i| i.find(&id).cloned())?, after))
+        });
+        let there = row.as_ref().map(|(r, _)| r.name());
         let was = file.clone();
-        if let Some(r) = row {
+        if let Some((r, true)) = row {
             file = r.file;
         }
         leptos::task::spawn_local(async move {
             let Ok(now) = places(&file).await else { return };
+            if !untrack(at_home) {
+                return;
+            }
             let new = st().new;
             let next = new.with_untracked(|n| {
-                (n.as_ref().filter(|n| n.file.file == was)).map(|n| n.follow(now, there))
+                (n.as_ref().filter(|n| n.file.file == was)).map(|n| n.follow(now, there.as_deref()))
             });
             if next.is_some() && new.with_untracked(|n| *n != next) {
                 new.set(next);
@@ -853,7 +888,7 @@ mod tests {
 
     /// The form follows the file as it is `now`, what it was opened from still there.
     fn follow(n: &New, now: Outline) -> New {
-        n.follow(file(now), true)
+        n.follow(file(now), None)
     }
 
     fn words(n: &New) -> Vec<String> {
@@ -1017,7 +1052,8 @@ mod tests {
 
     /// <tyr-item id="1ccb12c6-5d41-4ffc-8ead-253c52f72a45" type="unittest">
     /// A form open while the file changes stays with its heading wherever that went, also
-    /// one of equal headings, and with the place chosen while it is offered; once the
+    /// one of equal headings and after the file was missing for a while, and with the
+    /// place chosen while it is offered; once the
     /// heading is gone, no place is chosen and the document's end is offered.
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
@@ -1071,6 +1107,21 @@ mod tests {
         let twins = outline(&[(2, "Tests", 5, &[]), (2, "Tests", 9, &[])]);
         let moved = outline(&[(2, "Tests", 9, &[]), (2, "Tests", 13, &[])]);
         assert_eq!(follow(&under(&twins, 9), moved).line(), Some(13));
+        // The file missing for a while, and back with other lines: the heading is found
+        // again, not whatever stands on its old line.
+        let missing = Places {
+            file: "reqs/a.md".into(),
+            outline: None,
+            fresh: true,
+        };
+        let other = under(&was, 24).follow(missing, None);
+        let back = outline(&[(2, "Limits", 24, &[]), (2, "Other", 30, &[])]);
+        let back = follow(&other, back);
+        assert_eq!(
+            (back.line(), back.title()),
+            (Some(30), "New item under Other".into())
+        );
+        assert_eq!(back.args()["under"], "Other");
         // One of two left: which one it is cannot be said.
         let lost = follow(&tests, outline(&[(3, "Tests", 7, &[])]));
         assert_eq!((lost.line(), lost.at.clone()), (None, None));
@@ -1141,6 +1192,9 @@ mod tests {
         assert_eq!((gone.gone.as_deref(), &gone.at), (Some("R-1"), &None));
         assert_eq!(words(&gone).len(), 1);
         assert_eq!(gone.args(), json!({}));
+        // Another key: the form names it so.
+        let renamed = n.follow(file(o.clone()), Some("R-9"));
+        assert_eq!(renamed.title(), "New item after R-9");
         // Its undo brings the place back.
         assert_eq!(follow(&gone, o.clone()).gone, None);
 
@@ -1150,8 +1204,8 @@ mod tests {
         };
         let n = New::open(code.clone(), n.ask);
         assert_eq!(words(&n), ["after R-1"]);
-        assert!(n.follow(code.clone(), true).at.is_some());
-        assert_eq!(n.follow(code, false).gone.as_deref(), Some("R-1"));
+        assert!(n.follow(code.clone(), Some("R-1")).at.is_some());
+        assert_eq!(n.follow(code, None).gone.as_deref(), Some("R-1"));
     }
 
     /// <tyr-item id="a79abb51-9d3f-459d-9a8d-b9a239db9f32" type="unittest">
@@ -1185,6 +1239,6 @@ mod tests {
         };
         let n = New::open(code, ask);
         assert_eq!(words(&n), ["at the end of a.rs"]);
-        assert_eq!(n.follow(new, true).at, Some(Spot::End));
+        assert_eq!(n.follow(new, None).at, Some(Spot::End));
     }
 }

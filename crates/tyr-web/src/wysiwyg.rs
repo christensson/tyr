@@ -1439,7 +1439,24 @@ pub fn rich_editor(
             ev.prevent_default();
             emit();
             let md = shown.get_value();
+            let at = (t.closest(".atom").ok().flatten()).and_then(|a| {
+                let kids = r.children();
+                (0..kids.length()).find(|k| kids.item(*k).is_some_and(|x| x.is_same_node(Some(&a))))
+            });
             render(&md);
+            // On below the block, on a line of its own where it is the last.
+            let kids = r.children();
+            let next = kids.item(at.map_or(kids.length(), |k| k + 1)).or_else(|| {
+                let p = document()?.create_element("p").ok()?;
+                p.set_inner_html("<br>");
+                r.append_child(&p).ok()?;
+                Some(p)
+            });
+            let _ = r.focus();
+            let sel = web_sys::window().and_then(|w| w.get_selection().ok().flatten());
+            if let (Some(sel), Some(next)) = (sel, next) {
+                let _ = sel.collapse_with_offset(Some(&next), 0);
+            }
         } else if refs && let Ok(Some(pk)) = t.closest("span.pk") {
             let key = pk.get_attribute("data-key").unwrap_or_default();
             if let Ok(Some(old)) = r.query_selector("span.pk[data-pending]") {

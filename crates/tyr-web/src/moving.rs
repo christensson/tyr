@@ -25,6 +25,8 @@ struct Moving {
     items: Vec<(String, String)>,
     chapter: Option<Chapter>,
     at: Option<Spot>,
+    /// The file chosen is being read: it offers nothing yet.
+    reading: bool,
 }
 
 /// A place offered: its chapter, how it is asked for, its words.
@@ -41,6 +43,7 @@ impl Moving {
             items,
             chapter: None,
             at: None,
+            reading: false,
         };
         let offers = m.offers();
         match offers.iter().find(|(_, at, _)| m.stands(at)) {
@@ -60,6 +63,9 @@ impl Moving {
 
     /// Every place it can go to in the file, in document order.
     fn offers(&self) -> Vec<Offer> {
+        if self.reading {
+            return Vec::new();
+        }
         let me = std::slice::from_ref(&self.id);
         if let Some(o) = &self.to.outline {
             return (o.without(me).places().into_iter())
@@ -133,7 +139,11 @@ impl Moving {
     }
 
     /// What is chosen in the file as it is `now`; no place once that is gone.
+    /// While a document is missing its headings are kept, to find the chapter again.
     fn follow(&self, from: &str, now: Places, items: Vec<(String, String)>) -> Moving {
+        if self.reading || self.to.outline.is_some() && now.outline.is_none() {
+            return self.clone();
+        }
         let line = |l: usize| {
             let (was, is) = (self.to.outline.as_ref()?, now.outline.as_ref()?);
             let h = was.headings().find(|h| h.line == l)?;
@@ -156,6 +166,7 @@ impl Moving {
             items,
             chapter,
             at,
+            reading: false,
         };
         if !m.chapters().iter().any(|(c, _)| Some(*c) == m.chapter) {
             (m.chapter, m.at) = (None, None);
@@ -215,9 +226,12 @@ fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
 }
 
 thread_local! {
-    /// The item being moved, if any, and why moving it was refused.
     /// Which list had the keyboard, for the form drawn again.
     static AT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    /// Counts the forms opened and closed, and the files chosen: an answer that comes after
+    /// the next one is not for it.
+    static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The item being moved, if any, and why moving it was refused.
     static STATE: std::cell::OnceCell<(ArcRwSignal<Option<Moving>>, ArcRwSignal<String>)> =
         const { std::cell::OnceCell::new() };
 }
@@ -227,6 +241,12 @@ fn st() -> (ArcRwSignal<Option<Moving>>, ArcRwSignal<String>) {
         s.get_or_init(|| (ArcRwSignal::new(None), ArcRwSignal::new(String::new())))
             .clone()
     })
+}
+
+/// The next turn: what was asked for before is no longer waited for.
+fn turn() -> u32 {
+    TURN.set(TURN.get() + 1);
+    TURN.get()
 }
 
 /// Read `file` and what it holds.
@@ -254,8 +274,13 @@ pub fn ask(id: &str) {
     }
     let Some(from) = file_of(id) else { return };
     let id = id.to_string();
+    let mine = turn();
     leptos::task::spawn_local(async move {
-        match read(&from).await {
+        let read = read(&from).await;
+        if TURN.get() != mine {
+            return;
+        }
+        match read {
             Ok((to, items)) => {
                 moving.set(Some(Moving::open(&id, &from, to, items)));
                 focus(".move-item select[data-chapter], .move-item select[data-place]");
@@ -284,6 +309,14 @@ fn focus(sel: &'static str) {
     });
 }
 
+/// Whether the keyboard is in the form, or nowhere: its button, disabled, lets it go.
+fn has_keyboard() -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_none_or(|e| e.tag_name() == "BODY" || matches!(e.closest(".move-item"), Ok(Some(_))))
+}
+
 /// The form, or one of its lists, is drawn again by a change to the project: the keyboard
 /// stays where it was.
 fn keep_keyboard() {
@@ -299,6 +332,7 @@ fn keep_keyboard() {
 }
 
 fn close() {
+    turn();
     AT.set(None);
     st().0.set(None);
     focus(".inspector [data-move]");
@@ -318,6 +352,7 @@ pub fn is_open(id: &str) -> bool {
                 });
                 st().0.update(|m| {
                     if m.as_ref().map(|m| &m.id) != shown.as_ref() {
+                        turn();
                         *m = None;
                     }
                 });
@@ -489,8 +524,23 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
             let Some(value) = files.with_untracked(|f| f.get(k).cloned()) else {
                 return;
             };
+            let mine = turn();
+            let before = moving.get_untracked();
+            moving.update(|m| {
+                if let Some(m) = m {
+                    (m.chapter, m.at, m.reading) = (None, None, true);
+                    m.to = Places {
+                        file: value.clone(),
+                        ..Default::default()
+                    };
+                }
+            });
             leptos::task::spawn_local(async move {
-                match read(&value).await {
+                let read = read(&value).await;
+                if TURN.get() != mine {
+                    return;
+                }
+                match read {
                     Ok((to, items)) => {
                         moving.try_update(|m| {
                             if let Some(m) = m {
@@ -498,8 +548,20 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                             }
                         });
                     }
-                    Err(e) => {
-                        said.try_set(e.message);
+                    // The file before, whose places are known.
+                    Err(why) => {
+                        said.try_set(why.message);
+                        let was = before.filter(|b| !b.reading).or_else(|| {
+                            let mut m = moving.try_get_untracked().flatten()?;
+                            m.to.file = String::new();
+                            Some(m)
+                        });
+                        let k = files.try_with_untracked(|f| {
+                            f.iter()
+                                .position(|f| Some(f) == was.as_ref().map(|m| &m.to.file))
+                        });
+                        e.set_selected_index(k.flatten().map_or(-1, |k| k as i32));
+                        moving.try_set(was);
                     }
                 }
             });
@@ -528,24 +590,25 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
             id.with_value(|id| (s.index).with_untracked(|i| i.find(id).map(|r| r.hash.clone())));
         a["expected"] = json!([hash]);
         busy.set(true);
+        let (mine, id) = (turn(), id.get_value());
         crate::edit::write_in_form("move", a, "Moved", move |r| {
             busy.try_set(false);
+            // Closed, or another item's form meanwhile: that one stays as it is.
+            let ours = TURN.get() == mine;
             match r {
+                Ok(_) if !ours => {}
                 Ok(v) => {
+                    turn();
                     st().0.set(None);
-                    AT.set(None);
+                    // What the user has gone on to keeps the keyboard.
                     let to = &v["moved"][0];
-                    if let Some(f) = to["file"].as_str() {
-                        crate::itemize::land(
-                            &id.try_get_value().unwrap_or_default(),
-                            f,
-                            to["line"].as_u64(),
-                        );
+                    if let Some(f) = to["file"].as_str().filter(|_| has_keyboard()) {
+                        crate::itemize::land(&id, f, to["line"].as_u64());
                     }
+                    AT.set(None);
                 }
-                Err(e) => {
-                    st().1.set(e.message);
-                }
+                Err(e) if ours => st().1.set(e.message),
+                Err(e) => store().toast(e.message, true),
             }
         });
     };
@@ -582,7 +645,9 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                     disabled=move || busy.get() || stands.get() || args().is_none()
                     on:click=move |_| go()>{move || busy.get().then(crate::icons::spinner)}"Move"</button>
                 <button type="button" on:click=move |_| close()>"Cancel"</button>
-                <span class="muted" role="status">{move || if stands.get() {
+                <span class="muted" role="status">{move || if moving.with(|m| m.as_ref().is_some_and(|m| m.reading)) {
+                    "Reading the file…".to_string()
+                } else if stands.get() {
                     format!("{} is there already", name.get_value())
                 } else if !chapter_there.get() {
                     "Choose the chapter first".to_string()
@@ -773,15 +838,28 @@ mod tests {
         );
         let g = f.follow(file, bare, Vec::new());
         assert_eq!((g.chapter, g.at), (Some(Some(9)), None));
+        // The file missing for a while keeps what is chosen.
+        let missing = Places {
+            file: file.into(),
+            fresh: true,
+            ..Default::default()
+        };
+        assert_eq!(f.follow(file, missing, Vec::new()), f);
+        // One being read offers nothing, and nothing can be sent.
+        let reading = Moving {
+            reading: true,
+            ..f.clone()
+        };
+        assert!(reading.offers().is_empty());
         let gone = doc(file, &[(0, "", 0, &[]), (2, "Limits", 5, &["R-1"])]);
         let g = f.follow(file, gone, Vec::new());
         assert_eq!((g.chapter, g.at), (None, None));
     }
 
     /// <tyr-item id="ed1cbb63-dcae-4c16-8590-4fbc90135f03" type="unittest">
-    /// After the move the item is still the one shown: in Document the keyboard goes to it
-    /// once it is drawn on its new line, not where it was before, and the item pane names
-    /// the file and line it is on now.
+    /// The code that shows a moved item waits for its new line before it gives it the
+    /// keyboard, and only when the form it was sent from is still the open one and has the
+    /// keyboard; the item pane names its file and line from the index.
     /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -790,6 +868,11 @@ mod tests {
         let settle = &new[new.find("pub fn settle()").unwrap()..];
         let waits = settle.find("e.id() != format!(\"l{l}\")").unwrap();
         assert!(waits < settle.find("e.focus()").unwrap());
+        let code = include_str!("moving.rs");
+        let sent = &code[code.find("write_in_form(\"move\"").unwrap()..];
+        let other = sent.find("Ok(_) if !ours => {}").unwrap();
+        assert!(other < sent.find("filter(|_| has_keyboard())").unwrap());
+        assert!(sent.contains("Err(e) if ours => st().1.set(e.message)"));
         let pane = include_str!("shell/inspector.rs");
         let at = &pane[pane.find("let where_ = crate::effects::memo(").unwrap()..];
         assert!(at[..300].contains("(r.file.clone(), r.line as u64)"));

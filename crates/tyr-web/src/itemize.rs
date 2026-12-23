@@ -96,6 +96,8 @@ struct State {
     stand: ArcRwSignal<Option<new_item::Stand>>,
     /// The item whose page in Browse the form stands on instead, as the address names it.
     page: ArcRwSignal<Option<String>>,
+    /// The project the form was opened in: a form in Browse waits there.
+    home: ArcRwSignal<String>,
     /// The selector of the button that opened it.
     opener: ArcRwSignal<String>,
     /// What is typed in the form: kept here, so that the document drawn again keeps it.
@@ -134,6 +136,7 @@ fn st() -> State {
             new: ArcRwSignal::new(None),
             stand: ArcRwSignal::new(None),
             page: ArcRwSignal::new(None),
+            home: ArcRwSignal::new(String::new()),
             opener: ArcRwSignal::new(String::new()),
             title: ArcRwSignal::new(String::new()),
             text: ArcRwSignal::new(String::new()),

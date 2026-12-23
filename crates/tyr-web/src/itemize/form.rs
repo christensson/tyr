@@ -520,13 +520,7 @@ pub fn form_body() -> AnyView {
                         show_answer(format!("[data-value=\"{name}\"]"));
                     } else {
                         // The form as it is, saying why; the keyboard where it is about.
-                        let title = is_new && e.message.contains("title");
-                        let at = if title {
-                            "[data-title]"
-                        } else {
-                            "[data-act=make]"
-                        };
-                        show_answer(at.to_string());
+                        show_answer(about(&e.message));
                         st().said.set(e.message);
                     }
                     return;
@@ -875,11 +869,15 @@ pub fn form_body() -> AnyView {
         }
     };
     view! {
-        <div class="edit-form make-items" role="group" aria-label=move || {
+        <div class="edit-form make-items" role="group" aria-busy=move || busy.get().to_string()
+            // Sent: what is typed now would be lost with the form.
+            on:beforeinput=move |ev| if busy.get_untracked() { ev.prevent_default(); }
+            aria-label=move || {
                 (st().new.with(|n| n.as_ref().map(|n| n.title())))
                     .unwrap_or_else(|| "Make items of the chosen text".to_string())
             }
             on:keydown=move |ev| {
+                if busy.get_untracked() && ev.key() != "Escape" && ev.key() != "Tab" { ev.prevent_default(); return; }
                 // From the title straight into the text, past the editor's buttons, which
                 // Shift+Tab reaches from there.
                 if ev.key() == "Tab" && !ev.shift_key() && target_with(&ev, "data-title").is_some() && focus_text() { ev.prevent_default(); }
@@ -942,6 +940,17 @@ pub fn form_body() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// The control a refusal is about: the field it names, the title, else the button.
+fn about(message: &str) -> String {
+    let field = (message.split_once("field '")).and_then(|(_, m)| Some(m.split_once('\'')?.0));
+    match field {
+        Some("title") => "[data-title]".to_string(),
+        Some(f) => format!("[data-value=\"{f}\"], [data-item=\"{f}\"]"),
+        None if message.starts_with("the title ") => "[data-title]".to_string(),
+        None => "[data-act=make]".to_string(),
+    }
 }
 
 /// The value of attribute `attr` on the element an event came from or the nearest
@@ -1382,7 +1391,7 @@ mod tests {
     /// Nothing typed in the form goes without a word: Escape and Cancel both close through
     /// one question, another form or editor of the text asks first whether the form is in the
     /// way, the document is not read again while it is open, and a refused write is said in
-    /// the form. In Browse the form is drawn once, before what a change to the project
+    /// the form, the keyboard at the field it names. In Browse the form is drawn once, before what a change to the project
     /// draws again, and another item looked at meanwhile offers to continue it.
     /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
@@ -1409,6 +1418,11 @@ mod tests {
             given.find("ev.type_() == \"change\"").unwrap()
                 < given.find("armed.set(false)").unwrap()
         );
+        // The keyboard goes to the field a refusal names.
+        let key = about("field 'key' does not match 'SW-[0-9]+'");
+        assert_eq!(key, "[data-value=\"key\"], [data-item=\"key\"]");
+        assert_eq!(about("the title is given twice: …"), "[data-title]");
+        assert_eq!(about("no item has the title"), "[data-act=make]");
         // Closed, a form leaves nothing for the next: neither Make items' title.
         let new = include_str!("new_item.rs");
         let close = &new[new.find("fn close_form()").unwrap()..];
