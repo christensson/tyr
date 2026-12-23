@@ -252,7 +252,8 @@ links:
   that project has taken from the pump (or both from the same third project), and that the
   pump's rule allows. `tyr report` names each linking item, as `acme/controller:CTL-SW-1`.
 - **What doesn't:** a link type or an item type of the other project's own, also when it has
-  the same name; an item type that project added to the rules; an obsolete item; an item with
+  the same name; an item type that project added to the rules; an item type that lacks a field
+  the pump adds to one both take; an obsolete item; an item with
   no valid id, with the id of an earlier item, or with a link its own project doesn't allow;
   a project only another one lists. `tyr check` says why such a link doesn't count.
 - Other faults of the linking item, and a review its link waits for, are told by `tyr check` in
@@ -263,6 +264,8 @@ links:
   warning instead of an error for the item. `tyr check --strict` and `--require-externals`, and
   `tyr coverage --strict`, fail then: use one of them in CI. A project that the pump's own
   rules name (`to: acme/norms:clause`) is one it uses: without that project, an item that
-  lacks a link is reported as missing it.
+  lacks a link is reported as missing it. tyr can't tell a missing project that is listed for
+  another reason (only references go to it, say) from one that uses the pump: plain `tyr check`
+  then passes with the warning, so gate on `--strict`.
 - `tyr coverage --strict` also fails for a rule without items, such as the pump's rules on
   `sw_req` when it has none itself: use `tyr coverage --strict --type prd_req`.

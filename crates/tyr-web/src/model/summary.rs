@@ -347,7 +347,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                             })}
                             {unchecked.filter(|_| pct.is_some()).map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
-                        {super::covered_from(&row).map(|t| view! { <div class="muted">{t}</div> })}
+                        {super::covered_from(&row).map(|t| view! { <div class="mt-except">{t}</div> })}
                         {not_needed_view(unneeded)}
                     </li>
                 }

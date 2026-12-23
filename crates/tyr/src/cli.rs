@@ -329,7 +329,8 @@ pub enum Command {
     /// Covered and total items per `require_incoming` / `require_outgoing` rule, then the
     /// items its `except` excuses, with their reasons, and those without the link. What
     /// lies in an external project that is not available is not counted: such a rule reads
-    /// `not checked`. Exits with status 0 whatever the coverage (`tyr check` fails on
+    /// `not checked`. Links written in the external projects that take this model's types
+    /// count, each project named with how many items it covers. Exits with status 0 whatever the coverage (`tyr check` fails on
     /// missing links), unless --strict: then with 1 unless every rule shown is met in full.
     #[command(visible_alias = "cov")]
     Coverage(CoverageCli),
@@ -716,7 +717,7 @@ pub struct CheckCli {
     #[arg(long)]
     pub strict: bool,
     /// Fail when an external project is not available, instead of warning that links
-    /// into it were not checked.
+    /// into it, and from it to items here that need one, were not checked.
     #[arg(long)]
     pub require_externals: bool,
     /// Also search the files the scan skips (an extension no item type's file type reads;
@@ -779,7 +780,8 @@ pub struct CoverageCli {
     pub summary: bool,
     /// Exit with status 1 unless every rule shown is met, the report printed all the same:
     /// a gate for CI. No rule, a rule with no items or none that needs the link, an item
-    /// without its link (of a `warn` rule too) and links into a project not available fail it.
+    /// without its link (of a `warn` rule too) and links into or from a project not available
+    /// fail it.
     #[arg(long, conflicts_with = "tui")]
     pub strict: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model

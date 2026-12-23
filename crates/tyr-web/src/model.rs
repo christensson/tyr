@@ -7,9 +7,7 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
-use tyr_core::api::coverage::{
-    Excused, covered_from_line, exception_lines, not_checked_words,
-};
+use tyr_core::api::coverage::{Excused, covered_from_line, exception_lines, not_checked_words};
 
 use crate::api;
 use crate::icons::{Icon, icon};

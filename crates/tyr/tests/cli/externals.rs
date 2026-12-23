@@ -994,4 +994,6 @@ fn coverage_by_links_from_users() {
     let gaps = &j["gaps"][0];
     assert_eq!(gaps["after"], serde_json::json!([3, 3]), "{j}");
     assert_eq!(gaps["closed"]["count"], 0, "{gaps}");
+    assert_eq!(gaps["now_open"]["rows"][0]["name"], "PRD-4", "{gaps}");
+    assert_eq!(j["findings"]["closed"]["count"], 0, "{j}");
 }

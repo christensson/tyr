@@ -1843,7 +1843,7 @@ Fault: `PRD-2` to `PRD-7` have no link that counts: `PRD-2` is satisfied by an o
 
 Near miss: `PRD-1` is satisfied by a requirement of `part`, which has taken both types, and `PRD-8` in this project.
 
-Expected: a `missing-incoming-link` error on each of `PRD-2` to `PRD-7`, all but the last and `PRD-4` saying why a link does not count; `coverage` at 2 of 8, 1 item by links in `part`.
+Expected: a `missing-incoming-link` error on each of `PRD-2` to `PRD-7`, all but the last saying why a link does not count; `coverage` at 2 of 8, 1 item by links in `part`.
 
 Malfunction it reveals: a requirement shown as covered by a link that only looks like the rule's: of another meaning, retired, from a project nobody named, or from an item that is not the one its id names.
 

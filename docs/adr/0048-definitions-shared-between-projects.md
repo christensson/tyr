@@ -79,7 +79,8 @@ its versions identified.
 - **What the source sees** (amended 2026-12). A link written in a project that uses the
   source counts for the source's `require_incoming` as one of its own when the source lists
   that project itself and it is loaded; link type and item type are the source's, by where
-  they are defined (the same test as for a taken rule); a rule of the source allows the link;
+  they are defined (the same test as for a taken rule), with the fields the source adds to a
+  type it takes itself; a rule of the source allows the link;
   and the item is not obsolete, has a valid id of its own and may have the link by its own
   model. Taking the types is the declaration: there is no key for it. Everything in doubt
   does not count, since a requirement wrongly shown as covered is the error nobody finds, and
@@ -89,7 +90,8 @@ its versions identified.
   covered nor missing, the project named, `check` with its `external-unavailable` warning and
   `--strict` failing, as for a link into such a project (ADR 0009). A project that the
   source's own rules name is one the source uses, not one that uses it: a library not at hand
-  must not hide a missing link.
+  must not hide a missing link. One listed for references only can't be told from a user: its
+  absence leaves items open too, so a plain `check` passes with the warning.
 - **In `tyr events`** a run of the source judges its own targets. An item only a using
   project's test links to is `none` with that test named, not `no link`; no status gets
   better by such a link.

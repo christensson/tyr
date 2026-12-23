@@ -94,6 +94,12 @@ impl<'w, 'a> Users<'w, 'a> {
                 ));
             }
         }
+        if !has_added_fields(model, theirs, &from.item_type) {
+            return Some(format!(
+                "the item type '{}' there lacks a field this model adds to it",
+                from.item_type
+            ));
+        }
         if from.obsolete {
             return Some("it is obsolete".into());
         }
@@ -114,17 +120,20 @@ impl<'w, 'a> Users<'w, 'a> {
             .then(|| "no rule of this model allows it".into())
     }
 
-    /// Links into item `i` that look as if they met a rule and do not, by a source type and
-    /// link name `counts` allows, said for a message: each source once, with the reason.
-    pub fn not_counted(&self, i: usize, counts: Counts) -> Vec<(ItemRef, String)> {
+    /// Links into item `i` of a name that meets the rule there (`meets`: the link's name and
+    /// the target's type) and that do not count, for a message: each source once, with the
+    /// reason.
+    pub fn not_counted(
+        &self,
+        i: usize,
+        meets: &dyn Fn(&str, &str) -> bool,
+        counts: Counts,
+    ) -> Vec<(ItemRef, String)> {
         let to = ItemRef::local(i);
         let mut out: Vec<(ItemRef, String)> = Vec::new();
         for &(src, li) in self.w.cross.incoming.get(&to).into_iter().flatten() {
-            let from = self.w.item(src);
-            let link = &from.links[li].link_type;
-            if !counts(link, &from.item_type, &self.w.item(to).item_type)
-                || out.iter().any(|(s, _)| *s == src)
-            {
+            let link = &self.w.item(src).links[li].link_type;
+            if !meets(link, &self.w.item(to).item_type) || out.iter().any(|(s, _)| *s == src) {
                 continue;
             }
             if let Some(why) = self.refused(src, li, to, counts) {
@@ -139,6 +148,19 @@ impl<'w, 'a> Users<'w, 'a> {
 fn same(own: &Model, theirs: &Model, kind: Kind, name: &str) -> bool {
     let home = home(own, kind, name);
     home.is_some() && home == self::home(theirs, kind, name)
+}
+
+/// Whether an item type both models take has in `theirs` the fields `own` adds to it: without
+/// them its items are not what this model asks of its own.
+fn has_added_fields(own: &Model, theirs: &Model, name: &str) -> bool {
+    let Some(t) = own.taken(Kind::Item, name) else {
+        return true;
+    };
+    let field = |m: &Model, f: &str| {
+        let f = m.item_type(name)?.field(f)?;
+        Some((f.kind.describe(), f.required))
+    };
+    (t.fields_added.iter()).all(|f| field(own, f) == field(theirs, f))
 }
 
 /// The project that defines `kind` `name` of `model`: the one it is taken from, in the end,
@@ -202,7 +224,8 @@ mod tests {
     /// A link from another project counts when its link type and item type are this model's
     /// by where they are defined: taken from it, from it through a third project, or by both
     /// from the same one. With either type the other project's own, of the same name, or taken
-    /// from elsewhere, it does not, nor when only a third project lists the other one. While a
+    /// from elsewhere, it does not, nor where this model adds a field to the type that the
+    /// other project's lacks, nor when only a third project lists the other one. While a
     /// listed project is not available the item is open, unless a rule here names that project.
     /// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
     /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
@@ -262,6 +285,11 @@ mod tests {
         let taking = format!("id: p\nexternals:\n{lists}{from_base}{files}");
         let shared = user("", from_base) + "links:\n  - {name: meets, from: req, to: 'p:need'}\n";
         assert_eq!(counted(&top, &taking, &shared).0, yes);
+        // A field the product adds to the type, which the other project's lacks.
+        let adds = taking
+            .replace("items: [need, req]", "items: [need]")
+            .replace(files, &format!("{files}items:\n  - {{name: req, from: base, fields: [{{name: level, type: string, required: true}}]}}\n"));
+        assert_eq!(counted(&top, &adds, &shared), (vec![], vec![]));
         // The product's own types, where the other project has them from elsewhere.
         assert_eq!(counted(&top, &product(lists), &shared).0, []);
 

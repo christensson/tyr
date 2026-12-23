@@ -20,7 +20,7 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-10, of which KI-4 and KI-8 are fixed in this version.
+  KI-1 to KI-11, of which KI-4 and KI-8 are fixed in this version.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
@@ -99,7 +99,8 @@ pre-release and builds from source.
   link`. While a listed project that the model's own rules do not name is not available, an
   item without the link is `not checked`, no longer missing (SW-PROJ-12): plain `tyr check`
   then passes with a warning where it reported an error; `--strict` and `--require-externals`
-  fail. A missing link's message names a link of another project that does not count, with the
+  fail. That holds for any such project, also a library only references go to. A missing
+  link's message names a link of another project that does not count, with the
   reason. New cases `coverage-from-users`, `coverage-from-users-unavailable`,
   `coverage-from-users-library` and `events-from-users`; no expected report of an existing
   case changes.

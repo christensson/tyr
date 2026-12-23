@@ -2051,6 +2051,8 @@ pub fn coverage_with(
                     .iter()
                     .any(|r| r.name == name && r.allows_from(from) && r.allows_to(to))
             };
+            let meets =
+                |name: &str, to: &str| counted.iter().any(|r| r.name == name && r.allows_to(to));
             // The other end's types, of the rules that can reach the rule's items.
             let others = crate::model::trace::other_types(model, rule, incoming);
             let applies = |t: &str| {
@@ -2191,7 +2193,7 @@ pub fn coverage_with(
                 if !ok {
                     missing.push(i);
                     if incoming {
-                        let why = users.not_counted(i, &counts);
+                        let why = users.not_counted(i, &meets, &counts);
                         if !why.is_empty() {
                             refused.push((i, why));
                         }

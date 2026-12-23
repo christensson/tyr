@@ -575,6 +575,10 @@ pub struct GapChange {
     /// (ADR 0049); not among `closed`.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub now_excepted: Rows<Named>,
+    /// Items without the link at the head while a project that may hold it is not available
+    /// (ADR 0048), where that was known at the base; not among `closed`.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub now_open: Rows<Named>,
 }
 
 /// A link whose review was written by the change.

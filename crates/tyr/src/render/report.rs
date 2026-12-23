@@ -886,6 +886,12 @@ impl Text for ReportResult {
                         listed(&r.now_excepted)
                     ));
                 }
+                if r.now_open.count > 0 {
+                    t.push_str(&format!(
+                        "; not checked now (a project that may link to them is not available): {}",
+                        listed(&r.now_open)
+                    ));
+                }
                 t.push('\n');
             }
             if g.is_empty() {

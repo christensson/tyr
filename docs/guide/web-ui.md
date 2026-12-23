@@ -181,7 +181,7 @@ focused, the rest fainter; at first in a window of 760 px or more) or a
 coverage rule reads as a sentence, such as "Every sw_req and every sys_req needs a verifies
 link from test", with how many items meet it ("none written yet" when there are none) and
 **N not covered** opening Search with a query that lists them (it takes a link from an
-obsolete item as given), which [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use) cover its items, and what its exceptions excuse, with their counts and reasons, as
+obsolete item, or one from another project that coverage doesn't count, as given, so it may list fewer), which [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use) cover its items, and what its exceptions excuse, with their counts and reasons, as
 Check's coverage table shows too; then the reviewed link
 types and the fields whose changes do not count. A card per item type follows: its items
 (**N items** opens Search with them), where they are written, the key pattern, the links it

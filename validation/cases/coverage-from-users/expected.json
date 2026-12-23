@@ -26,7 +26,7 @@
         "file": "p.md",
         "item": "PRD-4",
         "line": 13,
-        "message": "needs at least one incoming 'satisfies' link from req",
+        "message": "needs at least one incoming 'satisfies' link from req; the link from part:N-1 does not count: the item type 'note' there is not this project's, which `uses:` takes",
         "severity": "error"
       },
       {
@@ -352,7 +352,7 @@
             "file": "p.md",
             "item": "PRD-4",
             "line": 13,
-            "message": "needs at least one incoming 'satisfies' link from req",
+            "message": "needs at least one incoming 'satisfies' link from req; the link from part:N-1 does not count: the item type 'note' there is not this project's, which `uses:` takes",
             "severity": "error"
           },
           {
