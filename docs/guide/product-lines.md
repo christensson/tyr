@@ -114,25 +114,29 @@ A type that is no selection type is refused, so a typo never selects everything.
 
 ## Judging the product's results
 
-The project's event type targets the product's tests and goes through the product's
-`verifies` links, and one rule puts what the selection leaves out of scope:
+The project takes the product's event type, with its source and field types, from the
+product's model, and adds one rule that puts what the selection leaves out of scope (see
+[Definitions from another project](several-projects.md#definitions-from-another-project)):
 
 ```yaml
+externals:
+  - id: tyr/wiper-platform
+    path: ../wiper-platform
+    readonly: true
+    uses:
+      field_types: [verdict]
+      event_sources: [rig-run]
 events:
   - name: testrun
-    sources: [rig-run]
-    targets: [tyr/wiper-platform:test]
-    fields:
-      - {name: status, type: verdict, required: true}
-    outcome:
-      field: status
-      pass: [passed]
-      fail: [failed, error]
-      through: [tyr/wiper-platform:verifies]   # the product's links, by its rules
-    out_of_scope:
+    from: tyr/wiper-platform      # its targets, outcome and rig rules, as the product has them
+    out_of_scope:                 # ours, shown first where a rule of the product also holds
       - items: 'type == "prd_req" && !selected("platform_scope")'
         reason: Not in the vehicle's part of the wiper platform (SCOPE-1).
 ```
+
+Taken, the event type's `targets: [test]` and `through: [verifies]` read
+`tyr/wiper-platform:test` and `tyr/wiper-platform:verifies`: the product's tests, through
+the product's links, by its rules. The product's rules for the rigs come with it.
 
 Name the requirement type in the rule: a rule that also matches tests excuses the
 requirements only those tests verify, so without `type == "prd_req"` a selected

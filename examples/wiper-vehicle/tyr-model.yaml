@@ -10,6 +10,9 @@ externals:
   - id: tyr/wiper-platform
     path: ../wiper-platform
     readonly: true              # maintained by the platform team
+    uses:                       # its definitions, taken as they are (ADR 0048)
+      field_types: [verdict]
+      event_sources: [rig-run]  # with its field type `feature`
 
 field_types:
   - name: veh_key
@@ -18,9 +21,6 @@ field_types:
   - name: scope_key
     type: pattern
     regex: 'SCOPE-\d+'
-  - name: verdict
-    type: enum
-    values: [passed, failed, error, skipped]
 
 items:
   - name: veh_req
@@ -45,27 +45,12 @@ links:
     direction: down
     require_outgoing: true
 
-# The platform's test results, judged against this vehicle's part of the platform.
-event_sources:
-  - name: rig-run
-    default_event: testrun
-    fields:
-      - {name: commit, type: string, required: true, role: commit}
-      - {name: rig, type: string, required: true}
-      - {name: features, type: string, multiple: true}
+# The platform's test results, judged against this vehicle's part of the platform: the
+# platform's event type, with its targets, outcome and rig rules, and one rule of our own,
+# shown first where both hold.
 events:
   - name: testrun
-    label: Test results
-    sources: [rig-run]
-    targets: [tyr/wiper-platform:test]
-    fields:
-      - {name: status, type: verdict, required: true}
-      - {name: note, type: string}
-    outcome:
-      field: status
-      pass: [passed]
-      fail: [failed, error]
-      through: [tyr/wiper-platform:verifies]   # the platform's own links
+    from: tyr/wiper-platform
     out_of_scope:
       - items: 'type == "prd_req" && !selected("platform_scope")'
         reason: Not in the vehicle's part of the wiper platform (SCOPE-1).

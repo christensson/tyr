@@ -10,15 +10,17 @@ story.
   the rows tyr wrote below them. That is the van's part of the platform.
 - [`requirements/vehicle.md`](requirements/vehicle.md) holds the van's own requirements,
   each allocated to the platform requirements that meet it.
-- The model's event type judges the platform's test results through the platform's
-  `verifies` links, with one rule: what `SCOPE-1` does not select is out of scope.
+- The model takes the platform's event type, its event source and its field types
+  (`uses:` and `from:`, read from the platform's model), so the platform's test results are
+  judged through the platform's `verifies` links, with one rule of the van's own: what
+  `SCOPE-1` does not select is out of scope.
 
 ```sh
 tyr check --strict
 tyr list --project wiper-platform -q 'selected("platform_scope")'      # the van's part
 tyr list --project wiper-platform -q 'type == "prd_req" && !selected("platform_scope")'
 tyr events ../wiper-platform/test-results/rig-base.log --strict        # bench 1: all selected pass
-tyr events ../wiper-platform/test-results/rig-rain.log                 # bench 2: one not concluded, the heater none
+tyr events ../wiper-platform/test-results/rig-rain.log                 # bench 2: one not concluded; the heater out of scope (no heated nozzle)
 ```
 
 Add a requirement to `../wiper-platform/requirements/wash.md` and `tyr check` reports
