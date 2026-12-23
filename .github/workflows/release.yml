@@ -124,9 +124,10 @@ jobs:
           - {slice: x86_64-linux-musl, dist: x86_64-linux-musl, os: ubuntu-latest}
           - {slice: aarch64-linux-musl, dist: aarch64-linux-musl, os: ubuntu-24.04-arm}
           - {slice: x86_64-windows, dist: x86_64-windows, os: windows-latest}
+          # The universal binary's slices, each on a machine of its kind. The arm64 one is
+          # the only run on arm64 macOS: when GitHub has no machine, re-run the failed job.
           - {slice: macos-arm64, dist: macos-universal, os: macos-latest}
-          # The universal binary's x86_64 slice, under Rosetta on the arm runner.
-          - {slice: macos-x86_64, dist: macos-universal, os: macos-latest, arch: x86_64}
+          - {slice: macos-x86_64, dist: macos-universal, os: macos-26-intel}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/download-artifact@v8
@@ -143,19 +144,14 @@ jobs:
               *.zip) pwsh -NoProfile -Command "Expand-Archive -Path '$f' -DestinationPath ." ;;
             esac
           done
-      - name: Rosetta
-        if: matrix.arch == 'x86_64'
-        run: arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
       # In a directory of its own, outside any git work tree (the self-test refuses one).
       - name: tyr self-test
         shell: bash
         run: |
           bin="$(cd dist/tyr-*/ && pwd)/tyr"
-          run=()
-          [ -n "${{ matrix.arch }}" ] && run=(arch "-${{ matrix.arch }}")
           mkdir -p "$RUNNER_TEMP/self-test" && cd "$RUNNER_TEMP/self-test"
-          "${run[@]}" "$bin" --version
-          "${run[@]}" "$bin" self-test --out "$GITHUB_WORKSPACE/reports" \
+          "$bin" --version
+          "$bin" self-test --out "$GITHUB_WORKSPACE/reports" \
             --events "$GITHUB_WORKSPACE/reports/tyr-self-test-events-${{ matrix.slice }}.log"
       - if: always()
         uses: actions/upload-artifact@v7

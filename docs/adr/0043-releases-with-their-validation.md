@@ -31,8 +31,8 @@ used before, and the known issues of the version. A changed decision is a change
   workflow, builds the four archives from one commit with `TYR_BUILD_COMMIT` set (so
   `tyr --version` and `--stamp` name it); `dev-release.yml` and `release.yml` call it.
 - **Each target self-tests on its own system** before anything is published: Linux x86_64
-  and aarch64, Windows, and both slices of the macOS universal binary (the x86_64 one under
-  Rosetta). A failure stops the release.
+  and aarch64, Windows, and both slices of the macOS universal binary (each on a
+  machine of its kind). A failure stops the release.
 - **What is published:** the archives, `SHA256SUMS`, every target's self-test report
   (Markdown and JSON), `RESULTS` (each target's `results_sha256`, which a team compares
   with its own run), the validation bundle (cases, their descriptions and index,
@@ -65,5 +65,6 @@ validation and the self-test reports are kept with the release.
   is there every release is refused.
 - A new advisory against a dependency shows in CI at once but blocks nothing; the release
   is not checked for advisories separately.
-- The macOS x86_64 slice is validated under Rosetta, not on an Intel machine; the report
-  names the target it ran.
+- The macOS x86_64 slice is validated on an Intel machine (under Rosetta until 2026-12);
+  when GitHub drops its Intel machines, Rosetta or no x86_64 slice are the choices. The
+  report names the target it ran.
