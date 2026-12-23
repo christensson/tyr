@@ -86,7 +86,8 @@ like items; a file with only references is in the outline with their count,
   counts them, with `tyr --project ID review --list --tui`.
 - **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed since
   a version, then those only reviewed (`b` picks it from a list of commits, or lets you type one; by default the last
-  commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
+  commit), then the items affected downstream of them, as `tyr impact` lists them, and below them any external
+  project the comparison leaves out, and why. `d` shows
   what changed in the selected item, in the Log.
 - **`7` Log** (only with `vcs:` in the model): the history and what changed, in
   three panes:

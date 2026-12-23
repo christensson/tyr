@@ -808,17 +808,20 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(p, area);
         return;
     }
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    // Below the rows, what the comparison leaves out.
+    let area = below_rows(f, r.notes.clone(), inner);
     if r.rows.is_empty() {
         let p = Paragraph::new(vec![
             Line::styled(format!(" No item changed since {base}."), faint),
             Line::styled(" Press b to compare with another version.", faint),
         ])
-        .wrap(Wrap { trim: false })
-        .block(b);
+        .wrap(Wrap { trim: false });
         f.render_widget(p, area);
         return;
     }
-    let width = (b.inner(area).width as usize).saturating_sub(1);
+    let width = (area.width as usize).saturating_sub(1);
     let p = app.ws.project();
     let heading = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
     let lines: Vec<ListItem> = r
@@ -855,7 +858,6 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     let list = List::new(lines)
-        .block(b)
         .highlight_style(if active {
             Style::new()
                 .bg(Color::DarkGray)
@@ -866,7 +868,7 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
         .highlight_symbol(if active { "▶" } else { " " });
     let mut state = ListState::default().with_selected(Some(r.selected));
     f.render_stateful_widget(list, area, &mut state);
-    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
+    app.hits.borrow_mut().left = Some((area, state.offset()));
 }
 
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
@@ -2038,6 +2040,26 @@ fn review_empty(r: &ReviewView) -> Vec<Line<'static>> {
     out
 }
 
+/// Draw `lines`, wrapped, at the foot of a list's `area`, at most half of it; the area
+/// left for the rows.
+fn below_rows(f: &mut Frame, lines: Vec<String>, area: Rect) -> Rect {
+    if lines.is_empty() {
+        return area;
+    }
+    let h = (lines.iter())
+        .map(|l| wrapped_rows(l, area.width as usize))
+        .sum::<usize>();
+    let h = (h as u16).min(area.height / 2);
+    let [list, foot] = Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(area);
+    let lines: Vec<Line> = lines.into_iter().map(Line::from).collect();
+    let dim = Style::new().fg(Color::DarkGray);
+    f.render_widget(
+        Paragraph::new(lines).style(dim).wrap(Wrap { trim: false }),
+        foot,
+    );
+    list
+}
+
 /// The links to review, grouped by the target that changed; the unreviewed ones last.
 fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
     let dim = Style::new().fg(Color::DarkGray);
@@ -2063,21 +2085,7 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
     // rows keep most of the pane.
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let others = r.elsewhere_lines();
-    let area = if others.is_empty() {
-        inner
-    } else {
-        let h = (others.iter())
-            .map(|l| wrapped_rows(l, inner.width as usize))
-            .sum::<usize>();
-        let h = (h as u16).min(inner.height / 2);
-        let [list, foot] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(inner);
-        let lines: Vec<Line> = others.into_iter().map(Line::from).collect();
-        let p = Paragraph::new(lines).style(dim).wrap(Wrap { trim: false });
-        f.render_widget(p, foot);
-        list
-    };
+    let area = below_rows(f, r.elsewhere_lines(), inner);
     let width = area.width.saturating_sub(2) as usize;
     let rows: Vec<ListItem> = r
         .rows

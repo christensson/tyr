@@ -4006,6 +4006,46 @@ fn impact_groups_reviews() {
     assert!(!r.changed.contains(&sw.unwrap().id), "{s}");
 }
 
+/// <tyr-item id="ac266cbc-8f88-42db-9165-77648c910125" type="unittest">
+/// Impact says below its rows what the comparison leaves out and why: an external
+/// project in another repository with a base chosen, one not available without, also when
+/// no item changed and in a narrow terminal, where the rows keep half of the pane.
+/// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_shows_what_is_left_out() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let ext = d.path().parent().unwrap().join("brake-customer-reqs");
+    assert!(git(&ext, &["init", "-q"]) && git(&ext, &["add", "-A"]));
+    assert!(git(&ext, &["commit", "-qm", "Own"]));
+    // Each version is in the history of the project here only.
+    app.open_impact(Some("HEAD~1".into()));
+    let flat = |s: &str| -> String {
+        let pane: Vec<&str> = (s.lines())
+            .filter_map(|l| l.split('│').nth(1))
+            .map(str::trim)
+            .collect();
+        pane.join(" ")
+    };
+    let s = flat(&screen(&app, 160, 40));
+    assert!(s.contains("Modified"), "{s}");
+    let left_out = "project 'tyr/brake-customer-reqs': its changes are not counted: it is in";
+    assert!(s.contains(left_out), "{s}");
+    let s = flat(&screen(&app, 70, 24));
+    assert!(s.contains("SYS-BRK-1") && s.contains("project"), "{s}");
+
+    // Not available, and nothing changed.
+    std::fs::rename(&ext, ext.with_file_name("gone")).unwrap();
+    assert!(git(d.path(), &["commit", "-qam", "Third"]));
+    app.reload().unwrap();
+    app.open_impact(None);
+    let s = flat(&screen(&app, 160, 40));
+    assert!(s.contains("No item changed since the last commit"), "{s}");
+    assert!(s.contains("it is not available ("), "{s}");
+}
+
 /// <tyr-item id="18e80b7f-a5fc-4f62-b6f3-c31be122ec78" type="unittest">
 /// Quick filters: f offers a query, types and statuses with counts, items with a
 /// problem and items changed; each filters the tree, which says by what; the filter is

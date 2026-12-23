@@ -32,6 +32,9 @@ pub struct Impact {
     pub rows: Vec<Row>,
     /// Ids of the items added or modified, for the mark beside them.
     pub changed: HashSet<String>,
+    /// What the comparison leaves out, and why: an external project not available, or in
+    /// another repository.
+    pub notes: Vec<String>,
     /// Why there is nothing to show, when the comparison failed.
     pub error: Option<String>,
     pub selected: usize,
@@ -62,6 +65,7 @@ impl Impact {
                 return r;
             }
         };
+        r.notes = res.notes;
         let local = |id: &str| ws.graph().by_id.get(id).copied();
         for (change, label) in [
             (Change::Added, "Added"),
