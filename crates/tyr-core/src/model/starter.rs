@@ -80,6 +80,7 @@ items:
     fields:
       - name: key
         type: req_key
+        required: true       # false: an item may go without, and is then named by its id
         unique: true         # no two items may share a value; usable wherever an id is
         show: true           # written as a visible <tyr-field> line by `tyr create`
       - name: status
@@ -93,6 +94,7 @@ items:
     fields:
       - name: key
         type: req_key
+        required: true
         unique: true
         show: true
       - name: status

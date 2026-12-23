@@ -166,6 +166,8 @@ pre-release and builds from source.
 
 ### Changed
 
+- The model `tyr init` writes requires the key of `sys_req` and `sw_req` items
+  (`required: true`). Models that are there keep what they say.
 - `tyr create` and `tyr move` answer with the place in a Markdown document:
   `created SW-PED-2 after SW-PED-1, reqs/brakes.md:36`, where `create` gave the id, key and
   place in the file, and `move` a line starting with `moved:`. The id is in the JSON.

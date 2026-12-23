@@ -27,11 +27,13 @@ fn documents_with_tyr_alone() {
         "--add",
         "# System requirements\n\nWhat the system shall do.",
     ]);
-    let id = |out: String| out.split_whitespace().nth(1).unwrap()[..8].to_string();
+    let id = |out: String| out.split_whitespace().nth(1).unwrap().to_string();
     let start = id(ok(&[
         "create",
         "sys_req",
         f,
+        "-f",
+        "key=REQ-SYS-#",
         "--title",
         "Start",
         "--text",
@@ -41,6 +43,8 @@ fn documents_with_tyr_alone() {
         "create",
         "sys_req",
         f,
+        "-f",
+        "key=REQ-SYS-#",
         "--title",
         "Stop",
         "--text",
@@ -49,7 +53,14 @@ fn documents_with_tyr_alone() {
     ok(&["doc", "--add", "## Stopping", "--before", &stop]);
     ok(&["doc", "--add", "## Starting", "--before", &start]);
     let power = id(ok(&[
-        "create", "sys_req", "--before", &start, "--title", "Power on",
+        "create",
+        "sys_req",
+        "--before",
+        &start,
+        "--title",
+        "Power on",
+        "-f",
+        "key=REQ-SYS-#",
     ]));
     ok(&[
         "doc",
@@ -118,6 +129,8 @@ fn documents_with_tyr_alone() {
         "create",
         "sw_req",
         "reqs/sw.md",
+        "-f",
+        "key=REQ-SW-#",
         "--title",
         "S",
         "-l",

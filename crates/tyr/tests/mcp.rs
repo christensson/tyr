@@ -388,7 +388,7 @@ fn init_an_index_over_mcp() {
     assert_eq!(s["opens"], "software/reqs");
     let r = c.call(
         "tyr_create",
-        json!({"type": "sys_req", "file": "reqs/system.md", "title": "First"}),
+        json!({"type": "sys_req", "file": "reqs/system.md", "title": "First", "fields": {"key": "REQ-SYS-#"}}),
     );
     assert_eq!(r["isError"], false, "{r}");
     assert!(top.join("software/reqs/reqs/system.md").is_file());
@@ -461,7 +461,7 @@ fn start_a_project_over_mcp() {
     assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req", "{r}");
     let r = c.call(
         "tyr_create",
-        json!({"type": "sys_req", "file": "reqs/system.md", "title": "First", "text": "The system shall start."}),
+        json!({"type": "sys_req", "file": "reqs/system.md", "title": "First", "text": "The system shall start.", "fields": {"key": "REQ-SYS-#"}}),
     );
     assert_eq!(r["isError"], false, "{r}");
     let r = c.call("tyr_list", json!({}));

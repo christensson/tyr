@@ -535,3 +535,23 @@ fn a_command_in_an_external_project() {
     assert_ne!(r.code, 0);
     assert!(r.stderr.contains("acme/regs"), "{}", r.stderr);
 }
+
+/// <tyr-item id="b586f03e-241f-41ba-9643-760d774c31ad" type="integrationtest">
+/// The model `tyr init` writes requires its types' keys: an item without one is refused
+/// with how to give it, and `key=PREFIX-#` makes it.
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn init_requires_keys() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    assert_eq!(tyr(p, &["init"]).code, 0);
+    for (ty, file) in [("sys_req", "sys.md"), ("sw_req", "sw.md")] {
+        let new = ["create", ty, file, "--title", "T"];
+        let r = tyr(p, &new);
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(r.stderr.contains("PREFIX-#"), "{}", r.stderr);
+        let r = tyr(p, &[&new[..], &["-f", "key=REQ-A-#"]].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+}
