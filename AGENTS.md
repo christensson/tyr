@@ -85,7 +85,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
   Summary), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading
-  view), `builder.rs` (its query builder), `panes.rs` (pane widths, rails, drawers),
+  view), `builder.rs` (its query builder), `asked.rs` (what a new item is asked for),
+  `panes.rs` (pane widths, rails, drawers),
   `tree.rs` (the navigator's rows and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs`
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line

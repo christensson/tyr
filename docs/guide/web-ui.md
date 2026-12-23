@@ -74,8 +74,9 @@ Unless started with `--readonly`, it edits as the command line does: fields and 
 (**Edit** beside Fields), the text as written (**Edit text**, at the top right of the item
 in Browse, above its title and fields, and in the item pane beside **Key** and
 **Id** in every perspective, opening the editor where the item is shown, else in Browse),
-links (**Add link**, and ×, which asks first), new items after or downstream of an item (asking for the title, the text and the fields
-its type requires, the key offered as the next free number), obsolete, delete (the confirm
+links (**Add link**, and ×, which asks first), new items after or downstream of an item (asking for the title, the text, the fields
+its type requires and its key, filled in with the [next free one](model.md#templates); a key
+the type leaves optional may be emptied), obsolete, delete (the confirm
 lists the references, lists and tables that name the item, which then dangle), review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
 when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
@@ -122,7 +123,7 @@ document](items.md#items-of-an-existing-document)): in Document, the handle besi
 text between items (a paragraph, a heading, a list), `V` or a text selection chooses it;
 Shift+click, Shift+↑ ↓ or a longer selection chooses more. **Make items…** (or `c`) opens a
 form right after the chosen text: one item, one per section or one per paragraph (each with
-its count), the type, the key once (`REG-#` counts up), each required choice with nothing
+its count), the type, the key once (`REG-#` counts up; emptied, no key, where it is optional), each required choice with nothing
 chosen (**Make** waits until every one is), the required links with the nearest item's
 target first, and a preview with a row per item, its title and the values it needs; **Make**
 runs one `tyr create`, the command shown, and selects the first item made. **Turn back into

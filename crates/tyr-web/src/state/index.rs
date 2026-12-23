@@ -17,8 +17,8 @@ pub struct Row {
     pub links: Vec<RowLink>,
     pub hash: String,
     pub obsolete: bool,
-    /// Its other unique fields' values (`select`ed after the [`INDEX_COLUMNS`]): with
-    /// the key, what autolinks leave as written (ADR 0031).
+    /// Its other unique fields' values, in the order of [`other_names`] and empty where it
+    /// has none: with the key, what autolinks leave as written (ADR 0031).
     pub names: Vec<String>,
 }
 
@@ -45,12 +45,15 @@ pub fn index_select(model: &Value) -> Vec<String> {
     if has_status {
         c.push("status".into());
     }
-    for f in unique_fields(model) {
-        if !c.contains(&f) {
-            c.push(f);
-        }
-    }
+    c.extend(other_names(model));
     c
+}
+
+/// The unique fields the index reads beside the key ([`Row::names`]).
+pub fn other_names(model: &Value) -> Vec<String> {
+    let mut names = unique_fields(model);
+    names.retain(|f| f != "status" && !INDEX_COLUMNS.contains(&f.as_str()));
+    names
 }
 
 /// The names of the model's unique fields, each once, in the model's order. One named as
@@ -137,9 +140,11 @@ impl Selected {
                     hash: text(r, 8).unwrap_or_default(),
                     links,
                     status: text(r, 10),
-                    names: (extra.iter().filter_map(|&i| r.get(i)))
-                        .filter(|v| !v.is_null())
-                        .map(tyr_core::graph::value_text)
+                    names: (extra.iter().map(|&i| r.get(i)))
+                        .map(|v| match v {
+                            None | Some(Value::Null) => String::new(),
+                            Some(v) => tyr_core::graph::value_text(v),
+                        })
                         .collect(),
                     id,
                 }
@@ -301,6 +306,7 @@ impl Names {
             revision,
             values: (rows.iter())
                 .flat_map(|r| r.key.iter().chain(&r.names))
+                .filter(|v| !v.is_empty())
                 .cloned()
                 .collect(),
             ids: tyr_core::autolink::Ids::new(rows.iter().map(|r| r.id.as_str())),
@@ -378,7 +384,7 @@ impl Index {
             if let Some(k) = &r.key {
                 by_key.insert(k.clone(), i);
             }
-            names.extend(r.names.iter().cloned());
+            names.extend(r.names.iter().filter(|v| !v.is_empty()).cloned());
         }
         let mut idx = Index {
             by_id,

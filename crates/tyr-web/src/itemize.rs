@@ -15,8 +15,11 @@ use crate::icons::{Icon, icon};
 use crate::md::escape;
 use crate::shell::{Read, markdown_read};
 use crate::state::store;
+use tyr_core::api::create::key::{number_prefix, says_taken};
 use tyr_core::api::create::prose::{self as itemize, Split};
 use tyr_core::markdown::{Block, BlockKind};
+
+use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
 /// the one the range reaches (indices among the part's blocks).
@@ -590,40 +593,6 @@ pub fn turn_back_blocked(v: &Value) -> Option<String> {
     }
 }
 
-/// A field a new item must be given.
-#[derive(Clone, PartialEq)]
-struct Need {
-    name: String,
-    /// The values to choose from (an enum's, a bool's): nothing is chosen at first.
-    values: Vec<String>,
-    unique: bool,
-    hint: String,
-}
-
-/// The required fields of type `ty` in model `m` (derived ones left out).
-fn needs(m: &Value, ty: &str) -> Vec<Need> {
-    (m["items"].as_array().into_iter().flatten())
-        .find(|t| t["name"] == ty)
-        .and_then(|t| t["fields"].as_array())
-        .into_iter()
-        .flatten()
-        .filter(|f| f["required"].as_bool() == Some(true) && f.get("derive").is_none())
-        .map(|f| Need {
-            name: f["name"].as_str().unwrap_or("").to_string(),
-            values: match f["type"].as_str() {
-                Some("bool") => vec!["true".into(), "false".into()],
-                _ => (f["values"].as_array().into_iter().flatten())
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect(),
-            },
-            unique: f["unique"].as_bool() == Some(true),
-            hint: (f["regex"].as_str().or(f["type"].as_str()))
-                .unwrap_or("")
-                .to_string(),
-        })
-        .collect()
-}
-
 /// Whether `path` matches the glob `pat` (`*`, `**`, `?`); a pattern with other
 /// wildcards matches anything, and the core decides.
 fn glob(pat: &str, path: &str) -> bool {
@@ -790,24 +759,25 @@ fn form_body() -> AnyView {
     let per_item: RwSignal<Vec<Vec<(String, String)>>> = RwSignal::new(Vec::new());
     let links: RwSignal<Vec<(String, String)>> = RwSignal::new(Vec::new());
     let busy = RwSignal::new(false);
-    // The key's prefix: the nearest item of the type above, else the type's most common.
-    let key_for = move |t: &str| -> String {
-        let (like, rows_like) = s.index.with_untracked(|i| {
-            let mine: Option<String> = nearest.with_value(|n| {
-                (n.iter().rev())
-                    .filter(|(_, x, _)| x == t)
-                    .find_map(|(id, _, _)| i.find(id).and_then(|r| r.key.clone()))
-            });
-            let any = i
-                .rows
-                .iter()
-                .filter(|r| r.ty == t)
-                .find_map(|r| r.key.clone());
-            (mine, any)
+    // A key refused because another item has it, and why.
+    let refused = RwSignal::new(Refused::default());
+    // The key offered: the next free one where the text is, `#` counting up for several.
+    let key_for = move |f: &Asked| -> String {
+        let items = items();
+        let key = s.index.with(|i| {
+            file.with_value(|file| {
+                let at = At {
+                    file,
+                    line: items.first().map(|p| p.line as usize),
+                    ..Default::default()
+                };
+                model.with_value(|m| offered(&i.rows, m, &ty.get(), f, at, &refused.get()))
+            })
         });
-        like.or(rows_like)
-            .and_then(|k| crate::edit::next_key_like(&k))
-            .unwrap_or_default()
+        match number_prefix(&key).filter(|_| items.len() > 1) {
+            Some(p) => format!("{p}#"),
+            None => key,
+        }
     };
     // Each required link: the target the nearest item of the type above has, else the
     // first item it may reach.
@@ -870,19 +840,12 @@ fn form_body() -> AnyView {
         })
     };
     let model2 = s.model;
-    let fields = crate::effects::memo(move || model2.with(|m| needs(m, &ty.get())));
-    // A type taken (the first, or chosen): its key suggested, its choices unchosen, its
+    let fields = crate::effects::memo(move || model2.with(|m| asked(m, &ty.get())));
+    // A type taken (the first, or chosen): its key offered, its choices unchosen, its
     // links' first target.
     let take = move |t: String| {
-        let mut v = Vec::new();
-        for n in model2
-            .with_untracked(|m| needs(m, &t))
-            .iter()
-            .filter(|n| n.values.is_empty() && n.unique)
-        {
-            v.push((n.name.clone(), key_for(&t)));
-        }
-        values.set(v);
+        values.set(Vec::new());
+        refused.set(Default::default());
         per_item.set(Vec::new());
         links.set(
             link_choices(&t)
@@ -893,13 +856,14 @@ fn form_body() -> AnyView {
         ty.set(t);
     };
     take(ty.get_untracked());
-    let value_of = move |name: &str| {
-        values.with(|v| {
-            v.iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, x)| x.clone())
-                .unwrap_or_default()
-        })
+    let value_of = move |f: &Asked| {
+        let typed = values
+            .with(|v| (v.iter().find(|(n, _)| *n == f.name)).map(|(_, x)| x.trim().to_string()));
+        match typed {
+            Some(v) => v,
+            None if f.unique && f.values.is_empty() => key_for(f),
+            None => String::new(),
+        }
     };
     let set_value = move |name: String, x: String| {
         values.update(|v| match v.iter_mut().find(|(n, _)| *n == name) {
@@ -933,7 +897,7 @@ fn form_body() -> AnyView {
         fields.with(|f| {
             let chosen = (f.iter())
                 .filter(|x| {
-                    (!x.values.is_empty() || x.unique) && value_of(&x.name).trim().is_empty()
+                    (!x.values.is_empty() || x.unique) && x.required && value_of(x).is_empty()
                 })
                 .map(|x| x.name.clone());
             let given = (f.iter())
@@ -954,10 +918,11 @@ fn form_body() -> AnyView {
     let args = move || -> Value {
         let list = items();
         let n = list.len();
-        let all: Vec<String> = values.with(|v| {
-            v.iter()
-                .filter(|(_, x)| !x.is_empty())
-                .map(|(n, x)| format!("{n}={x}"))
+        let all: Vec<String> = fields.with(|f| {
+            (f.iter().filter(|x| !x.values.is_empty() || x.unique))
+                .map(|x| (&x.name, value_of(x)))
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(n, v)| format!("{n}={v}"))
                 .collect()
         });
         let link: Vec<String> = links.with(|l| l.iter().map(|(n, t)| format!("{n}={t}")).collect());
@@ -1025,7 +990,22 @@ fn form_body() -> AnyView {
         let file = file.get_value();
         write("create", args(), "Made", move |r| {
             busy.try_set(false);
-            let Ok(v) = r else { return };
+            let v = match r {
+                Ok(v) => v,
+                // Taken since it was offered: the next free one is, the rest kept.
+                Err(e) => {
+                    let taken = fields.with_untracked(|f| {
+                        (f.iter().filter(|f| f.unique))
+                            .map(|f| (f.name.clone(), untrack(|| value_of(f))))
+                            .find(|(n, v)| says_taken(&e.message, n, v))
+                    });
+                    if let Some((name, v)) = taken {
+                        values.update(|x| x.retain(|(n, _)| *n != name));
+                        refused.set((v, e.message));
+                    }
+                    return;
+                }
+            };
             let made: Vec<&Value> = match v["created"].as_array() {
                 Some(a) => a.iter().collect(),
                 None => vec![&v],
@@ -1118,12 +1098,16 @@ fn form_body() -> AnyView {
         }
         for n in f.iter().filter(|n| !n.values.is_empty() || n.unique) {
             let name = escape(&n.name);
-            let now = untrack(|| value_of(&n.name));
+            let now = untrack(|| value_of(n));
             if n.values.is_empty() {
+                let none = if n.required { "" } else { " · empty: no key" };
                 h.push_str(&format!(
-                    "<label class=\"row\"><span class=\"label\">{name}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up</span></label>",
+                    "<label class=\"row\"><span class=\"label\">{name}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up{none}</span></label>",
                     escape(&now), escape(&n.hint)
                 ));
+                if let Some(why) = refused.with(|r| why_refused(r, &n.name).map(escape)) {
+                    h.push_str(&format!("<p class=\"error-text\" role=\"alert\">{why}</p>"));
+                }
             } else {
                 let opts: String = (n.values.iter())
                     .map(|v| {
@@ -1396,31 +1380,6 @@ mod tests {
         assert_eq!((one.ids, one.names), (s(&["i2"]), s(&["R-2"])));
         assert_eq!(still_made(seen.clone(), "a.md", &[]), None);
         assert_eq!(still_made(m.clone(), "b.md", &s(&["i1", "i2"])), None);
-    }
-
-    /// <tyr-item id="ceac7045-af18-440b-bf3b-bdd3604e4662" type="unittest">
-    /// The form asks every required field a type has, derived ones left out: an enum's
-    /// values and a bool's to choose from (nothing chosen), a unique key, a string.
-    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn required_fields_are_asked() {
-        let m = serde_json::json!({"items": [{"name": "req", "fields": [
-            {"name": "key", "type": "pattern", "regex": "R-\\d+", "required": true, "unique": true},
-            {"name": "status", "type": "enum", "values": ["draft", "done"], "required": true},
-            {"name": "safe", "type": "bool", "required": true},
-            {"name": "clause", "type": "string", "required": true},
-            {"name": "full", "type": "string", "required": true, "derive": "{key}"},
-            {"name": "note", "type": "string"}
-        ]}]});
-        let n = needs(&m, "req");
-        let names: Vec<&str> = n.iter().map(|x| x.name.as_str()).collect();
-        assert_eq!(names, ["key", "status", "safe", "clause"]);
-        assert!(n[0].unique && n[0].values.is_empty());
-        assert_eq!(n[1].values, ["draft", "done"]);
-        assert_eq!(n[2].values, ["true", "false"]);
-        assert!(!n[3].unique && n[3].values.is_empty());
-        assert!(needs(&m, "other").is_empty());
     }
 
     /// <tyr-item id="b7297dc5-f1c4-403b-a3a9-214481afd881" type="unittest">

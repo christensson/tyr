@@ -1,0 +1,302 @@
+//! What a new item is asked for (New after, New downstream, Make items): the fields its
+//! type requires and its key, offered as the next free one by the core's rule
+//! ([`tyr_core::api::create::key`]) over the index.
+
+use serde_json::Value;
+use tyr_core::api::create::key::{Keyed, next_key, says_taken};
+use tyr_core::api::create::pattern_prefix;
+use tyr_core::model::key_of;
+
+use crate::state::{Row, other_names};
+
+/// A field a new item is asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub name: String,
+    /// The values to choose from (an enum's, a bool's): nothing is chosen at first.
+    pub values: Vec<String>,
+    pub required: bool,
+    pub unique: bool,
+    /// What is typed: a pattern, or a kind.
+    pub hint: String,
+}
+
+/// The fields a new item of type `ty` in model `m` (as `tyr model` gives it) is asked for:
+/// the required ones and the type's key, as the terminal UI's.
+pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
+    let fields: Vec<&Value> = (m["items"].as_array().into_iter().flatten())
+        .find(|t| t["name"] == ty)
+        .and_then(|t| t["fields"].as_array())
+        .into_iter()
+        .flatten()
+        .collect();
+    let can = |f: &Value| {
+        f["unique"] == true
+            && f.get("derive").is_none()
+            && f["type"] != "enum"
+            && f["type"] != "bool"
+    };
+    let key = key_of((fields.iter()).map(|f| (f["name"].as_str().unwrap_or(""), can(f))));
+    (fields.into_iter().enumerate())
+        .filter(|(i, f)| f["required"] == true || key == Some(*i))
+        .map(|(_, f)| Asked {
+            name: f["name"].as_str().unwrap_or("").to_string(),
+            // A bool's values are chosen too.
+            values: match f["type"].as_str() {
+                Some("bool") => vec!["true".into(), "false".into()],
+                _ => (f["values"].as_array().into_iter().flatten())
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect(),
+            },
+            required: f["required"] == true,
+            unique: f["unique"] == true,
+            hint: (f["regex"].as_str().or(f["type"].as_str()))
+                .unwrap_or("")
+                .to_string(),
+        })
+        .collect()
+}
+
+/// Where a new item goes, as far as its key depends on it.
+#[derive(Clone, Copy, Default)]
+pub struct At<'a> {
+    /// The id of the item it goes next to.
+    pub beside: Option<&'a str>,
+    /// The id of the item it goes downstream of.
+    pub upstream: Option<&'a str>,
+    pub file: &'a str,
+    pub line: Option<usize>,
+}
+
+/// A value the server refused as taken, and what it said; empty: none.
+pub type Refused = (String, String);
+
+/// Why the value given for the field `name` was refused as taken, if it was.
+pub fn why_refused<'r>(r: &'r Refused, name: &str) -> Option<&'r str> {
+    says_taken(&r.1, name, &r.0).then_some(r.1.as_str())
+}
+
+/// The next free value of the unique field `f` of a new item of type `ty` that goes `at`
+/// (empty: none to offer); after a refused one, the next with its prefix.
+pub fn offered(rows: &[Row], m: &Value, ty: &str, f: &Asked, at: At, refused: &Refused) -> String {
+    let nth = other_names(m).iter().position(|n| *n == f.name);
+    // Not in the index yet, or it would not have been offered.
+    let refused = why_refused(refused, &f.name).map(|_| Keyed {
+        item_type: ty,
+        file: at.file,
+        line: 0,
+        value: refused.0.as_str().into(),
+        beside: true,
+        sibling: false,
+    });
+    let items = (rows.iter()).filter_map(|r| {
+        let value = match nth {
+            Some(k) => r.names.get(k).filter(|v| !v.is_empty())?,
+            // The index gives another unique value for the key where there is none.
+            None => r.key.as_ref().filter(|k| !r.names.contains(k))?,
+        };
+        Some(Keyed {
+            item_type: &r.ty,
+            file: &r.file,
+            line: r.line,
+            value: value.into(),
+            beside: at.beside == Some(r.id.as_str()),
+            sibling: (r.links.iter())
+                .any(|l| l.project.is_none() && Some(l.target.as_str()) == at.upstream),
+        })
+    });
+    let items: Vec<Keyed> = refused.into_iter().chain(items).collect();
+    let fixed = pattern_prefix(&f.hint);
+    next_key(&items, ty, Some(at.file), at.line, fixed.as_deref()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{Selected, index_select};
+    use serde_json::json;
+    use tyr_core::api::create::{KeyAt, suggest_key};
+    use tyr_core::api::{Access, Workspace, ops};
+
+    /// <tyr-item id="1e1b3423-dcab-42cd-ba0d-167e3b84bedd" type="unittest">
+    /// A new item is asked for the fields its type requires, with their values (a bool's
+    /// true and false) or the pattern to type, and for its key also where that is optional
+    /// or has another name; never for a derived field, though it is the first unique one.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_item_is_asked_for_its_key_and_what_its_type_requires() {
+        let m = json!({"items": [{"name": "sw_req", "fields": [
+            {"name": "full", "type": "string", "unique": true, "derive": "{ref}!"},
+            {"name": "ref", "type": "pattern", "regex": "SW-[A-Z]+-\\d+", "required": false, "unique": true},
+            {"name": "asil", "type": "enum", "values": ["QM", "A"], "required": true},
+            {"name": "status", "type": "enum", "values": ["draft"]},
+            {"name": "safe", "type": "bool", "required": true}
+        ]}, {"name": "note", "fields": [
+            {"name": "slot", "type": "enum", "values": ["a"], "unique": true}
+        ]}]});
+        let f = asked(&m, "sw_req");
+        let names: Vec<&str> = f.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["ref", "asil", "safe"]);
+        assert!(f[0].unique && !f[0].required && f[0].values.is_empty());
+        assert_eq!(f[0].hint, "SW-[A-Z]+-\\d+");
+        assert_eq!(f[1].values, ["QM", "A"]);
+        assert_eq!(f[2].values, ["true", "false"]);
+        assert!(asked(&m, "note").is_empty() && asked(&m, "other").is_empty());
+    }
+
+    /// <tyr-item id="ceac7045-af18-440b-bf3b-bdd3604e4662" type="unittest">
+    /// The form for a document's text asks every required field a type has, a required key
+    /// that must be given and a string for each item, derived ones left out.
+    /// <tyr-link type="verifies" target="5aaa4e9a-0433-4081-8b6d-82b67d8b113f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn required_fields_are_asked() {
+        let m = json!({"items": [{"name": "req", "fields": [
+            {"name": "key", "type": "pattern", "regex": "R-\\d+", "required": true, "unique": true},
+            {"name": "clause", "type": "string", "required": true},
+            {"name": "full", "type": "string", "derive": "{key}"},
+            {"name": "note", "type": "string"}
+        ]}]});
+        let f = asked(&m, "req");
+        let names: Vec<&str> = f.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, ["key", "clause"]);
+        assert!(f[0].unique && f[0].required);
+        assert!(!f[1].unique && f[1].values.is_empty());
+    }
+
+    /// <tyr-item id="97c0efc5-fe9e-45b9-944a-b2d9f635c87b" type="unittest">
+    /// The browser offers, from its index, the key the core suggests from the project (the
+    /// terminal UI's and the command line's): next to each item, downstream of each, and
+    /// at places in each file; for a key that is optional, named otherwise, beside a
+    /// derived and another unique field, with several prefixes in use and items without
+    /// one. A key refused as taken gives the next one with its prefix.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_browser_offers_the_key_the_core_suggests() {
+        let dir = std::env::temp_dir().join(format!("tyr-web-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |f: &str, t: &str| std::fs::write(dir.join(f), t).unwrap();
+        write(
+            "tyr-model.yaml",
+            concat!(
+                "items:\n",
+                "  - name: req\n    fields:\n",
+                "      - {name: full, type: string, unique: true, derive: '{ref}@{part}'}\n",
+                "      - {name: ref, type: {type: pattern, regex: '[A-Z]+-\\d+'}, unique: true}\n",
+                "      - {name: serial, type: string, unique: true}\n",
+                "      - {name: part, type: string}\n",
+                "  - name: need\n    fields:\n",
+                "      - {name: serial, type: string, unique: true}\n",
+                "      - {name: key, type: {type: pattern, regex: 'NEED-\\d+'}, unique: true}\n",
+                "links:\n  - {name: refines, from: [req], to: [need]}\n",
+            ),
+        );
+        let id = |n: u32| format!("{n}aaaaaaa-0000-4000-8000-000000000000");
+        let item = |n: u32, ty: &str, fields: &str, up: Option<u32>| {
+            let link = up.map(|u| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(u)));
+            format!(
+                "<tyr-item id=\"{}\" type=\"{ty}\" {fields}>\n\n### Item {n}\n\n{}</tyr-item>\n\n",
+                id(n),
+                link.unwrap_or_default()
+            )
+        };
+        let of = |items: &[String]| items.concat();
+        write(
+            "need.md",
+            &of(&[
+                item(1, "need", "serial=\"X-7\"", None),
+                item(2, "need", "", None),
+            ]),
+        );
+        write(
+            "a.md",
+            &of(&[
+                item(3, "req", "ref=\"PED-1\" part=\"p\" serial=\"S-9\"", Some(1)),
+                item(4, "req", "part=\"q\"", Some(2)),
+                item(5, "req", "ref=\"LMP-07\" serial=\"S-10\"", Some(1)),
+            ]),
+        );
+        write(
+            "b.md",
+            &of(&[
+                item(6, "req", "ref=\"HRN-3\"", Some(2)),
+                item(7, "req", "serial=\"S-11\"", Some(1)),
+            ]),
+        );
+        let mut ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
+        let mut op = |name: &str, args: Value| {
+            let o = ops::find(name).unwrap();
+            o.run(&mut ws, args).unwrap().to_json()
+        };
+        let m = op("model", json!({}));
+        let read = op(
+            "list",
+            json!({"select": index_select(&m), "obsolete": true}),
+        );
+        let rows = serde_json::from_value::<Selected>(read)
+            .unwrap()
+            .into_rows();
+        assert_eq!(rows.len(), 7);
+        let mut seen = std::collections::BTreeSet::new();
+        for (ty, key) in [("req", "ref"), ("need", "key")] {
+            let f = asked(&m, ty);
+            assert_eq!(f.len(), 1);
+            assert_eq!(f[0].name, key);
+            let mut same = |web: At, core: KeyAt| {
+                let web = offered(&rows, &m, ty, &f[0], web, &Refused::default());
+                let core = suggest_key(&ws, ty, key, &core).unwrap_or_default();
+                assert_eq!(web, core, "{ty}");
+                seen.insert(core);
+            };
+            for (i, it) in ws.project().items.iter().enumerate() {
+                let row = rows.iter().find(|r| r.id == it.id).unwrap();
+                let beside = At {
+                    beside: Some(&row.id),
+                    file: &row.file,
+                    line: Some(row.line),
+                    ..Default::default()
+                };
+                same(
+                    beside,
+                    KeyAt {
+                        beside: Some(i),
+                        ..Default::default()
+                    },
+                );
+                for file in ["a.md", "b.md", "new.md"] {
+                    for (upstream, line) in [(Some(i), None), (None, Some(it.line)), (None, None)] {
+                        let at = At {
+                            upstream: upstream.map(|_| row.id.as_str()),
+                            file,
+                            line,
+                            ..Default::default()
+                        };
+                        let core = KeyAt {
+                            upstream,
+                            file: Some(file.into()),
+                            line,
+                            ..Default::default()
+                        };
+                        same(at, core);
+                    }
+                }
+            }
+        }
+        let seen: Vec<&str> = seen.iter().map(String::as_str).collect();
+        assert_eq!(seen, ["HRN-4", "LMP-08", "NEED-1", "PED-2"]);
+        let f = &asked(&m, "req")[0];
+        let at = At {
+            file: "a.md",
+            ..Default::default()
+        };
+        let refused = (
+            "HRN-4".to_string(),
+            "field 'ref' must be unique, but 'HRN-4' is already used by x at y".to_string(),
+        );
+        assert_eq!(offered(&rows, &m, "req", f, at, &refused), "HRN-5");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

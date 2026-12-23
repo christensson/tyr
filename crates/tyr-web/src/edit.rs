@@ -7,9 +7,11 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
+use tyr_core::api::create::key::says_taken;
 use tyr_core::model::WebLink;
 
 use crate::api::{self, ApiError};
+use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 use crate::icons::{Icon, icon};
 use crate::state::{Persp, Route, Row, save, saved, store};
 
@@ -547,39 +549,6 @@ pub fn edit_field_button(id: &str, field: &str) -> Option<AnyView> {
         }
         .into_any()
     })
-}
-
-/// The fields a new item of type `ty` must be given (the title aside): name, the values
-/// to choose from (empty: typed), and what is typed (a pattern, a kind).
-pub fn required_fields_in(m: &Value, ty: &str) -> Vec<(String, Vec<String>, String)> {
-    (m["items"].as_array().into_iter().flatten())
-        .find(|t| t["name"] == ty)
-        .and_then(|t| t["fields"].as_array())
-        .into_iter()
-        .flatten()
-        .filter(|f| f["required"].as_bool().unwrap_or(false))
-        .map(|f| {
-            // A bool's values are chosen too.
-            let values = match f["type"].as_str() {
-                Some("bool") => vec!["true".to_string(), "false".to_string()],
-                _ => (f["values"].as_array().into_iter().flatten())
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect(),
-            };
-            let hint = f["regex"]
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| f["type"].as_str().unwrap_or("").to_string());
-            (f["name"].as_str().unwrap_or("").to_string(), values, hint)
-        })
-        .collect()
-}
-
-/// A key for the next item after one keyed `like`: its prefix and `#`, which `create`
-/// turns into the next free number (`SW-BRK-2` gives `SW-BRK-#`).
-pub fn next_key_like(like: &str) -> Option<String> {
-    let prefix = like.trim_end_matches(|c: char| c.is_ascii_digit());
-    (prefix.len() < like.len() && !prefix.is_empty()).then(|| format!("{prefix}#"))
 }
 
 /// Link types an item of type `from` may have, with the types they reach (`[]`: any).
@@ -1223,35 +1192,14 @@ pub fn downstream_choices(m: &Value, ty: &str) -> Vec<(String, String)> {
     choices
 }
 
-/// Where a new item of type `t` downstream of `parent` (an id) goes, and a key it is
-/// numbered like: the file and key of the parent's last item of that type below it (its
-/// sibling), else the first file holding that type and an item of the type there.
-pub fn downstream_place(rows: &[Row], parent: &str, t: &str) -> (String, Option<String>) {
-    let sibling = rows.iter().rfind(|r| {
-        r.ty == t
-            && r.links
-                .iter()
-                .any(|l| l.project.is_none() && l.target == parent)
-    });
-    match sibling {
-        Some(r) => {
-            let like = r.key.clone().or_else(|| {
-                rows.iter()
-                    .filter(|x| x.ty == t && x.file == r.file)
-                    .find_map(|x| x.key.clone())
-            });
-            (r.file.clone(), like)
-        }
-        None => {
-            let first = rows.iter().find(|r| r.ty == t);
-            let file = first.map(|r| r.file.clone()).unwrap_or_default();
-            let like = rows
-                .iter()
-                .filter(|r| r.ty == t && r.file == file)
-                .find_map(|r| r.key.clone());
-            (file, like)
-        }
-    }
+/// The file a new item of type `t` downstream of `parent` (an id) goes in: that of the
+/// parent's last item of that type below it, else the first file holding that type.
+pub fn downstream_file(rows: &[Row], parent: &str, t: &str) -> String {
+    let below = |r: &&Row| (r.links.iter()).any(|l| l.project.is_none() && l.target == parent);
+    (rows.iter().rfind(|r| r.ty == t && below(r)))
+        .or_else(|| rows.iter().find(|r| r.ty == t))
+        .map(|r| r.file.clone())
+        .unwrap_or_default()
 }
 
 /// Where a new item goes: after the item, or downstream of it (linked) in a file.
@@ -1307,45 +1255,44 @@ fn new_item_form(
     let busy = RwSignal::new(false);
     let title = RwSignal::new(String::new());
     let text = RwSignal::new(String::new());
-    // The required fields of the type chosen, and what is typed for them: the key as the
-    // next free number after an item of that type (this one, for an item after it).
+    // What is asked for the type chosen, and what is typed: a key not typed is the next
+    // free one where the item goes ([`offered`]).
     let values = RwSignal::new(std::collections::HashMap::<String, String>::new());
-    let own_key = s
-        .index
-        .with_untracked(|i| i.find(id).and_then(|r| r.key.clone()));
-    let required = move |t: &str| s.model.with_untracked(|m| required_fields_in(m, t));
-    let parent = id.to_string();
-    let prefill = move |t: String| {
-        let like = if !down {
-            own_key.clone()
-        } else {
-            s.index
-                .with_untracked(|i| downstream_place(&i.rows, &parent, &t).1)
-        };
-        let key_field = s.model.with_untracked(|m| {
-            (m["items"].as_array().into_iter().flatten())
-                .find(|x| x["name"] == t.as_str())
-                .and_then(|x| x["fields"].as_array())
-                .and_then(|f| f.iter().find(|f| f["unique"].as_bool().unwrap_or(false)))
-                .and_then(|f| f["name"].as_str().map(str::to_string))
-        });
-        let mut v = std::collections::HashMap::new();
-        if let (Some(k), Some(like)) = (key_field, like.as_deref().and_then(next_key_like)) {
-            v.insert(k, like);
-        }
-        values.set(v);
-    };
-    prefill(choices[0].0.clone());
+    // A key refused because another item has it, and why.
+    let refused = RwSignal::new(Refused::default());
+    let asks = move |t: &str| s.model.with_untracked(|m| asked(m, t));
     let parent = id.to_string();
     let file_for = move |t: &str| -> String {
         s.index
-            .with_untracked(|i| downstream_place(&i.rows, &parent, t).0)
+            .with_untracked(|i| downstream_file(&i.rows, &parent, t))
     };
     let target_file = RwSignal::new(if down {
         file_for(&choices[0].0)
     } else {
         file.to_string()
     });
+    let here = StoredValue::new(id.to_string());
+    let value_of = move |t: &str, f: &Asked| -> String {
+        if let Some(v) = values.with(|v| v.get(&f.name).cloned()) {
+            return v;
+        }
+        if !f.unique || !f.values.is_empty() {
+            return String::new();
+        }
+        let file = target_file.get();
+        s.index.with(|i| {
+            here.with_value(|id| {
+                let at = At {
+                    beside: (!down).then_some(id),
+                    upstream: down.then_some(id),
+                    file: &file,
+                    line: i.find(id).filter(|_| !down).map(|r| r.line),
+                };
+                s.model
+                    .with_untracked(|m| offered(&i.rows, m, t, f, at, &refused.get()))
+            })
+        })
+    };
     let choices2 = choices.clone();
     let choices3 = choices.clone();
     let ty_new = ty.to_string();
@@ -1359,20 +1306,18 @@ fn new_item_form(
             let (t, link) = choices2[pick.get_untracked()].clone();
             // A required value to choose, left unchosen: its box takes the keys (a box is no
             // input the browser checks).
-            let unchosen = required(&t).into_iter().find(|(n, options, _)| {
-                !options.is_empty() && values.with_untracked(|v| v.get(n).is_none_or(|x| x.trim().is_empty()))
-            });
-            if let Some((n, _, _)) = unchosen {
-                s.toast(format!("Choose a value for {}", crate::words::name_text(&t, &n)), true);
+            let asks = asks(&t);
+            let given: Vec<String> = (asks.iter()).map(|f| untrack(|| value_of(&t, f)).trim().to_string()).collect();
+            let unchosen = (asks.iter().zip(&given)).find(|(f, v)| !f.values.is_empty() && v.is_empty());
+            if let Some((Asked { name: n, .. }, _)) = unchosen {
+                s.toast(format!("Choose a value for {}", crate::words::name_text(&t, n)), true);
                 focus_data_k(&format!("new/{n}"));
                 return;
             }
-            let fields: serde_json::Map<String, Value> = values
-                .get_untracked()
-                .into_iter()
-                .filter(|(_, v)| !v.trim().is_empty())
-                .map(|(k, v)| (k, Value::from(v.trim())))
+            let given: Vec<(String, String)> = (asks.into_iter().map(|f| f.name).zip(given))
+                .filter(|(_, v)| !v.is_empty())
                 .collect();
+            let fields = (given.iter()).map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
             let place = if down {
                 Place::Down { link: &link, file: target_file.get_untracked() }
             } else {
@@ -1382,6 +1327,14 @@ fn new_item_form(
             busy.set(true);
             write("create", args, "Created", move |r| {
                 busy.try_set(false);
+                if let Err(e) = &r {
+                    // Taken since it was offered: the next free one is, the rest kept.
+                    let taken = given.iter().find(|(k, v)| says_taken(&e.message, k, v));
+                    if let Some((k, v)) = taken && refused.try_set((v.clone(), e.message.clone())).is_none() {
+                        values.update(|m| { m.remove(k); });
+                        focus_data_k(&format!("new/{k}"));
+                    }
+                }
                 if let Ok(v) = r {
                     open.set(None);
                     // By key where it has one: the index may not hold the new item yet.
@@ -1398,7 +1351,8 @@ fn new_item_form(
                     let k: usize = event_target_value(&ev).parse().unwrap_or(0);
                     pick.set(k);
                     target_file.set(file_for(&choices[k].0));
-                    prefill(choices[k].0.clone());
+                    values.set(Default::default());
+                    refused.set(Default::default());
                 }>{choices.iter().enumerate().map(|(k, (t, l))| view! { <option value=k.to_string()>{format!("{t} ({l} {name})")}</option> }).collect_view()}</select></label>
                 <label>{crate::words::name_text(ty_new.as_str(), "file")}<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
             })}
@@ -1406,15 +1360,27 @@ fn new_item_form(
             <label>{crate::words::name_text(ty_new.as_str(), "text")}<textarea rows="4" placeholder="What it requires (Markdown). Empty: the type's template" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))></textarea></label>
             {move || {
                 let t = choices3[pick.get()].0.clone();
-                required(&t).into_iter().map(|(name, options, hint)| {
-                    let (n1, n2) = (name.clone(), name.clone());
-                    let current = move || values.with(|v| v.get(&n1).cloned().unwrap_or_default());
+                asks(&t).into_iter().map(|f| {
+                    let (name, options) = (f.name.clone(), f.values.clone());
+                    let k = format!("new/{name}");
+                    let n2 = name.clone();
                     let set = move |v: String| values.update(|m| { m.insert(n2.clone(), v); });
+                    let label = crate::words::name_label(&t, &name);
                     if options.is_empty() {
-                        view! { <label>{crate::words::name_label(&t, &name)}<input type="text" required placeholder=hint prop:value=current on:input=move |ev| set(event_target_value(&ev))/></label> }.into_any()
+                        let required = f.required;
+                        let hint = if required { f.hint.clone() } else { "No key".into() };
+                        let t = t.clone();
+                        let why = f.unique.then(|| view! {
+                            {(!required).then(|| view! { <span class="small">"Empty: no key"</span> })}
+                            {move || refused.with(|r| why_refused(r, &name).map(|m| view! { <span class="error-text" role="alert">{m.to_string()}</span> }))}
+                        });
+                        view! { <label>{label}<input type="text" required=required data-k=k placeholder=hint prop:value=move || value_of(&t, &f) on:input=move |ev| {
+                            set(event_target_value(&ev));
+                            refused.set(Default::default());
+                        }/>{why}</label> }.into_any()
                     } else {
+                        let current = move || value_of("", &f);
                         let choices = crate::words::value_choices(&t, &name, &options);
-                        let k = format!("new/{name}");
                         let boxed = crate::choice::choice_box(
                             crate::words::name_text(&t, &name),
                             choices,
@@ -1423,7 +1389,7 @@ fn new_item_form(
                             Some(k),
                             Callback::new(set),
                         );
-                        view! { <div class="field-choice">{crate::words::name_label(&t, &name)}{boxed}</div> }.into_any()
+                        view! { <div class="field-choice">{label}{boxed}</div> }.into_any()
                     }
                 }).collect_view()
             }}
@@ -2110,8 +2076,8 @@ mod tests {
     /// <tyr-item id="adc395e0-0cc3-4588-8093-35f5f9961f64" type="unittest">
     /// With two rules of one link type name (one for coverage), "New downstream" offers
     /// each type once and "Add link" the link type once, reaching the types of both; a new
-    /// item goes to the file of the parent's last item of its type, numbered like it, else
-    /// to the first file of the type, numbered like an item there.
+    /// item goes to the file of the parent's last item of its type, else to the first file
+    /// of the type.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2144,14 +2110,8 @@ mod tests {
         }))
         .unwrap();
         let rows = sel.into_rows();
-        assert_eq!(
-            downstream_place(&rows, "aaaa-1", "sw"),
-            ("export.md".to_string(), Some("SW-EXP-2".to_string()))
-        );
-        assert_eq!(
-            downstream_place(&rows, "aaaa-9", "sw"),
-            ("arch.md".to_string(), Some("SW-ARCH-1".to_string()))
-        );
+        assert_eq!(downstream_file(&rows, "aaaa-1", "sw"), "export.md");
+        assert_eq!(downstream_file(&rows, "aaaa-9", "sw"), "arch.md");
     }
 
     /// <tyr-item id="7c9c82a2-96ad-4215-9ccc-790bb25cd481" type="unittest">
@@ -2343,30 +2303,6 @@ mod tests {
         assert_eq!(placeholder("int"), "a whole number");
         assert_eq!(placeholder("string"), "");
         assert_eq!(placeholder("sw_key"), "a sw_key value");
-    }
-
-    /// <tyr-item id="1e1b3423-dcab-42cd-ba0d-167e3b84bedd" type="unittest">
-    /// A new item is asked for the fields its type requires, with their values (a bool's
-    /// true and false) or the pattern to type, and its key is offered as the next free number after a sibling's.
-    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn a_new_item_is_asked_what_its_type_requires() {
-        let m = json!({"items": [{"name": "sw_req", "fields": [
-            {"name": "key", "type": "pattern", "regex": "SW-[A-Z]+-\\d+", "required": true, "unique": true},
-            {"name": "asil", "type": "enum", "values": ["QM", "A"], "required": true},
-            {"name": "status", "type": "enum", "values": ["draft"]},
-            {"name": "safe", "type": "bool", "required": true}
-        ]}]});
-        let req = required_fields_in(&m, "sw_req");
-        assert_eq!(req.len(), 3);
-        assert_eq!(req[2].1, ["true", "false"]);
-        assert_eq!(req[0].2, "SW-[A-Z]+-\\d+");
-        assert_eq!(req[1].1, ["QM", "A"]);
-        assert!(required_fields_in(&m, "other").is_empty());
-        assert_eq!(next_key_like("SW-BRK-12").as_deref(), Some("SW-BRK-#"));
-        assert_eq!(next_key_like("ABC"), None);
-        assert_eq!(next_key_like("42"), None);
     }
 
     /// <tyr-item id="78f36e1b-cb02-4dd8-8486-f0610f2990ca" type="unittest">
