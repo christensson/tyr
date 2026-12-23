@@ -2783,7 +2783,8 @@ impl App {
             .collect()
     }
 
-    /// `file` in the Document perspective, its first item focused.
+    /// `file` in the Document perspective, its first item focused; one without items stays
+    /// open with the focus where it was.
     pub(super) fn open_document(&mut self, file: &str) -> Action {
         let first = self
             .ws
@@ -2797,8 +2798,9 @@ impl App {
             self.focus_id(&id, true);
         }
         let a = self.set_perspective(Perspective::Document);
-        if self.doc.as_ref().is_none_or(|d| d.doc.file != file) {
-            self.open_doc(0, file);
+        // Without items: kept open though the focus stays in another file.
+        if (self.doc.as_ref()).is_none_or(|d| d.project != 0 || d.doc.file != file) {
+            self.show_document(0, file);
         }
         a
     }

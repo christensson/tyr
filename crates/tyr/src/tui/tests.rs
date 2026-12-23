@@ -9446,3 +9446,45 @@ fn log_shows_taken_definitions() {
         assert_eq!(s.matches(&change).count(), 2, "{s}");
     }
 }
+
+/// <tyr-item id="641c1f4b-87f3-4a62-b108-48e716c26220" type="unittest">
+/// `/` opens a Markdown file without items in Document while an item of another file has
+/// the focus, from Browse and from Document; it stays open when drawn and after a rescan,
+/// until an item is focused. A pinned document without items opens the same way.
+/// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn go_to_opens_a_file_without_items() {
+    let (d, mut app) = example();
+    let file = "requirements/software/legacy.md";
+    std::fs::write(d.path().join(file), "# Legacy\n\nNo items yet.\n").unwrap();
+    app.reload().unwrap();
+    let open = |app: &App| app.doc.as_ref().map(|d| d.doc.file.clone());
+    for from in ['1', '2'] {
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "SYS-BRK-1");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char(from));
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "legacy.md");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, app::Perspective::Document);
+        assert_eq!(open(&app).as_deref(), Some(file), "from {from}");
+        let s = screen(&app, 120, 40);
+        assert!(s.contains("No items yet."), "{s}");
+        press(&mut app, KeyCode::Char('r'));
+        screen(&app, 120, 40);
+        assert_eq!(open(&app).as_deref(), Some(file), "rescanned");
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+    }
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "SW-BRK-1");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        open(&app).as_deref(),
+        Some("requirements/software/brake-sw.md")
+    );
+    app.open_document(file);
+    screen(&app, 120, 40);
+    assert_eq!(open(&app).as_deref(), Some(file), "as a pin opens it");
+}

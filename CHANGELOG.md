@@ -187,3 +187,5 @@ pre-release and builds from source.
 - `tyr doc --move HEADING` left the chapter's items behind, and `tyr doc --add` and
   `tyr ref` with `--after HEADING` wrote before them, when a code block of an item held a
   line such as `# comment`: it was read as a heading that ends the chapter.
+- `/` in the terminal UI, and a pin, did not open a file without items while an item of
+  another file had the focus: that item's document came back at once.
