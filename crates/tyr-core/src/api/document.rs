@@ -279,7 +279,7 @@ pub fn listed_layout(model: &Model, list: Option<&str>, doc: &LayoutChoice) -> L
 
 /// The text of `file`, a file of a type the model reads whose real path (links resolved)
 /// lies inside the project (ADR 0039).
-fn read(project: &Project, file: &str) -> Result<String> {
+pub(super) fn read(project: &Project, file: &str) -> Result<String> {
     let model = &project.model;
     let path = model.root.join(file);
     if model.file_type_for(&path).is_none() {

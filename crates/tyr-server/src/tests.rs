@@ -265,6 +265,82 @@ async fn operations_over_http() {
     );
 }
 
+/// <tyr-item id="95573db6-11d2-4c09-8f12-98a344b6dd02" type="unittest">
+/// The web UI reads the places of a document as an operation: its headings with their
+/// lines and what stands under each, from which the browser offers the core's words and
+/// `create`'s arguments. A file that is not there and arguments without one are refused
+/// with the operations' kinds, a link out of the project too, and it is in no registry.
+/// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_documents_places_are_read() {
+    use tyr_core::api::place::{At, Outline};
+    let (_d, root) = example();
+    std::fs::write(
+        root.join("requirements/software/lamp.md"),
+        "# Lamp\n\n## Rear\n\nIts text.\n\n## Front\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    let _out = {
+        let out = tempfile::tempdir().unwrap();
+        std::fs::write(out.path().join("o.md"), "# Secret\n").unwrap();
+        std::os::unix::fs::symlink(out.path().join("o.md"), root.join("out.md")).unwrap();
+        out
+    };
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let places = move |body: &'static str| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                "/api/v1/projects/_/ops/places",
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                body,
+            )
+        })
+    };
+    let r = places(r#"{"file":"requirements/software/lamp.md"}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["revision"], 1);
+    let o: Outline = serde_json::from_value(v["result"].clone()).unwrap();
+    let said: Vec<String> = o.places().into_iter().map(|(_, p)| p.text).collect();
+    assert_eq!(
+        said,
+        [
+            "under Lamp",
+            "under Rear, after its text",
+            "first under Rear, above its text",
+            "under Front"
+        ]
+    );
+    let args = o.args(&At::Under {
+        line: 7,
+        first: false,
+    });
+    assert_eq!(args.unwrap().under.as_deref(), Some("Front"));
+    let r = places(r#"{"file":"requirements/none.md"}"#).await;
+    assert_eq!(r.status, 404, "{}", r.body);
+    let r = places("{}").await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    // Nothing of a file outside the project, though a link in it leads there.
+    #[cfg(unix)]
+    {
+        let r = places(r#"{"file":"out.md"}"#).await;
+        assert_ne!(r.status, 200, "{}", r.body);
+        assert!(!r.body.contains("Secret"), "{}", r.body);
+        assert!(
+            r.body.contains("is a link to a file outside the project"),
+            "{}",
+            r.body
+        );
+    }
+    assert!(tyr_core::api::ops::find("places").is_err());
+}
+
 /// <tyr-item id="b7e19d24-5f3a-4c86-8e0b-2a6d4f1c7e03" type="unittest">
 /// A write through the hub sends `changed` from the web with the changed item; a rescan
 /// after it sends nothing (no echo of tyr's own write); an edit on disk sends `changed`

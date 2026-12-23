@@ -378,7 +378,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   as read, so the rescan after it reads nothing.
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
-  (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
+  (table above). `ops/places` answers likewise with a document's places for an item
+  (`api::place::Outline`; for the web UI's forms, in no registry: [ADR 0051](adr/0051-items-under-a-heading.md)).
+  `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
   the name of the principal the request authenticated as, "you" for the browser and
   the web API, "the agent (MCP)" for the MCP endpoint, empty for the disk; items added,
   changed and removed, check counts), `vcs`, `point` (a request to point the user at

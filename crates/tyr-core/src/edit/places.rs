@@ -221,6 +221,29 @@ pub fn outline(model: &Model, path: &Path) -> Result<Outline> {
     Ok(outline_of(model, &doc))
 }
 
+/// What tells each heading (level, text, line; in document order) from the others of the
+/// same text ([`Heading::apart`]); `None` for a text that occurs once.
+pub fn told_apart(heads: &[(usize, &str, usize)]) -> Vec<Option<String>> {
+    // The heading around each.
+    let around: Vec<Option<&str>> = (heads.iter().enumerate())
+        .map(|(n, h)| heads[..n].iter().rev().find(|a| a.0 < h.0).map(|a| a.1))
+        .collect();
+    (heads.iter().enumerate())
+        .map(|(n, &(_, text, line))| {
+            let mut equal = (0..heads.len())
+                .filter(|&m| m != n && heads[m].1 == text)
+                .peekable();
+            equal.peek()?;
+            let told = equal.all(|m| around[m] != around[n]);
+            Some(match around[n] {
+                Some(a) if told => format!("in {a}"),
+                Some(a) => format!("in {a}, line {line}"),
+                None => format!("line {line}"),
+            })
+        })
+        .collect()
+}
+
 fn outline_of(model: &Model, doc: &Doc) -> Outline {
     let heads = heads(doc);
     let tag = doc_tag(doc);
@@ -268,29 +291,16 @@ fn outline_of(model: &Model, doc: &Doc) -> Outline {
     };
     let own: Vec<&Head> = heads.iter().filter(|h| h.item.is_none()).collect();
     let end = |n: usize| own.get(n).map_or(doc.text.len(), |h| h.at);
-    // The heading around each, to tell equal ones apart.
-    let around: Vec<Option<&str>> = (own.iter().enumerate())
-        .map(|(n, h)| {
-            let up = own[..n].iter().rev().find(|a| a.level < h.level);
-            up.map(|a| a.text.as_str())
-        })
-        .collect();
+    let apart = told_apart(
+        &own.iter()
+            .map(|h| (h.level, h.text.as_str(), h.line))
+            .collect::<Vec<_>>(),
+    );
     let mut chapters = vec![Chapter {
         heading: None,
         parts: parts(0, end(0)),
     }];
-    for (n, h) in own.iter().enumerate() {
-        let equal: Vec<usize> = (0..own.len())
-            .filter(|&m| m != n && own[m].text == h.text)
-            .collect();
-        let apart = (!equal.is_empty()).then(|| {
-            let told = equal.iter().all(|&m| around[m] != around[n]);
-            match around[n] {
-                Some(a) if told => format!("in {a}"),
-                Some(a) => format!("in {a}, line {}", h.line),
-                None => format!("line {}", h.line),
-            }
-        });
+    for ((n, h), apart) in own.iter().enumerate().zip(apart) {
         chapters.push(Chapter {
             heading: Some(Heading {
                 text: h.text.clone(),

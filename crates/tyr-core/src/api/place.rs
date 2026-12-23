@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-pub use crate::edit::places::{At, Chapter, Heading, Outline, Part, Place};
+pub use crate::edit::places::{At, Chapter, Heading, Outline, Part, Place, told_apart};
 
 use super::Workspace;
 use crate::{Error, ErrorKind, Result, bail};
@@ -11,7 +11,9 @@ use crate::{Error, ErrorKind, Result, bail};
 /// The Markdown document `file` (as an argument names it) as the places an item can go to:
 /// its headings with what stands under each, their words, and [`Outline::places`].
 pub fn outline(ws: &Workspace, file: &str) -> Result<Outline> {
-    let (path, _) = super::document::rel_file(ws, file)?;
+    let (path, rel) = super::document::rel_file(ws, file)?;
+    // Refused as `doc` refuses it: a link to a file outside the project.
+    super::document::read(ws.project(), &rel)?;
     crate::edit::places::outline(&ws.project().model, &path)
 }
 

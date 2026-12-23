@@ -513,6 +513,25 @@ impl Hub {
         })
     }
 
+    /// What `f` reads in the published workspace of `project`, off the runtime's threads,
+    /// and the revision it was read at: a read no registry operation is (`places`).
+    pub async fn read<T: Send + 'static>(
+        &self,
+        project: &str,
+        f: impl FnOnce(&Workspace) -> tyr_core::Result<T> + Send + 'static,
+    ) -> (tyr_core::Result<T>, u64) {
+        let p = match self.project(project) {
+            Ok(p) => p,
+            Err(e) => return (Err(e), 0),
+        };
+        let done = tokio::task::spawn_blocking(move || match p.workspace() {
+            Ok((ws, revision)) => (f(&ws), revision),
+            Err(e) => (Err(e), p.revision()),
+        });
+        let failed = |e| tyr_core::err!(Internal, "the read failed: {e}");
+        done.await.unwrap_or_else(|e| (Err(failed(e)), 0))
+    }
+
     /// `ws` of the project `p`, which for an external is seen from the served project: a
     /// write's findings also name the served project's links to what it changed, read from
     /// the files before and after it (`home_findings`; the served project's snapshot still

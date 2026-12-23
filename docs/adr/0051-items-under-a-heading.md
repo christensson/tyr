@@ -31,6 +31,10 @@ for an item: after "Limits" it would stand under Limits' last subsection.
   named; equal headings are told apart by the heading around them. The same file lists a
   document's headings and places as data, for the terminal UI and the web UI to offer.
   `create` and `move` answer the place in words and as data.
+- **The web UI reads a document's places with `ops/places`**, a read of the server's outside
+  the registry, against ADR 0020's rule: its answer is the outline as data, which only a form
+  needs. Assistants and the command line name a heading in words and are told where the item
+  went; one more tool or argument would cost every MCP session its description.
 
 ## Alternatives considered
 

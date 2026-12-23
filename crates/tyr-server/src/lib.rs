@@ -25,7 +25,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use tyr_core::api::wire::{ErrorBody, Event, Hello, OpAnswer, Source};
+use tyr_core::api::wire::{ErrorBody, Event, Hello, OpAnswer, PlacesArgs, Source};
 use tyr_core::resolver::Locations;
 
 pub use auth::{Authenticator, LocalSession, Principal};
@@ -223,6 +223,7 @@ impl Server {
                 .route("/api/v1/hello", get(hello))
                 .route("/api/v1/codes", post(new_code))
                 .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
+                .route("/api/v1/projects/{project}/ops/places", post(places))
                 .route("/api/v1/events", get(events))
                 .route("/api/v1/point", post(point::point))
                 .route("/api/v1/point/answer", post(point::answer))
@@ -451,23 +452,9 @@ async fn run_op(
     UrlPath((project, name)): UrlPath<(String, String)>,
     body: axum::body::Bytes,
 ) -> Response {
-    let args: serde_json::Value = if body.is_empty() {
-        serde_json::Value::Null
-    } else {
-        match serde_json::from_slice(&body) {
-            Ok(v) => v,
-            Err(e) => {
-                let a = OpAnswer {
-                    result: None,
-                    error: Some(ErrorBody {
-                        kind: "invalid-input".into(),
-                        message: format!("the body is not JSON: {e}"),
-                    }),
-                    revision: 0,
-                };
-                return (StatusCode::BAD_REQUEST, axum::Json(a)).into_response();
-            }
-        }
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
     };
     let by = By {
         source: Source::Web,
@@ -479,6 +466,50 @@ async fn run_op(
         .hub
         .run_then(&project, &name, args, &by, |o| o.to_json())
         .await;
+    answer(out, revision)
+}
+
+/// `POST …/ops/places`: a document's places for an item ([`PlacesArgs`]), for the web UI's
+/// forms.
+async fn places(
+    State(app): State<App>,
+    UrlPath(project): UrlPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args = match body_of(&body) {
+        Ok(v) => v,
+        Err(refused) => return *refused,
+    };
+    let read = |ws: &tyr_core::api::Workspace| {
+        let args: PlacesArgs = serde_json::from_value(args)
+            .map_err(|e| tyr_core::err!(InvalidInput, "places: {e}"))?;
+        let outline = tyr_core::api::place::outline(ws, &args.file)?;
+        serde_json::to_value(outline).map_err(|e| tyr_core::err!(Internal, "{e}"))
+    };
+    let (out, revision) = app.hub.read(&project, read).await;
+    answer(out, revision)
+}
+
+/// A request's arguments: its body as JSON, none for an empty one; else the refusal.
+fn body_of(body: &[u8]) -> Result<serde_json::Value, Box<Response>> {
+    if body.is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_slice(body).map_err(|e| {
+        let a = OpAnswer {
+            result: None,
+            error: Some(ErrorBody {
+                kind: "invalid-input".into(),
+                message: format!("the body is not JSON: {e}"),
+            }),
+            revision: 0,
+        };
+        Box::new((StatusCode::BAD_REQUEST, axum::Json(a)).into_response())
+    })
+}
+
+/// An operation's answer: its result, or its error with the status of its kind.
+fn answer(out: tyr_core::Result<serde_json::Value>, revision: u64) -> Response {
     match out {
         Ok(result) => axum::Json(OpAnswer {
             result: Some(result),

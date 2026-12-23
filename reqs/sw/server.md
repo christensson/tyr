@@ -9,7 +9,7 @@ hub of workspaces.
 
 ### Every operation over HTTP
 
-The server shall run any registry operation at `POST /api/v1/projects/{project}/ops/{name}` with its JSON arguments, in the opened project (`_` or its id) or an external one by id or the id's last part, refuse a write on a project served read-only, answer `{result, revision}` or `{error: {kind, message}, revision}` with the HTTP status of the error kind, and raise the project's revision when a write changed it.
+The server shall run any registry operation at `POST /api/v1/projects/{project}/ops/{name}` with its JSON arguments, in the opened project (`_` or its id) or an external one by id or the id's last part, refuse a write on a project served read-only, answer `{result, revision}` or `{error: {kind, message}, revision}` with the HTTP status of the error kind, and raise the project's revision when a write changed it. `ops/places` with `{file}`, a read for the web UI alone and in no registry, shall answer so with the places an item can go to in a Markdown document (SW-CREATE-11): its headings with the items and text under each.
 
 ```xml tyr
 <tyr-field name="key">SW-SRV-1</tyr-field>

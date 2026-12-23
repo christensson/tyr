@@ -21,6 +21,17 @@ pub struct OpAnswer {
     pub revision: u64,
 }
 
+/// What `POST /api/v1/projects/{project}/ops/places` takes: a read for the web UI alone, in
+/// no registry (over MCP and on the command line `create` and `move` take the place in
+/// words). It answers as an operation does, with the document's
+/// [`Outline`](super::place::Outline): every place in it, for a new item or, with
+/// [`Outline::without`](super::place::Outline::without), for items being moved.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlacesArgs {
+    /// A Markdown file of the project.
+    pub file: String,
+}
+
 /// An operation's error: its kind as JSON names it (`not-found`, `conflict`, …) and message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorBody {
