@@ -994,9 +994,9 @@ fn a_writer_waiting_for_the_lock_names_the_holder() {
 /// <tyr-item id="5e463816-5571-48cf-82c9-343dbfe1aeb5" type="integrationtest">
 /// `tyr move --under HEADING` puts items under a heading of their own document, up and down
 /// past other headings of the same text, first under it, in the order given, or of another
-/// document with `--to`, also from a source file; bytes and title level stay, the answer
+/// document with `--to`; bytes and title level stay, the answer
 /// says when the levels differ. One already there writes nothing and says so. Refused,
-/// writing nothing: items of several files without `--to`, equal headings, a type's paths.
+/// writing nothing: items of several files without `--to`, equal headings, a source file.
 /// <tyr-link type="verifies" target="bebb5b27-ed56-46b5-a6c4-9fcdd7d6cf06"></tyr-link>
 /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
 /// </tyr-item>
@@ -1149,4 +1149,48 @@ fn move_items_under_a_heading() {
         assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
     }
     assert_eq!((read(p, sw), read(p, other)), before);
+}
+
+/// <tyr-item id="1cac82a5-f0b5-4894-94d5-fe33c92702f4" type="integrationtest">
+/// `tyr move --under` takes an item out of a source file into a document, written in its
+/// style, and is refused, with every file as it was, where the item's type may not be.
+/// <tyr-link type="verifies" target="bebb5b27-ed56-46b5-a6c4-9fcdd7d6cf06"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_from_a_source_file_under_a_heading() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "items:\n  - name: note\n    paths: [src/**, docs/**]\n    fields:\n      - {name: key, type: string, unique: true}\n",
+    );
+    write_file(p, "docs/a.md", "# A\n\n## One\n\n## Two\n");
+    write_file(p, "other/b.md", "# B\n");
+    write_file(p, "src/x.py", "def f():\n    pass\n");
+    let r = tyr(
+        p,
+        &[
+            "create", "note", "src/x.py", "--title", "N", "-f", "key=N-1", "--line", "1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["move", "N-1", "--to", "other/b.md", "--under", "B"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("may not be in other/b.md"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, "other/b.md"), "# B\n");
+    let r = tyr(p, &["move", "N-1", "--to", "docs/a.md", "--under", "One"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with("moved N-1 under One, docs/a.md:"),
+        "{}",
+        r.stdout
+    );
+    let t = read(p, "docs/a.md");
+    assert!(t.find("N-1").unwrap() < t.find("## Two").unwrap(), "{t}");
+    assert!(!read(p, "src/x.py").contains("tyr-item"));
 }

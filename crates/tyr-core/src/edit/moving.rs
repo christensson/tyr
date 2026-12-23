@@ -39,7 +39,7 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
             path.display()
         );
     }
-    if out.trim().is_empty() {
+    if out.trim_start_matches('\u{feff}').trim().is_empty() {
         remove_file(path)?;
         return Ok(true);
     }
@@ -67,7 +67,10 @@ fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>>
         let mut span = doc.item_span(raw);
         if doc.text[span.end..].starts_with(doc.nl) {
             span.end += doc.nl.len();
-        } else if span.start > 0 && doc.text[..span.start].ends_with(&format!("{0}{0}", doc.nl)) {
+        } else if span.end == doc.text.len()
+            && doc.text[..span.start].ends_with(&format!("{0}{0}", doc.nl))
+        {
+            // The last thing of the file; above text, the blank line stays between the two.
             span.start -= doc.nl.len();
         }
         return Ok(span);
@@ -188,7 +191,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     let span = removal_span(model, &src, &raw)?;
     let mut rest = src.text.clone();
     rest.replace_range(span.clone(), "");
-    if rest.trim().is_empty() && from != to {
+    if rest.trim_start_matches('\u{feff}').trim().is_empty() && from != to {
         rest.clear();
     }
     let others = |d: &Doc| -> Vec<(Option<String>, String, usize, usize)> {
@@ -205,7 +208,9 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             .collect()
     };
     // The source without the item: nothing else changes.
-    let left = Doc::from_text(model, from, rest.clone())?;
+    let mut left = Doc::from_text(model, from, rest.clone())?;
+    // The file's line ends, though what is left may hold none.
+    left.nl = src.nl;
     if others(&left) != others(&src)
         || left.parsed.items.len() + 1 != src.parsed.items.len()
         || parse_problems(&left) > parse_problems(&src)
@@ -495,7 +500,7 @@ pub fn move_section(
 
 /// Write what is left of a source file after an item left it; an emptied file is removed.
 fn write_source(src: &Doc, rest: &str, model: &Model, left: Option<Doc>) -> Result<()> {
-    if rest.trim().is_empty() {
+    if rest.trim_start_matches('\u{feff}').trim().is_empty() {
         remove_file(&src.path)?;
         return Ok(());
     }

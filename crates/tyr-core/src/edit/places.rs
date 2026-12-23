@@ -46,6 +46,17 @@ pub enum At {
     End,
 }
 
+/// The arguments of `create` and `move` that ask for a place ([`Outline::args`]); none of
+/// them for the end of the document.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceArgs {
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub under: Option<String>,
+    pub first: bool,
+    pub line: Option<usize>,
+}
+
 /// A heading of a document, outside items and code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Heading {
@@ -135,12 +146,29 @@ pub(super) fn heads(doc: &Doc) -> Vec<Head> {
         let end = starts.get(k + 1).map_or(text.len(), |e| e - 1);
         text[starts[k]..end].trim()
     };
+    // Lines in an HTML comment: an item under a heading there would not be seen.
+    let lines: Vec<&str> = text.lines().collect();
+    let hidden: Vec<Range<usize>> = match text.contains("<!--") {
+        true => (crate::markdown::blocks(text).into_iter())
+            .filter(|b| lines[b.lines.start].trim_start().starts_with("<!--"))
+            .filter(|b| b.kind == crate::markdown::BlockKind::Html)
+            .map(|b| {
+                let mut of = b.lines.clone();
+                let close = of.find(|&k| lines[k].contains("-->"));
+                b.lines.start..close.map_or(b.lines.end, |k| k + 1)
+            })
+            .collect(),
+        false => Vec::new(),
+    };
     let mut out: Vec<Head> = Vec::new();
     let mut titled: Option<usize> = None;
     for (k, level, title) in crate::markdown::headings(text) {
         // A section starting on the first line takes the byte order mark along.
         let at = if k == 0 { 0 } else { bom + starts[k] };
         let item = items.iter().find(|r| r.contains(&at)).map(|r| r.start);
+        if item.is_none() && hidden.iter().any(|h| h.contains(&k)) {
+            continue;
+        }
         // Of an item only the first counts: its title. The others are its text.
         if item.is_some() && std::mem::replace(&mut titled, item) == item {
             continue;
@@ -347,7 +375,7 @@ impl Outline {
                     .collect();
                 bail!(
                     Ambiguous,
-                    "{} headings read '{want}' in {file}: {}; say which with `line`, such as `--line {}`",
+                    "{} headings read '{want}' in {file}: {}; say which with `line`, such as {}",
                     many.len(),
                     each.join(", "),
                     many[1].line
@@ -443,6 +471,29 @@ impl Outline {
         Some(self.describe(c, i, at.into(), None))
     }
 
+    /// The arguments that ask for the place `at`; `None` when its heading is not in the
+    /// document.
+    pub fn args(&self, at: &At) -> Option<PlaceArgs> {
+        let none = PlaceArgs::default();
+        Some(match at {
+            At::Under { line, first } => PlaceArgs {
+                under: Some(self.headings().find(|h| h.line == *line)?.text.clone()),
+                first: *first,
+                line: Some(*line),
+                ..none
+            },
+            At::Before(id) => PlaceArgs {
+                before: Some(id.clone()),
+                ..none
+            },
+            At::After(id) => PlaceArgs {
+                after: Some(id.clone()),
+                ..none
+            },
+            At::End => none,
+        })
+    }
+
     /// Where the item `id` is now, in the words of the place asked for, `at`; `None` when it
     /// is not in the document. Give the document as it is with the item in it.
     pub fn landed(&self, id: &str, at: &At) -> Option<Place> {
@@ -487,6 +538,10 @@ impl Outline {
             let last_said = ch.heading.is_some() || self.chapters.len() == 1;
             for (i, p) in ch.parts.iter().enumerate() {
                 let Part::Item { id, .. } = p else { continue };
+                // One without an id cannot be named.
+                if id.is_empty() {
+                    continue;
+                }
                 if i == 0 || ch.parts[i - 1] == Part::Text {
                     add(At::Before(id.clone()), i);
                 }
@@ -664,7 +719,7 @@ mod tests {
     /// around it where there is none and every other byte kept: with text, with items (whose
     /// titles, of any level, and comments in code end nothing), with neither, headings
     /// without blank lines, underlined ones, no line break at the end, front matter, a byte
-    /// order mark and CRLF.
+    /// order mark and CRLF. A heading in an HTML comment is none.
     /// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -730,6 +785,13 @@ mod tests {
                 format!("# T\n\n{tag}\ntext\n\nX\n"),
                 format!("# T\n\n{tag}\nX\n\ntext\n"),
             ),
+            // A heading in a comment is none.
+            (
+                "## A\n\n<!--\n## Old\n\ntext\n-->\n\n## B\n".into(),
+                1,
+                "## A\n\n<!--\n## Old\n\ntext\n-->\n\nX\n\n## B\n".into(),
+                "## A\n\nX\n\n<!--\n## Old\n\ntext\n-->\n\n## B\n".into(),
+            ),
             (
                 format!("# T\n\n{tag}"),
                 1,
@@ -779,7 +841,7 @@ mod tests {
         let e = |w: &str, l| line(w, l).unwrap_err().message;
         assert_eq!(
             e("Tests", None),
-            "2 headings read 'Tests' in d.md: line 15 (in Limits), line 19 (in R-1); say which with `line`, such as `--line 19`"
+            "2 headings read 'Tests' in d.md: line 15 (in Limits), line 19 (in R-1); say which with `line`, such as 19"
         );
         assert_eq!(
             e("Tests", Some(20)),
@@ -838,6 +900,10 @@ mod tests {
         // Each listed place is found again by what it answers.
         for (at, p) in o.places() {
             assert_eq!(o.place(&at).unwrap(), p);
+            let args = o.args(&at).unwrap();
+            if let (Some(under), At::Under { line, .. }) = (&args.under, &at) {
+                assert_eq!(o.heading(under, args.line).unwrap().line, *line);
+            }
         }
         // Without the item being moved.
         let rest = o.without(&[A.to_string(), B.to_string()]);
@@ -901,5 +967,40 @@ mod tests {
         assert_eq!(words(&outline_of(&m, &doc(&m, ""))), ["at the end of d.md"]);
         let one = outline_of(&m, &doc(&m, &item(A, "R-1", 3)));
         assert_eq!(words(&one), ["before R-1", "at the end of d.md"]);
+    }
+
+    /// <tyr-item id="7ff85425-f946-4a40-b696-a3ba0655531d" type="unittest">
+    /// Moving an item under a heading leaves the rest of its document as it was: a paragraph
+    /// above it does not run into the text below it, a byte order mark stays first, and the
+    /// line ends stay CRLF though the text left has none.
+    /// <tyr-link type="verifies" target="bebb5b27-ed56-46b5-a6c4-9fcdd7d6cf06"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_move_leaves_the_rest() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let p = m.root.join("d.md");
+        let a = item(A, "R-1", 3);
+        for (text, line, want) in [
+            (
+                format!("Text.\n\n{a}H1\n---\n\n## K\n"),
+                a.lines().count() + 3,
+                format!("Text.\n\nH1\n---\n\n{a}\n## K\n"),
+            ),
+            (
+                format!("\u{feff}{a}\n# K\n\ntext\n"),
+                a.lines().count() + 2,
+                format!("\u{feff}# K\n\ntext\n\n{a}"),
+            ),
+            (
+                format!("{a}\n# K").replace('\n', "\r\n"),
+                a.lines().count() + 2,
+                format!("# K\n\n{a}").replace('\n', "\r\n"),
+            ),
+        ] {
+            std::fs::write(&p, &text).unwrap();
+            move_item(&m, &p, A, &p, &MoveTo::Under { line, first: false }).unwrap();
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+        }
     }
 }

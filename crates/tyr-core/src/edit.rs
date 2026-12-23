@@ -516,7 +516,9 @@ impl Doc {
             Some(c) => self.item_end(c),
             None => raw.open.end,
         };
-        start..(end + 1).min(self.text.len())
+        // A byte order mark is the file's.
+        let bom = self.text.len() - self.text.trim_start_matches('\u{feff}').len();
+        start.max(bom)..(end + 1).min(self.text.len())
     }
 
     /// The views of the current text (only `tag_blocks` is filled).

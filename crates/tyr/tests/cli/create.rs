@@ -1028,3 +1028,79 @@ fn a_new_title_at_the_level_of_its_place() {
         assert!(t.contains(h), "{h}: {t}");
     }
 }
+
+/// <tyr-item id="2c9a9c1d-e571-4569-85bb-dcfa2c0ceda4" type="integrationtest">
+/// A list under a heading with `first`: its first item right below the heading, the next
+/// after it, all one level below the heading, at most 6; a `heading` or a `first` of an
+/// item's own there is refused before any is made. An item put next to another with a new
+/// heading before it is one level below that.
+/// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
+/// <tyr-link type="verifies" target="334e16fa-cb8e-4d2e-8739-e1c620ed7c99"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_list_under_a_heading() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/deep.md";
+    write_file(p, f, "# Deep\n\n###### Six\n\nText.\n");
+    let fields = json!({"key": "SW-DP-#", "asil": "B"});
+    let run = |at: &[&str], list: Value| {
+        let mut args = vec!["create", "sw_req", f, "--from", "-", "--format", "json"];
+        args.extend(at);
+        tyr_stdin(p, &args, &list.to_string())
+    };
+    let two = json!([{"title": "One", "fields": fields}, {"title": "Two", "fields": fields}]);
+    let r = run(&["--under", "Six", "--first"], two);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let made = &r.json()["created"];
+    assert_eq!(made[0]["place"]["text"], "first under Six, above its text");
+    assert_eq!(made[1]["place"]["text"], "after SW-DP-1");
+    let t = read(p, f);
+    assert!(
+        t.contains("\n###### One\n") && t.contains("\n###### Two\n"),
+        "{t}"
+    );
+    assert!(
+        t.find("###### Two").unwrap() < t.find("Text.").unwrap(),
+        "{t}"
+    );
+
+    for (extra, says) in [
+        (json!({"heading": "### S"}), "leave out its `heading`"),
+        (json!({"first": true}), "`first` goes with `under`"),
+    ] {
+        let mut bad = json!({"title": "Bad", "fields": fields});
+        for (k, v) in extra.as_object().unwrap() {
+            bad[k] = v.clone();
+        }
+        let ok = json!({"title": "Ok", "fields": fields});
+        let r = run(&["--under", "Six"], json!([ok, bad]));
+        assert_eq!(r.code, 2, "{}", r.stdout);
+        assert!(
+            r.stderr.contains("item 2 of 2") && r.stderr.contains(says),
+            "{}",
+            r.stderr
+        );
+    }
+    assert_eq!(read(p, f), t);
+
+    let new = [
+        "create",
+        "sw_req",
+        "--after",
+        "SW-DP-2",
+        "--heading",
+        "#### Sub",
+    ];
+    let mut args = new.to_vec();
+    args.extend(["--title", "Three", "-f", "key=SW-DP-#", "-f", "asil=B"]);
+    let r = tyr(p, &args);
+    assert!(
+        r.stdout.starts_with("created SW-DP-3 under Sub"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(read(p, f).contains("\n#### Sub\n"));
+    assert!(read(p, f).contains("\n##### Three\n"));
+}

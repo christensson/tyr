@@ -39,8 +39,8 @@ pub struct CreateArgs {
     /// Insert before this item; in a source file, in its comment.
     #[serde(default)]
     pub before: Option<String>,
-    /// Under this heading of Markdown `file`: last in its own text, before its first
-    /// subheading.
+    /// Under this heading (its text or whole line) of Markdown `file`: last in its own
+    /// text, before its first subheading.
     #[serde(default)]
     pub under: Option<String>,
     /// With `under`: right below the heading, above its text and items.
@@ -197,6 +197,18 @@ fn run_in_list(
         args.text.as_deref(),
     )?;
     let level = given.or(list.map(|l| l.level)).or(p.level);
+    // Next to an item, under a heading written with it: one below that.
+    let level = match &args.heading {
+        Some(h) if p.level.is_some() && given.is_none() => {
+            let hashes = h.trim().bytes().take_while(|b| *b == b'#').count();
+            Some(if hashes == 0 {
+                3
+            } else {
+                (hashes + 1).min(6) as u8
+            })
+        }
+        _ => level,
+    };
     let title = title.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string());
     let body = template::render(
         def,
@@ -831,6 +843,25 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             ("before", args.before.is_some()),
         ],
     )?;
+    for (n, it) in args.items.iter().enumerate() {
+        let own = it.file.is_some()
+            || it.after.is_some()
+            || it.before.is_some()
+            || it.under.is_some()
+            || it.line.is_some();
+        let bad = if args.under.is_some() && it.heading.is_some() && !own {
+            Err(err!(
+                InvalidInput,
+                "the list goes `under` a heading that is there; leave out its `heading`"
+            ))
+        } else {
+            place::check_args(it.under.as_deref(), it.first, &[])
+        };
+        bad.map_err(|e| {
+            let of = format!("item {} of {}", n + 1, args.items.len());
+            crate::Error::new(e.kind, format!("{of}: {}; none was created", e.message))
+        })?;
+    }
     // After `after`, and after the first at `line` or `under` a heading, each item goes
     // after the one before it.
     let mut after = args.after.clone();
