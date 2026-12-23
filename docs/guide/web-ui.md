@@ -50,6 +50,7 @@ written as their tooltip; forms, the query builder and diffs keep them as writte
 
 **Search** (`3`) finds items by words from their titles, keys or text (the text's matches after the others), matched as you type, or
 by a query as in `tyr list -q`, run with Enter; a chip says which it took and switches it.
+A list or table in an item's text whose query fails says why in its place, as Document does.
 **Build** puts a query together from conditions, and `?` beside it
 explains the query language with examples from your model. The builder's fields come in
 sections (this item, counts, its document, other items by links); each row is joined to

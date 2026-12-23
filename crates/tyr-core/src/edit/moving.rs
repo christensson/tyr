@@ -167,7 +167,7 @@ fn as_new_item(raw: &RawItem) -> NewItem<'_> {
 
 /// `doc` with the Markdown item `id` in tag blocks of its own, where it shares one with
 /// other tags (another item's, the document's): the fence is closed and opened again
-/// between them, and nothing else changes. With it, per cut, the 1-based line it follows
+/// between them, and nothing else changes; a comment there stays with those. With it, per cut, the 1-based line it follows
 /// and how many lines it adds and takes out. `None` when the item shares no block.
 #[allow(clippy::type_complexity)]
 fn in_own_blocks(
@@ -183,14 +183,14 @@ fn in_own_blocks(
     let mut cuts: Vec<(Range<usize>, Range<usize>)> = Vec::new();
     if let Some(b) = doc.block_at(close.start) {
         let after = &doc.text[close.end..b.end];
-        if !after.trim().is_empty() {
+        if holds_tag(doc, close.end..b.end) {
             let next = b.end - after.trim_start().len();
             cuts.push((close.end..next, b));
         }
     }
     if let Some(b) = doc.block_at(raw.open.start) {
         let before = &doc.text[b.start..raw.open.start];
-        if !before.trim().is_empty() {
+        if holds_tag(doc, b.start..raw.open.start) {
             cuts.push((b.start + before.trim_end().len()..raw.open.start, b));
         }
     }
@@ -201,7 +201,10 @@ fn in_own_blocks(
     let mut out = doc.text.clone();
     let mut lines = Vec::new();
     for (blank, block) in cuts {
-        let open = doc.text[doc.fence_open_start(block.start)..block.start].trim_end();
+        // On the first line, without the file's byte order mark.
+        let open = doc.text[doc.fence_open_start(block.start)..block.start]
+            .trim_start_matches('\u{feff}')
+            .trim_end();
         let indent = &open[..open.len() - open.trim_start().len()];
         let mark = open.trim_start().chars().next().unwrap_or('`');
         let ticks: String = (open.trim_start().chars())
@@ -226,6 +229,41 @@ fn in_own_blocks(
     Ok(Some((apart, lines)))
 }
 
+/// Whether a tag of tyr's stands in `range` of a tag block, and not only a comment's words.
+fn holds_tag(doc: &Doc, range: Range<usize>) -> bool {
+    let text = &doc.scan_view[range];
+    text.contains("<tyr-") || text.contains("</tyr-")
+}
+
+/// The Markdown document `doc` ready for an item next to `id`: that one in tag blocks of
+/// its own; refused where its tags share a line, or its block is not closed.
+pub(super) fn ready_beside(model: &Model, doc: Doc, id: &str) -> Result<Doc> {
+    let doc = in_own_blocks(model, &doc, id)?.map_or(doc, |(apart, _)| apart);
+    let raw = doc.item(id)?;
+    if overlaps(&doc, raw) {
+        return Err(shares_lines(model, &doc, id));
+    }
+    if let Some(b) = raw.close.as_ref().and_then(|c| doc.block_at(c.start))
+        && b.end == doc.text.len()
+    {
+        bail!(
+            NotAllowed,
+            "the tag block at the end of {} is not closed; close it with its fence first",
+            model.rel_path(&doc.path)
+        );
+    }
+    Ok(doc)
+}
+
+/// Whether the lines of the item `raw`, its tag blocks included, hold a tag of another.
+fn overlaps(doc: &Doc, raw: &RawItem) -> bool {
+    let own = doc.item_span(raw);
+    (doc.parsed.raw.iter())
+        .filter(|r| r.open != raw.open)
+        .map(|r| doc.item_span(r))
+        .any(|r| r.start < own.end && own.start < r.end)
+}
+
 /// Why an item whose tags share a line, or a block that cannot be taken apart, stays.
 fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
     let name = (doc.parsed.items.iter())
@@ -234,7 +272,7 @@ fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
         .unwrap_or_else(|| crate::scan::short_id(id).to_string());
     err!(
         NotAllowed,
-        "the tags of item {name} share a line with other tags in {}; put them on lines of their own in the file, then move it",
+        "the tags of item {name} share a line with other tags in {}; put them on lines of their own in the file first",
         model.rel_path(&doc.path)
     )
 }
@@ -259,8 +297,9 @@ fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, String, usiz
 /// next to an item there or at its end. Between Markdown files the item's bytes move as
 /// they are; into or out of a source file it is written again in the destination's
 /// style from what the item holds. An item that shares a tag block with another, or goes
-/// next to one that does, gets blocks of its own first. Before a write each file is parsed again and the move
-/// refused if anything but the item would change; the caller compares the item itself.
+/// next to one that does, gets blocks of its own first. Before a write each file is
+/// parsed again and the move refused if anything but the item would change; the caller
+/// compares the item itself.
 pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo) -> Result<()> {
     let mut src = Doc::load(model, from)?;
     let mut place = place.clone();
@@ -291,13 +330,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         )
     })?;
     let to_markdown = to_ft.layout().markdown;
-    let own = src.item_span(&raw);
-    if src.layout.markdown
-        && (src.parsed.raw.iter())
-            .filter(|r| r.open != raw.open)
-            .map(|r| src.item_span(r))
-            .any(|r| r.start < own.end && own.start < r.end)
-    {
+    if src.layout.markdown && overlaps(&src, &raw) {
         return Err(shares_lines(model, &src, id));
     }
     let span = removal_span(model, &src, &raw)?;
@@ -321,6 +354,8 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             model.rel_path(from)
         );
     }
+    // The problems the item brings along, such as a comment in its tag block.
+    let taken = parse_problems(&src).saturating_sub(parse_problems(&left));
     if src.layout.markdown && to_markdown {
         let block = src.text[src.item_span(&raw)].to_string();
         let block = if block.ends_with('\n') {
@@ -344,9 +379,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         };
         // The item it goes next to, in blocks of its own.
         let dest = match &place {
-            MoveTo::Before(a) | MoveTo::After(a) => {
-                in_own_blocks(model, &dest, a)?.map_or(dest, |(apart, _)| apart)
-            }
+            MoveTo::Before(a) | MoveTo::After(a) => ready_beside(model, dest, a)?,
             _ => dest,
         };
         // In one file, the heading's line once the item is out of the text above it.
@@ -366,7 +399,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         let moved_ok = check.item(id).is_ok()
             && check.parsed.items.len() == dest.parsed.items.len() + 1
             && others(&check) == base.unwrap_or_else(|| others(&dest))
-            && parse_problems(&check) <= parse_problems(&dest);
+            && parse_problems(&check) <= parse_problems(&dest) + taken;
         if !moved_ok {
             bail!(
                 Internal,

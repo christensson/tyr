@@ -1870,7 +1870,7 @@ mod tests {
     /// A table or list whose query fails says why where it is read, below the rows written
     /// before or in their place, each reason once and escaped: by the check's words for a
     /// query (one with entities too) or a project the model does not name, and by the
-    /// tag's own attributes; one that does not fail says nothing, and an editor's text
+    /// tag's own attributes; the words are those of a real check; one that does not fail says nothing, and an editor's text
     /// never holds the reason.
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
@@ -1906,6 +1906,37 @@ mod tests {
         let why = "<p><span class=\"muted\">(query: unknown variable &#39;a&#39;, see <code>tyr &lt;b&gt;</code>)</span></p>";
         let table = |inner: &str| format!("<tyr-table columns=\"key\">\n{inner}\n</tyr-table>");
         let bad = "<tyr-query q='a &lt; \"b\"'/>";
+        // The check itself, whose words these are.
+        let dir = std::env::temp_dir().join(format!("tyr-web-fails-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("tyr-model.yaml"), "items:\n  - name: r\n").unwrap();
+        let queries = ["q='nope == \"x\"'", "q='true' project=\"ann/x\""];
+        let tables: String = (queries.iter())
+            .map(|q| format!("<tyr-table columns=\"title\">\n<tyr-query {q}/>\n</tyr-table>\n"))
+            .collect();
+        std::fs::write(
+            dir.join("a.md"),
+            format!("<tyr-item id=\"00000000-0000-4000-8000-000000000001\" type=\"r\">\nA.\n{tables}</tyr-item>\n"),
+        )
+        .unwrap();
+        let mut ws = tyr_core::api::Workspace::open(&dir, tyr_core::api::Access::ReadOnly).unwrap();
+        let check = tyr_core::api::ops::find("check").unwrap();
+        let said = check.run(&mut ws, serde_json::json!({})).unwrap().to_json();
+        let known: Vec<QueryFails> = (said["diagnostics"].as_array().unwrap().iter())
+            .filter_map(|d| query_fails(d["code"].as_str()?, d["message"].as_str()?))
+            .collect();
+        for (q, why) in queries
+            .iter()
+            .zip(["unknown variable 'nope'", "project 'ann/x' is not"])
+        {
+            let got = why_query_fails(q, &known);
+            assert!(
+                got.as_deref().is_some_and(|w| w.starts_with(why)),
+                "{q}: {said}"
+            );
+        }
+        drop(ws);
+        let _ = std::fs::remove_dir_all(&dir);
         // In the table's place, once; below the rows it has.
         let html = render(&table(&format!("{bad}\n{bad}")), &r, false);
         assert_eq!(html.matches(why).count(), 1, "{html}");

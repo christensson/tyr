@@ -469,7 +469,9 @@ fn move_items() {
 /// Items that share a tag block (one closed and the next opened in it, or both whole in
 /// it) move one by one: each gets blocks of its own, every other byte is kept, also of
 /// the item moved next to, below a heading further down, with CRLF, a longer fence and the
-/// document's tag in the block. Tags sharing a line are refused, saying what to do.
+/// document's tag in the block, or a byte order mark before it; a new item goes next to
+/// one of them too, and a comment beside a lone item goes with it. Tags sharing a line and
+/// a block left open are refused, saying what to do.
 /// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -584,12 +586,65 @@ fn moves_items_out_of_a_shared_tag_block() {
     assert_ne!(r.code, 0);
     assert!(
         r.stderr.contains(
-            "the tags of item SW-SHR-2 share a line with other tags in requirements/software/shared.md; put them on lines of their own in the file, then move it"
+            "the tags of item SW-SHR-2 share a line with other tags in requirements/software/shared.md; put them on lines of their own in the file first"
         ),
         "{}",
         r.stderr
     );
     assert_eq!(read(p, f), text);
+    // Nor next to one, saying so of that one.
+    std::fs::write(p.join(f), format!("{text}\n{three}")).unwrap();
+    let r = tyr(p, &["move", "SW-SHR-3", "--after", "SW-SHR-1"]);
+    assert!(
+        r.stderr
+            .contains("the tags of item SW-SHR-1 share a line with other tags"),
+        "{}",
+        r.stderr
+    );
+
+    // A byte order mark before the block's fence; a new item next to one in the block.
+    let pair = block(&format!("{}\n{}", whole(1), whole(2)));
+    std::fs::write(p.join(f), format!("\u{feff}{pair}\n## Last\n")).unwrap();
+    let r = tyr(p, &["move", "SW-SHR-1", "--under", "Last"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let (first, second) = (block(&whole(1)), block(&whole(2)));
+    assert_eq!(read(p, f), format!("\u{feff}{second}\n## Last\n\n{first}"));
+    for (side, order) in [("--after", [1, 9, 2]), ("--before", [9, 1, 2])] {
+        std::fs::write(p.join(f), &pair).unwrap();
+        let args = [
+            "create",
+            "sw_req",
+            side,
+            "SW-SHR-1",
+            "--title",
+            "New",
+            "-f",
+            "asil=B",
+            "-f",
+            "key=SW-SHR-9",
+        ];
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 0, "{side}: {}", r.stderr);
+        let t = read(p, f);
+        let at = order.map(|n| t.find(&format!("SW-SHR-{n}")).unwrap());
+        assert!(at.is_sorted(), "{side}: {t}");
+    }
+
+    // A comment beside a lone item goes with it, as before; an open fence is named.
+    let lone = block(&format!("<!-- about 1 -->\n{}", whole(1)));
+    std::fs::write(p.join(f), format!("{lone}\n## Last\n")).unwrap();
+    let r = tyr(p, &["move", "SW-SHR-1", "--under", "Last"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(read(p, f), format!("## Last\n\n{lone}"));
+    let open_end = format!("{three}\n```xml tyr\n{}\n{}\n", whole(1), whole(2));
+    std::fs::write(p.join(f), &open_end).unwrap();
+    let r = tyr(p, &["move", "SW-SHR-3", "--after", "SW-SHR-2"]);
+    assert!(
+        r.stderr.contains("is not closed; close it with its fence"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, f), open_end);
 }
 
 /// <tyr-item id="3cd7383c-ec36-4897-a1df-75f4def07fb6" type="integrationtest">
@@ -658,7 +713,7 @@ fn a_heading_in_an_items_text_ends_no_section() {
             "```xml tyr\n<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-CHP-{n}\" asil=\"B\">\n```\n\n{text}\n\n```xml tyr\n</tyr-item>\n```\n\n"
         )
     };
-    let titled = item(9, "<!-- a comment -->\n\n## Own chapter\n\nIts text.");
+    let titled = item(9, "<!--\n### Old\n-->\n\n## Own chapter\n\nIts text.");
     let rest = "## Last\n\nThe end.\n";
     for above in [
         "The software shall run.",

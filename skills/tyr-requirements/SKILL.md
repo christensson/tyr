@@ -252,8 +252,8 @@ The tool descriptions are short; what they leave out is here.
   which adds the events to a baseline.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the
-  type, when the item shares its comment with other text, and when it would not read the
-  same where it lands.
+  type, when the item shares its comment with other text or a line with another's tags, and
+  when it would not read the same where it lands.
 - **`tyr_assign_ids`** also writes links' target keys as their text (`link_text: true`),
   keys typed as plain text as references (`plain_keys: fix`), self-closing tags in
   documentation comments paired, and a reviewed link's fingerprint of an older form

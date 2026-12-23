@@ -519,8 +519,8 @@ pub enum Command {
     /// into or out of a source file it is written again in that file's comment style.
     /// A moved title keeps its level; the answer says when the item beside it has another.
     /// Several items keep the order given. Refused where the model does not allow the
-    /// item's type, when the item shares its comment with other text, and when it would not
-    /// read the same where it lands; all or nothing. A section (a heading with its prose and
+    /// item's type, when the item shares its comment with other text or a line with
+    /// another's tags, and when it would not read the same where it lands; all or nothing. A section (a heading with its prose and
     /// items) moves with `tyr doc FILE --move HEADING`.
     #[command(group(clap::ArgGroup::new("place").required(true).multiple(true).args(["before", "after", "under", "to"])))]
     Move(MoveCli),

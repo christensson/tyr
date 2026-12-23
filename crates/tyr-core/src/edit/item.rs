@@ -384,7 +384,10 @@ pub fn insert_item(
             Ok((path.clone(), line))
         }
         Placement::After { path, id } => {
-            let doc = Doc::load(model, path)?;
+            let mut doc = Doc::load(model, path)?;
+            if doc.layout.markdown && doc.item(id)?.close.is_some() {
+                doc = ready_beside(model, doc, id)?;
+            }
             let anchor = doc.item(id)?;
             let close = anchor.close.clone().ok_or_else(|| {
                 err!(
@@ -452,7 +455,10 @@ pub fn insert_item(
 /// between them. When the tag shares the comment's opening line (`/** <tyr-item`), the new
 /// item is a comment of its own before that one; after code on its line it is refused.
 fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result<(PathBuf, usize)> {
-    let doc = Doc::load(model, path)?;
+    let mut doc = Doc::load(model, path)?;
+    if doc.layout.markdown && doc.item(id)?.close.is_some() {
+        doc = ready_beside(model, doc, id)?;
+    }
     let anchor = doc.item(id)?;
     let mut out = doc.text.clone();
     if doc.layout.markdown {

@@ -136,12 +136,13 @@ pub(super) struct Head {
 /// Whether an item's text (its data view) starts with a heading: blank lines and comments
 /// may stand above it.
 fn starts_with_heading(data: &str) -> bool {
-    let Some(&(first, ..)) = crate::markdown::heading_lines(data).first() else {
+    let hidden = crate::markdown::comments(data);
+    let hidden = |k: usize| hidden.iter().any(|h| h.contains(&k));
+    let heads = crate::markdown::heading_lines(data);
+    let Some(first) = heads.iter().map(|h| h.0).find(|&k| !hidden(k)) else {
         return false;
     };
-    let hidden = crate::markdown::comments(data);
-    (data.lines().take(first).enumerate())
-        .all(|(k, l)| l.trim().is_empty() || hidden.iter().any(|h| h.contains(&k)))
+    (data.lines().take(first).enumerate()).all(|(k, l)| l.trim().is_empty() || hidden(k))
 }
 
 /// The headings of the Markdown document `doc` outside code: those outside items, and
@@ -169,7 +170,7 @@ pub(super) fn heads(doc: &Doc) -> Vec<Head> {
         let at = if k == 0 { 0 } else { bom + starts[k] };
         let within = items.iter().find(|(r, _)| r.contains(&at));
         let item = within.map(|(r, _)| r.start);
-        if item.is_none() && hidden.iter().any(|h| h.contains(&k)) {
+        if hidden.iter().any(|h| h.contains(&k)) {
             continue;
         }
         // Of an item only the one its text starts with counts: its title. The others are
