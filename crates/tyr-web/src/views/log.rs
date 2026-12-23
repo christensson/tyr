@@ -9,6 +9,8 @@ const LOG_DEPTH: usize = 300;
 pub struct LogPages {
     /// Whether the first page was read.
     pub read: bool,
+    /// The state of the history (`vcs_rev`) the first page was read at.
+    pub rev: u64,
     pub commits: Vec<Value>,
     /// The `next` of the last page: the history goes on.
     pub next: Option<String>,
@@ -30,6 +32,7 @@ impl LogPages {
         }
         LogPages {
             read: true,
+            rev: self.rev,
             commits,
             next: page["next"].as_str().map(str::to_string),
             read_to: page["read_to"].as_str().map(str::to_string),
@@ -137,15 +140,21 @@ pub(super) fn log() -> AnyView {
     // checkout); the pages read stay while it starts with the same commit.
     let res = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
-        let _ = s.vcs_rev.get();
-        async move { api::read(&p, "log", json!({"limit": LOG_PAGE, "depth": LOG_DEPTH})).await }
+        let rev = s.vcs_rev.get();
+        async move {
+            let r = api::read(&p, "log", json!({"limit": LOG_PAGE, "depth": LOG_DEPTH})).await;
+            r.map(|v| (rev, v))
+        }
     });
     let pages = RwSignal::new(LogPages::default());
     let reading = RwSignal::new(false);
     let failed = RwSignal::new(None::<String>);
     crate::effects::effect(move || {
-        if let Some(Ok(v)) = res.get() {
-            pages.update(|p| *p = p.first(&v));
+        if let Some(Ok((rev, v))) = res.get() {
+            pages.update(|p| {
+                *p = p.first(&v);
+                p.rev = rev;
+            });
         }
     });
     let show_older = move |_| {
@@ -193,14 +202,18 @@ pub(super) fn log() -> AnyView {
         }
     });
     // Nothing chosen: the first row is, as in the TUI (the uncommitted changes when there
-    // are any, else the last commit), once both reads are in.
+    // are any, else the last commit), once both reads are in: after a commit, not from the
+    // pages read before it.
     crate::effects::effect(move || {
         let Some(Ok(w)) = wt.get() else { return };
-        let first = pages.with(|p| {
-            p.commits
-                .first()
-                .map(|c| c["id"].as_str().unwrap_or("").to_string())
+        let (first, rev) = pages.with(|p| {
+            let first = p.commits.first();
+            let id = first.map(|c| c["id"].as_str().unwrap_or("").to_string());
+            (id, p.rev)
         });
+        if rev != s.vcs_rev.get_untracked() {
+            return;
+        }
         if chosen.get_untracked().is_some() || res.with(|r| !matches!(r, Some(Ok(_)))) {
             return;
         }
@@ -240,7 +253,8 @@ pub(super) fn log() -> AnyView {
         scroll_active("log-list");
         true
     });
-    let args = Signal::derive(move || {
+    // A memo: a further page changes nothing of the commit chosen.
+    let args: Signal<Option<Value>> = crate::effects::memo(move || {
         chosen.get().map(|c| match c {
             Some(id) => pages.with(|p| {
                 let c = p.commits.iter().find(|c| c["id"] == id.as_str());
@@ -251,7 +265,8 @@ pub(super) fn log() -> AnyView {
             }),
             None => json!({}),
         })
-    });
+    })
+    .into();
     view! {
         <div class="split" style=crate::panes::Share::Log.style()>
             <div class="pad list-pane" id="log-list" tabindex="0" role="region" aria-label="Commits">

@@ -156,7 +156,7 @@ events:
   acme/platform).values: … → …`; the other project's further model changes are in `tyr
   --project ID log`. Commits of a project in a repository of its own are compared by what
   this model takes now, so they may be older than its `uses:`. A project that has moved
-  since can't be read at commits before the move: the log says from which commit on it
-  doesn't compare what is taken.
+  since can't be read at commits before the move: `tyr log` says from which commit on it
+  doesn't compare what is taken (the Log of the UIs doesn't show such notes).
 - Each project's CI needs the other project too; check against its main branch, so that a
   change there that breaks this project is seen at once.

@@ -1580,7 +1580,8 @@ pub fn project_log_each(
             Ok(((wt, wtd), (stream, start))) => {
                 working_tree.extend(wt);
                 working_tree_diffs.extend(wtd);
-                let shared = own_repository.is_some() && ev.repository() == own_repository;
+                let repository = ev.repository();
+                let shared = own_repository.is_some() && repository == own_repository;
                 let taken = match (takes, shared) {
                     (false, _) => None,
                     (true, true) => Some((&repositories, None)),
@@ -1597,6 +1598,7 @@ pub fn project_log_each(
                     vcs: ev.as_ref(),
                     pid,
                     shared,
+                    repository,
                     stream: Some(stream),
                     cache: ScanCache::default(),
                     ahead: VecDeque::new(),
@@ -1625,7 +1627,7 @@ pub fn project_log_each(
     }
     // What this answer said of the definitions taken: each once.
     let mut said: HashSet<String> = notes.iter().cloned().collect();
-    let mut not_compared: HashSet<Option<String>> = HashSet::new();
+    let mut not_compared: HashSet<Option<std::path::PathBuf>> = HashSet::new();
     if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
         item: None,
@@ -1697,7 +1699,7 @@ pub fn project_log_each(
             ModelDiff::default()
         };
         if let Some((version, why)) = of_model.failed
-            && not_compared.insert(None)
+            && not_compared.insert(own_repository.clone())
         {
             let n = not_compared_note(&version, &cc.commit, None, &why);
             if !on(LogEvent::Note(n))? {
@@ -1734,7 +1736,13 @@ pub fn project_log_each(
             model: model_lines,
             project: None,
         };
-        same_external(&mut externals, ws, args, &mut listed);
+        same_external(
+            &mut externals,
+            ws,
+            args,
+            (&own_repository, None),
+            &mut listed,
+        );
         let of_externals = external_notes(&mut externals, &mut not_compared);
         for n in of_model.notes.into_iter().chain(of_externals) {
             if said.insert(n.clone()) && !on(LogEvent::Note(n))? {
@@ -1819,14 +1827,13 @@ fn not_compared_note(version: &str, c: &Commit, project: Option<&str>, why: &str
 /// for each repository, in `said`).
 fn external_notes(
     externals: &mut [ExternalLog],
-    said: &mut HashSet<Option<String>>,
+    said: &mut HashSet<Option<std::path::PathBuf>>,
 ) -> Vec<String> {
     let mut out = Vec::new();
     for e in externals {
         out.extend(e.failed.take());
-        let whose = (!e.shared).then(|| e.pid.clone());
         if let Some(n) = e.not_compared.take()
-            && said.insert(whose)
+            && said.insert(e.repository.clone())
         {
             out.push(n);
         }
@@ -1844,6 +1851,8 @@ struct ExternalLog<'a> {
     /// Whether its repository is this project's: its commits are this project's too, and
     /// come in the same order.
     shared: bool,
+    /// Its repository, when it can be told.
+    repository: Option<std::path::PathBuf>,
     /// `None` once read to the end, or when it could not be read further.
     stream: Option<vcs::CommitStream<'a>>,
     cache: ScanCache,
@@ -2094,25 +2103,33 @@ fn next_external(
             first = Some((i, date));
         }
     }
-    let mut c = externals[first?.0].take(0)?;
-    same_external(externals, ws, args, &mut c);
+    let from = first?.0;
+    let mut c = externals[from].take(0)?;
+    let repository = externals[from].repository.clone();
+    same_external(externals, ws, args, (&repository, Some(from)), &mut c);
     Some(c)
 }
 
 /// Add to `listed` what the external projects' entries for the same commit changed, taken
 /// from those not yet listed: a commit of a repository they share with this project, or
-/// with each other. The same line about the model found through two projects is there once.
+/// with each other. `listed` is of `repository`, and of external `from` unless it is this
+/// project's. The same line about the model found through two projects is there once.
 fn same_external(
     externals: &mut [ExternalLog],
     ws: &Workspace,
     args: &LogArgs,
+    (repository, from): (&Option<std::path::PathBuf>, Option<usize>),
     listed: &mut CommitLog,
 ) {
     let key = date_key(&listed.commit.committed);
-    for e in externals.iter_mut() {
+    for (i, e) in externals.iter_mut().enumerate() {
+        if from == Some(i) {
+            continue;
+        }
         e.floor = Some(key - CLOCK_SKEW);
         e.fill(ws, args);
-        let at = if e.shared {
+        // Of one repository, it may be behind commits that this one's project does not have.
+        let at = if repository.is_some() && e.repository == *repository {
             e.position(ws, args, &listed.commit.id, key)
         } else {
             (e.ahead.front())

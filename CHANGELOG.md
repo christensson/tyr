@@ -168,3 +168,5 @@ pre-release and builds from source.
 - The web UI's Log shows what a commit or an uncommitted change did to the model (it said
   "0 items"), and compares a commit of an external project's own repository in that project
   (it said "unknown revision").
+- `tyr log` lists a commit of a repository that two external projects share once, also when
+  another commit has the same date; after a commit, the web UI's Log chooses the new one.

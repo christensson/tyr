@@ -762,10 +762,12 @@ fn takes_any(raw: &RawModel) -> bool {
 }
 
 /// Whether the model in `text` takes anything from another project, read without checking
-/// it; false for one that does not parse.
-pub fn takes(text: &str) -> bool {
+/// it; `None` for one that does not parse.
+pub fn takes(text: &str) -> Option<bool> {
     let opts = serde_saphyr::options! { strict_booleans: true };
-    serde_saphyr::from_str_with_options::<RawModel>(text, opts).is_ok_and(|raw| takes_any(&raw))
+    serde_saphyr::from_str_with_options::<RawModel>(text, opts)
+        .ok()
+        .map(|raw| takes_any(&raw))
 }
 
 /// What [`take`] gives: the definitions taken and what the readers said about them.

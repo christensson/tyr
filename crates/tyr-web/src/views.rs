@@ -1455,8 +1455,8 @@ mod tests {
     /// <tyr-item id="274be528-8a04-418c-a134-9fb1bafc52cf" type="unittest">
     /// What the Log's rows say was changed, as the TUI: `model`, `2 items` or both, also
     /// for the uncommitted changes, which are shown when only the model changed; and a
-    /// commit's diff starts with what changed in the model and ends with its notes, saying
-    /// that no item changed only when the model did not change either.
+    /// commit's diff has the lines about the model and the notes, and says that no item
+    /// changed only when the model did not change either.
     /// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
     /// <tyr-link type="verifies" target="564fca5a-b875-4ae6-b964-78ac0527c9f2"></tyr-link>
     /// </tyr-item>

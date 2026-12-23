@@ -135,14 +135,23 @@ fn taken_diff(
         (None, At::Nowhere) => Ok(None),
     };
     let texts = (read(at.0)?, read(at.1)?);
-    let takes = |t: &Option<String>| t.as_deref().is_some_and(crate::model::shared::takes);
-    if model.taken.is_empty() && !takes(&texts.0) && !takes(&texts.1) {
+    // `None`: a version that does not parse, which cannot be told.
+    let takes = |t: &Option<String>| match t {
+        Some(t) => crate::model::shared::takes(t),
+        None => Some(false),
+    };
+    let takes = (takes(&texts.0), takes(&texts.1));
+    if model.taken.is_empty() && takes.0 != Some(true) && takes.1 != Some(true) {
         return Ok(ModelDiff::default());
     }
     let mut out = ModelDiff::default();
     let mut taken = Vec::new();
-    for (text, at, name) in [(&texts.0, at.0, &names.0), (&texts.1, at.1, &names.1)] {
-        let Some(text) = text else {
+    for (text, at, name, takes) in [
+        (&texts.0, at.0, &names.0, takes.0),
+        (&texts.1, at.1, &names.1, takes.1),
+    ] {
+        // Whatever else is wrong with it, a version that takes nothing has nothing to read.
+        let Some(text) = text.as_ref().filter(|_| takes != Some(false)) else {
             taken.push(Vec::new());
             continue;
         };

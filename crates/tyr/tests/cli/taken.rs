@@ -460,3 +460,85 @@ fn log_of_taken_definitions_page_by_page() {
         assert_eq!(paged, long);
     }
 }
+
+/// <tyr-item id="eb79a362-7e63-4dc2-ab84-089f92e13b0d" type="integrationtest">
+/// Two projects taken from in one repository of their own: a commit that changed both is
+/// one row with the lines of both, once, though a later commit of the same second changed
+/// only one of them, and also read a commit at a time; that what is taken is not compared
+/// at an old commit is said once for that repository; and a version of this model that
+/// takes nothing, though it does not load, says nothing.
+/// <tyr-link type="verifies" target="da004f26-8e79-4f08-9f36-f7b06b2ecd08"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_of_two_projects_in_a_repository_of_their_own() {
+    let Some(r) = Repos::new(&[]) else { return };
+    let q = |values: &str| {
+        platform(values, "red")
+            .replace("id: t/p", "id: t/q")
+            .replace("verdict", "grade")
+    };
+    let lib = r.top.join("lib");
+    if !git(&r.top, &["init", "-q", "lib"]) || !git(&r.top, &["init", "-q", "a"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    // This model as it was: it takes nothing, and does not load.
+    r.write(
+        "a/tyr-model.yaml",
+        "id: t/a\nvcs: git\nitems:\n  - name: req\n    fields:\n      - {name: v, type: nothing}\n",
+    );
+    r.commit("a", "broken");
+    r.write(
+        "a/tyr-model.yaml",
+        "id: t/a\nvcs: git\nexternals:\n  - {id: t/p, path: ../lib/p, uses: {field_types: [verdict]}}\n  - {id: t/q, path: ../lib/q, uses: {field_types: [grade]}}\nitems:\n  - name: req\n",
+    );
+    r.commit("a", "taken");
+    let none = "items:\n  - name: req\n";
+    r.write("lib/p/tyr-model.yaml", &format!("id: t/p\n{none}"));
+    r.write("lib/q/tyr-model.yaml", &format!("id: t/q\n{none}"));
+    r.commit("lib", "empty");
+    r.write("lib/p/tyr-model.yaml", &platform(TWO, "red"));
+    r.write("lib/q/tyr-model.yaml", &q(TWO));
+    r.commit("lib", "defined");
+    let same_second = |message: &str| {
+        assert!(git(&lib, &["add", "-A"]));
+        assert!(git_at(
+            &lib,
+            "2026-02-01T12:00:00+00:00",
+            &["commit", "-qm", message]
+        ));
+    };
+    r.write("lib/p/tyr-model.yaml", &platform(THREE, "red"));
+    r.write("lib/q/tyr-model.yaml", &q(THREE));
+    same_second("both");
+    r.write("lib/q/tyr-model.yaml", &q("passed"));
+    same_second("one");
+
+    let v = r.json(&["log"]);
+    let long = rows(&v);
+    let mut subjects = subjects(&v);
+    subjects.sort();
+    assert_eq!(subjects, ["both", "broken", "one", "taken"], "{v}");
+    let both = long.iter().find(|(s, _, _)| s == "both").unwrap();
+    assert_eq!(both.2.len(), 2, "{both:?}");
+    assert!(both.2.contains(&CHANGED.to_string()), "{both:?}");
+    let notes = strings(&v["notes"]);
+    let count = |part: &str| notes.iter().filter(|n| n.contains(part)).count();
+    assert_eq!(count("are not compared at"), 1, "{notes:?}");
+
+    let mut paged = Vec::new();
+    let mut next: Option<String> = None;
+    loop {
+        let mut args = vec!["log", "-n", "1"];
+        if let Some(n) = &next {
+            args.extend(["--next", n]);
+        }
+        let v = r.json(&args);
+        paged.extend(rows(&v));
+        next = v["next"].as_str().map(str::to_string);
+        if next.is_none() || paged.len() > long.len() {
+            break;
+        }
+    }
+    assert_eq!(paged, long);
+}
