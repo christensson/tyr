@@ -1568,17 +1568,17 @@ pub fn display(w: &World, text: &str) -> String {
 /// [`display`] for text of project `k`, whose bare targets are that project's items; the
 /// project's autolinks shown as links too (ADR 0031), every rule: a document's prose.
 pub fn display_in(w: &World, k: usize, text: &str) -> String {
-    display_with(w, k, text, Which::All)
+    display_with(w, k, text, Which::All, None)
 }
 
 /// The text of item `r` as a reader sees it: [`display_in`] with the autolinks its type
 /// names.
 pub fn display_item(w: &World, r: ItemRef) -> String {
     let it = w.item(r);
-    let which = (w.member(r.project))
-        .and_then(|m| m.project.model.item_type(&it.item_type))
-        .map_or(Which::All, |t| t.autolinks_here());
-    display_with(w, r.project, &it.data, which)
+    let t = (w.member(r.project)).and_then(|m| m.project.model.item_type(&it.item_type));
+    let which = t.map_or(Which::All, |t| t.autolinks_here());
+    let selection = t.filter(|t| t.selection).map(|t| t.name.as_str());
+    display_with(w, r.project, &it.data, which, selection)
 }
 
 /// A `markdown` field's value of item `r` as a reader sees it: with the autolinks that
@@ -1660,7 +1660,9 @@ fn known_key<'a>(w: &'a World) -> impl Fn(&str) -> bool + 'a {
     }
 }
 
-fn display_with(w: &World, k: usize, text: &str, which: Which) -> String {
+/// `selection`: the type of the selection item the text is of, whose queries may not
+/// call `selected` (ADR 0047).
+fn display_with(w: &World, k: usize, text: &str, which: Which, selection: Option<&str>) -> String {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"(?s)<tyr-ref\b(?:[^>"']|"[^"]*"|'[^']*')*?(/>|>.*?</tyr-ref>)"#)
             .expect("valid regex")
@@ -1670,8 +1672,8 @@ fn display_with(w: &World, k: usize, text: &str, which: Which) -> String {
     if !text.contains("<tyr-") {
         return text.to_string();
     }
-    let text = &*display_tables(w, k, text);
-    let text = &*display_queries(w, k, text);
+    let text = &*display_tables(w, k, text, selection);
+    let text = &*display_queries(w, k, text, selection);
     let out = outside_code(text, &RE, |text, c| {
         let whole = c.get(0).expect("whole match");
         let node = &text[whole.range()];
@@ -1711,7 +1713,12 @@ fn display_with(w: &World, k: usize, text: &str, which: Which) -> String {
 
 /// `text` with each `<tyr-table>` (tags, children and the text tyr wrote) made a pipe table
 /// of its rows as they are now, the `key` column a `[KEY](tyr:…)` link.
-fn display_tables<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'a, str> {
+fn display_tables<'a>(
+    w: &World,
+    k: usize,
+    text: &'a str,
+    selection: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
     if !text.contains("<tyr-table") {
         return std::borrow::Cow::Borrowed(text);
     }
@@ -1761,7 +1768,7 @@ fn display_tables<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'a
                 }
             } else if let Ok(spec) =
                 QuerySpec::from_attrs(attrs.iter().map(|a| (a.name.as_str(), a.value.as_str())))
-                && let Ok(found) = query_rows(w, k, &spec)
+                && let Ok(found) = shown_rows(w, k, &spec, selection)
             {
                 rows.extend(found.into_iter().map(Row::Item));
             }
@@ -1791,7 +1798,12 @@ fn display_tables<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'a
 
 /// `text` with each `<tyr-query>` (tags and the text tyr wrote) made the items it finds
 /// now, one `- [label](tyr:…)` line each, as [`display_in`] shows references.
-fn display_queries<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'a, str> {
+fn display_queries<'a>(
+    w: &World,
+    k: usize,
+    text: &'a str,
+    selection: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"(?s)<tyr-query\b((?:[^>"']|"[^"]*"|'[^']*')*?)(/>|>.*?</tyr-query>)"#)
             .expect("valid regex")
@@ -1813,7 +1825,7 @@ fn display_queries<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'
         let spec = QuerySpec::from_attrs(attrs.iter().map(|a| (a.name.as_str(), a.value.as_str())));
         let rows = spec
             .map_err(QueryError::Invalid)
-            .and_then(|spec| Ok((query_rows(w, k, &spec)?, spec.show)));
+            .and_then(|spec| Ok((shown_rows(w, k, &spec, selection)?, spec.show)));
         match rows {
             Ok((rows, _)) if rows.is_empty() => "*No item matches the query.*".to_string(),
             Ok((rows, show)) => rows
@@ -1830,6 +1842,22 @@ fn display_queries<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'
             Err(e) => escape_label(&format!("(query: {})", e.message())),
         }
     })
+}
+
+/// The items a query shown in text lists, as [`rows_of`] finds them for the text of a
+/// selection item of type `selection`.
+fn shown_rows(
+    w: &World,
+    k: usize,
+    spec: &QuerySpec,
+    selection: Option<&str>,
+) -> std::result::Result<Vec<ItemRef>, QueryError> {
+    match selection {
+        Some(t) if crate::query::calls_selected(&spec.q) => {
+            Err(QueryError::Invalid(selection_refusal(t)))
+        }
+        _ => query_rows(w, k, spec),
+    }
 }
 
 /// The queries of the opened project that list item `t`, in file order.

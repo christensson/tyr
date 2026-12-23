@@ -272,9 +272,9 @@ mod tests {
     /// project and over the opened one, and false for another type's selection; an
     /// obsolete selection item selects nothing; a type that is no selection type, or no
     /// type, is refused naming the selection types; a query in a selection item that calls
-    /// `selected` selects nothing, `check` reports it, a table gets no rows from it and
-    /// `--fix` writes none into its list; the selections are computed once per state;
-    /// `tyr model` says which types select.
+    /// `selected` selects nothing, `check` reports it, a table gets no rows from it,
+    /// `--fix` writes none into its list and the item's text shows it refused; the
+    /// selections are computed once per state; `tyr model` says which types select.
     /// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -385,6 +385,18 @@ mod tests {
         let fixes = crate::refs::table_fixes(&w);
         let lines = &fixes["m.md"].iter().find(|f| f.nth == li).unwrap().lines;
         assert!(lines.iter().all(|l| !l.contains('X')), "{lines:?}");
+        let shown = crate::refs::display_item(
+            &w,
+            crate::graph::ItemRef {
+                project: 0,
+                item: host,
+            },
+        );
+        assert!(shown.contains("*No item matches the table.*"), "{shown}");
+        assert!(
+            shown.contains("(query: a query in a selection item (b_scope) cannot call selected(): it selects nothing)"),
+            "{shown}"
+        );
         drop(w);
         let r = crate::api::check::run(&mut ws, &Default::default()).unwrap();
         let codes: Vec<(Code, &str)> = (r.diagnostics.iter().flatten())
