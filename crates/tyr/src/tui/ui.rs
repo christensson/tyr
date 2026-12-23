@@ -3001,6 +3001,12 @@ fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
         let faint = Style::new().fg(Color::DarkGray);
         outer = outer.title_bottom(Line::styled(keys, faint).right_aligned());
     }
+    // The last row may be far down.
+    if p.keep_last {
+        let keys = " enter: move  end: another document  esc: cancel ";
+        let faint = Style::new().fg(Color::DarkGray);
+        outer = outer.title_bottom(Line::styled(keys, faint).right_aligned());
+    }
     let inner = outer.inner(r);
     f.render_widget(outer, r);
     let mut head = place_lines(asked.place, inner.width);
@@ -3674,8 +3680,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                and items, or last again\n",
             "  space m       move the item: the list opens on its place in the document,\n",
             "                ↑ ↓ choose another, enter moves it there; type a heading's\n",
-            "                words, a key or a title to get there faster; the last row,\n",
-            "                another document…, leads to the other files it may be in\n",
+            "                words, a key or a title to get there faster; the last row\n",
+            "                (end), another document…, leads to the other files\n",
             "  space b       turn the item back into text (tyr delete --keep-text)\n",
             "  u             also the links of the text: one to a Markdown file of the\n",
             "                project opens it here at its heading, esc comes back; a\n",

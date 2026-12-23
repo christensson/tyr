@@ -3036,13 +3036,14 @@ pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
     // With nothing chosen, the first move chooses the first option.
     let moves = matches!(
         key.code,
-        KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
+        KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home
     ) || (key.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('n')));
     if p.unchosen && moves {
         p.unchosen = false;
         return;
     }
+    p.unchosen = p.unchosen && key.code != KeyCode::End;
     match key.code {
         KeyCode::Char(' ') if p.checked.is_some() => {
             if let Some(&i) = p.filtered.get(p.selected) {
@@ -3064,6 +3065,8 @@ pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
                 p.selected += 1;
             }
         }
+        KeyCode::Home => p.selected = 0,
+        KeyCode::End => p.selected = p.filtered.len().saturating_sub(1),
         KeyCode::PageUp => p.selected = p.selected.saturating_sub(10),
         KeyCode::PageDown => p.selected = (p.selected + 10).min(p.filtered.len().saturating_sub(1)),
         _ => {
@@ -3071,7 +3074,7 @@ pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
             input_key(&mut p.input, key);
             if p.input != before {
                 p.refilter();
-                p.unchosen = p.unchosen && p.input.is_empty();
+                p.unchosen = p.unchosen && p.input.trim().is_empty();
             }
         }
     }

@@ -512,16 +512,23 @@ impl App {
     pub(super) fn move_picker(&self, from: usize, file: Option<&str>) -> Result<Picker> {
         let p = self.ws.project();
         let it = &p.items[from];
-        let own = file.is_none();
         let file = file.unwrap_or(&it.file);
-        let markdown = (p.model.file_type_for(&p.model.root.join(file)))
-            .is_some_and(|ft| ft.layout().markdown);
+        let own = file == it.file;
+        let is_markdown = |path: &std::path::Path| {
+            (p.model.file_type_for(path)).is_some_and(|ft| ft.layout().markdown)
+        };
+        let markdown = is_markdown(&p.model.root.join(file));
         let (rows, headers) = match markdown {
             true => self.places_down(place::outline(&self.ws, file)?, it),
             false => (self.places_in_source(file, it), Vec::new()),
         };
+        // `tyr move` takes the comment that holds the item, not what it stands above.
+        let headers = match is_markdown(&it.path) {
+            true => headers,
+            false => vec![(0, "the comment moves, the code below it stays".to_string())],
+        };
         let mut options: Vec<Opt> = rows.iter().map(place_opt).collect();
-        let others = !self.other_files(from).is_empty();
+        let others = !self.other_files(from, file).is_empty();
         if others {
             options.push(Opt::new("another document…", OTHER_OPT));
         }
@@ -566,18 +573,19 @@ impl App {
         let mut rows: Vec<PlaceRow> = Vec::new();
         let mut headers = Vec::new();
         let mut chapter = None;
-        for (index, at, place) in places {
+        for (index, mut at, mut place) in places {
             let here = own == Some(index);
             let named = match &at {
                 At::Before(id) | At::After(id) => Some(id.as_str()),
                 At::Under { first: true, .. } => None,
+                At::End => None,
                 // The item it comes after.
-                _ => match rest.chapters[index.0].parts.last() {
+                At::Under { .. } => match rest.chapters[index.0].parts.last() {
                     Some(Part::Item { id, .. }) => Some(id.as_str()),
                     _ => None,
                 },
             };
-            let beside = (named.filter(|id| *id != it.id))
+            let mut beside = (named.filter(|id| *id != it.id))
                 .and_then(|id| self.ws.graph().by_id.get(id))
                 .map(|&i| self.ws.item(i));
             let beside_only = matches!(at, At::Before(_) | At::After(_));
@@ -586,7 +594,20 @@ impl App {
                 && !self.tree.show_obsolete
                 && beside.is_some_and(|x| x.obsolete)
             {
-                continue;
+                // Above the first item shown there is no other name for the place.
+                match self
+                    .before_shown(&rest, index)
+                    .filter(|_| matches!(at, At::After(_)))
+                {
+                    Some(next) => {
+                        let Some(p) = rest.place(&At::Before(next.id.clone())) else {
+                            continue;
+                        };
+                        (at, place) = (At::Before(next.id.clone()), p);
+                        beside = Some(next);
+                    }
+                    None => continue,
+                }
             }
             if chapter != Some(index.0) {
                 chapter = Some(index.0);
@@ -608,6 +629,24 @@ impl App {
             });
         }
         (rows, headers)
+    }
+
+    /// The item shown at `index` of `outline` when only obsolete ones, not shown, stand
+    /// between it and the text or heading above.
+    fn before_shown(
+        &self,
+        outline: &Outline,
+        (chapter, k): (usize, usize),
+    ) -> Option<&tyr_core::scan::Item> {
+        let parts = &outline.chapters[chapter].parts;
+        let item = |p: &Part| match p {
+            Part::Item { id, .. } => Some(self.ws.item(*self.ws.graph().by_id.get(id)?)),
+            Part::Text => None,
+        };
+        let above = (parts[..k].iter().rev())
+            .map(item)
+            .find(|x| x.is_none_or(|x| !x.obsolete));
+        (item(parts.get(k)?)).filter(|x| !x.obsolete && above.flatten().is_none())
     }
 
     /// The places of the source file `file` for item `it`: after each item, and at the end.
@@ -652,9 +691,9 @@ impl App {
         (0..i).rev().find(|&k| items[k].file == items[i].file)
     }
 
-    /// The files but its own the type of item `from` may be in: Markdown documents, also
+    /// The files but `shown` the type of item `from` may be in: Markdown documents, also
     /// those without items, then source files, each by path.
-    fn other_files(&self, from: usize) -> Vec<String> {
+    fn other_files(&self, from: usize, shown: &str) -> Vec<String> {
         let p = self.ws.project();
         let (model, it) = (&p.model, &p.items[from]);
         let mut files: Vec<(bool, String)> = tyr_core::scan::markdown_files(model)
@@ -673,20 +712,22 @@ impl App {
                 files.push((!markdown, x.file.clone()));
             }
         }
-        files.retain(|(_, f)| *f != it.file);
+        files.retain(|(_, f)| f != shown);
         files.sort();
         files.into_iter().map(|(_, f)| f).collect()
     }
 
-    /// Which other file item `from` goes to, each with its number of items.
-    pub(super) fn other_file_picker(&self, from: usize) -> Picker {
+    /// Which file item `from` goes to other than `shown`, the one whose places were listed
+    /// (`None`: its own), each with its number of items.
+    pub(super) fn other_file_picker(&self, from: usize, shown: Option<&str>) -> Picker {
+        let shown = shown.unwrap_or(&self.ws.item(from).file);
         let mut count: HashMap<&str, usize> = HashMap::new();
         for x in &self.ws.project().items {
             if self.tree.show_obsolete || !x.obsolete {
                 *count.entry(&x.file).or_default() += 1;
             }
         }
-        let options = (self.other_files(from).into_iter())
+        let options = (self.other_files(from, shown).into_iter())
             .map(|f| Opt {
                 aside: match count.get(f.as_str()) {
                     None => "no items".into(),

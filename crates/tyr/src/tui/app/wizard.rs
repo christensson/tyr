@@ -376,7 +376,11 @@ impl App {
                 Ok(match a.last() {
                     None => Some(Prompt::Pick(self.move_picker(from, None)?)),
                     Some(a) if a == PLACE_OPT => None,
-                    Some(a) if a == OTHER_OPT => Some(Prompt::Pick(self.other_file_picker(from))),
+                    Some(o) if o == OTHER_OPT => {
+                        // The document chosen before this answer, if one was.
+                        let shown = a.iter().rev().nth(1).map(String::as_str);
+                        Some(Prompt::Pick(self.other_file_picker(from, shown)))
+                    }
                     Some(file) => Some(Prompt::Pick(self.move_picker(from, Some(file))?)),
                 })
             }

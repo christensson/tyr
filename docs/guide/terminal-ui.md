@@ -212,9 +212,9 @@ in their order, under its headings, and opens on the one the item has:
 
 `↓` `↓` `Enter` moves it two places down; `Enter` at once writes nothing. Type a few words of a
 heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to get there
-faster. The last row, **another document…**, leads to the other files the item may be in, and then
-to the places of the one you choose. To take a move back, move the item back: the file is then as
-it was.
+faster. The last row (`End`), **another document…**, leads to the other files the item may be in,
+and then to the places of the one you choose. In a source file only the comment that holds the item
+moves, not the code below it. There is no undo: move the item back, or use version control.
 
 The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key, filled in
 with the [next free one](model.md#templates); where it says "empty: no key", you may clear it.

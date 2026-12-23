@@ -281,6 +281,10 @@ pub fn ask(id: &str) {
 pub fn ask_from(id: &str) {
     use crate::panes::{Pane, is_drawer, is_open, toggle};
     OPENER.set(Some(format!("[data-move-here=\"{id}\"]")));
+    // A drawer the user opened stays; one opened for a form still open goes with this one.
+    if st().0.with_untracked(Option::is_none) {
+        DRAWER.set(false);
+    }
     if !untrack(|| is_open(Pane::Inspector) || is_drawer(Pane::Inspector)) {
         toggle(Pane::Inspector);
         DRAWER.set(untrack(|| is_drawer(Pane::Inspector)));
@@ -320,6 +324,8 @@ fn open(id: &str) {
     let (moving, said) = st();
     said.set(String::new());
     let Some(from) = file_of(id) else { return };
+    // Another item's form goes now: closing later (`is_open`), it would end this turn.
+    moving.set(None);
     let id = id.to_string();
     let mine = turn();
     leptos::task::spawn_local(async move {
@@ -365,11 +371,13 @@ fn whole() {
     }
 }
 
-/// The drawer opened for the form goes with it.
-fn close_drawer() {
-    if DRAWER.take() {
+/// The drawer opened for the form goes with it: whether there was one.
+fn close_drawer() -> bool {
+    let opened = DRAWER.take();
+    if opened {
         store().panes.drawer.set(None);
     }
+    opened
 }
 
 /// Whether the keyboard is in the form, or nowhere: its button, disabled, lets it go.
@@ -400,11 +408,15 @@ fn close() {
     st().0.set(None);
     let from = OPENER.take();
     request_animation_frame(move || {
-        let back = from.and_then(|sel| shown(&sel));
-        if back.is_some() {
-            close_drawer();
-        }
-        if let Some(e) = back.or_else(|| shown(".inspector [data-move]")) {
+        // The button that was used; else the pane's, or the item where that closes.
+        let sel = match close_drawer() {
+            true => ".browse > .item-page",
+            false => ".inspector [data-move]",
+        };
+        if let Some(e) = from.and_then(|sel| shown(&sel)).or_else(|| shown(sel)) {
+            if e.tag_name() != "BUTTON" {
+                let _ = e.set_attribute("tabindex", "-1");
+            }
             let _ = e.focus();
         }
     });
@@ -423,7 +435,7 @@ pub fn is_open(id: &str) -> bool {
                     (store().index).with_untracked(|x| x.find(&i).map(|r| r.id.clone()))
                 });
                 st().0.update(|m| {
-                    if m.as_ref().map(|m| &m.id) != shown.as_ref() {
+                    if m.is_some() && m.as_ref().map(|m| &m.id) != shown.as_ref() {
                         turn();
                         *m = None;
                     }
@@ -987,6 +999,9 @@ mod tests {
         assert!(part(code, "pub fn ask_from(", "\n}\n").contains("toggle(Pane::Inspector)"));
         let close = part(code, "\nfn close() {", "\n}\n");
         assert!(close.contains("OPENER.take()") && close.contains("close_drawer()"));
+        // Another item's form is gone before this one's turn: it ends no turn later.
+        let open = part(code, "\nfn open(", "\n}\n");
+        assert!(open.find("moving.set(None)").unwrap() < open.find("turn()").unwrap());
         let chosen = part(code, "let chosen = move", "let go = move");
         assert_eq!(chosen.matches("request_animation_frame(whole)").count(), 2);
     }

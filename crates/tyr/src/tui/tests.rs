@@ -2457,6 +2457,8 @@ fn move_from_the_actions_menu() {
     };
     go(&mut app, "bbbbbbbb");
     start(&mut app);
+    let said = "the comment moves, the code below it stays";
+    assert_eq!(picker(&app).headers, [(0, said.to_string())]);
     assert!(
         rows(&app).contains(&"▶ after aaaaaaaa (here now)".to_string()),
         "{:?}",
@@ -10155,7 +10157,8 @@ fn an_equal_heading_never_stands_in_for_one_gone() {
 /// Move's last row, there whatever is typed, leads to the other files the item's type may be
 /// in: documents by path, also one without items, then source files, each with its number of
 /// items. The places of the one chosen are listed under its path with nothing chosen: a
-/// second Enter asks to choose, and the row leads to the other files again. The item is then
+/// second Enter, also after a space, asks to choose, and the row (End) leads to the other files
+/// again, the item's own among them. The item is then
 /// shown in its new document. The path keeps both its ends at 70 columns. A heading in an
 /// HTML comment is no row of the outline.
 /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
@@ -10223,9 +10226,19 @@ fn move_to_another_document() {
     typed(&mut app, "s");
     press(&mut app, KeyCode::Backspace);
     assert!(picker(&app).unchosen);
-
-    typed(&mut app, "nowhere");
+    // A space is nothing typed.
+    typed(&mut app, " ");
     press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    let s = screen(&app, 70, 40);
+    assert!(s.contains(" end: another document "), "{s}");
+
+    // The last row by its key; the item's own document is offered again, this one not.
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    let files = rows(&app);
+    assert!(files.contains(&"reqs/pedal.md".to_string()), "{files:?}");
+    assert!(!files.iter().any(|f| f.contains("system")), "{files:?}");
     answer(&mut app, "lamp");
     let s = screen(&app, 70, 40);
     let title = s.lines().find(|l| l.contains("Move SW-PED-1")).unwrap();
@@ -10294,7 +10307,8 @@ fn the_first_item_of_a_project() {
 /// key or title; words the document does not have find none. Cleared again, the item's own
 /// place is chosen. A place under a heading that moved to another line meanwhile is found,
 /// and the status says where the item stands. At 70 columns titles are cut, then the
-/// heading's middle, never the mark. An obsolete item not shown gives no row.
+/// heading's middle, never the mark. An obsolete item not shown gives no row, and the place
+/// above the first item shown stays.
 /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -10420,6 +10434,28 @@ fn move_under_a_heading() {
         app.status,
         "SW-PED-1 is already under Limits, after its text; nothing written"
     );
+    app.focus_key_for_test("SW-PED-4");
+    start(&mut app);
+    // Above the first item shown, where an obsolete one opens the chapter.
+    let opens = format!(
+        "## Limits\n\n{}{}{}",
+        item(5, "Old", " obsolete=\"true\""),
+        item(4, title, ""),
+        item(6, "Force", ""),
+    );
+    press(&mut app, KeyCode::Esc);
+    std::fs::write(&file, &opens).unwrap();
+    app.rescan().unwrap();
+    app.focus_key_for_test("SW-PED-4");
+    start(&mut app);
+    assert_eq!(rows(&app)[0], "before SW-PED-2", "{:?}", rows(&app));
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Enter);
+    let now = std::fs::read_to_string(&file).unwrap();
+    let at = |k: &str| now.find(k).unwrap();
+    assert!(at("SW-PED-3") < at("SW-PED-4") && at("SW-PED-4") < at("SW-PED-2"));
+    std::fs::write(&file, &text).unwrap();
+    app.rescan().unwrap();
     app.focus_key_for_test("SW-PED-4");
     start(&mut app);
     // Its own place is named by the obsolete item it stands after.
