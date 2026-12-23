@@ -9501,8 +9501,8 @@ fn outline_row(app: &mut App, is: impl Fn(&super::document::OutlineRow) -> bool)
 }
 
 /// <tyr-item id="7b18a099-c05c-4f00-bf19-0a52445e0668" type="unittest">
-/// With a heading or a file selected in Document's outline, a file selected in Browse's
-/// tree, text chosen with `V`, or a document without items open, `n` starts nothing and
+/// With a heading or a file selected in Document's outline, a file or project selected in
+/// Browse's tree, text chosen with `V`, or a document without items open, `n` starts nothing and
 /// the status says what to do instead; `space`, `a` and `c` ask to choose an item on a
 /// heading. With an item selected `n` asks for the title and says after which item.
 /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
@@ -9537,14 +9537,18 @@ fn n_writes_nothing_away_from_the_selected_row() {
         refused(
             &mut app,
             c,
-            "a heading is selected: n on an item makes one after it; `tyr create TYPE FILE`",
+            "a heading is selected: n adds after an item, `tyr create TYPE FILE`",
         );
     }
     for c in [' ', 'a'] {
         refused(&mut app, c, "a heading is selected: choose an item first");
     }
     outline_row(&mut app, |r| matches!(r, OutlineRow::File { .. }));
-    refused(&mut app, 'n', "a document is selected: n on an item");
+    refused(
+        &mut app,
+        'n',
+        "a document is selected: n adds after an item",
+    );
 
     // On an item: after it, said in a line of its own, whole at 70 columns.
     outline_row(&mut app, |r| matches!(r, OutlineRow::Item(_)));
@@ -9574,7 +9578,7 @@ fn n_writes_nothing_away_from_the_selected_row() {
     refused(
         &mut app,
         'n',
-        "this document has no items yet: V chooses text to make items of",
+        "no items here yet: V makes items of its text; `tyr create TYPE FILE`",
     );
 
     // A file row of Browse's tree.
@@ -9582,10 +9586,16 @@ fn n_writes_nothing_away_from_the_selected_row() {
     view(&mut app, 'm');
     app.pane = Pane::Tree;
     press(&mut app, KeyCode::Home);
+    refused(&mut app, 'n', "a project is selected: n adds after an item");
+    refused(&mut app, ' ', "a project is selected: choose an item first");
     while app.tree_doc().is_none() {
         press(&mut app, KeyCode::Down);
     }
-    refused(&mut app, 'n', "a document is selected: n on an item");
+    refused(
+        &mut app,
+        'n',
+        "a document is selected: n adds after an item",
+    );
 
     let now = std::fs::read_to_string(d.path().join(sw)).unwrap();
     assert_eq!(now, format!("{text}\n## Empty chapter\n"));
@@ -9728,4 +9738,88 @@ fn a_taken_key_for_a_documents_text_is_asked_again() {
     );
     answer(&mut app, "SW-BRK-#");
     assert!(question(&app).0.starts_with("Asil"));
+}
+
+/// <tyr-item id="80beded3-f00b-458f-a55c-1c42556b309c" type="unittest">
+/// A new child's file outside the project, or where its type may not be, is refused at the
+/// question for the file, and the questions name the item it is made for. A long title of
+/// wide characters shows whole at 70 columns, and on a low terminal the reason shows before
+/// the place. A link refused after the item is written is an error that keeps the new item.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_childs_file_is_checked_at_its_question() {
+    let (_d, mut app) = example();
+    press(&mut app, KeyCode::Char('c'));
+    assert_eq!(question(&app).0, "New item downstream of SYS-BRK-1");
+    answer(&mut app, "sw_req refines");
+    for (file, why) in [
+        ("../../zz.md", "outside the project"),
+        ("requirements/system/brake.md", "sw_req items may not be in"),
+        ("", "no file given"),
+    ] {
+        answer(&mut app, file);
+        let (title, value, error) = question(&app);
+        assert_eq!((title.as_str(), value.as_str()), ("File", file));
+        assert!(error.as_ref().is_some_and(|e| e.contains(why)), "{error:?}");
+    }
+    answer(&mut app, "requirements/software/new.md");
+    let wide = "漢".repeat(35);
+    typed(&mut app, &wide);
+    let s = screen(&app, 70, 30);
+    assert_eq!(s.matches('漢').count(), 35, "{s}");
+    assert!(s.contains("at the end of") && s.contains('█'), "{s}");
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "SW-BRK-1");
+    let s = screen(&app, 70, 8);
+    assert!(
+        s.contains("SW-BRK-1█") && s.contains("must be unique"),
+        "{s}"
+    );
+    answer(&mut app, "SW-BRK-9");
+    typed(&mut app, "B");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.starts_with("created SW-BRK-9 in "),
+        "{}",
+        app.status
+    );
+
+    press(&mut app, KeyCode::Char('c'));
+    let Mode::Wizard(w) = app.mode.clone() else {
+        panic!("no wizard")
+    };
+    press(&mut app, KeyCode::Esc);
+    let args = tyr_core::api::create::CreateArgs {
+        item_type: "sw_req".into(),
+        file: Some("requirements/software/brake-sw.md".into()),
+        title: Some("Written".into()),
+        fields: vec!["key=SW-BRK-10".into(), "asil=B".into()],
+        ..Default::default()
+    };
+    let made = tyr_core::api::create::run(&app.ws, &args).unwrap();
+    assert!(app.after_create(&w, &made, Some("nolink".into())).is_err());
+    assert_eq!(focused_key(&app), "SW-BRK-10");
+}
+
+/// <tyr-item id="100fe20a-4fda-41ba-87cd-eefc01c5703b" type="unittest">
+/// `/` lists and opens a document that holds only references and lists; there `n` on an item
+/// it lists says after which item, and in which file, the new one goes.
+/// <tyr-link type="verifies" target="dff4a937-7aea-4ed0-a880-c7e5a8b87a33"></tyr-link>
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn go_to_opens_a_document_of_references() {
+    let (_d, mut app) = example();
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "overview.md");
+    press(&mut app, KeyCode::Enter);
+    let open = app.doc.as_ref().map(|d| d.doc.file.clone());
+    assert_eq!(open.as_deref(), Some("requirements/overview.md"));
+    let listed = app.focus.expect("an item it lists");
+    let it = app.ws.item_ref(listed);
+    let place = format!("after {} in {}", app.ws.summary_ref(listed).name(), it.file);
+    press(&mut app, KeyCode::Char('n'));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains(&place), "{place}: {s}");
 }

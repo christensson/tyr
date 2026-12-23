@@ -188,8 +188,9 @@ pre-release and builds from source.
   `tyr ref` with `--after HEADING` wrote before them, when a code block of an item held a
   line such as `# comment`: it was read as a heading that ends the chapter.
 - `/` in the terminal UI, and a pin, did not open a file without items while an item of
-  another file had the focus: that item's document came back at once.
-- `n` in the terminal UI, with a heading or a file selected or a document without items
+  another file had the focus: that item's document came back at once. `/` lists the documents
+  that hold only references or lists too.
+- `n` in the terminal UI, with a heading, a file or a folder selected or a document without items
   open, wrote the new item after the item focused before, in another chapter or file. It now
   writes nothing and says what to do instead, as `space`, `a` and `c` do on such a row, and
   the questions for a new item say where it goes.

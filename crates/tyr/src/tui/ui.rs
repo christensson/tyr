@@ -3250,14 +3250,23 @@ fn draw_input_at(
     let width = popup(area, (area.width * 3 / 5).max(40), 3).width;
     let inner = width.saturating_sub(2).max(1);
     let mut lines = place_lines(place, inner);
-    let typed: Vec<char> = i.value.chars().collect();
-    let mut rows: Vec<String> = (typed.chunks(inner as usize))
-        .map(|c| c.iter().collect())
-        .collect();
-    if typed.len().is_multiple_of(inner as usize) {
-        rows.push(String::new());
+    let placed = lines.len();
+    let mut row = String::new();
+    let mut used = 0;
+    for c in i.value.chars() {
+        let w = Span::raw(c.to_string()).width();
+        if used + w > inner as usize {
+            lines.push(Line::raw(std::mem::take(&mut row)));
+            used = 0;
+        }
+        row.push(c);
+        used += w;
     }
-    lines.extend(rows.into_iter().map(Line::raw));
+    // The cursor needs a column after the last character.
+    if used >= inner as usize {
+        lines.push(Line::raw(std::mem::take(&mut row)));
+    }
+    lines.push(Line::raw(row));
     if let Some(last) = lines.last_mut() {
         last.push_span(Span::styled("█", Style::new().fg(ACCENT)));
     }
@@ -3273,6 +3282,11 @@ fn draw_input_at(
     };
     for h in hints {
         lines.extend(super::document::plain_lines(&h, inner as usize, faint));
+    }
+    // On a low terminal what is typed and the error come before the place.
+    let room = area.height.saturating_sub(4).max(1) as usize;
+    if lines.len() > room {
+        lines.drain(..placed.min(lines.len() - room));
     }
     let r = popup(area, width, lines.len() as u16 + 2);
     f.render_widget(Clear, r);

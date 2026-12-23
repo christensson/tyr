@@ -1,6 +1,7 @@
 //! Items made of a document's text (ADR 0039): choose mode (`V`) in Document, the
 //! wizard that makes the items, and turning an item back into text (`space b`).
 
+use super::wizard::Stop;
 use super::*;
 use tyr_core::api::create::prose::{self as itemize, Split};
 use tyr_core::api::document::Part;
@@ -419,7 +420,9 @@ impl App {
             })
             .collect();
         if items.is_empty() {
-            anyhow::bail!("the chosen text makes no item: choose more with shift+↑↓");
+            return Err(
+                Stop("the chosen text makes no item: choose more with shift+↑↓".into()).into(),
+            );
         }
         let n = items.len();
         // 3. A title, for one item whose text starts without a heading.
@@ -471,6 +474,9 @@ impl App {
                         return Ok(Walk::Ask(Prompt::Pick(pk)));
                     }
                     fields.push(format!("{}={}", f.name, a[i]));
+                    if a.len() == i + 1 {
+                        create::check_field(&self.ws, &item_type, &fields[fields.len() - 1])?;
+                    }
                     i += 1;
                 }
                 _ if f.unique => {
@@ -519,7 +525,9 @@ impl App {
                                 value: String::new(),
                             })));
                         }
-                        if !a[i].is_empty() {
+                        if a[i].is_empty() {
+                            anyhow::bail!("field '{}' is required: give it a value", f.name);
+                        } else {
                             let given = format!("{}={}", f.name, a[i]);
                             if a.len() == i + 1 {
                                 create::check_field(&self.ws, &item_type, &given)?;
@@ -542,10 +550,11 @@ impl App {
                     .filter(|&t| rule.allows_to(&p.items[t].item_type))
                     .collect();
                 if targets.is_empty() {
-                    anyhow::bail!(
+                    return Err(Stop(format!(
                         "a {item_type} needs a {} link, and no item can be its target",
                         rule.name
-                    );
+                    ))
+                    .into());
                 }
                 let neighbour = like
                     .and_then(|k| (p.items[k].links.iter()).find(|l| l.link_type == rule.name))
@@ -644,7 +653,7 @@ impl App {
             anyhow::bail!("the wizard is not done");
         };
         if !m.make {
-            return Ok("cancelled".into());
+            return Ok("cancelled: nothing written".into());
         }
         let one = |k: usize, it: &Planned| CreateArgs {
             prose: Some(it.prose.clone()),
@@ -685,7 +694,8 @@ impl App {
             }
         };
         self.choice = None;
-        self.reload_written()?;
+        // Written: an error from here on is said beside it, never asked about.
+        let read = self.reload_written();
         let names: Vec<String> = (made.iter())
             .map(|r| {
                 r.key
@@ -704,10 +714,11 @@ impl App {
         if let Some(first) = made.first() {
             self.focus_id(&first.id, true);
         }
-        Ok(with_findings(
-            format!("made {} of the text of {}", names.join(", "), m.file),
-            &findings,
-        ))
+        let done = format!("made {} of the text of {}", names.join(", "), m.file);
+        Ok(match read {
+            Ok(_) => with_findings(done, &findings),
+            Err(e) => format!("{done} · error: {e:#}"),
+        })
     }
 
     /// Why the focused item cannot be turned back into text, if it cannot.

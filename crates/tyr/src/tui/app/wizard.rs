@@ -54,26 +54,23 @@ impl App {
         // Without any item, `c` makes the first.
         let focus = self.focus?;
         let new = matches!(kind, WizardKind::Child | WizardKind::Sibling);
-        let doc = match self.perspective {
-            Perspective::Document => self.doc.as_ref()?,
-            _ => {
-                return (self.tree_doc().is_some() && *kind != WizardKind::SetField)
-                    .then(|| not_an_item("document", new));
-            }
-        };
-        let row = self.outline_heading_or_file();
-        if new && doc.items().is_empty() && (row.is_some() || *kind == WizardKind::Sibling) {
+        let row = (self.selected_non_item())
+            // A document's fields are set from its file row.
+            .filter(|_| *kind != WizardKind::SetField || self.tree_doc().is_none());
+        let doc = (self.doc.as_ref()).filter(|_| self.perspective == Perspective::Document);
+        if new
+            && doc.is_some_and(|d| d.items().is_empty())
+            && (row.is_some() || *kind == WizardKind::Sibling)
+        {
             return Some(
-                "this document has no items yet: V chooses text to make items of; `tyr create TYPE FILE` makes one at its end"
+                "no items here yet: V makes items of its text; `tyr create TYPE FILE` adds one at its end"
                     .into(),
             );
         }
         if let Some(what) = row {
             return Some(not_an_item(what, new));
         }
-        if *kind != WizardKind::Sibling {
-            return None;
-        }
+        let doc = doc.filter(|_| *kind == WizardKind::Sibling)?;
         if self.choice().is_some() {
             return Some("text is chosen: c makes items of it, esc lets it go".into());
         }
@@ -81,32 +78,49 @@ impl App {
             .then(|| "the item in focus is not in this document: choose one first".into())
     }
 
-    /// What the outline's selected row is, while the outline has the keys and the row is no
-    /// item: a heading, or a file.
-    pub(super) fn outline_heading_or_file(&self) -> Option<&'static str> {
-        if self.perspective != Perspective::Document
-            || self.pane != Pane::Tree
-            || !self.tree.visible
-        {
+    /// What the selected row of Document's outline or Browse's tree is, while that pane has
+    /// the keys and the row is no item: a heading, a document, a folder …
+    pub(super) fn selected_non_item(&self) -> Option<&'static str> {
+        if self.pane != Pane::Tree || !self.tree.visible {
             return None;
         }
-        let rows = self.outline();
-        match rows.get(
-            self.doc
-                .as_ref()?
-                .outline_sel
-                .min(rows.len().checked_sub(1)?),
-        )? {
-            OutlineRow::Heading { .. } => Some("heading"),
-            OutlineRow::File { .. } => Some("document"),
-            OutlineRow::Item(_) | OutlineRow::Listed(_) => None,
+        match self.perspective {
+            Perspective::Document => {
+                let rows = self.outline();
+                let sel = self.doc.as_ref()?.outline_sel;
+                match rows.get(sel.min(rows.len().checked_sub(1)?))? {
+                    OutlineRow::Heading { .. } => Some("a heading"),
+                    OutlineRow::File { .. } => Some("a document"),
+                    OutlineRow::Item(_) | OutlineRow::Listed(_) => None,
+                }
+            }
+            Perspective::Browse => match &self.tree.selected()?.kind {
+                super::super::tree::RowKind::Item { .. } => None,
+                super::super::tree::RowKind::Project { .. } => Some("a project"),
+                super::super::tree::RowKind::Dir(_) => Some("a folder"),
+                super::super::tree::RowKind::File { .. } => Some("a document"),
+                super::super::tree::RowKind::More { .. } | crate::tui::tree::RowKind::Note(_) => {
+                    Some("no item")
+                }
+            },
+            _ => None,
         }
     }
 
     /// Where the new item of wizard `w` goes, as its questions say it: `after SW-BRK-1`, or
     /// `at the end of FILE`. None before that is known, and for the other wizards.
     pub fn wizard_place(&self, w: &Wizard) -> Option<String> {
-        let after = |i: usize| format!("after {}", self.ws.summary_ref(ItemRef::local(i)).name());
+        let after = |i: usize| {
+            let it = self.ws.item(i);
+            let name = self.ws.summary_ref(ItemRef::local(i)).name();
+            // An item the open document only lists is held in another file.
+            let elsewhere = self.perspective == Perspective::Document
+                && self.doc.as_ref().is_some_and(|d| d.doc.file != it.file);
+            match elsewhere {
+                true => format!("after {name} in {}", it.file),
+                false => format!("after {name}"),
+            }
+        };
         match w.kind {
             WizardKind::Sibling => self.origin(w).map(after),
             WizardKind::Child => {
@@ -121,6 +135,26 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    fn name_of(&self, i: usize) -> String {
+        self.ws.summary_ref(ItemRef::local(i)).name()
+    }
+
+    /// Refuse `file` for a new child of type `ty` at its own question, as `create` would at
+    /// the end: outside the project, or where the type may not be.
+    fn child_file_allowed(&self, ty: &str, file: &str) -> Result<()> {
+        let model = &self.ws.project().model;
+        let (path, _) = self.child_place(ty, file)?;
+        let rel = model.rel_path(&path);
+        let allowed = model.item_type(ty).is_none_or(|d| {
+            let known = model.file_type_for(&path);
+            known.is_some_and(|t| d.allows_file_type(&t.name)) && d.allows_path(&rel)
+        });
+        if !allowed {
+            anyhow::bail!("{ty} items may not be in {rel}");
+        }
+        Ok(())
     }
 
     /// Where a new child of type `ty` goes in `file`: the file's path, and the focused item's
@@ -179,7 +213,7 @@ impl App {
             }
             Err(e) => e,
         };
-        if w.kind.creates() && w.answers.pop().is_some() {
+        if w.kind.creates() && !e.is::<Stop>() && w.answers.pop().is_some() {
             w.error = Some(format!("{e:#}"));
             self.mode = Mode::Wizard(w);
             self.status = self.said.take().unwrap_or_default();
@@ -216,7 +250,7 @@ impl App {
                             anyhow::bail!("the model allows no links from {ft}");
                         }
                         Ok(Some(Prompt::Pick(self.item_picker(
-                            "Link to",
+                            &format!("Link {} to", self.name_of(from)),
                             Some(&targets),
                             &external,
                         ))))
@@ -589,7 +623,12 @@ impl App {
                                 anyhow::bail!("the model allows no item type to link to this one");
                             }
                             return Ok(Some(Prompt::Pick(Picker::new(
-                                "New item: type and link",
+                                match self.origin(w) {
+                                    Some(o) => {
+                                        format!("New item downstream of {}", self.name_of(o))
+                                    }
+                                    None => "New item".into(),
+                                },
                                 choices,
                             ))));
                         }
@@ -600,6 +639,9 @@ impl App {
                                 hint: format!("relative to {}", model.root.display()),
                                 value: self.suggest_file(w, &ty),
                             })));
+                        }
+                        if a.len() == 2 {
+                            self.child_file_allowed(&ty, &a[1])?;
                         }
                         (ty, 2)
                     }
@@ -1057,7 +1099,7 @@ impl App {
     /// After the write of a new item: the link `down` from the focused item to it, if that
     /// is the item that writes it, and the project read again with the new item focused.
     /// What `check` finds in them.
-    fn after_create(
+    pub(in crate::tui) fn after_create(
         &mut self,
         w: &Wizard,
         r: &create::CreateResult,
@@ -1137,13 +1179,25 @@ impl App {
     }
 }
 
+/// An error no other answer mends: the wizard closes with it.
+#[derive(Debug)]
+pub(super) struct Stop(pub String);
+
+impl std::fmt::Display for Stop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Stop {}
+
 /// Why nothing is made or changed with a row selected that is no item but `what`; `new`: a
 /// new item was asked for.
 pub(super) fn not_an_item(what: &str, new: bool) -> String {
     match new {
         true => format!(
-            "a {what} is selected: n on an item makes one after it; `tyr create TYPE FILE` makes one at a file's end"
+            "{what} is selected: n adds after an item, `tyr create TYPE FILE` at the file's end"
         ),
-        false => format!("a {what} is selected: choose an item first"),
+        false => format!("{what} is selected: choose an item first"),
     }
 }

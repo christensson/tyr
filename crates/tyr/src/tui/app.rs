@@ -2768,6 +2768,8 @@ impl App {
             .items
             .iter()
             .map(|i| i.file.as_str())
+            // Those with only references or lists too, as the outline has them.
+            .chain(self.ws.project().documents())
             .collect();
         files.sort_unstable();
         files.dedup();
