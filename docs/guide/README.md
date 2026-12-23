@@ -15,7 +15,7 @@ working day, from writing items to reviewing and sharing them.
 5. [Events](events.md): what a run says of the items, such as test results: the tags a
    run writes, each requirement's status, events in a baseline report.
 6. [Several projects](several-projects.md): linking into other tyr projects, in the same
-   repository or another, with worktrees and several agents.
+   repository or another, with worktrees and several agents; definitions taken from them.
 7. [Product lines](product-lines.md): one configurable product, several projects, each
    stating its part of it and judged on the product's results for that part.
 8. [Terminal UI](terminal-ui.md): `tyr tui`, its perspectives and keys.

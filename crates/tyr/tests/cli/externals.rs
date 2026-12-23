@@ -599,3 +599,80 @@ fn coverage_without_an_external_project() {
     assert_eq!(tyr(p, &["check"]).code, 0);
     assert_eq!(tyr(p, &["check", "--strict"]).code, 1);
 }
+
+/// <tyr-item id="7f3b9d2e-1c4a-4e86-b5d0-8a2e6c9f1b37" type="integrationtest">
+/// A root project lists two projects as externals, and each lists it and takes its field
+/// type: `check` runs in all three, and an item outside the taken type's values is an
+/// error. A root that cannot be found stops the model with
+/// where tyr looked and `tyr projects add`, which then says where it is.
+/// <tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"></tyr-link>
+/// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn definitions_taken_from_a_root_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let model = |id: &str, more: &str| {
+        format!(
+            "id: {id}\nfiles:\n  - {{name: markdown, tags: hidden}}\n{more}items:\n  - name: req\n    fields:\n      - {{name: v, type: verdict}}\n"
+        )
+    };
+    let item = |v: &str| {
+        format!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\" v=\"{v}\">\nOne.\n</tyr-item>\n"
+        )
+    };
+    write_file(
+        &top,
+        "p/tyr-model.yaml",
+        &model(
+            "t/p",
+            "externals:\n  - {id: t/a, path: ../a}\n  - {id: t/b, path: ../b}\nfield_types:\n  - {name: verdict, type: enum, values: [passed, failed]}\n",
+        ),
+    );
+    write_file(&top, "p/p.md", &item("failed"));
+    for (name, v) in [("a", "passed"), ("b", "maybe")] {
+        write_file(
+            &top,
+            &format!("{name}/tyr-model.yaml"),
+            &model(
+                &format!("t/{name}"),
+                "externals:\n  - {id: t/p, path: ../p, uses: {field_types: [verdict]}}\n",
+            ),
+        );
+        write_file(&top, &format!("{name}/r.md"), &item(v));
+    }
+    for (name, code) in [("p", 0), ("a", 0), ("b", 1)] {
+        let r = tyr(&top.join(name), &["check"]);
+        assert_eq!(r.code, code, "{name}: {}{}", r.stdout, r.stderr);
+    }
+    let r = tyr(&top.join("b"), &["check"]);
+    assert!(
+        r.stdout
+            .contains("'maybe' is not one of the allowed values: passed, failed"),
+        "{}",
+        r.stdout
+    );
+
+    // The root moved: the model is not read, and says what to do.
+    std::fs::rename(top.join("p"), top.join("root")).unwrap();
+    let a = top.join("a");
+    let r = tyr(&a, &["check"]);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains(
+            "externals 't/p': this model takes definitions from it, and it cannot be read"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains("`tyr projects add t/p PATH`"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(&a, &["projects", "add", "t/p", "../root", "--local"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(&a, &["check"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}

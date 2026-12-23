@@ -526,6 +526,15 @@
       ]
     },
     {
+      "case": "events-shared",
+      "hash": "7867d1a4a874f46f",
+      "id": "11c8e0cf-396e-4376-9d90-7fc5b0b498c4",
+      "title": "Events judge with an event type taken from another project",
+      "verifies": [
+        "SW-MODEL-20"
+      ]
+    },
+    {
       "case": "events-strict",
       "hash": "0d45cbaac8b5ea11",
       "id": "54c240c6-ee15-4135-944f-aaeb9b987e26",
@@ -1020,6 +1029,33 @@
       "verifies": [
         "SW-CHECK-12",
         "SW-PARSE-1"
+      ]
+    },
+    {
+      "case": "shared-circle",
+      "hash": "f55758a6c0c28572",
+      "id": "2d7691a8-65a9-4144-b9cb-b5fa2772c4b1",
+      "title": "A definition taken in a circle is refused",
+      "verifies": [
+        "SW-MODEL-21"
+      ]
+    },
+    {
+      "case": "shared-field-type",
+      "hash": "ec29656f6cc9ed3a",
+      "id": "3fd682c8-d035-4ad6-9805-9bd4a44e96f0",
+      "title": "An item is checked against a field type taken from another project",
+      "verifies": [
+        "SW-MODEL-20"
+      ]
+    },
+    {
+      "case": "shared-unavailable",
+      "hash": "63c1a39b5d27922f",
+      "id": "e4a8248e-4862-4cdd-a524-e0a332d9c6dd",
+      "title": "A model whose project to take from cannot be found is refused",
+      "verifies": [
+        "SW-MODEL-22"
       ]
     },
     {
@@ -1992,6 +2028,44 @@
     },
     {
       "cases": [
+        "events-shared",
+        "shared-field-type"
+      ],
+      "hash": "a06b7a83b12424d4",
+      "id": "aa2b1098-5df3-4228-b41f-551d53f8c603",
+      "key": "SW-MODEL-20",
+      "title": "Definitions taken from another project",
+      "uses": [
+        "U2",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "shared-circle"
+      ],
+      "hash": "9da9b143637165a3",
+      "id": "d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b",
+      "key": "SW-MODEL-21",
+      "title": "Projects that take from each other",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
+        "shared-unavailable"
+      ],
+      "hash": "70612bbae1b476ca",
+      "id": "86a46f4a-aeaf-48f8-ac70-07b9ceb656c9",
+      "key": "SW-MODEL-22",
+      "title": "A project to take from that cannot be found",
+      "uses": [
+        "U2"
+      ]
+    },
+    {
+      "cases": [
         "invalid-obsolete"
       ],
       "hash": "08fd91e726868125",
@@ -2461,6 +2535,9 @@
         "SW-MODEL-4",
         "SW-MODEL-13",
         "SW-MODEL-15",
+        "SW-MODEL-20",
+        "SW-MODEL-21",
+        "SW-MODEL-22",
         "SW-OBS-1",
         "SW-OBS-3",
         "SW-PARSE-1",
@@ -2542,6 +2619,7 @@
         "SW-EVT-10",
         "SW-EVT-11",
         "SW-EVT-7",
+        "SW-MODEL-20",
         "SW-LIST-15"
       ],
       "use": "U7"

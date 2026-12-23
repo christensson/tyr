@@ -1,0 +1,7 @@
+id: p
+externals:
+  - {id: a, path: .., uses: {field_types: [verdict]}}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req

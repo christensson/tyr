@@ -867,6 +867,11 @@ pub struct Model {
     /// The SHA-256 of the model file's bytes as read, in hex: which model a report used
     /// (`--stamp`).
     pub sha256: String,
+    /// The definitions taken from other projects (ADR 0048), by kind and name.
+    pub taken: Vec<shared::Taken>,
+    /// What the reader of the projects they come from said about them (an old version
+    /// read with a project as it is now).
+    pub taken_notes: Vec<String>,
 }
 
 /// The SHA-256 of `bytes` in lowercase hex.
@@ -956,6 +961,7 @@ mod changes;
 pub mod describe;
 pub mod index;
 mod raw;
+pub mod shared;
 mod shown;
 mod starter;
 pub mod trace;
@@ -1058,19 +1064,41 @@ impl Model {
     }
 
     fn load_found(found: index::Found) -> Result<Model> {
-        let mut model = Model::load(&found.model_file)?;
+        Model::load_found_with(found, &crate::resolver::default_locations())
+    }
+
+    fn load_found_with(
+        found: index::Found,
+        locations: &crate::resolver::Locations,
+    ) -> Result<Model> {
+        let mut model = Model::load_with(&found.model_file, locations)?;
         model.index = found.via_index;
         Ok(model)
     }
 
+    /// [`Model::discover`], with the projects it takes definitions from found through
+    /// `locations` instead of this process's (ADR 0048).
+    pub fn discover_with(start: &Path, locations: &crate::resolver::Locations) -> Result<Model> {
+        Model::load_found_with(index::locate(start)?, locations)
+    }
+
     pub fn load(model_path: &Path) -> Result<Model> {
+        Model::load_with(model_path, &crate::resolver::default_locations())
+    }
+
+    /// [`Model::load`], with the projects it takes definitions from found through
+    /// `locations` (ADR 0048).
+    pub fn load_with(model_path: &Path, locations: &crate::resolver::Locations) -> Result<Model> {
         let text = crate::store::read_string(model_path)
             .with_context(|| format!("cannot read {}", model_path.display()))?;
         let root = model_path
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        Model::from_str(&text, &root, model_path)
+        let sources = shared::Live {
+            locations: locations.clone(),
+        };
+        Model::from_str_with(&text, &root, model_path, &sources)
             .with_context(|| format!("invalid model {}", model_path.display()))
     }
 

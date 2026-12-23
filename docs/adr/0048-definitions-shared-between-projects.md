@@ -1,0 +1,69 @@
+# ADR 0048: Definitions shared between projects
+
+Status: accepted (2026-12). Builds on ADR 0009 (external projects), 0044 (events) and 0047
+(projects that use part of a product); departs from ADR 0009 for the externals a model
+takes definitions from.
+
+## Context
+
+Projects of one product line check the same work products: a product's tests and its runs,
+the fields of their requirements. Each model defined them again by hand, and the copies
+drift: a project that cannot name a type of another declares a looser one (a vehicle's
+`features` as a plain string where the platform has an enum), and nothing tells. ISO
+26262-8 (clauses 7 and 8) and ASPICE (SUP.8, SUP.10) want each definition owned once and
+its versions identified.
+
+## Decision
+
+- **Taken live from a project the model lists under `externals`.** `uses:` on the
+  external names definitions taken as they are (`field_types`, `event_sources`, `events`);
+  `from: PROJECT` on an entry takes one and adds to it. Every read of the model reads the
+  source's model file; a change there applies at once, and `check` reports the items that
+  no longer fit. There is no copy and no adoption step.
+- **What may be added.** Field types and event sources are taken as they are. An event
+  type taken with `from:` may add `out_of_scope` rules, put before the source's, so that
+  where both hold the project's own reason is the one shown. Nothing taken is overridden,
+  and nothing is narrowed.
+- **Names.** A taken definition keeps its name; a name defined here and taken is refused.
+  Field types a taken definition uses come with it. The item types and links a taken event
+  type names are the defining project's (`test` reads `tyr/platform:test`), the opened
+  project's own without a prefix.
+- **Only the models along the way are read.** To take a definition tyr reads the source's
+  model file, not its items or externals, and follows a definition the source takes in
+  turn to the project that defines it. Projects may list each other as externals and take
+  from each other; only a definition whose way leads back to itself is refused, naming each
+  project on the way, and so is one project found at two directories.
+- **A source must be found.** A project the model takes definitions from that cannot be
+  found or read is an error, naming the project and where tyr looked, with `tyr projects
+  add ID PATH`, which works in that state (it reads only the other project's model). This
+  departs from ADR 0009, where a missing external is never a load error: without the
+  definitions the model cannot be checked, and items checked against less than the model
+  says would pass wrongly. An external the model takes nothing from keeps ADR 0009's rule.
+- **Old versions.** Where tyr reads the model of an old version (`diff`, `log`, `report
+  --base`, `report --version`), it reads a source at the same commit when the source is in
+  the same repository; otherwise as it is now, and the output says so. `diff` and `report
+  --base` list the changes of the taken definitions also when the model file did not
+  change. A report's stamp already names each external's model and commit.
+- **Not yet.** Item types and link types (phase 2) and taking every definition of a kind
+  (phase 3) are refused with an error saying so. A link rule's `from` already names item
+  types, so taking a link type will need `uses:` or another key.
+
+## Alternatives turned down
+
+- A copy written into the project, adopted with a command and warned when stale: an extra
+  file and step for every change in the source; the user chose a live reference, and a
+  project holding only shared definitions as the fallback should that become a problem.
+- `extends:` of a whole model: paths, templates and display are local, and a project wants
+  part of a product's model.
+- Reading the source's whole project (its items, its externals): loading one project would
+  load a product line, and mutual externals would load each other.
+
+## Consequences
+
+- A project's CI must have the source too, or every tyr command fails there; each
+  project's CI should check against the source's main branch.
+- `tyr model`, its JSON and the Model perspective of both UIs say what each external gives.
+- New validation cases `shared-field-type`, `events-shared`, `shared-unavailable` and
+  `shared-circle` (U2, U7).
+- `examples/wiper-vehicle` takes the platform's `verdict`, `rig-run` and `testrun`; its
+  `features` is now the platform's enum.

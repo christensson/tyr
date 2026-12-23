@@ -652,3 +652,16 @@ As a safety engineer of a project that uses a configurable product, I need my pr
 <tyr-field name="key">STK-50</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3ec3b435-c1b2-49ae-9ed8-da56c434db2e" type="stakeholder-req" priority="should">
+```
+
+### Share the model's definitions between projects
+
+As a project lead of a product line, I need my project to take field types, event sources and event types (later also item types and link types) from another tyr project, as that project defines them now, adding only what is my own, so that projects that share requirements, tests and runs check them the same way and each definition is owned in one place. Projects shall be able to refer to each other, and a project tyr cannot find must be named, with where tyr looked, rather than read as if it gave nothing.
+
+```xml tyr
+<tyr-field name="key">STK-51</tyr-field>
+</tyr-item>
+```

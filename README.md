@@ -29,7 +29,8 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   Model perspectives [in the terminal](docs/guide/terminal-ui.md) and the same
   [in your browser](docs/guide/web-ui.md), with mouse and keyboard.
 - **Several projects:** [link into another tyr project](docs/guide/several-projects.md),
-  in the same repository or another one, with git worktrees and several agents at once.
+  in the same repository or another one, with git worktrees and several agents at once, and
+  take its field types and event types into your model.
 - **Scriptable:** JSON from every command, described by `tyr schema`; an
   [MCP server](docs/guide/mcp-server.md) for AI assistants;
   [tab completion](#tab-completion).
@@ -241,7 +242,8 @@ Next: the [user guide](docs/guide/README.md).
 - [Events](docs/guide/events.md): what a run says of the items, such as test results:
   `<tyr-event>` tags in a run's logs, each requirement's status, in a baseline report.
 - [Several projects](docs/guide/several-projects.md): linking into other tyr projects,
-  in the same repository or another, with worktrees and several agents.
+  in the same repository or another, with worktrees and several agents; definitions taken
+  from them.
 - [Product lines](docs/guide/product-lines.md): one configurable product, several
   projects, each stating its part and judged on the product's results for that part.
 - [Terminal UI](docs/guide/terminal-ui.md) and [Web UI](docs/guide/web-ui.md): the

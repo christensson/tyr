@@ -3,7 +3,7 @@
 //! The doc comments are also the reference of the file: [`super::file_schema`] turns these
 //! types into a JSON Schema with them as descriptions (`tyr model --schema`).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -160,6 +160,35 @@ pub(super) struct RawExternal {
     /// opened project's model.
     #[serde(default)]
     pub(super) readonly: bool,
+    /// Definitions of the project's model this one takes as they are, by kind and name
+    /// (ADR 0048): `{field_types: [verdict], event_sources: [rig-run], events: [testrun]}`.
+    /// Field types they use come with them; to add to one, take it with `from:` on its
+    /// entry instead. The project must be found: the model is not read without them.
+    pub(super) uses: Option<RawUses>,
+}
+
+/// `uses: {field_types: […], event_sources: […], events: […]}` of an external.
+#[derive(Deserialize, schemars::JsonSchema, Default, Clone)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "Uses")]
+pub(super) struct RawUses {
+    /// Field types, by name.
+    #[serde(default)]
+    pub(super) field_types: Vec<String>,
+    /// Event source types, by name.
+    #[serde(default)]
+    pub(super) event_sources: Vec<String>,
+    /// Event types, by name.
+    #[serde(default)]
+    pub(super) events: Vec<String>,
+    /// Item types: not taken yet.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub(super) items: Vec<String>,
+    /// Link types: not taken yet.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub(super) links: Vec<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -221,7 +250,7 @@ pub(super) struct RawComments {
     pub(super) strings: Vec<String>,
 }
 
-#[derive(Deserialize, Clone, schemars::JsonSchema)]
+#[derive(Deserialize, Clone, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "FieldType")]
 pub(super) struct RawFieldType {
@@ -231,8 +260,11 @@ pub(super) struct RawFieldType {
     /// `text` (several lines), `markdown` (several lines of Markdown), `enum` (with
     /// `values`) or `pattern` (with `regex`). A field holds one value, or
     /// several with `multiple: true` on the field.
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     pub(super) kind: String,
+    /// Under `field_types` only: take the type from this external project, as it is
+    /// there (ADR 0048); then give only `name` and `from`.
+    pub(super) from: Option<String>,
     /// `enum`: the allowed values.
     #[serde(default, deserialize_with = "scalar_list")]
     #[schemars(with = "Option<Vec<Value>>")]
@@ -326,7 +358,7 @@ pub(super) fn scalar_list<'de, D: serde::Deserializer<'de>>(
 }
 
 /// The name of a field type (built-in or under `field_types`), or one written inline.
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(untagged)]
 #[schemars(rename = "FieldTypeRef")]
 pub(super) enum RawTypeRef {
@@ -334,7 +366,7 @@ pub(super) enum RawTypeRef {
     Inline(RawFieldType),
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Field")]
 pub(super) struct RawField {
@@ -378,12 +410,15 @@ pub(super) struct RawField {
     pub(super) role: Option<String>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "EventSource")]
 pub(super) struct RawEventSource {
     /// The type's name, as written in `<tyr-event-source type="…">`.
     pub(super) name: String,
+    /// Take the type from this external project, as it is there (ADR 0048); then give
+    /// only `name` and `from`.
+    pub(super) from: Option<String>,
     /// The event type of an event under this source that names none, so that a typical
     /// line is only `target` and the result.
     pub(super) default_event: Option<String>,
@@ -393,12 +428,15 @@ pub(super) struct RawEventSource {
     pub(super) fields: Vec<RawField>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "EventType")]
 pub(super) struct RawEvent {
     /// The type's name, as written in `<tyr-event type="…">`.
     pub(super) name: String,
+    /// Take the type from this external project (ADR 0048), with its fields, outcome
+    /// and rules; this entry may then add `out_of_scope` rules, and gives nothing else.
+    pub(super) from: Option<String>,
     /// How reports and messages name these events ("Test results", "Reviews"); default:
     /// the name in the model's display style.
     pub(super) label: Option<String>,
@@ -422,7 +460,7 @@ pub(super) struct RawEvent {
 }
 
 /// An `out_of_scope` rule: `{items: 'QUERY', sources: 'EXPRESSION', reason: …}`.
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "OutOfScope")]
 pub(super) struct RawScopeRule {
@@ -437,7 +475,7 @@ pub(super) struct RawScopeRule {
 }
 
 /// `outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}`.
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Outcome")]
 pub(super) struct RawOutcome {
@@ -476,6 +514,9 @@ pub(super) struct RawDocuments {
 pub(super) struct RawItem {
     /// The type's name, as written in `type="…"` on items.
     pub(super) name: String,
+    /// Not yet: item types cannot be taken from another project.
+    #[schemars(skip)]
+    pub(super) from: Option<String>,
     /// The file types items of this type may be written in; any when left out.
     #[serde(default)]
     pub(super) files: OneOrMany,
@@ -570,7 +611,7 @@ pub(super) struct RawAlternatives {
 }
 
 /// One name, or a list of names.
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, schemars::JsonSchema, Clone, Serialize)]
 #[serde(untagged)]
 pub(super) enum OneOrMany {
     One(String),

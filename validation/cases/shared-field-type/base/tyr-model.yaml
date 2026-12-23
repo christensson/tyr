@@ -1,0 +1,9 @@
+id: base
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: asil, type: enum, values: [QM, A, B, C, D]}
+items:
+  - name: req
+    fields:
+      - {name: asil, type: asil}

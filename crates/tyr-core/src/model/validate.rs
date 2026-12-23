@@ -399,6 +399,15 @@ fn value_display(
 }
 
 fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
+    if raw.from.is_some() {
+        bail!(
+            Model,
+            "{what}: from: only an entry under field_types takes a type from another project; name it here"
+        );
+    }
+    if raw.kind.is_empty() {
+        bail!(Model, "{what}: 'type' is missing");
+    }
     let no = |present: bool, key: &str| -> Result<()> {
         if present {
             bail!(
@@ -481,16 +490,39 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
 }
 
 impl Model {
+    /// The model in `text`, read from `model_path` in `root`, with the definitions it
+    /// takes from other projects read as they are now, found with this process's
+    /// locations (ADR 0048).
     pub fn from_str(text: &str, root: &Path, model_path: &Path) -> Result<Model> {
+        Model::from_str_with(text, root, model_path, &super::shared::Live::process())
+    }
+
+    /// [`Model::from_str`], with the projects it takes definitions from read through
+    /// `sources` (an old version, other locations).
+    pub fn from_str_with(
+        text: &str,
+        root: &Path,
+        model_path: &Path,
+        sources: &dyn super::shared::Sources,
+    ) -> Result<Model> {
         // YAML 1.2 booleans: `yes`, `no`, `y`, `on` stay strings (enum values often use them).
         let opts = serde_saphyr::options! { strict_booleans: true };
-        let raw: RawModel =
+        let mut raw: RawModel =
             serde_saphyr::from_str_with_options(text, opts).map_err(|e| err!(Model, "{e}"))?;
         // Every problem is collected, so that one run reports them all.
         let mut errors: Vec<crate::Error> = Vec::new();
+        // The definitions taken from other projects, put in before anything is checked.
         // Names of field types and item types that failed: errors that only say they are
         // unknown elsewhere would repeat the first one.
         let mut broken: BTreeSet<String> = BTreeSet::new();
+        let took = match super::shared::take(&mut raw, root, sources) {
+            Ok(t) => t,
+            Err((es, names)) => {
+                errors.extend(es);
+                broken.extend(names);
+                super::shared::Took::default()
+            }
+        };
 
         // File types: built-ins, overridden or extended by the model.
         let registry = Registry::builtin();
@@ -1333,6 +1365,8 @@ impl Model {
             display,
             names_set,
             sha256: crate::model::sha256_hex(text.as_bytes()),
+            taken: took.taken,
+            taken_notes: took.notes,
         })
     }
 }

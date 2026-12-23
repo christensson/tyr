@@ -56,6 +56,20 @@ impl Locations {
     }
 }
 
+/// The locations of this process, as the front end set them ([`set_default`]).
+static DEFAULT: std::sync::OnceLock<Locations> = std::sync::OnceLock::new();
+
+/// Set the locations a model is read with when no others are given: where the projects it
+/// takes definitions from are (ADR 0048). The first call wins.
+pub fn set_default(locations: Locations) {
+    let _ = DEFAULT.set(locations);
+}
+
+/// The locations [`set_default`] set, else none beyond the files and the model's paths.
+pub fn default_locations() -> Locations {
+    DEFAULT.get().cloned().unwrap_or_default()
+}
+
 /// Which source gave a project's location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {

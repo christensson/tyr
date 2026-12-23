@@ -58,6 +58,7 @@ pub fn build_locations(
 
 /// Set the locations every workspace of this process is opened with.
 pub fn set_locations(l: tyr_core::resolver::Locations) {
+    tyr_core::resolver::set_default(l.clone());
     let _ = LOCATIONS.set(l);
 }
 

@@ -107,3 +107,48 @@ the worktrees that belong together in one folder with a `tyr-projects.yml` (or r
 your machine-wide file, so several agents can work on different branches of the same
 projects at once. Keep `tyr-projects.yml` out of version control unless every checkout
 has the same layout.
+
+## Definitions from another project
+
+A model can take field types, event sources and event types from a project it lists under
+`externals`, so that projects of one product line check their items and runs the same way:
+
+```yaml
+externals:
+  - id: tyr/wiper-platform
+    path: ../wiper-platform
+    uses:                            # taken as they are
+      field_types: [verdict]
+      event_sources: [rig-run]
+events:
+  - name: testrun
+    from: tyr/wiper-platform         # taken, and added to
+    out_of_scope:                    # before the platform's own rules
+      - items: 'type == "prd_req" && !selected("platform_scope")'
+        reason: Not in the vehicle's part of the wiper platform (SCOPE-1).
+```
+
+- Each time the model is read, tyr reads the other project's model file (not its items):
+  a change there applies at once, and `tyr check` reports the items that no longer fit.
+- A taken definition keeps its name. The field types it uses come with it; the item types
+  and links an event type names are the other project's (`test` reads
+  `tyr/wiper-platform:test`).
+- Field types and event sources are taken as they are. An event type taken with `from:`
+  may add `out_of_scope` rules, which come first: where one of them and one of the other
+  project's both hold, the project's own reason is shown. Nothing taken can be changed.
+- A name defined here and taken, a name in both `uses:` and `from:`, and item types and
+  links (not yet) are refused.
+- Projects may list each other as externals and take from each other; tyr follows a
+  definition to the project that defines it. One whose way leads back to itself is
+  refused, naming each project on the way.
+- A project the model takes definitions from must be found: otherwise no command reads
+  the model, and the error names the project and where tyr looked. `tyr projects add ID
+  PATH` works then. An external the model takes nothing from is only a warning, as above.
+- `tyr model` lists what each external gives (`takes field types verdict; event sources
+  rig-run; event types testrun`), and each taken event source and event type says `taken
+  from …`.
+- `tyr diff`, `tyr log` and `tyr report --base` read the other project at the same commit
+  when it is in the same repository, as it is now otherwise, and say so. A change made
+  only in another project's directory is in that project's `tyr log`, not in this one's.
+- Each project's CI needs the other project too; check against its main branch, so that a
+  change there that breaks this project is seen at once.

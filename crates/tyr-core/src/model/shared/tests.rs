@@ -1,0 +1,261 @@
+use std::path::Path;
+
+use super::*;
+use crate::model::Model;
+
+fn project(dir: &Path, text: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("tyr-model.yaml"), text).unwrap();
+}
+
+fn load(dir: &Path) -> crate::Result<Model> {
+    Model::load(&dir.join("tyr-model.yaml"))
+}
+
+/// The platform of the tests: field types, an event source using one, an event type with
+/// a rule, naming its own item types and links.
+const PLATFORM: &str = "id: tyr/p
+externals:
+  - {id: tyr/a, path: ../a}
+field_types:
+  - {name: verdict, type: enum, values: [passed, failed]}
+  - {name: feature, type: enum, values: [rain, heat]}
+items:
+  - name: req
+  - name: test
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - name: run
+    default_event: testrun
+    fields:
+      - {name: features, type: feature, multiple: true}
+events:
+  - name: testrun
+    sources: [run]
+    targets: [test, tyr/a:check]
+    fields:
+      - {name: status, type: verdict, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}
+    out_of_scope:
+      - {items: 'type == \"req\"', sources: '!(\"rain\" in features)', reason: No rain here.}
+";
+
+/// <tyr-item id="5b0e9f4a-6c1d-4e8b-9a37-2f6d1c8e4b05" type="unittest">
+/// A model takes field types and event sources as they are under an external's `uses:`
+/// and an event type with `from:`, adding a rule to the source's; the field types they use
+/// come with them, the item types and links the event names become the source's, the
+/// opened project's own plain, the added rule comes first, and `taken` says how each came.
+/// <tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"></tyr-link>
+/// </tyr-item>
+#[test]
+fn uses_and_from_take_definitions() {
+    let d = tempfile::tempdir().unwrap();
+    project(&d.path().join("p"), PLATFORM);
+    let a = d.path().join("a");
+    project(
+        &a,
+        "id: tyr/a
+externals:
+  - id: tyr/p
+    path: ../p
+    uses: {field_types: [verdict], event_sources: [run]}
+items:
+  - name: check
+events:
+  - name: testrun
+    from: tyr/p
+    out_of_scope:
+      - {items: 'type == \"check\"', reason: Not ours.}
+",
+    );
+    let m = load(&a).unwrap();
+    let ev = m.event_type("testrun").unwrap();
+    assert_eq!(ev.targets, ["tyr/p:test", "check"]);
+    assert_eq!(ev.outcome.as_ref().unwrap().through, ["tyr/p:verifies"]);
+    assert_eq!(ev.out_of_scope.len(), 2);
+    assert_eq!(ev.out_of_scope[0].reason, "Not ours.");
+    let src = m.event_source("run").unwrap();
+    assert!(
+        matches!(&src.field("features").unwrap().kind, crate::model::FieldKind::Enum(v) if v == &["rain", "heat"])
+    );
+    let took: Vec<(Kind, &str, &str, &How)> = (m.taken.iter())
+        .map(|t| (t.kind, t.name.as_str(), t.home.as_str(), &t.how))
+        .collect();
+    assert_eq!(
+        took,
+        [
+            (
+                Kind::FieldType,
+                "feature",
+                "tyr/p",
+                &How::With("event source 'run'".into())
+            ),
+            (Kind::FieldType, "verdict", "tyr/p", &How::Uses),
+            (Kind::EventSource, "run", "tyr/p", &How::Uses),
+            (Kind::Event, "testrun", "tyr/p", &How::From),
+        ]
+    );
+    assert!(m.taken.iter().all(|t| t.from == "tyr/p"));
+}
+
+/// <tyr-item id="0c7a3e61-4f2b-4d95-8e1a-6b9c3d7f2a48" type="unittest">
+/// Every problem with what a model takes is refused in one message: a project not among
+/// its externals, a definition the source lacks (with those it has), a name defined here
+/// and taken, one named in both `uses:` and `from:`, keys a `from:` entry may not give,
+/// and item types and links, which cannot be taken yet.
+/// <tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_cannot_be_taken_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    project(&d.path().join("p"), PLATFORM);
+    let a = d.path().join("a");
+    project(
+        &a,
+        "id: tyr/a
+externals:
+  - id: tyr/p
+    path: ../p
+    uses: {field_types: [verdict, verdikt], events: [testrun], items: [req]}
+field_types:
+  - {name: verdict, type: enum, values: [x]}
+  - {name: feature, from: tyr/p, values: [x]}
+  - {name: grade, from: tyr/q}
+items:
+  - {name: test, from: tyr/p}
+events:
+  - {name: testrun, from: tyr/p}
+",
+    );
+    let e = load(&a).unwrap_err().message;
+    for want in [
+        "uses: item types and links cannot be taken from another project yet",
+        "items 'test': from: item types cannot be taken from another project yet",
+        "field_types 'feature': taken from tyr/p: give only name and from",
+        "events 'testrun': taken with `from: tyr/p` and under externals 'tyr/p': uses; keep one of them",
+        "field_types 'grade': from: 'tyr/q' is not among externals",
+        "tyr/p has no field type 'verdikt' (it has: feature, verdict)",
+        "field_types 'verdict' is defined here and taken from tyr/p; remove one of them",
+    ] {
+        assert!(e.contains(want), "{want}\n{e}");
+    }
+}
+
+/// <tyr-item id="9e4d2b17-3a6f-4c80-b5e9-1d7a8c2f6e30" type="unittest">
+/// A root project with two projects that list it as an external and take its types, and
+/// that it lists in turn, reads in each of the three; a definition the source takes from a
+/// third project is followed there; one whose way leads back to itself is refused, naming
+/// each project on the way.
+/// <tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn projects_that_take_from_each_other() {
+    let d = tempfile::tempdir().unwrap();
+    let (p, a, b, q) = (
+        d.path().join("p"),
+        d.path().join("a"),
+        d.path().join("b"),
+        d.path().join("q"),
+    );
+    project(
+        &p,
+        "id: tyr/p
+externals:
+  - {id: tyr/a, path: ../a}
+  - {id: tyr/b, path: ../b}
+  - {id: tyr/q, path: ../q, uses: {field_types: [grade]}}
+field_types:
+  - {name: verdict, type: enum, values: [passed, failed]}
+items:
+  - name: req
+",
+    );
+    project(
+        &q,
+        "id: tyr/q\nfield_types:\n  - {name: grade, type: enum, values: [a, b]}\n",
+    );
+    for (dir, id) in [(&a, "tyr/a"), (&b, "tyr/b")] {
+        project(
+            dir,
+            &format!(
+                "id: {id}
+externals:
+  - {{id: tyr/p, path: ../p, uses: {{field_types: [verdict, grade]}}}}
+items:
+  - name: r
+    fields:
+      - {{name: v, type: verdict}}
+      - {{name: g, type: grade}}
+"
+            ),
+        );
+    }
+    for dir in [&p, &a, &b] {
+        load(dir).unwrap();
+    }
+    let m = load(&a).unwrap();
+    let grade = m.taken.iter().find(|t| t.name == "grade").unwrap();
+    assert_eq!(
+        (grade.from.as_str(), grade.home.as_str()),
+        ("tyr/p", "tyr/q")
+    );
+
+    // A circle: a takes verdict from p, which takes it from a.
+    project(
+        &p,
+        "id: tyr/p
+externals:
+  - {id: tyr/a, path: ../a, uses: {field_types: [verdict]}}
+",
+    );
+    project(
+        &a,
+        "id: tyr/a
+externals:
+  - {id: tyr/p, path: ../p, uses: {field_types: [verdict]}}
+",
+    );
+    let e = load(&a).unwrap_err().message;
+    assert!(
+        e.contains("field type 'verdict' leads back to itself: tyr/a takes it from tyr/p, which takes it from tyr/a; define it in one of them"),
+        "{e}"
+    );
+}
+
+/// <tyr-item id="4a8f1c3e-7d2b-4e65-9c0a-3b5e8d1f7a29" type="unittest">
+/// A project the model takes definitions from that cannot be found is an error naming the
+/// project, where tyr looked and the command that says where it is; one that holds another
+/// project is named too; an external the model takes nothing from is no error.
+/// <tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_source_that_cannot_be_found() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("a");
+    project(
+        &a,
+        "id: tyr/a\nexternals:\n  - {id: tyr/p, uses: {field_types: [verdict]}}\n",
+    );
+    let e = load(&a).unwrap_err().message;
+    assert!(e.contains("externals 'tyr/p': this model takes definitions from it, and it cannot be read: not found: not given for this run"), "{e}");
+    assert!(e.contains("the model gives no `path:`"), "{e}");
+    assert!(
+        e.ends_with("Say where it is: `tyr projects add tyr/p PATH`"),
+        "{e}"
+    );
+
+    project(&d.path().join("p"), "id: tyr/other\n");
+    project(
+        &a,
+        "id: tyr/a\nexternals:\n  - {id: tyr/p, path: ../p, uses: {field_types: [verdict]}}\n",
+    );
+    let e = load(&a).unwrap_err().message;
+    assert!(e.contains("holds project 'tyr/other', not 'tyr/p'"), "{e}");
+
+    project(
+        &a,
+        "id: tyr/a\nexternals:\n  - {id: tyr/p}\nitems:\n  - name: r\n",
+    );
+    load(&a).unwrap();
+}

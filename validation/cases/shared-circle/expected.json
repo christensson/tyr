@@ -1,0 +1,6 @@
+{
+  "args": [],
+  "open": {
+    "error": "invalid model <case>/tyr-model.yaml: field type 'verdict' leads back to itself: a takes it from p, which takes it from a; define it in one of them"
+  }
+}

@@ -354,7 +354,9 @@ the run's own fields (a field with `role: commit` names the version), the result
 fields, the item types they annotate, and an optional `outcome` (the field that judges,
 the values that pass and fail, the links it goes through) with, beside it, optional
 `out_of_scope` rules: what a run is not meant to judge, and why. tyr reads events only from the
-files `tyr events` names, never in a check: see [Events](events.md).
+files `tyr events` names, never in a check: see [Events](events.md). Field types, event
+sources and event types can also be taken from another project: see
+[Definitions from another project](several-projects.md#definitions-from-another-project).
 
 ## Reserved names
 

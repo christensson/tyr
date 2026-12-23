@@ -275,3 +275,48 @@ Reading views shall show a field's name, and the value of an enum or bool field,
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="aa2b1098-5df3-4228-b41f-551d53f8c603" type="sw-req"
+  status="implemented"
+  uses="U2, U7">
+```
+
+### Definitions taken from another project
+
+A model shall take field types, event sources and event types from a project it lists under `externals`: those its `uses:` names (`field_types`, `event_sources`, `events`) as they are, and an entry of its kind with `from: PROJECT`, which for an event type may add `out_of_scope` rules, put before the source's so that its own reason is shown where both hold, and otherwise gives only its name. Each time the model is read, tyr shall read the source's model file, follow a definition the source takes in turn to the project that defines it, bring the field types a taken definition uses with it, and write the item types and links a taken event type names as the defining project's (`PROJECT:TYPE`), the opened project's without a prefix. The model shall refuse, in one message: a project not among its externals, a definition the source lacks (naming those it has), a name defined here and taken, a name taken twice with different definitions, one named both in `uses:` and with `from:`, keys a `from:` entry may not give, and item types and links, which cannot be taken yet.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-20</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b" type="sw-req" status="implemented" uses="U2">
+```
+
+### Projects that take from each other
+
+Projects shall be able to list each other as externals and take definitions from each other: to take a definition, tyr shall read only the models along that definition's way, not the other projects' items or externals. A definition whose way leads back to itself shall be refused, naming each project on the way, and so shall one project found at two directories along the ways.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-21</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9" type="sw-req" status="implemented" uses="U2">
+```
+
+### A project to take from that cannot be found
+
+When a project the model takes definitions from cannot be found or read, the model shall not be read: the error shall name the project, say why and where tyr looked (the run's locations, the `tyr-projects.yml` files, the model's path, the user's registry), and give the hint `tyr projects add ID PATH`, which shall work in that state. An external the model takes nothing from shall stay unavailable as before, never an error.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-22</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+

@@ -63,9 +63,17 @@ pre-release and builds from source.
   `stale-selection` for a selection a rule reads whose rows are not written as its
   queries find them now, naming the items added and removed. New case
   `events-selection-stale`; no expected report of an existing case changes.
+- U2, U7: definitions taken from another project (SW-MODEL-20 to 22, ADR 0048): a model
+  takes field types, event sources and event types from an external with `uses:` or
+  `from:`, read live from that project's model; one that cannot be found, or that leads
+  back to itself, stops the model. New cases `shared-field-type`, `events-shared`,
+  `shared-unavailable` and `shared-circle`; no expected report of an existing case changes.
 
 ### Added
 
+- Definitions taken from another project (ADR 0048): `uses:` on an external, or `from:` on
+  a field type, event source or event type, takes it from that project's model as it is
+  now; `tyr model` says what each external gives.
 - `tyr self-test`: the validation cases built into the binary and run against it, with a
   report per use, requirement and case.
 - `--stamp` on `check`, `coverage`, `info` and `review --list`: reports name the tyr, model

@@ -1,0 +1,12 @@
+id: vehicle
+externals:
+  - id: base
+    path: missing
+    uses: {field_types: [asil]}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: asil, type: asil}

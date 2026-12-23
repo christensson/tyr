@@ -1,0 +1,18 @@
+id: vehicle
+externals:
+  - id: product
+    path: product
+    readonly: true
+    uses: {event_sources: [rig]}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}
+events:
+  - name: result
+    from: product
+    out_of_scope:
+      - items: 'type == "req" && key == "PRD-3"'
+        reason: Not in this vehicle.

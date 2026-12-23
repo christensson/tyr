@@ -155,7 +155,7 @@ impl Snapshot {
     /// ([`Project::parses`]).
     fn load_keeping(start: &Path, locations: &Locations, keep: Keep) -> Result<Snapshot> {
         let t0 = Instant::now();
-        let model = Model::discover(start)?;
+        let model = Model::discover_with(start, locations)?;
         let t1 = Instant::now();
         let project = Project::scan_with(model, keep);
         let t2 = Instant::now();

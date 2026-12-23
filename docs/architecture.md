@@ -79,7 +79,7 @@ gives a small CLI.
 | `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,moving,edit_model,init,projects,pins}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`, `moving.rs` `move`. `scope.rs` limits them to paths; `list/sort.rs` is `list`'s `sort`, the comparator the web app shares ([ADR 0042](adr/0042-sorting-list.md)). |
 | `crates/tyr-core/src/api/{wire,delta,point,activity}.rs` | What the web server and its clients share: the HTTP and event types (`wire`), the difference between two snapshots (`delta`), the activity both UIs keep (`activity`: one `Feed` of changes and items marked ●, what is new, `ago`), and the requests to point the user at places with the kinds of places, one list for every front end ([ADR 0023](adr/0023-point-requests.md)). |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
-| `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model; finding it (`index`: walking up to a model file or to a `tyr-index.yaml` naming a project below, [ADR 0029](adr/0029-project-index.md)). |
+| `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model; the definitions it takes from other projects' models, read live before it is validated (`shared`: `uses:`, `from:`, [ADR 0048](adr/0048-definitions-shared-between-projects.md)); finding it (`index`: walking up to a model file or to a `tyr-index.yaml` naming a project below, [ADR 0029](adr/0029-project-index.md)). |
 | `crates/tyr-core/src/display.rs`, `model/shown.rs` | Field names and fixed values as reading views show them: decoded from identifiers into the model's `display:` style, with its words and labels (`styled`; `Model::field_name`, `value_shown`, `column_name`); never in files but table headings, JSON or queries ([ADR 0037](adr/0037-names-and-values-in-plain-words.md)). |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
 | `crates/tyr-core/src/scan.rs` | Walks the project, applies the format, parses tags, builds `Item`s; keeps a file's parse for a rescan or an edit (`Keep`, `Parsed`). `scan/unscanned.rs` searches the files it skips for `<tyr-item` (`check --unscanned`, [ADR 0036](adr/0036-files-the-scan-does-not-read.md)); what it cannot read is an `unreadable` diagnostic, in the long-running walk too ([ADR 0038](adr/0038-what-a-check-reads.md)). `alloc_count.rs` counts a scan's allocations in tests. |
@@ -303,7 +303,9 @@ and detect it in `vcs::detect` if that is cheap. No operation changes. See
 ([ADR 0009](adr/0009-external-projects.md)). `Snapshot::load_with` scans them into
 `Snapshot::externals`, each with its own `Project` and `Graph`; the opened project's
 `Project::items` holds local items only. Frontends pass `resolver::Locations` (overrides
-and the user's file) to `Workspace::open_with`.
+and the user's file) to `Workspace::open_with`, and set them for the process
+(`resolver::set_default`): a model that takes definitions from an external reads that
+project's model file whenever it is read, `Model::load` included (ADR 0048).
 
 Links between projects are `graph::Cross`, built once per snapshot. `Snapshot::world()`
 gives a `graph::World`: every loaded project with the cross links, addressed by

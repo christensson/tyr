@@ -40,7 +40,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   the activity both UIs keep, `check.rs` `Checked`, a snapshot's check computed once;
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
-  `changes.rs` for diff/log, `starter.rs` `init`'s model, `trace.rs` the trace schema
+  `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
+  (`uses:`, `from:`; ADR 0048), `starter.rs` `init`'s model, `trace.rs` the trace schema
   and coverage rules in words for every front end; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
   `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock: in order, timed,

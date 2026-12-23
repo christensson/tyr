@@ -83,8 +83,13 @@ pub(crate) fn event_paths(args: &[String]) -> Vec<String> {
 fn normalised(v: &mut Value, roots: &[String]) {
     match v {
         Value::String(s) => {
-            if let Some(root) = roots.iter().find(|r| s.contains(r.as_str())) {
-                *s = s.replace(root.as_str(), "<case>").replace('\\', "/");
+            // Each way: a message may write the root in two of them (the model's path as
+            // given, a source's path made absolute).
+            if roots.iter().any(|r| s.contains(r.as_str())) {
+                for root in roots {
+                    *s = s.replace(root.as_str(), "<case>");
+                }
+                *s = s.replace('\\', "/");
             }
         }
         Value::Array(a) => a.iter_mut().for_each(|v| normalised(v, roots)),

@@ -1083,6 +1083,86 @@ Malfunction it reveals: An external requirement judged from the wrong links, or 
 ```
 
 ```xml tyr
+<tyr-item id="11c8e0cf-396e-4376-9d90-7fc5b0b498c4" type="case">
+```
+
+### Events judge with an event type taken from another project
+
+Fault: the vehicle defines no event type of its own: it takes `result` from the product with `from:`, adding a rule that leaves `PRD-3` out, and the event source `rig` with `uses:`. The product's test `T-2` failed.
+
+Near miss: `T-1` passed, so `PRD-1` passes through the product's `verifies`, which the taken event type names as `product:verifies`.
+
+Expected: `PRD-1` passes, `PRD-2` fails, `PRD-3` is out of scope by the added rule, with its reason, under the heading `through product:verifies`; no diagnostic.
+
+Malfunction it reveals: a taken event type judging through the vehicle's own links (none), its targets read as the vehicle's types, or the rule added with `from:` lost.
+
+```xml tyr
+<tyr-field name="case">events-shared</tyr-field>
+<tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3fd682c8-d035-4ad6-9805-9bd4a44e96f0" type="case">
+```
+
+### An item is checked against a field type taken from another project
+
+Fault: `R-2` has `asil="E"`, and the field type `asil`, taken from the project `base` with `uses:`, has the values `QM`, `A`, `B`, `C` and `D`.
+
+Near miss: `R-1` has `asil="B"`, one of them.
+
+Expected: one `invalid-field-value` error on `R-2`, naming the values `base` gives.
+
+Malfunction it reveals: a taken field type not applied, an item of it accepted with any value, or the model refused because the type is not defined in it.
+
+```xml tyr
+<tyr-field name="case">shared-field-type</tyr-field>
+<tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e4a8248e-4862-4cdd-a524-e0a332d9c6dd" type="case">
+```
+
+### A model whose project to take from cannot be found is refused
+
+Fault: the model takes the field type `asil` from `base`, whose `path` does not exist.
+
+Near miss: `external-unavailable`: an external the model takes nothing from, whose absence is only a warning.
+
+Expected: the project does not open: every report is the error naming `base`, where tyr looked, and `tyr projects add base PATH`.
+
+Malfunction it reveals: the model read without the definitions it takes, so that the items of a missing type are checked against nothing, or the run passing as if the project gave nothing.
+
+```xml tyr
+<tyr-field name="case">shared-unavailable</tyr-field>
+<tyr-link type="verifies" target="86a46f4a-aeaf-48f8-ac70-07b9ceb656c9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2d7691a8-65a9-4144-b9cb-b5fa2772c4b1" type="case">
+```
+
+### A definition taken in a circle is refused
+
+Fault: the project `a` takes the field type `verdict` from `p`, and `p` takes it from `a`; neither defines it.
+
+Near miss: the two list each other as externals, which is allowed.
+
+Expected: the project does not open: the error says `verdict` leads back to itself, naming `a` and `p` on the way.
+
+Malfunction it reveals: a load that never ends, or the type read as defined by one of them.
+
+```xml tyr
+<tyr-field name="case">shared-circle</tyr-field>
+<tyr-link type="verifies" target="d18bf9cf-3314-4778-bde1-c2cf9b3e1a5b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="afa2af03-2a6c-4210-968d-a86a915e9cb4" type="case">
 ```
 
