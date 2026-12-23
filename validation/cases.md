@@ -1185,6 +1185,109 @@ Malfunction it reveals: A scope that hides a failure, or excuses an item the rul
 ```
 
 ```xml tyr
+<tyr-item id="808530ac-e4e8-4531-829e-9e8e363204e8" type="case">
+```
+
+### No link needed in a run
+
+Fault: `R-6`, which nobody said how to verify, has no test: `no link`. `R-4` is verified by a review, and a test linked to it failed; the test of `R-5`, verified by a review too, has no event.
+
+Near miss: `R-3` is verified by a review and has no test: `no link needed`; `R-1`'s test passed.
+
+Expected: `events` gives `fail` to `R-4`, `none` to `R-5`, `no_link` to `R-6`, `no_link_needed` to `R-3` by the exception, and `pass` to `R-1`; the exception counts one item.
+
+Malfunction it reveals: A failure, or a missing result, hidden by an exception from the link; or a requirement without a value shown as needing none.
+
+```xml tyr
+<tyr-field name="case">events-except</tyr-field>
+<tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="85b47f8b-b9a3-463d-936b-a3278fd7580f" type="case">
+```
+
+### With --strict, an item that needs no link is accepted
+
+Fault: none; the case runs with `--strict`.
+
+Near miss: `R-3` is verified by a review and has no test; `R-1`'s test passed.
+
+Expected: `events` gives `no_link_needed` to `R-3` and exits 0; `check` and `coverage` exit 0 too.
+
+Malfunction it reveals: A gate that can never pass while a requirement is verified in another way.
+
+```xml tyr
+<tyr-field name="case">events-except-strict</tyr-field>
+<tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3e16a727-fdae-4d46-9b8d-88051974f80d" type="case">
+```
+
+### Exceptions of a link that is not required
+
+Fault: `R-6`, which nobody said how to verify, has no test: `no link` in the run.
+
+Near miss: The requirement is `severity: off`, written without quotes: `check` reports neither `R-6` nor `R-3`; `R-3` is verified by a review.
+
+Expected: `check` reports nothing, `coverage` has no rules, and `events` gives `no_link` to `R-6` and `no_link_needed` to `R-3`.
+
+Malfunction it reveals: `off` read as false with its exceptions lost, as an error, or as a rule that is measured.
+
+```xml tyr
+<tyr-field name="case">events-except-off</tyr-field>
+<tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4772b464-671a-4cc4-97d7-e819fb83652a" type="case">
+```
+
+### Excepted by one of two rules only
+
+Fault: Two rules of the name `verifies` ask for a test of `R-3`; only one excepts it.
+
+Near miss: `R-4` is excepted by both.
+
+Expected: `events` gives `no_link` to `R-3` and `no_link_needed` to `R-4`; `check` warns on `R-3` for the second rule.
+
+Malfunction it reveals: An item one rule still asks a link of shown as needing none.
+
+```xml tyr
+<tyr-field name="case">events-except-two-rules</tyr-field>
+<tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2c125e7b-3db5-46ff-8d6c-2223c98dad5e" type="case">
+```
+
+### Exceptions of the project an event type is taken from
+
+Fault: `R-6` of the project `product`, which nobody said how to verify, has no test: `no link`.
+
+Near miss: `R-3` is verified by a review, which an exception of `product`'s own link rule names; the project opened takes the event type and has no link rule.
+
+Expected: `events` gives `no_link` to `R-6`, `no_link_needed` to `R-3` and `pass` to `R-1`; `coverage` has no rules here.
+
+Malfunction it reveals: The exceptions of the project a link is of not read, or read from the opened one.
+
+```xml tyr
+<tyr-field name="case">events-except-shared</tyr-field>
+<tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+<tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="8e502881-e484-4c5c-be33-9d9df1949b0b" type="case">
 ```
 

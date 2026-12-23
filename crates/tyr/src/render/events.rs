@@ -1,6 +1,8 @@
 use super::*;
 use tyr_core::api::ItemSummary;
-use tyr_core::api::events::{EventsResult, ScopeRule, Status, TypeSection, Verdict, letter};
+use tyr_core::api::events::{
+    EventsResult, ScopeRule, Status, StatusRow, TypeSection, Verdict, letter,
+};
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
 /// `tail` more, fits the terminal (at least 20 columns of title are kept).
@@ -45,11 +47,11 @@ fn status(s: &Styles, v: Status) -> String {
     }
 }
 
-/// An item's status, with the rule's letter when the item itself is out of scope.
-fn status_word(s: &Styles, v: Status, rule: Option<usize>) -> String {
-    match rule {
-        Some(r) if v == Status::OutOfScope => format!("{} ({})", status(s, v), letter(r)),
-        _ => status(s, v),
+/// An item's status, with the letter of the rule that excuses the item itself.
+fn status_word(s: &Styles, i: &StatusRow) -> String {
+    match i.excused_by() {
+        Some(r) => format!("{} ({})", status(s, i.status), letter(r)),
+        None => status(s, i.status),
     }
 }
 
@@ -220,6 +222,18 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
     }
     for x in &t.through {
         out.push_str(&format!("  through {}:\n", x.link));
+        if !x.exceptions.is_empty() {
+            out.push_str("    no link needed:\n");
+            for (k, e) in x.exceptions.iter().enumerate() {
+                out.push_str(&format!(
+                    "      ({}) {} `{}`: {}\n",
+                    letter(k),
+                    count_of(e.count, "item"),
+                    e.items.replace('`', "'"),
+                    e.reason
+                ));
+            }
+        }
         for i in &x.items {
             let from: Vec<String> = (i.targets.iter())
                 .map(|l| match l.out_of_scope {
@@ -232,12 +246,8 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
             } else {
                 format!("← {}", from.join(", "))
             };
-            let word = status_word(s, i.status, i.out_of_scope);
-            let used = 4
-                + status_word(&Styles::PLAIN, i.status, i.out_of_scope)
-                    .chars()
-                    .count()
-                + 2;
+            let word = status_word(s, i);
+            let used = 4 + status_word(&Styles::PLAIN, i).chars().count() + 2;
             // The title gives way first, down to 20 columns; then the linking targets.
             let tail = if from.is_empty() {
                 0

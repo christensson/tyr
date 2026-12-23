@@ -1,0 +1,12 @@
+id: rig
+externals:
+  - id: product
+    path: product
+    readonly: true
+    uses: {event_sources: [run], events: [result]}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}

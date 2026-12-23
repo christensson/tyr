@@ -344,9 +344,10 @@ pub enum Command {
     /// events, and through the outcome's links each item's status (pass only when every
     /// target linking to it passed), fail first. The model's `out_of_scope` rules, shown
     /// with their reasons, say what the run is not meant to judge: a missing result they
-    /// excuse is out of scope. Exits with status 1 on an error in the events, and with
+    /// excuse is out of scope. An item without a target that the link's own rules except
+    /// reads no link needed. Exits with status 1 on an error in the events, and with
     /// --strict also on a warning or an outcome or status that is not pass (or out of
-    /// scope).
+    /// scope, or no link needed).
     #[command(after_help = EVENTS_HELP)]
     Events(EventsCli),
 
@@ -806,10 +807,11 @@ pub struct EventsCli {
     #[arg(short = 't', long = "type", value_name = "TYPE")]
     pub types: Vec<String>,
     /// Exit with status 1 on a warning too, and unless every outcome and status shown is
-    /// pass (or out of scope): a gate for CI.
+    /// pass (or out of scope, or no link needed): a gate for CI.
     #[arg(long)]
     pub strict: bool,
-    /// The counts, and only the targets and items that do not pass (nor are out of scope).
+    /// The counts, and only the targets and items that do not pass (nor are out of scope
+    /// or need no link).
     #[arg(long)]
     pub summary: bool,
 }

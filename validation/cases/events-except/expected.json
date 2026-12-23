@@ -1,0 +1,722 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-6",
+        "line": 17,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 8,
+    "links": 3,
+    "ok": true,
+    "warnings": 1
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 3,
+            "items": "verified_by == \"review\"",
+            "linked": 2,
+            "linked_items": [
+              {
+                "end_line": 11,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "key": "R-4",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "title": "Verified by a review, with a test that failed: a failure stands.",
+                "type": "req"
+              },
+              {
+                "end_line": 15,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                "key": "R-5",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                "title": "Verified by a review, with a test that has no event.",
+                "type": "req"
+              }
+            ],
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 50.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "severity": "warning",
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "R-6",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "How it is verified was never said: a gap.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(\"verified_by\" in fields) || !(verified_by == \"review\"))"
+      }
+    ]
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "b81d770dcc67b5a27b8486d405feb08dde7533da3bec50e58147980820b818c4",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "pass": 1
+        },
+        "events": 2,
+        "label": "Result",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "run"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "failed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "fail",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 29,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "key": "T-2",
+              "line": 26,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+              "title": "A test that failed.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 24,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 21,
+              "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+              "title": "A test that passed.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "no_link": 1,
+              "no_link_needed": 1,
+              "none": 1,
+              "pass": 1
+            },
+            "exceptions": [
+              {
+                "count": 1,
+                "items": "verified_by == \"review\"",
+                "reason": "Verified by a review, not by a test."
+              }
+            ],
+            "items": [
+              {
+                "item": {
+                  "end_line": 11,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "key": "R-4",
+                  "line": 9,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "title": "Verified by a review, with a test that failed: a failure stands.",
+                  "type": "req"
+                },
+                "status": "fail",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "fail"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 15,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "key": "R-5",
+                  "line": 13,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "title": "Verified by a review, with a test that has no event.",
+                  "type": "req"
+                },
+                "status": "none",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                    "name": "T-3",
+                    "outcome": "none"
+                  }
+                ]
+              },
+              {
+                "item": {
+                  "end_line": 19,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000006",
+                  "key": "R-6",
+                  "line": 17,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+                  "title": "How it is verified was never said: a gap.",
+                  "type": "req"
+                },
+                "status": "no_link",
+                "targets": []
+              },
+              {
+                "exception": 0,
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "key": "R-3",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "title": "Verified by a review: needs no test.",
+                  "type": "req"
+                },
+                "status": "no_link_needed",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "title": "Verified by a test, with one.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 8,
+    "items_by_type": {
+      "req": 5,
+      "test": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "b81d770dcc67b5a27b8486d405feb08dde7533da3bec50e58147980820b818c4",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "pass": 1
+          },
+          "events": 2,
+          "label": "Result",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "run"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 29,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "key": "T-2",
+                "line": 26,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "title": "A test that failed.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 24,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 21,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "title": "A test that passed.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "no_link": 1,
+                "no_link_needed": 1,
+                "none": 1,
+                "pass": 1
+              },
+              "exceptions": [
+                {
+                  "count": 1,
+                  "items": "verified_by == \"review\"",
+                  "reason": "Verified by a review, not by a test."
+                }
+              ],
+              "items": [
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "R-4",
+                    "line": 9,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "Verified by a review, with a test that failed: a failure stands.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "fail"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 15,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "key": "R-5",
+                    "line": 13,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "title": "Verified by a review, with a test that has no event.",
+                    "type": "req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+                      "name": "T-3",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 19,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000006",
+                    "key": "R-6",
+                    "line": 17,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+                    "title": "How it is verified was never said: a gap.",
+                    "type": "req"
+                  },
+                  "status": "no_link",
+                  "targets": []
+                },
+                {
+                  "exception": 0,
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "R-3",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "Verified by a review: needs no test.",
+                    "type": "req"
+                  },
+                  "status": "no_link_needed",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "Verified by a test, with one.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 8,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "b48e98d952496c03",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified by a test, with one.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9ebcdaa70dad1026",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 5,
+          "title": "Verified by a review: needs no test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "6fdcefc9a2aff0f3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 9,
+          "title": "Verified by a review, with a test that failed: a failure stands.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "5b6705b9145c49be",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 13,
+          "title": "Verified by a review, with a test that has no event.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b62b1241adb97004",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 17,
+          "title": "How it is verified was never said: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "230fef6901a0db98",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 21,
+          "title": "A test that passed.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "03145b332323bc5d",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 26,
+          "title": "A test that failed.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "a9b221fa47c57b53",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000c",
+          "key": "T-3",
+          "line": 31,
+          "title": "A test without an event.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "b81d770dcc67b5a27b8486d405feb08dde7533da3bec50e58147980820b818c4"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "0d8cd7a7fa9bc153a412e1d776a3fb81e1fd1e61f0d83d742a9a5f7935a0af2c"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 1,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-6",
+            "line": 17,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "name": "R-6",
+              "title": "How it is verified was never said: a gap."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test that passed."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "severity": "warning",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified by a test, with one."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 1
+      },
+      "coverage": {
+        "gaps": 1,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 2,
+            "label": "Result",
+            "outcomes": {
+              "fail": 1,
+              "pass": 1
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "fail": 1,
+                "no_link": 1,
+                "no_link_needed": 1,
+                "none": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

@@ -106,7 +106,7 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### Out of scope of a run
 
-An event type with an `outcome` may list `out_of_scope` rules, each with `items` (a query, as `tyr list --query` takes, run over the items of every loaded project the event type judges), optionally `sources` (a CEL expression over a source's fields, `null` for a field it lacks, and `type`) and a `reason`; tyr shall refuse a rule without a reason, one on an event type without an `outcome`, an `items` or `sources` that does not compile, and a `sources` that reads a name that is no field of a source type the event type accepts. An item shall be out of scope in a run when at least one source of a type the event type accepts was read and, for every such source, some rule's `items` matches the item and its `sources` holds for that source. A target out of scope that has an event shall be judged as any other; one without an event shall be left out of the status of the items it links to. An item through a link whose status would be partly, none or no link shall be out of scope when it is out of scope itself or every target linking to it is out of scope without an event, so that a requirement is also out of scope when every target linking to it is; fail, not concluded and pass shall never be replaced. `tyr events`, `tyr model` and `tyr report --events` shall show each rule with its reason, the sources it holds for and the number of items it puts out of scope, and the items out of scope with their rule, and `tyr model` and the guide shall say beside the rules that a rule matching tests also excuses the requirements only those tests verify; `--strict` shall accept out of scope.
+An event type with an `outcome` may list `out_of_scope` rules, each with `items` (a query, as `tyr list --query` takes, run over the items of every loaded project the event type judges), optionally `sources` (a CEL expression over a source's fields, `null` for a field it lacks, and `type`) and a `reason`; tyr shall refuse a rule without a reason, one on an event type without an `outcome`, an `items` or `sources` that does not compile, and a `sources` that reads a name that is no field of a source type the event type accepts. An item shall be out of scope in a run when at least one source of a type the event type accepts was read and, for every such source, some rule's `items` matches the item and its `sources` holds for that source. A target out of scope that has an event shall be judged as any other; one without an event shall be left out of the status of the items it links to. An item through a link whose status would be partly, none or no link shall be out of scope when it is out of scope itself or every target linking to it is out of scope without an event, so that a requirement is also out of scope when every target linking to it is; fail, not concluded and pass shall never be replaced, and an item that needs no link by the link's own rules shall say so instead (SW-EVT-12). `tyr events`, `tyr model` and `tyr report --events` shall show each rule with its reason, the sources it holds for and the number of items it puts out of scope, and the items out of scope with their rule, and `tyr model` and the guide shall say beside the rules that a rule matching tests also excuses the requirements only those tests verify; `--strict` shall accept out of scope.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-9</tyr-field>
@@ -139,6 +139,21 @@ An event type's `outcome.through` may name a link type of a listed external proj
 ```xml tyr
 <tyr-field name="key">SW-EVT-11</tyr-field>
 <tyr-link type="refines" target="d0c9ab27-4b24-4ca6-a0ae-347ac0b044fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5d967953-a031-400b-a490-1960e7a52997" type="sw-req" status="implemented" uses="U7">
+```
+
+### Items that need no link, in a run
+
+An item through a link that no target links to shall have the status `no_link_needed` (`no link needed`) instead of `no_link` when the requirements that ask for the link except it (SW-CHECK-28): every `require_incoming`, also one of `severity: off` with exceptions, whose link name or `any_of` is that link and that is about the item, in the model the link is of (for `PROJECT:LINK`, that project's, so also for an event type taken from it), and at least one. An item a target links to shall be judged as always: an exception replaces no fail, not concluded, partly, none or pass. Where an `out_of_scope` rule matches the item too, `no link needed` shall be shown. `--strict` shall accept the status and `--summary` leave it out; `tyr events` and `tyr report --events` shall show each exception under its link with its query, its reason and the number of items it gave the status, and each such item with its exception.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-12</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
 

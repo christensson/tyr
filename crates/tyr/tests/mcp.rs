@@ -2004,3 +2004,30 @@ fn pins_are_read_never_written() {
     let j = tyr(d.path(), &["pins", "--format", "json"]).json();
     assert_eq!(j["pins"].as_array().unwrap().len(), 2, "{j}");
 }
+
+/// <tyr-item id="a0ce7108-77c9-4970-bda4-d1812b0f6601" type="integrationtest">
+/// Over MCP, `tyr_coverage` counts what a rule's exceptions excuse, with the items that have the link all the same, and `tyr_events` the items that need none.
+/// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
+/// <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"></tyr-link>
+/// </tyr-item>
+#[test]
+fn coverage_exceptions_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-except"),
+        p,
+    );
+    let mut c = Client::start(p, true);
+    let r = c.call("tyr_coverage", json!({}));
+    let rule = &r["structuredContent"]["rules"][0];
+    assert_eq!((&rule["covered"], &rule["total"]), (&json!(1), &json!(2)));
+    let x = &rule["not_needed"][0];
+    assert_eq!(x["items"], "verified_by == \"review\"", "{r}");
+    assert_eq!((&x["count"], &x["linked"]), (&json!(3), &json!(2)), "{r}");
+    let r = c.call("tyr_events", json!({"paths": ["run.log"]}));
+    let through = &r["structuredContent"]["types"][0]["through"][0];
+    assert_eq!(through["counts"]["no_link_needed"], 1, "{r}");
+    assert_eq!(through["exceptions"][0]["count"], 1, "{r}");
+}

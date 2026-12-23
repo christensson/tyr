@@ -502,6 +502,54 @@
       ]
     },
     {
+      "case": "events-except",
+      "hash": "dab4e569cc8dc6cc",
+      "id": "808530ac-e4e8-4531-829e-9e8e363204e8",
+      "title": "No link needed in a run",
+      "verifies": [
+        "SW-EVT-12"
+      ]
+    },
+    {
+      "case": "events-except-off",
+      "hash": "24c505acb5a01559",
+      "id": "3e16a727-fdae-4d46-9b8d-88051974f80d",
+      "title": "Exceptions of a link that is not required",
+      "verifies": [
+        "SW-EVT-12",
+        "SW-MODEL-25",
+        "SW-CHECK-28"
+      ]
+    },
+    {
+      "case": "events-except-shared",
+      "hash": "60becd1e5300270c",
+      "id": "2c125e7b-3db5-46ff-8d6c-2223c98dad5e",
+      "title": "Exceptions of the project an event type is taken from",
+      "verifies": [
+        "SW-EVT-12",
+        "SW-MODEL-20"
+      ]
+    },
+    {
+      "case": "events-except-strict",
+      "hash": "72868be63b92bada",
+      "id": "85b47f8b-b9a3-463d-936b-a3278fd7580f",
+      "title": "With --strict, an item that needs no link is accepted",
+      "verifies": [
+        "SW-EVT-12"
+      ]
+    },
+    {
+      "case": "events-except-two-rules",
+      "hash": "1ff392d8e1e9382b",
+      "id": "4772b464-671a-4cc4-97d7-e819fb83652a",
+      "title": "Excepted by one of two rules only",
+      "verifies": [
+        "SW-EVT-12"
+      ]
+    },
+    {
       "case": "events-external",
       "hash": "540a36cc9dc4eda1",
       "id": "29fed57e-5901-4234-b1b9-f8d74f0ca7b3",
@@ -1800,7 +1848,8 @@
         "coverage-except-linked",
         "coverage-except-multiple",
         "coverage-except-outgoing",
-        "coverage-except-two-rules"
+        "coverage-except-two-rules",
+        "events-except-off"
       ],
       "hash": "2ab982ea970408e3",
       "id": "2ac2b45d-aa32-49db-bff9-50c90feca33b",
@@ -1948,7 +1997,7 @@
         "events-out-of-scope-union",
         "events-selection"
       ],
-      "hash": "614e8b35fca4b704",
+      "hash": "d26b2d77e9617dd6",
       "id": "f138a668-6288-43aa-b7f0-ec3b6d3060d1",
       "key": "SW-EVT-9",
       "title": "Out of scope of a run",
@@ -1976,6 +2025,22 @@
       "id": "e97dbbdd-2ed5-4d08-b739-b12a33c290a2",
       "key": "SW-EVT-11",
       "title": "A selection out of date",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-except",
+        "events-except-off",
+        "events-except-shared",
+        "events-except-strict",
+        "events-except-two-rules"
+      ],
+      "hash": "ad3b5994262df9d9",
+      "id": "5d967953-a031-400b-a490-1960e7a52997",
+      "key": "SW-EVT-12",
+      "title": "Items that need no link, in a run",
       "uses": [
         "U7"
       ]
@@ -2132,6 +2197,7 @@
     },
     {
       "cases": [
+        "events-except-shared",
         "events-shared",
         "shared-field-type"
       ],
@@ -2172,6 +2238,7 @@
       "cases": [
         "coverage-except",
         "coverage-except-outgoing",
+        "events-except-off",
         "invalid-exception",
         "invalid-exception-external"
       ],
@@ -2741,6 +2808,7 @@
         "SW-EVT-9",
         "SW-EVT-10",
         "SW-EVT-11",
+        "SW-EVT-12",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-25",

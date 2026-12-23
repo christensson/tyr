@@ -72,8 +72,9 @@ impl Verdict {
 /// `fail` (one failed), `not_concluded`, `partly` (some passed, the others have no event),
 /// `none` (no target has an event), `no_link` (no target links to it), `out_of_scope`
 /// (it would be partly, none or no link, and a model rule says the run is not meant to
-/// judge it or every target linking to it without an event; ADR 0046), `pass` (every
-/// target linking to it passed). In that order, the worst first.
+/// judge it or every target linking to it without an event; ADR 0046), `no_link_needed`
+/// (no target links to it, and an exception of the link's rule says it needs none; ADR
+/// 0049), `pass` (every target linking to it passed). In that order, the worst first.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -85,17 +86,19 @@ pub enum Status {
     None,
     NoLink,
     OutOfScope,
+    NoLinkNeeded,
     Pass,
 }
 
 impl Status {
-    pub const ALL: [Status; 7] = [
+    pub const ALL: [Status; 8] = [
         Status::Fail,
         Status::NotConcluded,
         Status::Partly,
         Status::None,
         Status::NoLink,
         Status::OutOfScope,
+        Status::NoLinkNeeded,
         Status::Pass,
     ];
 
@@ -109,12 +112,17 @@ impl Status {
             Status::None => "none",
             Status::NoLink => "no link",
             Status::OutOfScope => "out of scope",
+            Status::NoLinkNeeded => "no link needed",
         }
     }
 
-    /// Whether `--strict` accepts it: pass, or out of scope by a model rule.
+    /// Whether `--strict` accepts it: pass, or excused by a model rule (out of scope, or
+    /// no link needed).
     pub fn accepted(self) -> bool {
-        matches!(self, Status::Pass | Status::OutOfScope)
+        matches!(
+            self,
+            Status::Pass | Status::OutOfScope | Status::NoLinkNeeded
+        )
     }
 }
 
@@ -204,18 +212,44 @@ pub struct StatusRow {
     /// rule (an index into the section's `out_of_scope`); absent beside any other status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_of_scope: Option<usize>,
+    /// When its status is `no_link_needed`: by this exception (an index into the link's
+    /// `exceptions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exception: Option<usize>,
     pub targets: Vec<Linking>,
+}
+
+impl StatusRow {
+    /// The model rule that excuses the item itself: an index into the section's
+    /// `out_of_scope`, or into the link's `exceptions`, as its status says.
+    pub fn excused_by(&self) -> Option<usize> {
+        self.out_of_scope.or(self.exception)
+    }
+}
+
+/// An exception of the link's `require_incoming` (ADR 0049), with what it did in this run.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct LinkException {
+    /// The query of the items that need no link.
+    pub items: String,
+    pub reason: String,
+    /// The items no target links to whose status it made `no link needed`.
+    pub count: usize,
 }
 
 /// The items one link of `outcome.through` reaches, worst status first.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Through {
     pub link: String,
-    /// With `summary`, only those that do not pass (nor are out of scope).
+    /// The exceptions of the link rules that ask for this link, lettered `(a)`, `(b)` in
+    /// text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exceptions: Vec<LinkException>,
+    /// With `summary`, only those that do not pass (nor are excused by a model rule).
     pub items: Vec<StatusRow>,
     /// Items per status.
     pub counts: BTreeMap<Status, usize>,
-    /// Items that pass or are out of scope, left out with `summary`.
+    /// Items that pass or are excused, left out with `summary`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
 }
@@ -1099,6 +1133,15 @@ impl<'a> Judged<'a> {
                 }
             }
         }
+        // Those that need no link by the rules of the model the link is of (ADR 0049).
+        let without: Vec<ItemRef> = (linking.iter())
+            .filter(|(_, from)| from.is_empty())
+            .map(|(&x, _)| x)
+            .collect();
+        let excepted = match via.project.unwrap_or(Some(0)) {
+            Some(k) => crate::exceptions::Incoming::new(w, k, &via.name, &without),
+            None => Default::default(),
+        };
         let mut items: Vec<StatusRow> = (linking.into_iter())
             .map(|(x, from)| {
                 let mut targets: Vec<Linking> = (from.iter())
@@ -1135,7 +1178,10 @@ impl<'a> Judged<'a> {
                 // Out of scope only where nothing was judged to pass or fail (ADR 0046).
                 let own = scope.rule(x);
                 let excused = own.is_some() || (!targets.is_empty() && judged.is_empty());
+                // An exception holds in every run, so it is said before the run's rules.
+                let exception = excepted.of(x).filter(|_| status == Status::NoLink);
                 let status = match status {
+                    Status::NoLink if exception.is_some() => Status::NoLinkNeeded,
                     Status::Partly | Status::None | Status::NoLink if excused => Status::OutOfScope,
                     s => s,
                 };
@@ -1144,6 +1190,7 @@ impl<'a> Judged<'a> {
                     status,
                     // Only where the rule changed the status: a fail stays a fail.
                     out_of_scope: own.filter(|_| status == Status::OutOfScope),
+                    exception,
                     targets,
                 }
             })
@@ -1155,8 +1202,16 @@ impl<'a> Judged<'a> {
         for i in &items {
             *counts.entry(i.status).or_insert(0) += 1;
         }
+        let exceptions = (excepted.exceptions.iter().enumerate())
+            .map(|(k, e)| LinkException {
+                items: e.items.clone(),
+                reason: e.reason.clone(),
+                count: items.iter().filter(|i| i.exception == Some(k)).count(),
+            })
+            .collect();
         Through {
             link: link.to_string(),
+            exceptions,
             items,
             counts,
             left_out: 0,
