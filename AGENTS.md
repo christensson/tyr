@@ -179,7 +179,10 @@ is in `docs/architecture.md` and `docs/adr/`.
   prefix names the scope, such as `check: Name the obsolete target`; left out when no
   scope fits), at most 60 characters, capitalized after the prefix, imperative ("Add",
   not "Added"), no final period. Body wrapped at 72 columns, saying what changed and
-  why, not how.
+  why, not how. Each commit that the fix of a GitHub issue needs ends its body with
+  `Fixes #N` on its own line after a blank line (one line per issue). If the fix reaches
+  main in several steps, the earlier steps' commits say `Refs #N`: `Fixes` would close
+  the issue too early.
 
 ## Pitfalls
 - Every subcommand has its own `#[derive(Args)]` struct, and global flags live in
