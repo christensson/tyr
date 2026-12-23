@@ -140,7 +140,9 @@ document with the document's fields.
 
 **Log** (`7`) reads the history a page at a time, as the terminal UI does: **Show older
 history** under the list adds the next page, and the note beside it says how far back the
-history was read, or that it reached the beginning.
+history was read, or that it reached the beginning. A commit that changed the model, or a
+definition it takes from another project, says `model`, and its diff starts with what
+changed there. A commit of another project's own repository is compared in that project.
 
 **Model** (`8`) shows what `tyr-model.yaml` allows in two views, **Summary | Source** (`v`
 switches them; the Source has an address of its own, `?view=source`). The **Summary** starts

@@ -222,14 +222,79 @@ pub(super) fn prose_words(d: &Value, full: bool) -> Option<String> {
     })
 }
 
-/// A diff as `tyr diff` gives it: per item the change, fields, links and the text by
-/// words, inline or side by side, as rich text or as Markdown.
-pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
-    let items = v["items"].as_array().cloned().unwrap_or_default();
-    if items.is_empty() {
-        return view! { <p class="muted">"No changes to items."</p> }.into_any();
+/// The strings of list `v`; none when it is absent.
+fn texts(v: &Value) -> Vec<String> {
+    (v.as_array().into_iter().flatten())
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect()
+}
+
+/// What a diff says beside its items: the lines about the model, whether nothing changed
+/// ("No changes to items.": the items were compared, and neither they nor the model
+/// did), and its notes.
+pub fn diff_words(v: &Value) -> (Vec<String>, bool, Vec<String>) {
+    let model = texts(&v["model"]);
+    let none = model.is_empty() && v["items"].as_array().is_some_and(Vec::is_empty);
+    (model, none, texts(&v["notes"]))
+}
+
+/// Which project the `diff` with these arguments is asked of (`home`: the one shown), and
+/// with what: a `project` in them names another (a commit of its repository, in the Log).
+pub fn diff_asks(args: &Value, home: &str) -> (String, Value) {
+    let mut a = args.clone();
+    let project = (a.as_object_mut())
+        .and_then(|o| o.remove("project"))
+        .and_then(|p| p.as_str().map(str::to_string));
+    (project.unwrap_or_else(|| home.to_string()), a)
+}
+
+/// `v`, a diff asked of `project`, as another project shows it: its items named with
+/// their project.
+pub fn from_project(mut v: Value, project: &str) -> Value {
+    for d in v["items"].as_array_mut().into_iter().flatten() {
+        if d["item"]["project"].is_null() {
+            d["item"]["project"] = project.into();
+        }
     }
-    items
+    v
+}
+
+/// The chip of a changed item: to it, also in another project served here.
+fn changed_chip(item: &Value) -> AnyView {
+    let s = store();
+    let title = item["title"].as_str().unwrap_or("").to_string();
+    let name = name_of(item);
+    match link_place(&json!({"item": item}), &s.served_ids(), &s.project()) {
+        Place::Served(p) => {
+            let to = crate::shell::other_route(&p, &name);
+            crate::shell::route_chip(name, title, to)
+        }
+        _ => item_chip(name, title),
+    }
+}
+
+/// A diff as `tyr diff` gives it: what changed in the model, then per item the change,
+/// fields, links and the text by words, inline or side by side, as rich text or as
+/// Markdown, then its notes.
+pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
+    let (model, none, notes) = diff_words(v);
+    view! {
+        {(!model.is_empty()).then(|| view! {
+            <div class="diff-item">
+                <div class="diff-head"><span class="change">"model"</span></div>
+                <ul class="diff-links diff-model">{model.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
+            </div>
+        })}
+        {none.then(|| view! { <p class="muted">"No changes to items."</p> })}
+        {diff_items(v, side, rich)}
+        {notes.into_iter().map(|n| view! { <p class="diff-note">{n}</p> }).collect_view()}
+    }
+    .into_any()
+}
+
+/// The changed items of a diff.
+fn diff_items(v: &Value, side: bool, rich: bool) -> AnyView {
+    (v["items"].as_array().cloned().unwrap_or_default())
         .into_iter()
         .map(|d| {
             let change = d["change"].as_str().unwrap_or("").to_string();
@@ -241,7 +306,7 @@ pub fn diff_view(v: &Value, side: bool, rich: bool) -> AnyView {
                 <div class="diff-item">
                     <div class="diff-head">
                         <span class=format!("change c-{change}")>{change.clone()}</span>
-                        {item_chip(name_of(&d["item"]), d["item"]["title"].as_str().unwrap_or("").to_string())}
+                        {changed_chip(&d["item"])}
                         <span class="ltitle">{d["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                         {moved.map(|m| view! { <span class="muted">{m}</span> })}
                         {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
@@ -377,9 +442,21 @@ pub(super) fn diff_panel_with(
         let _ = (keyed.get(), s.vcs_rev.get());
         async move {
             match a {
+                // What there is to show, when it cannot be asked.
+                Some(a) if a["answer"].is_object() => {
+                    let v = a["answer"].clone();
+                    Some((a, Ok(v)))
+                }
                 Some(a) => {
-                    let r = api::read(&p, "diff", whole_texts(&a)).await;
-                    Some((a, r.map(with_texts)))
+                    let (of, asked) = diff_asks(&a, &p);
+                    let r = api::read(&of, "diff", whole_texts(&asked)).await;
+                    let r = r.map(with_texts);
+                    let r = if of == p {
+                        r
+                    } else {
+                        r.map(|v| from_project(v, &of))
+                    };
+                    Some((a, r))
                 }
                 None => None,
             }

@@ -1452,6 +1452,74 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="274be528-8a04-418c-a134-9fb1bafc52cf" type="unittest">
+    /// What the Log's rows say was changed, as the TUI: `model`, `2 items` or both, also
+    /// for the uncommitted changes, which are shown when only the model changed; and a
+    /// commit's diff starts with what changed in the model and ends with its notes, saying
+    /// that no item changed only when the model did not change either.
+    /// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
+    /// <tyr-link type="verifies" target="564fca5a-b875-4ae6-b964-78ac0527c9f2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn log_shows_model_changes() {
+        let (one, line) = (json!([{"item": {"id": "a"}}]), json!(["vcs: (none) → git"]));
+        assert_eq!(changed_words(&json!({"model": line})), "model");
+        assert_eq!(changed_words(&json!({"changed": one})), "1 item");
+        assert_eq!(
+            changed_words(&json!({"changed": one, "model": line})),
+            "model, 1 item"
+        );
+        let wt = |items: &Value, model: &Value| {
+            uncommitted_words(&json!({"working_tree": items, "working_tree_model": model}))
+        };
+        assert_eq!(uncommitted_words(&json!({"commits": []})), None);
+        assert_eq!(wt(&json!([]), &line).as_deref(), Some("model"));
+        assert_eq!(wt(&one, &json!([])).as_deref(), Some("1 item"));
+
+        let words = |v: Value| diff_words(&v);
+        let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(words(json!({"items": []})), (vec![], true, vec![]));
+        assert_eq!(
+            words(json!({"items": [], "model": line, "notes": ["read as it is now"]})),
+            (s(&["vcs: (none) → git"]), false, s(&["read as it is now"]))
+        );
+        assert_eq!(words(json!({"items": one})), (vec![], false, vec![]));
+    }
+
+    /// <tyr-item id="96a4a6f5-2771-45ef-8a00-0a3d681e94a6" type="unittest">
+    /// A commit of the Log is compared in the project whose repository it is in: asked of
+    /// it when it is served, its items then named with it; when it is not, the log's own
+    /// lines are shown, with the command that compares it.
+    /// <tyr-link type="verifies" target="564fca5a-b875-4ae6-b964-78ac0527c9f2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_commit_is_compared_in_its_project() {
+        let served = ["home".to_string(), "lib".to_string()];
+        let id = "0123456789abcdef";
+        let here = commit_diff(&json!({"id": id}), &served);
+        assert_eq!(
+            diff_asks(&here, "home"),
+            ("home".to_string(), json!({"commit": id}))
+        );
+        let there = commit_diff(&json!({"id": id, "project": "lib"}), &served);
+        assert_eq!(
+            diff_asks(&there, "home"),
+            ("lib".to_string(), json!({"commit": id}))
+        );
+        assert!(there["answer"].is_null());
+        let v = from_project(json!({"items": [{"item": {"id": "a"}}]}), "lib");
+        assert_eq!(v["items"][0]["item"]["project"], "lib");
+
+        let c = json!({"id": id, "project": "far", "model": ["x: 1 → 2"]});
+        let far = commit_diff(&c, &served);
+        let (model, none, notes) = diff_words(&far["answer"]);
+        assert_eq!((model, none), (vec!["x: 1 → 2".to_string()], false));
+        assert!(
+            matches!(&notes[..], [n] if n.contains("`tyr --project far diff -c 01234567`")),
+            "{notes:?}"
+        );
+    }
+
     /// <tyr-item id="93873fd9-1b42-4322-9ebf-821f69dc5352" type="unittest">
     /// A diff read with the whole texts gives back each version's text as written, and
     /// the Markdown view's hunks it computes from them are those `tyr diff` gives with 3

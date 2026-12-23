@@ -77,6 +77,54 @@ impl LogPages {
     }
 }
 
+/// What a row of the Log says was changed, as the TUI does: `model`, `2 items` or
+/// `model, 2 items`; `c` a commit of `log`, or its answer's uncommitted changes under the
+/// same names.
+pub fn changed_words(c: &Value) -> String {
+    let model = c["model"].as_array().is_some_and(|m| !m.is_empty());
+    let n = match &c["changed"] {
+        Value::Array(a) => a.len(),
+        n => n.as_u64().unwrap_or(0) as usize,
+    };
+    let items = crate::shell::counted(n, "item", "items");
+    match (model, n) {
+        (true, 0) => "model".to_string(),
+        (true, _) => format!("model, {items}"),
+        (false, _) => items,
+    }
+}
+
+/// What the uncommitted changes in a `log`'s answer changed, as [`changed_words`]; `None`
+/// when there are none.
+pub fn uncommitted_words(log: &Value) -> Option<String> {
+    let some = |v: &Value| v.as_array().is_some_and(|a| !a.is_empty());
+    (some(&log["working_tree"]) || some(&log["working_tree_model"])).then(|| {
+        changed_words(&json!({
+            "changed": log["working_tree"],
+            "model": log["working_tree_model"],
+        }))
+    })
+}
+
+/// The arguments of the diff of commit `c` of the Log, for [`diff_asks`]: a commit of
+/// another project's repository is asked of that project; when it is not `served`, what
+/// the log says of the commit is shown, with the command that compares it.
+pub fn commit_diff(c: &Value, served: &[String]) -> Value {
+    let id = c["id"].as_str().unwrap_or("");
+    match c["project"].as_str() {
+        None => json!({"commit": id}),
+        Some(p) if served.iter().any(|s| s == p) => json!({"commit": id, "project": p}),
+        Some(p) => json!({"commit": id, "project": p, "answer": {
+            "model": c["model"],
+            "notes": [format!(
+                "The commit is in the repository of {p}, which is not open here ({} changed). To compare it: `tyr --project {p} diff -c {}`",
+                changed_words(c),
+                id.chars().take(8).collect::<String>(),
+            )],
+        }}),
+    }
+}
+
 pub(super) fn log() -> AnyView {
     let s = store();
     // The uncommitted changes, read again as files change (depth 0: no commit read).
@@ -138,7 +186,7 @@ pub(super) fn log() -> AnyView {
     // The uncommitted changes chosen, then committed: nothing chosen.
     crate::effects::effect(move || {
         if let Some(Ok(v)) = wt.get()
-            && v["working_tree"].as_array().is_none_or(Vec::is_empty)
+            && uncommitted_words(&v).is_none()
             && chosen.get_untracked() == Some(None)
         {
             chosen.set(None);
@@ -156,7 +204,7 @@ pub(super) fn log() -> AnyView {
         if chosen.get_untracked().is_some() || res.with(|r| !matches!(r, Some(Ok(_)))) {
             return;
         }
-        if w["working_tree"].as_array().is_some_and(|a| !a.is_empty()) {
+        if uncommitted_words(&w).is_some() {
             chosen.set(Some(None));
         } else if let Some(id) = first.filter(|i| !i.is_empty()) {
             chosen.set(Some(Some(id)));
@@ -169,10 +217,8 @@ pub(super) fn log() -> AnyView {
         let listed = res.try_with_untracked(|r| matches!(r, Some(Ok(_)))) == Some(true);
         let uncommitted = listed
             && wt
-            .try_with_untracked(|w| {
-                matches!(w, Some(Ok(v)) if v["working_tree"].as_array().is_some_and(|a| !a.is_empty()))
-            })
-            .unwrap_or(false);
+                .try_with_untracked(|w| matches!(w, Some(Ok(v)) if uncommitted_words(v).is_some()))
+                .unwrap_or(false);
         if uncommitted {
             rows.push(None);
         }
@@ -196,7 +242,13 @@ pub(super) fn log() -> AnyView {
     });
     let args = Signal::derive(move || {
         chosen.get().map(|c| match c {
-            Some(id) => json!({"commit": id}),
+            Some(id) => pages.with(|p| {
+                let c = p.commits.iter().find(|c| c["id"] == id.as_str());
+                c.map_or_else(
+                    || json!({"commit": id}),
+                    |c| commit_diff(c, &s.served_ids()),
+                )
+            }),
             None => json!({}),
         })
     });
@@ -213,24 +265,21 @@ pub(super) fn log() -> AnyView {
                             <ul class="queue commits">
                                 // On its own: a save redraws this row only.
                                 {move || {
-                                    let wt = wt.get().and_then(Result::ok).map_or(0, |v| {
-                                        v["working_tree"].as_array().map_or(0, Vec::len)
-                                    });
-                                    (wt > 0).then(|| view! {
+                                    let wt = wt.get().and_then(Result::ok).and_then(|v| uncommitted_words(&v));
+                                    wt.map(|words| view! {
                                         <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
-                                            <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({})", crate::shell::counted(wt, "item", "items"))}</span>
+                                            <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({words})")}</span>
                                         </li>
                                     })
                                 }}
                                 {commits.into_iter().map(|c| {
                                     let id = c["id"].as_str().unwrap_or("").to_string();
                                     let id2 = id.clone();
-                                    let n = c["changed"].as_array().map_or_else(|| c["changed"].as_u64().unwrap_or(0) as usize, Vec::len);
                                     view! {
                                         <li class:active=move || chosen.get() == Some(Some(id2.clone())) on:click=move |_| chosen.set(Some(Some(id.clone())))>
                                             <span class="commit-id">{c["id"].as_str().unwrap_or("").chars().take(8).collect::<String>()}</span>
                                             <span class="ltitle">{c["summary"].as_str().unwrap_or("").to_string()}</span>
-                                            <span class="muted">{format!("{} · {} · {}", c["author"].as_str().unwrap_or(""), c["date"].as_str().unwrap_or("").chars().take(10).collect::<String>(), crate::shell::counted(n, "item", "items"))}</span>
+                                            <span class="muted">{format!("{} · {} · {}", c["author"].as_str().unwrap_or(""), c["date"].as_str().unwrap_or("").chars().take(10).collect::<String>(), changed_words(&c))}</span>
                                         </li>
                                     }
                                 }).collect_view()}
