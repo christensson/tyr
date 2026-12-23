@@ -70,7 +70,7 @@ like items; a file with only references is in the outline with their count,
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it. `z c` shows the coverage of each rule instead, as
   `tyr coverage` does: each rule as a sentence, covered/total, ✓ when every item has its link (`none written yet` when it has no items, `not checked` when
-  it lies in an external project that is not available), and the items without it below; `z c` again shows the problems. With paths, Check and Review show only
+  it lies in an external project that is not available; `no item needs it` when its exceptions excuse all), what its exceptions excuse, with the reasons, and the items without it below; `z c` again shows the problems. With paths, Check and Review show only
   what the paths hold.
 - **`5` Review** (only with `review: true` on a link type, see
   [Reviewed links](review-and-history.md#reviewed-links)): the links to review, one decision at a time.
@@ -124,7 +124,7 @@ like items; a file with only references is in the outline with their count,
   trace of the item types, the most upstream first, each with the links into it (required
   or wanted, reviewed) and the types no rule traces; each coverage rule as its sentence with
   how many items have the link, a gauge, `none written yet` or `not checked`, and how many
-  are not covered; each item type with its number of items, where it is written, its links
+  are not covered, with what its exceptions excuse and why; each item type with its number of items, where it is written, its links
   and its fields in columns (marks such as `several` after the values, under them when the
   row does not fit); then the link types, external projects, documents, layouts and
   autolinks. `↑` `↓` move from rule to type, and `Enter` opens Search with a rule's items

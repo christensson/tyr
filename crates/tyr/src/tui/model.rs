@@ -430,14 +430,33 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
                     s,
                     Stop::Rule {
                         sentence: rule.sentence.clone(),
-                        query: o.uncovered_query(),
+                        query: (rule.uncovered_query.clone()).or_else(|| o.uncovered_query()),
                         missing: rule.total - rule.covered,
                         unchecked: rule.not_checked().then(|| rule.unavailable.join(", ")),
                     },
                     Block::Rule(k),
                 );
+                for line in rule.exception_lines() {
+                    push(&mut d, s, exception(line));
+                }
                 d.rules.push(rule);
             }
+        }
+    }
+    for o in m.exceptions_only() {
+        push(
+            &mut d,
+            s,
+            hang(vec![Span::styled(
+                format!(
+                    "  {}: not required (off); `tyr events` reads its exceptions",
+                    o.not_required()
+                ),
+                dim(),
+            )]),
+        );
+        for (k, x) in o.exceptions.iter().enumerate() {
+            push(&mut d, s, exception(x.line(k)));
         }
     }
     let mut reviewed: Vec<&str> = Vec::new();
@@ -586,12 +605,14 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
             } else {
                 "target downstream".to_string()
             }];
-            for (dir, req) in [
-                ("incoming", l.require_incoming),
-                ("outgoing", l.require_outgoing),
+            for (dir, req, incoming) in [
+                ("incoming", l.require_incoming, true),
+                ("outgoing", l.require_outgoing, false),
             ] {
-                if let Some(r) = req {
-                    marks.push(format!("{dir} {}", need(r)));
+                match req {
+                    Some(r) => marks.push(format!("{dir} {}", need(r))),
+                    None if l.exceptions(incoming).is_empty() => {}
+                    None => marks.push(format!("{dir} not required (off)")),
                 }
             }
             if l.review {
@@ -712,6 +733,14 @@ fn compute(ws: &Workspace, paths: &[String]) -> Data {
     d
 }
 
+/// A line about an exception, under its rule.
+fn exception(line: String) -> Block {
+    Block::Text {
+        spans: vec![Span::styled(format!("    {line}"), dim())],
+        hang: 8,
+    }
+}
+
 /// Spans wrapped to `width` columns, the later lines indented by `hang`: whole words where
 /// they fit, a word longer than a line cut.
 fn wrap(spans: &[Span<'static>], width: usize, hang: usize) -> Vec<Vec<Span<'static>>> {
@@ -774,7 +803,9 @@ fn rule_stats(r: &RuleCoverage, cells: usize, scoped: bool) -> Vec<Span<'static>
     }
     if r.total == 0 {
         out.push(Span::styled(
-            if scoped {
+            if r.none_needed() {
+                "no item needs it"
+            } else if scoped {
                 "none in scope"
             } else {
                 "none written yet"

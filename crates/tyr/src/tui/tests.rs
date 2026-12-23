@@ -9197,3 +9197,56 @@ fn made_from_the_text_in_diff_and_log() {
         "{s}"
     );
 }
+
+/// <tyr-item id="dda835b4-0a04-44f2-9cfd-a049dc4ccdfc" type="unittest">
+/// Check's coverage and the Model perspective show what a rule's exceptions excuse at 160,
+/// 100 and 70 columns, the keys going past those lines to the items; the Model lists the
+/// exceptions of a link that is not required.
+/// <tyr-link type="verifies" target="15b6aa03-1506-4e65-9a83-e549bce65a3e"></tyr-link>
+/// <tyr-link type="verifies" target="94f43e06-09e3-4bf1-9748-c09884dd5e09"></tyr-link>
+/// </tyr-item>
+#[test]
+fn exceptions_in_check_and_model() {
+    use super::check::Options;
+    let d = tempfile::tempdir().unwrap();
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../validation/cases/events-except");
+    for f in ["tyr-model.yaml", "r.md"] {
+        std::fs::copy(from.join(f), d.path().join(f)).unwrap();
+    }
+    let press = |app: &mut App, c: KeyCode| app.handle_key(key(c));
+    let open = || Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(open(), None).unwrap();
+    begin(
+        &mut app,
+        Start::Check(Options {
+            coverage: true,
+            ..Options::default()
+        }),
+    );
+    for width in [160, 100, 70] {
+        let s = screen(&app, width, 30);
+        assert!(s.contains("not needed by 3 it"), "{s}");
+        assert!(s.contains("(a) 3 items `ver"), "{s}");
+    }
+    // The keys go to the items only, not to the lines about the exceptions.
+    press(&mut app, KeyCode::Up);
+    assert_eq!(focus_key(&app), "R-6");
+    press(&mut app, KeyCode::Char('8'));
+    for width in [160, 100, 70] {
+        let s = screen(&app, width, 60);
+        assert!(s.contains("with 1 exception"), "{s}");
+        assert!(s.contains("(a) 3 items `verified_by"), "{s}");
+    }
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, text.replace("severity: warn", "severity: off")).unwrap();
+    let mut app = App::new(open(), None).unwrap();
+    press(&mut app, KeyCode::Char('8'));
+    let s = screen(&app, 160, 60);
+    assert!(
+        s.contains("req: verifies link from test: not required (off)"),
+        "{s}"
+    );
+    assert!(s.contains("(a) not needed by `verified_by"), "{s}");
+}

@@ -7,6 +7,7 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
+use tyr_core::api::coverage::{Excused, exception_lines};
 
 use crate::api;
 use crate::icons::{Icon, icon};
@@ -15,7 +16,7 @@ use crate::state::{Persp, store};
 mod cards;
 mod diagram;
 pub(crate) mod rows;
-mod summary;
+pub mod summary;
 
 /// Show the Summary, or the Source (`?view=source`), as a step in the history.
 pub fn show_view(source: bool) {
@@ -64,6 +65,25 @@ pub fn not_checked(row: &Value) -> Option<String> {
         "not checked: links into {}{from} (not available)",
         unavailable.join(", ")
     ))
+}
+
+/// What a coverage rule's exceptions excuse, in `tyr coverage`'s lines; none without
+/// exceptions.
+pub fn not_needed(row: &Value) -> Vec<String> {
+    let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+    let rows: Vec<Excused> = (row["not_needed"].as_array().into_iter().flatten())
+        .map(|x| Excused {
+            items: x["items"].as_str().unwrap_or("?").to_string(),
+            reason: x["reason"].as_str().unwrap_or("").to_string(),
+            count: n(&x["count"]),
+            linked: n(&x["linked"]),
+            names: (x["linked_items"].as_array().into_iter().flatten())
+                .filter_map(|i| i["key"].as_str().or(i["short_id"].as_str()))
+                .map(str::to_string)
+                .collect(),
+        })
+        .collect();
+    exception_lines(&rows)
 }
 
 /// What a checked (not written) model change says: the counts, else the error.

@@ -5,8 +5,8 @@
 use serde_json::Value;
 use tyr_core::diagnostic::Severity;
 use tyr_core::model::describe::FieldMark;
-use tyr_core::model::split_qualified;
 use tyr_core::model::trace::{Obligation, RuleView, Schema};
+use tyr_core::model::{Exception, split_qualified};
 
 use super::list;
 
@@ -21,13 +21,59 @@ pub struct Rule {
     review: bool,
 }
 
+/// The exceptions of a requirement or of a coverage row: `[{items, reason}]`.
+pub fn exceptions(v: &Value) -> Vec<Exception> {
+    (v.as_array().into_iter().flatten())
+        .map(|x| Exception {
+            items: x["items"].as_str().unwrap_or("?").to_string(),
+            reason: x["reason"].as_str().unwrap_or("").to_string(),
+        })
+        .collect()
+}
+
+/// The requirements written `severity: off`, which no coverage rule shows: the rule in
+/// words, and its exceptions, which `tyr events` reads.
+pub fn exceptions_only(m: &Value) -> Vec<(String, Vec<Exception>)> {
+    let mut out = Vec::new();
+    for l in m["links"].as_array().into_iter().flatten() {
+        let name = l["name"].as_str().unwrap_or("?");
+        for (key, subjects, others, incoming) in [
+            ("require_incoming", &l["to"], &l["from"], true),
+            ("require_outgoing", &l["from"], &l["to"], false),
+        ] {
+            if l[key]["severity"] != "off" {
+                continue;
+            }
+            let any = |v: &Value, none: &str| match list(v) {
+                l if l.is_empty() => none.to_string(),
+                l => l.join(", "),
+            };
+            let links = match list(&l[key]["any_of"]) {
+                l if l.is_empty() => name.to_string(),
+                l => l.join(" or "),
+            };
+            out.push((
+                format!(
+                    "{}: {links} link {} {}",
+                    any(subjects, "any"),
+                    if incoming { "from" } else { "to" },
+                    any(others, "any item")
+                ),
+                exceptions(&l[key]["except"]),
+            ));
+        }
+    }
+    out
+}
+
 /// A rule's `require_incoming` or `require_outgoing` as the JSON writes it (`false`,
-/// `true`, `"warn"`, or `{any_of, severity}`): its severity and the other link names that
+/// `true`, `"warn"`, or `{any_of, except, severity}`; `off` is none): its severity and the other link names that
 /// meet it.
 fn requirement(v: &Value, own: &str) -> (Option<Severity>, Vec<String>) {
     match v {
         Value::Bool(true) => (Some(Severity::Error), Vec::new()),
         Value::String(s) if s == "warn" => (Some(Severity::Warning), Vec::new()),
+        Value::Object(_) if v["severity"] == "off" => (None, Vec::new()),
         Value::Object(o) => {
             let sev = if o.get("severity").and_then(Value::as_str) == Some("warn") {
                 Severity::Warning
@@ -202,7 +248,7 @@ pub fn obligation(row: &Value) -> Obligation {
         } else {
             Severity::Error
         },
-        exceptions: Vec::new(),
+        exceptions: exceptions(&row["not_needed"]),
     }
 }
 
@@ -1049,5 +1095,34 @@ mod tests {
         let pane = &pane[..pane.find("\n}").expect("end of the narrow pane")];
         assert!(pane.contains(".mt-fields thead { display: none; }"));
         assert!(pane.contains(".mt-fields tr { display: grid;"));
+    }
+
+    /// <tyr-item id="5cd92ead-17ab-44a8-95d1-660d1018b7b9" type="unittest">
+    /// The Summary's rows carry a rule's exceptions, count them in its sentence, and list
+    /// those of a requirement that is `off` apart, which the matrix does not call required.
+    /// <tyr-link type="verifies" target="7db55cd7-720e-4f7a-b2b4-9b006a0bde18"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn exceptions_of_a_rule() {
+        let except = json!([{"items": "by == \"review\"", "reason": "Reviewed."}]);
+        let o = obligation(&json!({"link": "verifies", "direction": "incoming",
+            "item_types": ["req"], "other_types": ["test"], "covered": 1, "total": 2,
+            "not_needed": [{"items": "by == \"review\"", "reason": "Reviewed.", "count": 3}]}));
+        assert_eq!(
+            o.sentence(),
+            "Every req needs a verifies link from test, with 1 exception"
+        );
+        let model = |severity: &str| {
+            json!({"items": [{"name": "req"}, {"name": "test"}], "links": [
+                {"name": "verifies", "from": ["test"], "to": ["req"], "direction": "up",
+                    "require_incoming": {"except": except, "severity": severity}}]})
+        };
+        assert!(exceptions_only(&model("warn")).is_empty());
+        let m = model("off");
+        let off = exceptions_only(&m);
+        assert_eq!(off[0].0, "req: verifies link from test");
+        assert_eq!(off[0].1, exceptions(&except));
+        // The matrix does not call it required.
+        assert_eq!(cell(&rules(&m), &schema(&m), "test", "req")[0].need, None);
     }
 }

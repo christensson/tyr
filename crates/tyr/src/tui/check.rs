@@ -44,6 +44,8 @@ pub enum Row {
     /// In coverage mode, a coverage rule as `tyr coverage` shows it, by its index in
     /// [`Check::coverage`].
     Rule(usize),
+    /// In coverage mode, a line on what the rule's exceptions excuse.
+    NotNeeded(String),
     /// In coverage mode, an item a rule finds without its link.
     Uncovered(ItemRef),
 }
@@ -239,7 +241,7 @@ impl Check {
         match rows.get(k)? {
             Row::Problem(p) => self.problems[*p].item.map(ItemRef::local),
             Row::Uncovered(r) => Some(*r),
-            Row::Group { .. } | Row::Rule(_) => None,
+            Row::Group { .. } | Row::Rule(_) | Row::NotNeeded(_) => None,
         }
     }
 
@@ -265,6 +267,8 @@ impl Check {
             let mut out = Vec::new();
             for (k, items) in self.uncovered.iter().enumerate() {
                 out.push(Row::Rule(k));
+                let lines = self.coverage.get(k).map(RuleCoverage::exception_lines);
+                out.extend(lines.into_iter().flatten().map(Row::NotNeeded));
                 out.extend(items.iter().copied().map(Row::Uncovered));
             }
             return out;

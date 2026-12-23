@@ -246,6 +246,12 @@ fn cell_link(l: rows::CellLink) -> AnyView {
 
 fn coverage(m: &Value, info: Counts) -> AnyView {
     let (reviewed, quiet) = rows::reviewed(m);
+    let off: Vec<(String, Vec<String>)> = (rows::exceptions_only(m).into_iter())
+        .map(|(rule, x)| {
+            let lines = x.iter().enumerate().map(|(k, x)| x.line(k)).collect();
+            (rule, lines)
+        })
+        .collect();
     view! {
         <section id="coverage">
             <h3>"Coverage and review"</h3>
@@ -254,6 +260,12 @@ fn coverage(m: &Value, info: Counts) -> AnyView {
                 Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                 Some(Some(Ok(v))) => rules(v["coverage"].as_array().cloned().unwrap_or_default()),
             }}
+            {off.into_iter().map(|(rule, lines)| view! {
+                <div class="mt-note">
+                    <p class="muted">{rule}": not required (off); "<code>"tyr events"</code>" reads its exceptions."</p>
+                    {not_needed_view(lines)}
+                </div>
+            }).collect_view()}
             {(!reviewed.is_empty()).then(|| view! {
                 <p class="mt-review">
                     <span class="mt-pill rev">"reviewed"</span>
@@ -264,6 +276,17 @@ fn coverage(m: &Value, info: Counts) -> AnyView {
                 </p>
             })}
         </section>
+    }
+    .into_any()
+}
+
+/// What a rule's exceptions excuse, a line each, muted.
+pub fn not_needed_view(lines: Vec<String>) -> AnyView {
+    if lines.is_empty() {
+        return ().into_any();
+    }
+    view! {
+        <div class="mt-except">{lines.into_iter().map(|l| view! { <div>{l}</div> }).collect_view()}</div>
     }
     .into_any()
 }
@@ -285,7 +308,8 @@ fn rules(list: Vec<Value>) -> AnyView {
                 // No percent: no items, or nothing of the rule could be checked.
                 let pct = row["percent"].as_f64();
                 let missing = total - covered.min(total);
-                let to = o.uncovered_query().map(|q| {
+                let q = row["uncovered_query"].as_str().map(str::to_string);
+                let to = q.or_else(|| o.uncovered_query()).map(|q| {
                     let mut r = here.clone();
                     r.persp = Persp::Search;
                     r.file = None;
@@ -294,6 +318,8 @@ fn rules(list: Vec<Value>) -> AnyView {
                     (r.url(), q)
                 });
                 let unchecked = super::not_checked(&row);
+                let unneeded = super::not_needed(&row);
+                let none = if unneeded.is_empty() { "none written yet" } else { "no item needs it" };
                 let required = o.severity_word() == "required";
                 view! {
                     <li>
@@ -306,7 +332,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                             <span class=if required { "mt-pill req" } else { "mt-pill warn" }
                                 title=if required { "tyr check reports a missing link as an error" } else { "tyr check warns about a missing link" }>{o.severity_word()}</span>
                             {match pct {
-                                None if unchecked.is_none() => view! { <span class="muted">"none written yet"</span> }.into_any(),
+                                None if unchecked.is_none() => view! { <span class="muted">{none}</span> }.into_any(),
                                 // Nothing checked: said once, with why.
                                 None => view! { <span class="mt-num warn">{unchecked.clone().unwrap_or_default()}</span> }.into_any(),
                                 Some(pct) => view! {
@@ -320,6 +346,7 @@ fn rules(list: Vec<Value>) -> AnyView {
                             })}
                             {unchecked.filter(|_| pct.is_some()).map(|t| view! { <span class="muted">{t}</span> })}
                         </div>
+                        {not_needed_view(unneeded)}
                     </li>
                 }
             }).collect_view()}

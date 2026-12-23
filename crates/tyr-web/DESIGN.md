@@ -519,7 +519,10 @@ and the boxes at their other ends; a tap on a line keeps it lit until the next t
 motion. Lines are no tab stops: a box's focus says them. It keeps its size and scrolls sideways in `.mt-scroll`. Coverage rules (`.mt-oblig`): tyr-core's sentence, its
 type names as links in the accent and link names in `code`, then the pill, `covered/total`
 in mono and Check's `.bar`, "none written yet" for none, and "N not covered" linking to
-Search with the rule's query; under 760 px the counts go below the sentence. A rule that
+Search with the rule's query; under 760 px the counts go below the sentence. What a rule's
+exceptions excuse follows over the full width (`.mt-except`, muted, `--t-sm`), in `tyr
+coverage`'s lines, also in Check's coverage table; `no item needs it` stands for the numbers
+when that is all. A rule that
 could check nothing says "not checked" once, with the project not available. Then a card
 per item type in the model's order (`.mt-card`, `id="type-NAME"`, the anchor the type names
 lead to): the name in the accent's mono, "N items" linking to Search (`type == "NAME"`,

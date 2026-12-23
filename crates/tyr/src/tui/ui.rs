@@ -686,7 +686,7 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
             check::Row::Rule(k) => {
                 let r = &app.check.coverage[*k];
                 // Met, and all of it checked: an unavailable project gets no ✓.
-                let full = r.covered == r.total && r.unavailable.is_empty();
+                let full = r.covered == r.total && r.unavailable.is_empty() && !r.none_needed();
                 let color = if full {
                     Color::Green
                 } else if r.covered == r.total
@@ -698,6 +698,8 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                 };
                 let count = if r.not_checked() {
                     "not checked".to_string()
+                } else if r.none_needed() {
+                    "no item needs it".to_string()
                 } else if r.total == 0 {
                     if app.scope_paths.is_empty() {
                         "none written yet"
@@ -728,6 +730,12 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                     width,
                 ))
             }
+            // What its exceptions excuse, dim under the rule.
+            check::Row::NotNeeded(line) => ListItem::new(row(
+                vec![Span::styled(format!("  {line}"), faint)],
+                Vec::new(),
+                width,
+            )),
             check::Row::Uncovered(r) => {
                 let sum = app.ws.summary_ref(*r);
                 let it = app.ws.item_ref(*r);
