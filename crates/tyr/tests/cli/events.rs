@@ -451,3 +451,77 @@ fn wiper_example_end_to_end() {
         r.stdout
     );
 }
+
+/// <tyr-item id="9e300669-0931-4ba8-935c-953c1ffad373" type="integrationtest">
+/// A query in the example vehicle's selection item that calls `selected` lists nothing:
+/// `tyr ref` refuses to write it, saying why, and leaves the file as it was; written by
+/// hand into a list and a table, `tyr check` reports both (`invalid-query`), and
+/// `tyr check --fix` writes no platform rows into either, the list keeping its text.
+/// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn selection_query_calling_selected_lists_nothing() {
+    let d = examples(&["wiper-vehicle", "wiper-platform"]);
+    let vehicle = d.path();
+    let file = vehicle.join("requirements/scope.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let q = r#"type == "prd_req" && !selected("platform_scope")"#;
+    let r = tyr(
+        vehicle,
+        &[
+            "ref",
+            "SCOPE-1",
+            "--list",
+            "-q",
+            q,
+            "--query-project",
+            "tyr/wiper-platform",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains(
+            "the query fails: a query in a selection item (platform_scope) cannot call selected(): it selects nothing"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+
+    let key = "```xml tyr\n<tyr-field name=\"key\">SCOPE-1";
+    assert!(before.contains(key));
+    let added = format!(
+        concat!(
+            "<tyr-list>\n",
+            "<tyr-query project=\"tyr/wiper-platform\" q='{}'>\n\n",
+            "- written by hand\n\n",
+            "</tyr-query>\n",
+            "</tyr-list>\n\n",
+            "<tyr-table columns=\"key, title\">\n",
+            "<tyr-query project=\"tyr/wiper-platform\" q='type == \"prd_req\" && selected(\"platform_scope\")'/>\n",
+            "</tyr-table>\n\n",
+        ),
+        q
+    );
+    std::fs::write(&file, before.replace(key, &format!("{added}{key}"))).unwrap();
+    let r = tyr(vehicle, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert_eq!(
+        r.stdout.matches("error[invalid-query]: SCOPE-1").count(),
+        2,
+        "{}",
+        r.stdout
+    );
+    let r = tyr(vehicle, &["check", "--fix"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    assert_eq!(
+        r.stdout.matches("error[invalid-query]: SCOPE-1").count(),
+        2,
+        "{}",
+        r.stdout
+    );
+    let after = std::fs::read_to_string(&file).unwrap();
+    let ours = &after[after.find("<tyr-list>").unwrap()..after.find(key).unwrap()];
+    assert!(ours.contains("- written by hand"), "{ours}");
+    assert!(!ours.contains("PRD-"), "{ours}");
+}

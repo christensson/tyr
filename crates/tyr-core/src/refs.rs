@@ -753,6 +753,35 @@ pub fn query_rows(
     Ok(rows)
 }
 
+/// The items query `q` of project `k` lists, as [`query_rows`] finds them; refused as
+/// invalid when `q` is written in an item of a selection type and calls `selected`: a
+/// selection never depends on another (ADR 0047), so it selects nothing, and no list or
+/// table gets rows from it.
+pub fn rows_of(w: &World, k: usize, q: &RefQuery) -> std::result::Result<Vec<ItemRef>, QueryError> {
+    if let Some(m) = w.member(k)
+        && let Some(t) = selection_calling_selected(m.project, q.item, &q.spec.q)
+    {
+        return Err(QueryError::Invalid(selection_refusal(t)));
+    }
+    query_rows(w, k, &q.spec)
+}
+
+/// The selection type of item `item` of `project` when it is one and query `q` calls
+/// `selected`, which such a query may not (ADR 0047).
+pub fn selection_calling_selected<'a>(
+    project: &'a Project,
+    item: Option<usize>,
+    q: &str,
+) -> Option<&'a str> {
+    let t = project.model.item_type(&project.items[item?].item_type)?;
+    (t.selection && crate::query::calls_selected(q)).then_some(t.name.as_str())
+}
+
+/// Why a query in an item of selection type `ty` that calls `selected` lists nothing.
+pub fn selection_refusal(ty: &str) -> String {
+    format!("a query in a selection item ({ty}) cannot call selected(): it selects nothing")
+}
+
 /// `a` and `b` compared with the digits in them read as numbers: `SW-2` before `SW-10`.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut x, mut y) = (a, b);
@@ -818,7 +847,7 @@ pub fn query_fixes(w: &World) -> BTreeMap<String, Vec<QueryFix>> {
         if !q.valid {
             continue;
         }
-        let Ok(rows) = query_rows(w, 0, &q.spec) else {
+        let Ok(rows) = rows_of(w, 0, q) else {
             continue;
         };
         let lines = query_lines(w, q, &rows);
@@ -849,23 +878,8 @@ pub fn check_queries(
             code,
             message,
         };
-        // A selection defined by selections could loop (ADR 0047).
-        if let Some(i) = q.item
-            && let Some(t) = own.model.item_type(&own.items[i].item_type)
-            && t.selection
-            && crate::query::calls_selected(&q.spec.q)
-        {
-            out.push(d(
-                Severity::Error,
-                Code::InvalidQuery,
-                format!(
-                    "<tyr-query q='{}'>: a query in a selection item ({}) cannot call selected(): it selects nothing",
-                    q.spec.q, t.name
-                ),
-            ));
-            continue;
-        }
-        let rows = match query_rows(w, 0, &q.spec) {
+        // A query in a selection item that calls `selected` is refused (ADR 0047).
+        let rows = match rows_of(w, 0, q) {
             Ok(rows) => rows,
             Err(QueryError::Unavailable(p)) => {
                 *unchecked.entry(p).or_insert(0) += 1;
@@ -987,7 +1001,7 @@ pub fn table_rows(w: &World, k: usize, li: usize) -> Vec<Row> {
             Child::Query(q) => {
                 let x = &p.queries[q];
                 if x.valid
-                    && let Ok(found) = query_rows(w, k, &x.spec)
+                    && let Ok(found) = rows_of(w, k, x)
                 {
                     rows.extend(found.into_iter().map(Row::Item));
                 }
@@ -1019,7 +1033,7 @@ pub fn table_named(w: &World, k: usize, li: usize) -> Vec<bool> {
             Child::Query(q) => {
                 let x = &p.queries[q];
                 if x.valid
-                    && let Ok(found) = query_rows(w, k, &x.spec)
+                    && let Ok(found) = rows_of(w, k, x)
                 {
                     named.extend(found.iter().map(|_| false));
                 }
@@ -1824,7 +1838,7 @@ pub fn listing_queries<'a>(w: &World<'a>, t: ItemRef) -> Vec<&'a RefQuery> {
         .project
         .queries
         .iter()
-        .filter(|q| q.valid && query_rows(w, 0, &q.spec).is_ok_and(|rows| rows.contains(&t)))
+        .filter(|q| q.valid && rows_of(w, 0, q).is_ok_and(|rows| rows.contains(&t)))
         .collect()
 }
 

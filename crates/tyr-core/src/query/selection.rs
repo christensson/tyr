@@ -144,9 +144,9 @@ fn compute(world: &World) -> Selections {
                     }
                     Child::Query(q) => {
                         let x = &p.queries[q];
+                        // One that calls `selected` is refused (`rows_of`).
                         if x.valid
-                            && !calls_selected(&x.spec.q)
-                            && let Ok(found) = crate::refs::query_rows(world, 0, &x.spec)
+                            && let Ok(found) = crate::refs::rows_of(world, 0, x)
                         {
                             selected.extend(found);
                         }
@@ -272,8 +272,9 @@ mod tests {
     /// project and over the opened one, and false for another type's selection; an
     /// obsolete selection item selects nothing; a type that is no selection type, or no
     /// type, is refused naming the selection types; a query in a selection item that calls
-    /// `selected` selects nothing and `check` reports it; the selections are computed once
-    /// per state; `tyr model` says which types select.
+    /// `selected` selects nothing, `check` reports it, a table gets no rows from it and
+    /// `--fix` writes none into its list; the selections are computed once per state;
+    /// `tyr model` says which types select.
     /// <tyr-link type="verifies" target="a1b83ea4-db0f-47f9-afb2-e1032b3038c9"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -331,7 +332,10 @@ mod tests {
             0x14,
             "b_scope",
             "",
-            &table("<tyr-query q='selected(\"a_scope\")'/>"),
+            &format!(
+                "{}<tyr-list>\n<tyr-query q='!selected(\"a_scope\")'>\n\n- written once\n\n</tyr-query>\n</tyr-list>\n",
+                table("<tyr-query q='selected(\"a_scope\")'/>")
+            ),
         );
         std::fs::write(dir.join("m.md"), m).unwrap();
         let mut ws = Workspace::open(&dir, Access::ReadOnly).unwrap();
@@ -369,18 +373,31 @@ mod tests {
             let e = found(&w, ext_k, q).unwrap_err();
             assert!(e.contains(want), "{q}: {e}");
         }
+        // Nor does it list any rows: a table gets none from it, `--fix` writes none into
+        // its list, and a reader sees it refused.
+        let own = w.own().project;
+        let host = (own.items.iter()).position(|it| it.id == id(0x14)).unwrap();
+        let li = (own.lists.iter())
+            .position(|l| l.item == Some(host))
+            .unwrap();
+        assert_eq!(crate::refs::table_rows(&w, 0, li), vec![]);
+        assert_eq!(crate::refs::query_fixes(&w).get("m.md"), None);
+        let fixes = crate::refs::table_fixes(&w);
+        let lines = &fixes["m.md"].iter().find(|f| f.nth == li).unwrap().lines;
+        assert!(lines.iter().all(|l| !l.contains('X')), "{lines:?}");
         drop(w);
         let r = crate::api::check::run(&mut ws, &Default::default()).unwrap();
         let codes: Vec<(Code, &str)> = (r.diagnostics.iter().flatten())
             .filter(|d| d.code == Code::InvalidQuery)
             .map(|d| (d.code, d.message.as_str()))
             .collect();
-        assert_eq!(codes.len(), 1, "{codes:?}");
-        assert!(
-            codes[0]
-                .1
-                .contains("a query in a selection item (b_scope) cannot call selected()")
-        );
+        assert_eq!(codes.len(), 2, "{codes:?}");
+        for (_, m) in &codes {
+            assert!(
+                m.contains("a query in a selection item (b_scope) cannot call selected(): it selects nothing"),
+                "{m}"
+            );
+        }
         let model = ws.project().model.describe();
         assert!(
             model.contains("  a_scope  selection (the items its lists and tables name)\n"),

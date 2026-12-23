@@ -454,7 +454,7 @@ fn list_parts(w: &World, k: usize, li: usize) -> Vec<Part> {
             });
             continue;
         }
-        match crate::refs::query_rows(w, k, &x.spec) {
+        match crate::refs::rows_of(w, k, x) {
             Ok(rows) if rows.is_empty() => parts.push(Part::QueryNote {
                 q,
                 text: "no item matches the query".into(),

@@ -9,7 +9,7 @@ use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::graph::{ItemRef, World, key_or_short};
 use crate::model::EventType;
 use crate::query::{Query, Selections};
-use crate::refs::{Child, query_lines, query_rows, table_current};
+use crate::refs::{Child, query_lines, rows_of, table_current};
 
 /// A `stale-selection` warning for each selection item, of a type that a rule of `defs`
 /// names in `selected("TYPE")`, whose lists or tables are not written as they are now,
@@ -67,7 +67,7 @@ pub(super) fn stale_selections(world: &World, defs: &[&EventType]) -> Vec<Diagno
                 let Some(content) = &q.content else {
                     if l.columns.as_ref().is_none_or(|c| c.is_empty())
                         && q.valid
-                        && let Ok(rows) = query_rows(world, 0, &q.spec)
+                        && let Ok(rows) = rows_of(world, 0, q)
                     {
                         stale |= !query_lines(world, q, &rows).is_empty();
                     }
@@ -75,7 +75,7 @@ pub(super) fn stale_selections(world: &World, defs: &[&EventType]) -> Vec<Diagno
                 };
                 written.extend(content.iter().map(|x| format!("{x}\n")));
                 if q.valid
-                    && let Ok(rows) = query_rows(world, 0, &q.spec)
+                    && let Ok(rows) = rows_of(world, 0, q)
                     && query_lines(world, q, &rows) != *content
                 {
                     stale = true;

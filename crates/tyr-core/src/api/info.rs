@@ -364,7 +364,7 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
     }
     stats.items_referred_to = targets.len();
     for q in queries {
-        match crate::refs::query_rows(w, 0, &q.spec) {
+        match crate::refs::rows_of(w, 0, q) {
             _ if !q.valid => stats.invalid_queries += 1,
             Ok(rows) => {
                 let lines = crate::refs::query_lines(w, q, &rows);

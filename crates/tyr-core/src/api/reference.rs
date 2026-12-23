@@ -503,6 +503,14 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             }
             let spec = crate::refs::QuerySpec::from_attrs(attrs)
                 .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
+            // In a selection item it may not call `selected` (ADR 0047).
+            if let Some(t) = crate::refs::selection_calling_selected(ws.project(), host_item, q) {
+                bail!(
+                    InvalidInput,
+                    "the query fails: {}",
+                    crate::refs::selection_refusal(t)
+                );
+            }
             let found = match crate::refs::query_rows(&w, 0, &spec) {
                 Ok(rows) => rows.len(),
                 Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),
