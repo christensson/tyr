@@ -86,9 +86,10 @@ jobs:
             os: windows-latest
             targets: x86_64-pc-windows-msvc
             archive: zip
-          # Both slices built on the arm runner and joined with lipo.
+          # Both slices built on an Intel machine (ci.yml says why) and joined with lipo; the
+          # smoke test below starts the x86_64 one, a release self-tests both.
           - name: macos-universal
-            os: macos-latest
+            os: macos-26-intel
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             archive: tar.gz
     runs-on: ${{ matrix.os }}
