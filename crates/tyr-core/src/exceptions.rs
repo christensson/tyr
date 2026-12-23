@@ -20,8 +20,8 @@ pub struct Excepted {
     pub problems: Vec<(usize, String)>,
 }
 
-/// Which of `subjects` the exceptions of a requirement excuse. A query that cannot run over
-/// a project excepts nothing there, and says so in `problems`.
+/// Which of `subjects` the exceptions of a requirement excuse. A query that fails on an
+/// item does not except it, whatever the other subjects are, and says so in `problems`.
 pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Excepted {
     let mut out = Excepted::default();
     if except.is_empty() {
@@ -45,7 +45,8 @@ pub fn excepted(w: &World, except: &[Exception], subjects: &[ItemRef]) -> Except
                 continue;
             }
             match q.filter_with_values(w, k, m.graph, items) {
-                Ok(found) => {
+                Ok((found, problem)) => {
+                    out.problems.extend(problem.map(|p| (n, p)));
                     for &i in &found {
                         out.by.insert(
                             ItemRef {
@@ -219,12 +220,17 @@ impl<'a> Incoming<'a> {
 }
 
 /// [`Obligation::uncovered_query`] without the items the exceptions excuse. An item without
-/// a value for a field an exception reads is kept, as it still needs the link; so are the
-/// items of an exception that reads the item's document, which a query cannot tell apart:
-/// the query may list more items than coverage counts, for its exceptions never fewer.
-pub fn uncovered_query(model: &Model, o: &Obligation) -> Option<String> {
+/// a value for a field an exception reads is kept: nearly always it still needs the link,
+/// and where the query is true without the value (`a == "x" || b == "y"`) it is listed
+/// though excepted. So are the items of an exception that reads the item's document, whose
+/// unset lists a query cannot tell, or that fails on some item (`failing`, places in the
+/// list): the query may list more items than coverage counts, for its exceptions never fewer.
+pub fn uncovered_query(model: &Model, o: &Obligation, failing: &[usize]) -> Option<String> {
     let mut q = o.uncovered_query()?;
-    for x in &o.exceptions {
+    for (n, x) in o.exceptions.iter().enumerate() {
+        if failing.contains(&n) {
+            continue;
+        }
         let Ok(query) = Query::compile(&x.items) else {
             continue;
         };
@@ -240,7 +246,9 @@ pub fn uncovered_query(model: &Model, o: &Obligation) -> Option<String> {
                 parts.push(format!("size(fields[{name}]) == 0"));
             }
         }
-        parts.push(format!("!({})", x.items));
+        // A comment at the end of the query must not take the parenthesis with it.
+        let end = if x.items.contains("//") { "\n" } else { "" };
+        parts.push(format!("!({}{end})", x.items.trim()));
         q.push_str(&format!(" && ({})", parts.join(" || ")));
     }
     Some(q)
@@ -248,9 +256,11 @@ pub fn uncovered_query(model: &Model, o: &Obligation) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::uncovered_query;
     use crate::api::coverage::{CoverageArgs, run as coverage};
     use crate::api::list::{ListArgs, list};
     use crate::api::{Access, Workspace};
+    use crate::model::Exception;
 
     fn id(n: usize) -> String {
         format!("{n:08x}-0000-4000-8000-000000000000")
@@ -386,6 +396,35 @@ mod tests {
         let mut ids: Vec<String> = (found.items.iter()).map(|i| i.summary.id.clone()).collect();
         ids.sort();
         assert_eq!(ids, want);
+    }
+
+    /// <tyr-item id="2ce47902-e402-43eb-8487-511f187cec62" type="unittest">
+    /// The query for a rule's items without the link leaves out an exception that cannot
+    /// run and copes with a comment at a query's end: it may list an excepted item, never
+    /// hide a gap.
+    /// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_rules_query_never_hides_a_gap() {
+        let (_d, ws) = project("warn");
+        let model = &ws.project().model;
+        let mut o = model.obligations().remove(0);
+        let exception = |items: &str| Exception {
+            items: items.into(),
+            reason: "Why.".into(),
+        };
+        o.exceptions = vec![
+            exception("verified_by == \"review\" // read, not run"),
+            exception("verified_by"),
+        ];
+        let query = uncovered_query(model, &o, &[1]);
+        let args = ListArgs {
+            query,
+            ..ListArgs::default()
+        };
+        let found = list(&ws, &args).unwrap();
+        let ids: Vec<String> = (found.items.iter()).map(|i| i.summary.id.clone()).collect();
+        assert_eq!(ids, [2, 4, 5, 6, 7, 8].map(id));
     }
 
     /// <tyr-item id="2546cf75-4cbd-4083-a01c-a632e78c6054" type="unittest">

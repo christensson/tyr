@@ -1857,6 +1857,8 @@ pub struct NotNeeded {
     pub subjects: Vec<ItemRef>,
     /// Those of `subjects` that have the link all the same.
     pub linked: Vec<ItemRef>,
+    /// Its query fails on some item: `check` tells it.
+    pub failing: bool,
 }
 
 /// Coverage of one `require_incoming` / `require_outgoing` rule.
@@ -2032,10 +2034,11 @@ pub fn coverage_with(
                             .filter(|&r| is_subject(r, &m)),
                     );
                 }
-                crate::exceptions::excepted(w, except, &all).by
+                crate::exceptions::excepted(w, except, &all)
             };
-            let mut not_needed: Vec<NotNeeded> = (except.iter())
-                .map(|x| NotNeeded {
+            let mut not_needed: Vec<NotNeeded> = (except.iter().enumerate())
+                .map(|(n, x)| NotNeeded {
+                    failing: excepted.problems.iter().any(|(k, _)| *k == n),
                     exception: x.clone(),
                     subjects: Vec::new(),
                     linked: Vec::new(),
@@ -2047,7 +2050,7 @@ pub fn coverage_with(
                 if !applies(&it.item_type) || !keep(i) || it.obsolete || graph.is_copy(i) {
                     continue;
                 }
-                if let Some(&n) = excepted.get(&ItemRef::local(i)) {
+                if let Some(&n) = excepted.by.get(&ItemRef::local(i)) {
                     let n = &mut not_needed[n];
                     n.subjects.push(ItemRef::local(i));
                     if !covering_of(w, incoming, i, &counts).is_empty() {
@@ -2154,7 +2157,7 @@ pub fn coverage_with(
                                         && !from.obsolete
                                         && counts(&from.links[li].link_type, &from.item_type, &to)
                                 });
-                        if let Some(&n) = excepted.get(&r) {
+                        if let Some(&n) = excepted.by.get(&r) {
                             not_needed[n].subjects.push(r);
                             if ok {
                                 not_needed[n].linked.push(r);

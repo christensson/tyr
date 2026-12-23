@@ -173,7 +173,7 @@ pub fn exception_lines(rows: &[Excused]) -> Vec<String> {
             "  ({}) {} `{}`: {}",
             super::events::letter(k),
             items(x.count),
-            x.items.replace('`', "'"),
+            crate::model::query_line(&x.items),
             x.reason
         ));
     }
@@ -342,7 +342,13 @@ pub(crate) fn rules(
                     })
                     .collect(),
                 uncovered_query: (!c.not_needed.is_empty())
-                    .then(|| crate::exceptions::uncovered_query(&p.model, &c.obligation()))
+                    .then(|| {
+                        let failing: Vec<usize> = (c.not_needed.iter().enumerate())
+                            .filter(|(_, n)| n.failing)
+                            .map(|(k, _)| k)
+                            .collect();
+                        crate::exceptions::uncovered_query(&p.model, &c.obligation(), &failing)
+                    })
                     .flatten(),
             }
         })

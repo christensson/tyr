@@ -776,8 +776,8 @@ pub struct CoverageCli {
     #[arg(long)]
     pub summary: bool,
     /// Exit with status 1 unless every rule shown is met, the report printed all the same:
-    /// a gate for CI. No rule, a rule with no items, an item without its link (of a `warn`
-    /// rule too) and links into a project not available fail it.
+    /// a gate for CI. No rule, a rule with no items or none that needs the link, an item
+    /// without its link (of a `warn` rule too) and links into a project not available fail it.
     #[arg(long, conflicts_with = "tui")]
     pub strict: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model

@@ -1674,7 +1674,6 @@ fn events(
     (sources, events)
 }
 
-/// A coverage requirement: `true` is an error when the link is missing, `warn` a warning.
 /// A requirement as written: its severity (`None`: not required), the other link names that
 /// meet it and the items excepted from it.
 #[derive(Default)]

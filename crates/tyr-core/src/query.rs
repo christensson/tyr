@@ -93,10 +93,11 @@ pub const DOC_VARIABLES: [&str; 9] = [
 ];
 
 /// A document's fields as CEL values; an unset multiple field of `def` is `[]`, as for
-/// items.
+/// items. Without `def` one without values is missing.
 fn doc_fields(doc: &crate::scan::Document, def: Option<&ItemType>) -> HashMap<Key, Value> {
     let mut fields: HashMap<Key, Value> = HashMap::new();
-    for (k, v) in &doc.fields {
+    let empty = |v: &serde_json::Value| v.as_array().is_some_and(|l| l.is_empty());
+    for (k, v) in (doc.fields.iter()).filter(|(_, v)| def.is_some() || !empty(v)) {
         fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
     }
     let fields_of = def.map(|d| d.fields.as_slice()).unwrap_or_default();
@@ -335,20 +336,25 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<Vec<usize>> {
-        self.filter_with(world, k, graph, candidates, Given::Read)
+        Ok(self
+            .filter_with(world, k, graph, candidates, Given::Read)?
+            .0)
     }
 
     /// [`Query::filter`], where a field of several values that is not set is missing, as one
     /// of a single value is, instead of an empty list: `!("test" in kinds)` does not match an
     /// item without `kinds`. For a rule that lets the items it matches off something (ADR
-    /// 0049): one without a value is not let off by a query that reads the field.
+    /// 0049): one without a value is not let off by a query that reads the field. Each item
+    /// is judged by itself, so that the answer for one never depends on the others: a query
+    /// that fails on an item does not match it, and what failed first is told beside the
+    /// matches. A field this project lacks altogether (the rule spans several) has no value.
     pub fn filter_with_values(
         &self,
         world: &World,
         k: usize,
         graph: &Arc<Graph>,
         candidates: &[usize],
-    ) -> Result<Vec<usize>> {
+    ) -> Result<(Vec<usize>, Option<String>)> {
         self.filter_with(world, k, graph, candidates, Given::Values)
     }
 
@@ -370,7 +376,7 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
         given: Given,
-    ) -> Result<Vec<usize>> {
+    ) -> Result<(Vec<usize>, Option<String>)> {
         #[cfg(test)]
         let everything = given == Given::Everything;
         #[cfg(not(test))]
@@ -441,10 +447,19 @@ impl Query {
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
+        // With `Given::Values`: what failed first, with its item.
+        let mut problem: Option<String> = None;
         // With `Given::Values`: the maps of the documents met.
         let mut values: HashMap<usize, Value> = HashMap::new();
+        // A list without values (`kinds=","`) is no value where unset ones are missing.
+        let has_value = |v: &serde_json::Value| {
+            given != Given::Values || v.as_array().is_none_or(|l| !l.is_empty())
+        };
         for &i in candidates {
             let it = &project.items[i];
+            let mut fails = |e: String| {
+                problem.get_or_insert_with(|| format!("{e} (on {})", key_or_short(project, it)));
+            };
             let mut ctx = Context::with_env(self.env.clone());
             if id {
                 ctx.add_variable_from_value("id", it.id.clone());
@@ -490,7 +505,7 @@ impl Query {
             if fields_var || !read_fields.is_empty() {
                 let mut fields: HashMap<Key, Value> = HashMap::new();
                 if fields_var {
-                    for (k, v) in &it.fields {
+                    for (k, v) in it.fields.iter().filter(|(_, v)| has_value(v)) {
                         fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
                     }
                 }
@@ -514,7 +529,7 @@ impl Query {
                 }
             }
             for name in &read_fields {
-                if let Some(v) = it.fields.get(*name) {
+                if let Some(v) = it.fields.get(*name).filter(|v| has_value(v)) {
                     ctx.add_variable_from_value(name.to_string(), json_to_cel(v));
                 } else if empty.contains(name) {
                     ctx.add_variable_from_value(
@@ -560,11 +575,18 @@ impl Query {
                 Ok(Value::Bool(true)) => out.push(i),
                 Ok(Value::Bool(false)) => {}
                 Ok(other) => {
-                    return Err(err!(
+                    let e = err!(
                         InvalidInput,
                         "the query must evaluate to true or false, but gave {other:?}"
-                    ));
+                    );
+                    if given != Given::Values {
+                        return Err(e);
+                    }
+                    fails(e.to_string());
                 }
+                // A field of the rule's types in another project: no value here.
+                Err(ExecutionError::UndeclaredReference(name))
+                    if given == Given::Values && refs.has_variable(name.as_str()) => {}
                 Err(ExecutionError::UndeclaredReference(name)) => {
                     // A model field this item lacks: no match. Anything else is a typo.
                     if !field_names.contains(name.as_str()) {
@@ -582,7 +604,11 @@ impl Query {
                 Err(e @ ExecutionError::FunctionError { .. }) => {
                     // A bad argument to a tyr function (e.g. an unknown reference) is the same
                     // for every item: report it.
-                    return Err(err!(InvalidInput, "query failed: {e}"));
+                    let e = err!(InvalidInput, "query failed: {e}");
+                    if given != Given::Values {
+                        return Err(e);
+                    }
+                    fails(e.to_string());
                 }
                 Err(e) => {
                     // Type errors and the like. Report them when no item could be evaluated,
@@ -595,13 +621,17 @@ impl Query {
             }
         }
         if errors > 0 && errors == candidates.len() {
-            return Err(err!(
+            let e = err!(
                 InvalidInput,
                 "query failed for every item: {}",
                 first_error.unwrap_or_default()
-            ));
+            );
+            if given != Given::Values {
+                return Err(e);
+            }
+            problem.get_or_insert_with(|| e.to_string());
         }
-        Ok(out)
+        Ok((out, problem))
     }
 }
 
@@ -1645,6 +1675,7 @@ mod tests {
                     let Ok(c) = Query::compile(q) else { continue };
                     let full = c
                         .filter_with(&bare, k, graph, &all, Given::Everything)
+                        .map(|f| f.0)
                         .map_err(|e| e.message);
                     for round in 0..2 {
                         let kept = c.filter(world, k, graph, &all).map_err(|e| e.message);
@@ -1712,7 +1743,9 @@ mod tests {
                     let candidates: Vec<usize> = (0..m.project.items.len())
                         .filter(|&i| with_obsolete || !m.project.items[i].obsolete)
                         .collect();
-                    let found = c.filter_with(&bare, k, m.graph, &candidates, Given::Everything);
+                    let found = c
+                        .filter_with(&bare, k, m.graph, &candidates, Given::Everything)
+                        .map(|f| f.0);
                     for sort in [crate::refs::Sort::File, crate::refs::Sort::Key] {
                         for limit in [None, Some(0), Some(1), Some(3)] {
                             let spec = crate::refs::QuerySpec {

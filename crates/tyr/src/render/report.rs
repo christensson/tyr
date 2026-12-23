@@ -698,7 +698,7 @@ impl Text for ReportResult {
                         "**Not needed ({}) by {}**, items {}: {}",
                         tyr_core::api::events::letter(k),
                         count(x.excepted.count, "item"),
-                        code(&x.items),
+                        code(&tyr_core::model::query_line(&x.items)),
                         cell(&x.reason),
                     ));
                     if !x.excepted.rows.is_empty() {
@@ -1074,7 +1074,7 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     "- No link needed ({}) by {}, items {}: {}\n",
                     tyr_core::api::events::letter(k),
                     count(e.count, "item"),
-                    code(&e.items),
+                    code(&tyr_core::model::query_line(&e.items)),
                     cell(&e.reason)
                 ));
             }

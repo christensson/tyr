@@ -648,10 +648,16 @@ impl Exception {
         format!(
             "({}) not needed by `{}`: {}",
             crate::api::events::letter(k),
-            self.items.replace('`', "'"),
+            query_line(&self.items),
             self.reason
         )
     }
+}
+
+/// A query of the model as text shows it, between backticks: on one line, without its own.
+pub fn query_line(items: &str) -> String {
+    let words: Vec<&str> = items.split_whitespace().collect();
+    words.join(" ").replace('`', "'")
 }
 
 #[derive(Debug, Clone)]

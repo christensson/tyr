@@ -108,8 +108,18 @@
       ]
     },
     {
+      "case": "coverage-except-mixed",
+      "hash": "dcdbc6754c4b85ca",
+      "id": "6781e8b3-b879-42df-b2c8-956deb2b97b3",
+      "title": "An exception reads a field that one of its types lacks",
+      "verifies": [
+        "SW-CHECK-28",
+        "SW-MODEL-25"
+      ]
+    },
+    {
       "case": "coverage-except-multiple",
-      "hash": "b921e70598fb7bc2",
+      "hash": "4610eddc6cdcbe5d",
       "id": "ee7e8c56-61f5-4149-bbc0-2c618e5427f6",
       "title": "An exception does not excuse an item without a value",
       "verifies": [
@@ -507,6 +517,16 @@
       "id": "808530ac-e4e8-4531-829e-9e8e363204e8",
       "title": "No link needed in a run",
       "verifies": [
+        "SW-EVT-12"
+      ]
+    },
+    {
+      "case": "events-except-failing",
+      "hash": "3ca85fe6db9e12f6",
+      "id": "da80d2fa-d6f1-4c72-a9d2-a7bf36593716",
+      "title": "An exception that fails on some items",
+      "verifies": [
+        "SW-CHECK-28",
         "SW-EVT-12"
       ]
     },
@@ -1846,12 +1866,14 @@
         "coverage-except-all-strict",
         "coverage-except-external",
         "coverage-except-linked",
+        "coverage-except-mixed",
         "coverage-except-multiple",
         "coverage-except-outgoing",
         "coverage-except-two-rules",
+        "events-except-failing",
         "events-except-off"
       ],
-      "hash": "2ab982ea970408e3",
+      "hash": "9a78f343677553aa",
       "id": "2ac2b45d-aa32-49db-bff9-50c90feca33b",
       "key": "SW-CHECK-28",
       "title": "Items that need no link",
@@ -2032,6 +2054,7 @@
     {
       "cases": [
         "events-except",
+        "events-except-failing",
         "events-except-off",
         "events-except-shared",
         "events-except-strict",
@@ -2237,6 +2260,7 @@
     {
       "cases": [
         "coverage-except",
+        "coverage-except-mixed",
         "coverage-except-outgoing",
         "events-except-off",
         "invalid-exception",

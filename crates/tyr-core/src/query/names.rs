@@ -26,14 +26,17 @@ pub struct Reads {
     pub names: BTreeSet<String>,
     /// The fields it reads as `fields.NAME`.
     pub in_fields: BTreeSet<String>,
+    /// Those it only asks for, `has(fields.NAME)`, which never fails for want of a value.
+    pub asked: BTreeSet<String>,
     /// The keys of `doc` it reads.
     pub doc: BTreeSet<String>,
-    /// The strings it compares a field with: `==`, `!=`, `in`.
+    /// The strings it compares a field with: `==`, `!=`, `in`; not the empty one, which
+    /// asks whether there is a value.
     pub compared: BTreeSet<(Place, String)>,
 }
 
 impl Reads {
-    /// The item's fields it reads, by name or in `fields`.
+    /// The item's fields whose value it reads, by name or in `fields`.
     pub fn fields(&self) -> impl Iterator<Item = &String> {
         (self.names.iter())
             .filter(|n| !VARIABLES.contains(&n.as_str()))
@@ -85,7 +88,7 @@ impl Query {
                 return Some(unknown(n, &own, &whose, &VARIABLES));
             }
         }
-        if let Some(n) = reads.in_fields.iter().find(|n| !own.contains(n)) {
+        if let Some(n) = (reads.in_fields.iter().chain(&reads.asked)).find(|n| !own.contains(n)) {
             return Some(unknown(n, &own, &whose, &[]));
         }
         for n in &reads.doc {
@@ -173,6 +176,9 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
     // `fields.NAME`, `doc.NAME`, also by index.
     if !matches!(&e.expr, Expr::Ident(_)) {
         match place(e, bound) {
+            Some(Place::Item(n)) if matches!(&e.expr, Expr::Select(s) if s.test) => {
+                out.asked.insert(n);
+            }
             Some(Place::Item(n)) => {
                 out.in_fields.insert(n);
             }
@@ -194,7 +200,7 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
             {
                 for (field, value) in [(a, b), (b, a)] {
                     if let Some(p) = place(field, bound) {
-                        for v in texts(value) {
+                        for v in texts(value).into_iter().filter(|v| !v.is_empty()) {
                             out.compared.insert((p.clone(), v.to_string()));
                         }
                     }
@@ -278,6 +284,7 @@ mod tests {
                 "fields[\"kidns\"] == \"x\"",
                 "'kidns' is no field of req or rule",
             ),
+            ("has(fields.verifed_by)", "'verifed_by' is no field"),
             ("doc.stat == \"draft\"", "'stat' is no field of documents"),
             ("verified_by == \"reveiw\"", "did you mean 'review'?"),
             (
@@ -305,6 +312,8 @@ mod tests {
             "!(\"test\" in kinds)",
             "kinds.exists(k, k in [\"test\", \"review\"])",
             "type == \"anything\" && title.contains(\"any\")",
+            "verified_by != \"\" && verified_by in [\"review\", \"\"]",
+            "has(fields.verified_by)",
             // Free text in one of the types.
             "note == \"long\"",
             "doc.state == \"draft\"",

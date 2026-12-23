@@ -2006,7 +2006,8 @@ fn pins_are_read_never_written() {
 }
 
 /// <tyr-item id="a0ce7108-77c9-4970-bda4-d1812b0f6601" type="integrationtest">
-/// Over MCP, `tyr_coverage` counts what a rule's exceptions excuse, with the items that have the link all the same, and `tyr_events` the items that need none.
+/// Over MCP, `tyr_coverage` counts what a rule's exceptions excuse, with the items that
+/// have the link all the same, and `tyr_events` the items that need none.
 /// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
 /// <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"></tyr-link>
 /// </tyr-item>

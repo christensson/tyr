@@ -229,7 +229,7 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
                     "      ({}) {} `{}`: {}\n",
                     letter(k),
                     count_of(e.count, "item"),
-                    e.items.replace('`', "'"),
+                    tyr_core::model::query_line(&e.items),
                     e.reason
                 ));
             }

@@ -1,0 +1,7 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: spec
+    fields:
+      - {name: key, type: string, unique: true}

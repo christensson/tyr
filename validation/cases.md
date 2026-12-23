@@ -114,11 +114,11 @@ Malfunction it reveals: An item no exception names, or without a value, left out
 
 ### An exception does not excuse an item without a value
 
-Fault: The exception's query is `!("test" in kinds)`; `R-2` has a test among its kinds and `R-3` has no kinds at all, and no test verifies either.
+Fault: The exception's query is `!("test" in kinds)`; `R-2` has a test among its kinds and `R-3` has no kinds at all, `R-4` a list without a value (`kinds=","`), and no test verifies them.
 
 Near miss: `R-1` is verified by a review only and is excepted.
 
-Expected: `check` reports `R-2` and `R-3`; `coverage` counts 0 of 2 with one item excepted.
+Expected: `check` reports `R-2`, `R-3` and `R-4`; `coverage` counts 0 of 3 with one item excepted.
 
 Malfunction it reveals: A list that is not set read as an empty one, so that a requirement nobody decided on disappears from the gaps.
 
@@ -167,6 +167,27 @@ Malfunction it reveals: An exception that is not applied, or excuses all, over t
 <tyr-field name="case">coverage-except-external</tyr-field>
 <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
 <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6781e8b3-b879-42df-b2c8-956deb2b97b3" type="case">
+```
+
+### An exception reads a field that one of its types lacks
+
+Fault: `PRD-1` of the project `product` and `R-6` here have no test; the type of `PRD-1` has no field `verified_by`, which the exception reads.
+
+Near miss: `R-3` is verified by a review and is excepted.
+
+Expected: `check` reports `PRD-1` and `R-6` and nothing about the exception; `coverage` counts 0 of 2, one item excepted.
+
+Malfunction it reveals: A valid exception reported as wrong, or an item excepted for want of the field.
+
+```xml tyr
+<tyr-field name="case">coverage-except-mixed</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
 </tyr-item>
 ```
 
@@ -1200,6 +1221,27 @@ Malfunction it reveals: A failure, or a missing result, hidden by an exception f
 
 ```xml tyr
 <tyr-field name="case">events-except</tyr-field>
+<tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="da80d2fa-d6f1-4c72-a9d2-a7bf36593716" type="case">
+```
+
+### An exception that fails on some items
+
+Fault: The exception reads `hours` as a number, which it is not on `R-1`, that has a test, nor on `R-3`, that has none; `R-4` has too few hours and no test.
+
+Near miss: `R-2` has more than three hours and is excepted.
+
+Expected: `check` reports `invalid-query` at the model file, and `R-3` and `R-4` as missing the link; `coverage` counts 1 of 3, one item excepted; `events` gives `no_link` to `R-3` and `R-4` and `no_link_needed` to `R-2`.
+
+Malfunction it reveals: Readers that judge an item differently since a query fails on another one, or a failing query that excuses items.
+
+```xml tyr
+<tyr-field name="case">events-except-failing</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
 <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"/>
 </tyr-item>
 ```

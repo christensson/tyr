@@ -1266,15 +1266,21 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
 /// longer required or gone, a link type with a rule removed.
 fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String> {
     let mut out = Vec::new();
-    for o in &old.links {
-        // The rule of the same name and types, else the only one of its name.
+    let same_key = |a: &crate::model::LinkRule, b: &crate::model::LinkRule| {
+        a.name == b.name && a.from == b.from && a.to == b.to
+    };
+    for (at, o) in old.links.iter().enumerate() {
+        // The rule of the same name and types (the second such for the second), else the
+        // only one of its name.
+        let nth = old.links[..at].iter().filter(|x| same_key(x, o)).count();
         let named: Vec<_> = new.links.iter().filter(|n| n.name == o.name).collect();
         let only = match named.as_slice() {
             [one] => Some(*one),
             _ => None,
         };
         let same = (named.iter().copied())
-            .find(|n| n.from == o.from && n.to == o.to)
+            .filter(|n| same_key(n, o))
+            .nth(nth)
             .or(only);
         let Some(n) = same else {
             if o.require_incoming.is_some() || o.require_outgoing.is_some() || o.review {
@@ -1337,7 +1343,7 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
                 out.push(format!(
                     "links[{}].{what} no longer asks for the link where `{}`: {}",
                     o.name,
-                    x.items.replace('`', "'"),
+                    crate::model::query_line(&x.items),
                     x.reason
                 ));
             }
@@ -1517,6 +1523,16 @@ mod tests {
         assert!(super::weakened(&one, &none).is_empty());
         let w = super::weakened(&one, &with("by == \"b\"", "error"));
         assert!(w.len() == 1 && says(&w, "`by == \"b\"`"), "{w:?}");
+        // Two rules of one name and types: each is compared with its own.
+        let two = |second: &str| {
+            let first = "items:\n  - name: req\n    fields: [{name: by, type: string}]\n  - name: test\nlinks:\n  - {name: verifies, from: test, to: req, require_incoming: true}\n";
+            self::model(&format!(
+                "{first}  - {{name: verifies, from: test, to: req, require_incoming: {second}}}\n"
+            ))
+        };
+        let except = "{except: [{items: 'by == \"a\"', reason: Why.}]}";
+        let w = super::weakened(&two("true"), &two(except));
+        assert!(w.len() == 1 && says(&w, "no longer asks"), "{w:?}");
         let w = super::weakened(&with("by == \"a\"", "warn"), &with("by == \"a\"", "off"));
         assert!(w.len() == 1 && says(&w, "require_incoming"), "{w:?}");
     }

@@ -73,12 +73,13 @@ pre-release and builds from source.
   with a reason; `check` does not report them, and `coverage`, `info` and `report` count
   them apart. New cases `coverage-except`, `coverage-except-multiple`,
   `coverage-except-outgoing`, `coverage-except-external`, `coverage-except-linked`,
-  `coverage-except-all-strict`, `coverage-except-two-rules`, `invalid-exception` and
+  `coverage-except-all-strict`, `coverage-except-two-rules`, `coverage-except-mixed`, `invalid-exception` and
   `invalid-exception-external`; no expected report of an existing case changes.
 - U7: `no link needed` (SW-EVT-12, ADR 0049): `tyr events` gives an item that no target
   links to this status in place of `no link` when the link's rules except it, and
   `--strict` accepts it. New cases `events-except`, `events-except-strict`,
-  `events-except-off`, `events-except-two-rules` and `events-except-shared`; no expected
+  `events-except-off`, `events-except-two-rules`, `events-except-shared` and
+  `events-except-failing`; no expected
   report of an existing case changes.
 
 ### Added
