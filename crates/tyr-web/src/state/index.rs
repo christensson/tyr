@@ -251,6 +251,17 @@ impl Diag {
     }
 }
 
+/// The queries the check says fail, each with the id of the item it stands in: no lines,
+/// which other edits move.
+pub fn failing_queries(idx: &Index, diags: &[Diag]) -> Vec<(String, crate::md::QueryFails)> {
+    (diags.iter())
+        .filter_map(|d| {
+            let why = crate::md::query_fails(&d.code, &d.message)?;
+            Some((idx.find(&d.item_name()?)?.id.clone(), why))
+        })
+        .collect()
+}
+
 /// The items the check names, by id, each with whether it has an error (else a warning
 /// or gap): one look-up per diagnostic, what every row's marks, the item pane and the
 /// ready-made filter Problems read. Names the index does not hold by key or id (short

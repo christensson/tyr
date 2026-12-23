@@ -247,6 +247,7 @@ pre-release and builds from source.
 - `tyr report --base` failed when an external project is in a git repository of its own;
   it now leaves that project out of the comparison and says so.
 - A table whose query fails says why in a document and in the terminal UI, as a list does.
+- The web UI says it too where an item's text holds the table or list, which was an empty frame.
 - The web UI shows the commands in its error messages, notices and problems as code instead of
   between backticks.
 - The terminal UI shows a message longer than its line on up to three rows: it was cut, so on a

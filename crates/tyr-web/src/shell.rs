@@ -77,6 +77,27 @@ pub fn said(text: &str) -> AnyView {
     view! { <span inner_html=md::code_spans(text)></span> }.into_any()
 }
 
+/// `inner` for reading an item's text: a query that fails says why (never in an editor,
+/// whose text is saved).
+struct Reading<'a> {
+    inner: &'a dyn md::Resolve,
+    fails: Vec<md::QueryFails>,
+}
+
+impl md::Resolve for Reading<'_> {
+    fn item(&self, target: &str) -> Option<(String, String)> {
+        self.inner.item(target)
+    }
+
+    fn doc(&self, url: &str) -> Option<(String, String, String)> {
+        self.inner.doc(url)
+    }
+
+    fn query_fails(&self, attrs: &str) -> Option<String> {
+        md::why_query_fails(attrs, &self.fails)
+    }
+}
+
 /// Render Markdown with the project's items as links. No autolinks: editors render with
 /// it, and a link must never be written back into the text (ADR 0031).
 pub fn markdown(text: &str, skip_title: bool) -> String {
@@ -129,6 +150,16 @@ pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
                 &in_doc
             }
             _ => &names,
+        };
+        // Drawn again when the check says something else of queries, not at every check.
+        let reading;
+        let r = match what {
+            Read::Item(id) | Read::Field(id, _) if text.contains("<tyr-query") => {
+                let fails = s.query_failures(id);
+                reading = Reading { inner: r, fails };
+                &reading
+            }
+            _ => r,
         };
         md::render_read(
             text,

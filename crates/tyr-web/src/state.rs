@@ -64,6 +64,9 @@ pub struct Store {
     /// The items `diags` names, by id, and whether each has an error ([`problem_map`]):
     /// built once per check or index, read by every row's marks.
     pub problems: Memo<HashMap<String, bool>>,
+    /// The queries that fail, each with the id of the item it stands in: texts with
+    /// queries are drawn again only when this changes.
+    failing: Memo<Vec<(String, crate::md::QueryFails)>>,
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
     pub live: RwSignal<bool>,
@@ -262,6 +265,8 @@ impl Store {
         let diags = RwSignal::new(Vec::new());
         let problems =
             crate::effects::memo(move || index.with(|i| diags.with(|d| problem_map(i, d))));
+        let failing =
+            crate::effects::memo(move || index.with(|i| diags.with(|d| failing_queries(i, d))));
         let model = RwSignal::new(Value::Null);
         let display = crate::effects::memo(move || {
             std::sync::Arc::new(model.with(tyr_core::display::ModelDisplay::from_model_json))
@@ -290,6 +295,7 @@ impl Store {
             others_rev: RwSignal::new(0),
             diags,
             problems,
+            failing,
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
             live: RwSignal::new(false),
@@ -743,6 +749,12 @@ impl Store {
     /// Whether `s` names an item of any served project ([`names_an_item`]).
     pub fn names_an_item(&self, i: &Index, s: &str) -> bool {
         self.others.with_value(|o| names_an_item(i, o, s))
+    }
+
+    /// The queries of the item `id` the check says fail, and why; tracked.
+    pub fn query_failures(&self, id: &str) -> Vec<crate::md::QueryFails> {
+        self.failing
+            .with(|f| (f.iter().filter(|x| x.0 == id).map(|x| x.1.clone())).collect())
     }
 
     /// Track the other projects' names, for a reading view that skips them.
@@ -1372,6 +1384,39 @@ mod tests {
         assert_eq!(p.get("0123abcd-1111-2222"), Some(&false));
         assert!(d[0].is_about(&idx.rows[0]));
         assert!(!d[0].is_about(&idx.rows[1]));
+    }
+
+    /// <tyr-item id="11995fbe-281c-47e1-ab23-0461679c55ab" type="unittest">
+    /// The queries that fail are known by the item they stand in, named by key or short id,
+    /// and stay equal when only their lines move, so that no text is drawn again for it.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn failing_queries_by_item() {
+        let mut b = row("0123abcd-1112-3333", "", &[]);
+        b.key = None;
+        let idx = Index::new(
+            vec![row("aaaaaaaa-1", "A-1", &[]), b],
+            Default::default(),
+            1,
+        );
+        let fails = |name: &str, line: usize| Diag {
+            code: "invalid-query".into(),
+            message: "<tyr-query q='x'>: unknown variable 'x'".into(),
+            line,
+            ..diag(name, "error")
+        };
+        let at = |line| {
+            let diags = [
+                fails("A-1", line),
+                diag("A-1", "error"),
+                fails("0123abcd", line),
+            ];
+            failing_queries(&idx, &diags)
+        };
+        let ids: Vec<String> = at(1).into_iter().map(|f| f.0).collect();
+        assert_eq!(ids, ["aaaaaaaa-1", "0123abcd-1112-3333"]);
+        assert_eq!(at(1), at(7));
     }
 
     /// <tyr-item id="5b0a57ee-c468-4148-aa37-b76a0bdaf504" type="unittest">

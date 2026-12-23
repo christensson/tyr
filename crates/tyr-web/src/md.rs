@@ -13,6 +13,11 @@ pub trait Resolve {
     fn doc(&self, _url: &str) -> Option<(String, String, String)> {
         None
     }
+    /// Why the query of a `<tyr-query>` with these attributes, as written, lists nothing;
+    /// `None` while it is not known to fail, and in an editor, whose text is saved.
+    fn query_fails(&self, _attrs: &str) -> Option<String> {
+        None
+    }
 }
 
 impl Resolve for () {
@@ -518,12 +523,7 @@ pub fn unfilled(src: &str) -> Option<String> {
         .find(|(n, ..)| *n == "query")
         .and_then(|(_, attrs, _)| attr(attrs, "q"));
     if let Some(q) = q {
-        let q = q
-            .replace("&apos;", "'")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&");
-        parts.push(format!("query <code>{}</code>", escape(&q)));
+        parts.push(format!("query <code>{}</code>", escape(&unescape(q))));
     }
     let named = src.matches("<tyr-ref").count();
     if named > 0 {
@@ -552,6 +552,65 @@ fn tyr_tag(l: &str) -> Option<(&str, &str, bool)> {
     let attrs = rest[name_len..end].trim();
     let closed = attrs.ends_with('/');
     Some((name, attrs.trim_end_matches('/').trim(), closed))
+}
+
+/// An attribute's value as it reads, its entities resolved.
+fn unescape(v: &str) -> String {
+    v.replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// What the check says of the queries of one item that fail: each query's text or the
+/// project it names, and why ([`query_fails`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueryFails {
+    Query { q: String, why: String },
+    Project { id: String, why: String },
+}
+
+/// The failing query a problem of the check, its code and message, is about.
+pub fn query_fails(code: &str, message: &str) -> Option<QueryFails> {
+    match code {
+        "invalid-query" => {
+            let (q, why) = message.strip_prefix("<tyr-query q='")?.split_once("'>: ")?;
+            // The reason's first line: the next ones point into the query.
+            let why = why
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim_end()
+                .to_string();
+            Some(QueryFails::Query { q: q.into(), why })
+        }
+        "unknown-project" => {
+            let (id, _) = message
+                .strip_prefix("query names project '")?
+                .split_once("', ")?;
+            let why = format!("project '{id}' is not listed under externals in the model");
+            Some(QueryFails::Project { id: id.into(), why })
+        }
+        _ => None,
+    }
+}
+
+/// Why the query of a `<tyr-query>` with `attrs` as written fails, by what the check says
+/// of its item's queries, or by the attributes themselves.
+pub fn why_query_fails(attrs: &str, known: &[QueryFails]) -> Option<String> {
+    let given: Vec<(&str, String)> = (tyr_core::refs::QUERY_ATTRIBUTES.into_iter())
+        .filter_map(|n| Some((n, unescape(attr(attrs, n)?))))
+        .collect();
+    let spec =
+        match tyr_core::refs::QuerySpec::from_attrs(given.iter().map(|(n, v)| (*n, v.as_str()))) {
+            Ok(spec) => spec,
+            Err(why) => return Some(why),
+        };
+    known.iter().find_map(|k| match k {
+        QueryFails::Query { q, why } => (*q == spec.q).then(|| why.clone()),
+        QueryFails::Project { id, why } => (spec.project.as_ref() == Some(id)).then(|| why.clone()),
+    })
 }
 
 fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
@@ -648,6 +707,14 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 class: "tyr-block-label",
                 html: &label,
             });
+            // Why its queries list nothing, each reason once, below what it holds.
+            let mut fails: Vec<String> = Vec::new();
+            let queries = std::iter::once(l).chain(inner.iter().copied());
+            for (_, attrs, _) in queries.filter_map(tyr_tag).filter(|t| t.0 == "query") {
+                if let Some(why) = r.query_fails(attrs).filter(|w| !fails.contains(w)) {
+                    fails.push(why);
+                }
+            }
             // A list inside its query: draw the query's label instead of a second frame.
             // A table's rows are named by self-closing references on lines of their own:
             // its Markdown rows show them.
@@ -664,6 +731,13 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut dyn Sink) {
                 })
                 .collect();
             blocks(&inner, r, out);
+            for why in &fails {
+                let html = format!("<span class=\"muted\">(query: {})</span>", code_spans(why));
+                out.block(Block::Para {
+                    html: &html,
+                    tight: false,
+                });
+            }
             out.close();
             out.markup("</div>");
             i = j;
@@ -1790,6 +1864,81 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// <tyr-item id="bfa67163-296a-4fbf-9479-5fb5ddc903b3" type="unittest">
+    /// A table or list whose query fails says why where it is read, below the rows written
+    /// before or in their place, each reason once and escaped: by the check's words for a
+    /// query (one with entities too) or a project the model does not name, and by the
+    /// tag's own attributes; one that does not fail says nothing, and an editor's text
+    /// never holds the reason.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_table_says_why_its_query_fails() {
+        struct Failing(Vec<QueryFails>);
+        impl Resolve for Failing {
+            fn item(&self, _: &str) -> Option<(String, String)> {
+                None
+            }
+            fn query_fails(&self, attrs: &str) -> Option<String> {
+                why_query_fails(attrs, &self.0)
+            }
+        }
+        let r = Failing(
+            [
+                (
+                    "invalid-query",
+                    "<tyr-query q='a < \"b\"'>: unknown variable 'a', see `tyr <b>`\n| a <",
+                ),
+                (
+                    "unknown-project",
+                    "query names project 'ann/x', which the model does not list under externals",
+                ),
+                ("invalid-query", "<tyr-query q='text'> looks for something"),
+                ("stale-table", "<tyr-table> has no text"),
+            ]
+            .iter()
+            .filter_map(|(code, message)| query_fails(code, message))
+            .collect(),
+        );
+        assert_eq!(r.0.len(), 2);
+        let why = "<p><span class=\"muted\">(query: unknown variable &#39;a&#39;, see <code>tyr &lt;b&gt;</code>)</span></p>";
+        let table = |inner: &str| format!("<tyr-table columns=\"key\">\n{inner}\n</tyr-table>");
+        let bad = "<tyr-query q='a &lt; \"b\"'/>";
+        // In the table's place, once; below the rows it has.
+        let html = render(&table(&format!("{bad}\n{bad}")), &r, false);
+        assert_eq!(html.matches(why).count(), 1, "{html}");
+        assert!(!html.contains("<table"), "{html}");
+        let html = render(
+            &table(&format!("{bad}\n\n| Key |\n| --- |\n| A-1 |\n")),
+            &r,
+            false,
+        );
+        assert!(
+            html.find("<table").unwrap() < html.find(why).unwrap(),
+            "{html}"
+        );
+        // A list; a project; what the attributes say.
+        let list = format!("<tyr-list>\n{bad}\n</tyr-list>");
+        assert!(render(&list, &r, false).contains(why));
+        for (query, says) in [
+            (
+                "<tyr-query q='true' project=\"ann/x\"/>",
+                "(query: project &#39;ann/x&#39; is not listed",
+            ),
+            ("<tyr-query sort=\"key\"/>", "needs a q attribute"),
+            (
+                "<tyr-query q='true' limit=\"0\"/>",
+                "it takes a number above 0",
+            ),
+        ] {
+            let html = render(&table(query), &r, false);
+            assert!(html.contains(says), "{html}");
+        }
+        assert!(!render(&table("<tyr-query q='true'/>"), &r, false).contains("(query:"));
+        assert!(!render(&table(bad), &(), false).contains("(query:"));
+        assert!(!include_str!("wysiwyg.rs").contains("markdown_read"));
     }
 
     /// <tyr-item id="87f8f0e7-c9fc-41c6-bc9b-5f477276519a" type="unittest">

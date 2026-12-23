@@ -1063,8 +1063,14 @@ fn doc_body(
                         // Its id as `doc` gives it, so that its buttons do not wait for the
                         // index; none for another project's item.
                         let id = doc_item_id(it);
-                        let what = if id.is_empty() { Read::Other } else { Read::Item(&id) };
-                        let html = markdown_read(it["text"].as_str().unwrap_or(""), false, what);
+                        let text = it["text"].as_str().unwrap_or("").to_string();
+                        let read = {
+                            let id = id.clone();
+                            move |t: &str| markdown_read(t, false, if id.is_empty() { Read::Other } else { Read::Item(&id) })
+                        };
+                        // One with queries is drawn in its body's own closure: the check, read
+                        // after the document, says which of them fail.
+                        let html = (!text.contains("<tyr-query")).then(|| read(&text));
                         // The values the document's layout places, as `doc` gives them.
                         // The margin is empty, as in the TUI, when the layout places the id
                         // elsewhere and nothing on the left; the key when `doc` gives none.
@@ -1104,7 +1110,7 @@ fn doc_body(
                                 <span class="margin-tools">{ed_here.button(name.clone(), focused)}{ed_here.move_button(name.clone())}</span>
                             }
                         });
-                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(html.clone(), &laid, obsolete, &id7));
+                        let body = move || ed_here.editor().unwrap_or_else(|| laid_body(html.clone().unwrap_or_else(|| read(&text)), &laid, obsolete, &id7));
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).
                         view! {

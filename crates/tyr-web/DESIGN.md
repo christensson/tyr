@@ -870,6 +870,9 @@ shows its error and a link to the Source.
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
   icon), not an error: the write went through. Errors stay for writes refused.
+- **A list or table whose query fails says why** in its frame, below the rows written before
+  or in their place: `(query: …)` in `--muted`, the words of the item pane's Problems
+  (`md::query_fails`). Only where a text is read: an editor's text is saved.
 - **Commands in a message are code.** Errors, notices and problems are drawn by
   `shell::said`: what stands between two backticks is `<code>` (`md::code_spans`), the rest
   escaped text, no other Markdown. In a notice the code has no ground of its own, only an
