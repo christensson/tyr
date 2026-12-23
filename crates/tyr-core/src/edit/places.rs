@@ -129,14 +129,28 @@ pub(super) struct Head {
     pub whole: String,
     /// 1-based.
     pub line: usize,
-    /// The item it is the title of: where that starts.
+    /// The item it is the title of, which its text starts with: where that starts.
     pub item: Option<usize>,
 }
 
+/// Whether an item's text (its data view) starts with a heading: blank lines and comments
+/// may stand above it.
+fn starts_with_heading(data: &str) -> bool {
+    let Some(&(first, ..)) = crate::markdown::heading_lines(data).first() else {
+        return false;
+    };
+    let hidden = crate::markdown::comments(data);
+    (data.lines().take(first).enumerate())
+        .all(|(k, l)| l.trim().is_empty() || hidden.iter().any(|h| h.contains(&k)))
+}
+
 /// The headings of the Markdown document `doc` outside code: those outside items, and
-/// each item's title.
+/// each item's title, when its text starts with it. A heading further down in an item's
+/// text is no place in the document, though `tyr` calls an item without another title by it.
 pub(super) fn heads(doc: &Doc) -> Vec<Head> {
-    let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
+    let items: Vec<(Range<usize>, &RawItem)> = (doc.parsed.raw.iter())
+        .map(|r| (doc.item_span(r), r))
+        .collect();
     // `markdown::headings` knows code blocks and front matter; its lines as offsets here.
     let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
     let text = &doc.text[bom..];
@@ -153,12 +167,16 @@ pub(super) fn heads(doc: &Doc) -> Vec<Head> {
     for (k, level, title) in crate::markdown::headings(text) {
         // A section starting on the first line takes the byte order mark along.
         let at = if k == 0 { 0 } else { bom + starts[k] };
-        let item = items.iter().find(|r| r.contains(&at)).map(|r| r.start);
+        let within = items.iter().find(|(r, _)| r.contains(&at));
+        let item = within.map(|(r, _)| r.start);
         if item.is_none() && hidden.iter().any(|h| h.contains(&k)) {
             continue;
         }
-        // Of an item only the first counts: its title. The others are its text.
-        if item.is_some() && std::mem::replace(&mut titled, item) == item {
+        // Of an item only the one its text starts with counts: its title. The others are
+        // its text.
+        if let Some((_, raw)) = within
+            && (std::mem::replace(&mut titled, item) == item || !starts_with_heading(&raw.data))
+        {
             continue;
         }
         let (whole, last) = if crate::markdown::heading(line(k)).is_some() {

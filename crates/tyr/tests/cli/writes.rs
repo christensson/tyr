@@ -509,6 +509,50 @@ fn a_code_comment_ends_no_section() {
     );
 }
 
+/// <tyr-item id="3c32913a-2c48-4006-a118-02c4def9af4f" type="integrationtest">
+/// A heading further down in the text of an item without a title of its own ends no
+/// chapter: `tyr doc --move` takes the item and those after it along, whatever stands above
+/// the heading (text, a list, code), and a new item next to it gets the template's level; a
+/// heading the text starts with, below a comment too, is its title and ends the chapter.
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_heading_in_an_items_text_ends_no_section() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let f = "requirements/software/chapters.md";
+    let item = |n: usize, text: &str| {
+        format!(
+            "```xml tyr\n<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-CHP-{n}\" asil=\"B\">\n```\n\n{text}\n\n```xml tyr\n</tyr-item>\n```\n\n"
+        )
+    };
+    let titled = item(9, "<!-- a comment -->\n\n## Own chapter\n\nIts text.");
+    let rest = "## Last\n\nThe end.\n";
+    for above in [
+        "The software shall run.",
+        "- A list.",
+        "~~~sh\n# a comment\n~~~",
+    ] {
+        let first = item(1, &format!("{above}\n\n## Notes\n\nMore."));
+        let full = format!("## Full\n\nIts prose.\n\n{first}{}", item(2, "Second."));
+        std::fs::write(p.join(f), format!("# Software\n\n{full}{titled}{rest}")).unwrap();
+        ok(&["doc", f, "--move", "Full", "--after", "Last"]);
+        assert_eq!(
+            read(p, f),
+            format!("# Software\n\n{titled}{rest}\n{}\n", full.trim_end())
+        );
+    }
+    // Notes gives the new item's title no level: it is the template's.
+    let new = ["create", "sw_req", "--after", "SW-CHP-1", "--title", "New"];
+    ok(&[&new[..], &["-f", "asil=B", "-f", "key=SW-CHP-3"]].concat());
+    assert!(read(p, f).contains("\n### New\n"), "{}", read(p, f));
+}
+
 /// <tyr-item id="7347c72c-f1cf-4b56-a5de-c63904462d0a" type="integrationtest">
 /// `tyr doc FILE --move HEADING` moves a section with what it holds before or after a
 /// heading, to another document and back, and leaves the documents as they were; setext
