@@ -114,12 +114,27 @@ impl Spot {
             return Ok(self.at.clone());
         };
         let now = place::outline(ws, &self.file)?;
-        let same: Vec<_> = now.headings().filter(|x| x.whole == h.whole).collect();
-        let line = match (same.as_slice(), same.iter().find(|x| x.apart == h.apart)) {
-            ([one], _) => one.line,
-            (_, Some(x)) => x.line,
-            // Gone, or no longer told apart: refused in the core's words.
-            _ => now.heading(&h.whole, None)?.line,
+        let line = match &h.apart {
+            // The only one of its words: gone, or no longer the only one, the core refuses.
+            None => now.heading(&h.whole, None)?.line,
+            // One of several: the one under the same headings, never another that is left.
+            Some(_) => {
+                let (before, after) = (equals(was, h), equals(&now, h));
+                let under = headings_around(was, h.line);
+                let mine = |o: &Outline, all: &[usize]| -> Vec<usize> {
+                    (all.iter().copied())
+                        .filter(|&l| headings_around(o, l) == under)
+                        .collect()
+                };
+                let (before, after) = (mine(was, &before), mine(&now, &after));
+                (before.iter().position(|&l| l == h.line))
+                    .filter(|_| before.len() == after.len())
+                    .map(|n| after[n])
+                    .ok_or_else(|| {
+                        let (it, file) = (h.label(), &self.file);
+                        anyhow::anyhow!("the heading {it} is no longer in {file}: choose another")
+                    })?
+            }
         };
         Ok(At::Under {
             line,
@@ -164,6 +179,27 @@ impl Spot {
     }
 }
 
+/// The lines of the headings of `o` written as `h`.
+fn equals(o: &Outline, h: &place::Heading) -> Vec<usize> {
+    (o.headings().filter(|x| x.whole == h.whole))
+        .map(|x| x.line)
+        .collect()
+}
+
+/// The headings the one at `line` stands under, the nearest first.
+fn headings_around(o: &Outline, line: usize) -> Vec<String> {
+    let above: Vec<_> = o.headings().take_while(|h| h.line <= line).collect();
+    let mut level = above.last().map_or(0, |h| h.level);
+    let mut out = Vec::new();
+    for h in above.iter().rev() {
+        if h.level < level {
+            level = h.level;
+            out.push(h.whole.clone());
+        }
+    }
+    out
+}
+
 /// The answer of a picker's option that is a place ([`PlaceRow`]); others answer an item's id.
 pub(super) const PLACE_OPT: &str = "\u{1}place";
 
@@ -175,6 +211,9 @@ pub struct PlaceRow {
     pub spot: Spot,
     /// The spot in words, as its label.
     pub place: Place,
+    /// In another document than the item's: its path without the folders all listed ones
+    /// share, which a narrow row keeps.
+    pub short: Option<String>,
 }
 
 /// The next question of [`WizardKind::Under`], or what its answers make.
@@ -466,6 +505,7 @@ impl App {
         }
         // Its own file first; the others by path.
         files.sort_by(|a, b| (*a != it.file, a).cmp(&(*b != it.file, b)));
+        let shared = shared_folder(&files);
         let mut options: Vec<Opt> = Vec::new();
         let mut places = Vec::new();
         for file in files {
@@ -478,6 +518,7 @@ impl App {
                         option: options.len() - 1,
                         spot,
                         place,
+                        short: (file != it.file).then(|| file[shared..].to_string()),
                     });
                 }
             }
@@ -559,13 +600,34 @@ fn move_places(outline: Outline, it: &tyr_core::scan::Item, file: &str) -> Vec<(
             })
         })
         .collect();
+    // Where it stands: its chapter, and its index there, which is also that of the place it
+    // leaves (`Outline::stand_at`, worked out once for all places).
+    let own = outline.chapters.iter().enumerate().find_map(|(c, ch)| {
+        let is = |p: &Part| matches!(p, Part::Item { id, .. } if *id == it.id);
+        Some((c, ch.parts.iter().position(is)?))
+    });
+    let stands = |at: &At| {
+        let Some((c, i)) = own else { return false };
+        let chapter = &rest.chapters[c];
+        match at {
+            At::Under { line, first } => {
+                chapter.heading.as_ref().is_some_and(|h| h.line == *line)
+                    && i == if *first { 0 } else { chapter.parts.len() }
+            }
+            At::Before(next) => {
+                matches!(chapter.parts.get(i), Some(Part::Item { id, .. }) if id == next)
+            }
+            At::After(_) => false,
+            At::End => c + 1 == rest.chapters.len() && i == chapter.parts.len(),
+        }
+    };
     (rest.places().into_iter())
         .filter(|(at, _)| match at {
             At::Under { .. } | At::End => true,
             At::Before(id) => first_items.contains(&id.as_str()),
             At::After(_) => false,
         })
-        .filter(|(at, _)| !outline.stand_at(&ids, at))
+        .filter(|(at, _)| !stands(at))
         .map(|(at, place)| {
             let spot = Spot {
                 file: file.to_string(),
@@ -575,6 +637,16 @@ fn move_places(outline: Outline, it: &tyr_core::scan::Item, file: &str) -> Vec<(
             (spot, place)
         })
         .collect()
+}
+
+/// How many bytes of each of `files` are the folders they all share.
+fn shared_folder(files: &[String]) -> usize {
+    let Some(first) = files.first() else { return 0 };
+    let folders = first.match_indices('/').map(|(i, _)| i + 1);
+    folders
+        .take_while(|&i| files.iter().all(|f| f.starts_with(&first[..i])))
+        .last()
+        .unwrap_or(0)
 }
 
 /// The picker's option for `place`: its words, found by the heading's (whole words before

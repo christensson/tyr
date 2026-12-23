@@ -3057,9 +3057,23 @@ fn picker_row(p: &Picker, i: usize, width: usize, selected: bool) -> ListItem<'s
             Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
         ));
     }
-    // The highlight symbol, the box and the label come first; the aside goes whole or not.
+    // The highlight symbol, the box and the label come first; the aside goes whole or not,
+    // but a place in another document always names it: two may have the same headings.
     let before = 2 + if p.checked.is_some() { 4 } else { 0 };
     let room = width.saturating_sub(before);
+    let whole = o.label.chars().count() + 2 + o.aside.chars().count() <= room;
+    let aside = match p.place(i).and_then(|row| row.short.as_ref()) {
+        // What the words leave, at least a third.
+        Some(short) if !whole => {
+            let left = room.saturating_sub(o.label.chars().count() + 2);
+            cut_middle(short, left.max(room / 3))
+        }
+        _ => o.aside.clone(),
+    };
+    let room = match p.place(i) {
+        Some(row) if row.short.is_some() => room.saturating_sub(2 + aside.chars().count()),
+        _ => room,
+    };
     let mut label = match p.place(i) {
         Some(row) => place_text(&row.place, room),
         None => o.label.clone(),
@@ -3070,16 +3084,13 @@ fn picker_row(p: &Picker, i: usize, width: usize, selected: bool) -> ListItem<'s
     }
     let used = before + label.chars().count();
     spans.push(Span::raw(label));
-    if !o.aside.is_empty() && used + 2 + o.aside.chars().count() <= width {
+    if !aside.is_empty() && used + 2 + aside.chars().count() <= width {
         let grey = if selected {
             Color::Gray
         } else {
             Color::DarkGray
         };
-        spans.push(Span::styled(
-            format!("  {}", o.aside),
-            Style::new().fg(grey),
-        ));
+        spans.push(Span::styled(format!("  {aside}"), Style::new().fg(grey)));
     }
     ListItem::new(Line::from(spans))
 }
@@ -3288,6 +3299,20 @@ fn place_lines(place: Option<&Place>, width: u16) -> Vec<Line<'static>> {
     })
 }
 
+/// `text` in at most `width` characters, `…` for what is left out of its middle.
+fn cut_middle(text: &str, width: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= width {
+        return text.to_string();
+    }
+    let keep = width.saturating_sub(1);
+    let (head, tail) = (keep.div_ceil(2), keep / 2);
+    (chars[..head].iter())
+        .chain(&['…'])
+        .chain(&chars[chars.len() - tail..])
+        .collect()
+}
+
 /// The words of `place` in `width` columns, its heading cut in the middle for them, but
 /// not below 12 characters.
 fn place_text(place: &Place, width: usize) -> String {
@@ -3295,16 +3320,7 @@ fn place_text(place: &Place, width: usize) -> String {
     let Some(h) = place.under.as_ref().filter(|_| over > 0) else {
         return place.text.clone();
     };
-    let chars: Vec<char> = h.chars().collect();
-    let keep = chars.len().saturating_sub(over + 1).max(11);
-    if keep + 1 >= chars.len() {
-        return place.text.clone();
-    }
-    let (head, tail) = (keep.div_ceil(2), keep / 2);
-    let cut: String = (chars[..head].iter())
-        .chain(&['…'])
-        .chain(&chars[chars.len() - tail..])
-        .collect();
+    let cut = cut_middle(h, h.chars().count().saturating_sub(over).max(12));
     (place.text).replacen(&format!("under {h}"), &format!("under {cut}"), 1)
 }
 
@@ -3627,7 +3643,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                under it, last in its own text; on a document's row, or in one\n",
             "                without items: at its end. Every question says where. In the\n",
             "                document ↑ ↓ stop at items: choose an empty chapter in the\n",
-            "                outline (tab) or with V\n",
+            "                outline (shift+tab) or with V\n",
             "  ctrl+t        in those questions: right below the heading, above its text\n",
             "                and items, or last again\n",
             "  space b       turn the item back into text (tyr delete --keep-text)\n",

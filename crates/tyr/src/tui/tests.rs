@@ -9972,10 +9972,99 @@ fn a_heading_is_found_again_after_a_change() {
     assert!(
         error
             .as_ref()
-            .is_some_and(|e| e.contains("no heading '### Tests'")),
+            .is_some_and(|e| e.contains("Tests (in Limits) is no longer in")),
         "{error:?}"
     );
     assert_eq!(read(), before);
+}
+
+/// <tyr-item id="81a84ff2-07d4-4cc2-9c43-2a33d378e653" type="unittest">
+/// One of two equal headings that is gone from disk refuses the item, new or moved: it
+/// never goes under the other one, and nothing is written. The other, still there, takes it.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_equal_heading_never_stands_in_for_one_gone() {
+    let gone = "the heading Tests (in Diagnostics) is no longer in reqs/pedal.md";
+    for moving in [false, true] {
+        let (d, mut app) = chapters();
+        let file = d.path().join("reqs/pedal.md");
+        if moving {
+            press(&mut app, KeyCode::Char(' '));
+            press(&mut app, KeyCode::Char('m'));
+            typed(&mut app, "diag tests");
+        } else {
+            select_heading(&mut app, "Tests", 1);
+            press(&mut app, KeyCode::Char('n'));
+            answer(&mut app, "Travel");
+            press(&mut app, KeyCode::Enter);
+            answer(&mut app, "A");
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let cut = text.replace("### Tests\n\n## What", "## What");
+        assert_eq!(cut.matches("### Tests").count(), 1);
+        std::fs::write(&file, &cut).unwrap();
+        press(&mut app, KeyCode::Enter);
+        let said = match moving {
+            true => app.status.clone(),
+            false => question(&app).2.unwrap_or_default(),
+        };
+        assert!(said.contains(gone), "{said}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), cut);
+    }
+
+    let (d, mut app) = chapters();
+    let file = d.path().join("reqs/pedal.md");
+    select_heading(&mut app, "Tests", 1);
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Travel");
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "A");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("### Tests\n\n## Empty", "## Empty")).unwrap();
+    press(&mut app, KeyCode::Enter);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.find("Travel").unwrap() > text.find("SW-PED-2").unwrap());
+}
+
+/// <tyr-item id="9648d7e1-d6af-40e5-a674-18987f973f08" type="unittest">
+/// Two documents with the same heading can be told apart in Move's list at 160, 100 and 70
+/// columns: a row that has no room for the path keeps the document's name, a long one cut
+/// in its middle. A heading in an HTML comment is no row of the outline.
+/// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_names_the_document_of_equal_headings() {
+    let (d, mut app) = chapters();
+    for name in ["brake", "lamp"] {
+        let file = format!("reqs/{name}-software-requirements.md");
+        let text = "# Diagnostics and faults\n\nWhat is told.\n\n<!--\n# Hidden\n-->\n";
+        std::fs::write(d.path().join(file), text).unwrap();
+    }
+    app.open_document("reqs/lamp-software-requirements.md");
+    screen(&app, 160, 40);
+    let headings: Vec<String> = (app.outline().iter())
+        .filter_map(|r| match r {
+            super::document::OutlineRow::Heading { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(headings, ["Diagnostics and faults"]);
+    app.focus_key_for_test("SW-PED-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('m'));
+    typed(&mut app, "under and faults");
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 40);
+        for name in ["brake-so", "lamp-sof"] {
+            let rows = s
+                .lines()
+                .filter(|l| l.contains(name) && l.contains("under Dia"));
+            assert_eq!(rows.count(), 2, "{w} {name}: {s}");
+        }
+    }
 }
 
 /// <tyr-item id="96ccb9aa-ee8b-46bf-88d5-a87b81108170" type="unittest">

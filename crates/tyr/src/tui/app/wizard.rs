@@ -1208,16 +1208,22 @@ pub(super) fn created(r: &create::CreateResult, read: Result<Vec<String>>) -> St
         r.file.as_deref().unwrap_or_default(),
         r.line.unwrap_or(0)
     );
-    let mut said = match &r.place {
-        Some(p) => format!("created {name} {}, {at}", p.text),
+    let said = match &r.place {
+        Some(p) => format!("created {name} {}", place_at(p, &at)),
         None => format!("created {name} in {at}"),
     };
-    if let Some(n) = r.place.as_ref().and_then(|p| p.note.as_ref()) {
-        said.push_str(&format!(" · {n}"));
-    }
     match read {
         Ok(findings) => with_findings(format!("{said} · e writes its text"), &findings),
         Err(e) => format!("{said} · error: {e:#}"),
+    }
+}
+
+/// A place and the file and line there; what the title's level differs from comes before
+/// them, since a narrow status line ends early.
+fn place_at(p: &Place, at: &str) -> String {
+    match &p.note {
+        Some(n) => format!("{} · {n} · {at}", p.text),
+        None => format!("{}, {at}", p.text),
     }
 }
 
@@ -1227,10 +1233,7 @@ pub(super) fn moved(m: &tyr_core::api::moving::Moved, unchanged: bool) -> String
     let at = format!("{}:{}", m.item.file, m.item.line);
     match &m.place {
         Some(p) if unchanged => format!("{name} is already {}; nothing written", p.text),
-        Some(p) => {
-            let note = p.note.as_ref().map(|n| format!(" · {n}"));
-            format!("moved {name} {}, {at}{}", p.text, note.unwrap_or_default())
-        }
+        Some(p) => format!("moved {name} {}", place_at(p, &at)),
         None => format!("moved {name} to {at}"),
     }
 }

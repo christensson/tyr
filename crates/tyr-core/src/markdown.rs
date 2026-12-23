@@ -207,6 +207,22 @@ pub enum BlockKind {
     FrontMatter,
 }
 
+/// The lines of `text` in HTML comments of their own, 0-based: a heading there is not shown.
+pub fn comments(text: &str) -> Vec<std::ops::Range<usize>> {
+    if !text.contains("<!--") {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    (blocks(text).into_iter())
+        .filter(|b| b.kind == BlockKind::Html)
+        .filter(|b| lines[b.lines.start].trim_start().starts_with("<!--"))
+        .map(|b| {
+            let close = b.lines.clone().find(|&k| lines[k].contains("-->"));
+            b.lines.start..close.map_or(b.lines.end, |k| k + 1)
+        })
+        .collect()
+}
+
 /// A top-level block of Markdown text: its kind and its lines (0-based, the end exclusive),
 /// from its first line to its last non-blank one.
 #[derive(Debug, Clone, PartialEq, Eq)]

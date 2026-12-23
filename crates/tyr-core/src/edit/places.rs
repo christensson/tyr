@@ -147,19 +147,7 @@ pub(super) fn heads(doc: &Doc) -> Vec<Head> {
         text[starts[k]..end].trim()
     };
     // Lines in an HTML comment: an item under a heading there would not be seen.
-    let lines: Vec<&str> = text.lines().collect();
-    let hidden: Vec<Range<usize>> = match text.contains("<!--") {
-        true => (crate::markdown::blocks(text).into_iter())
-            .filter(|b| lines[b.lines.start].trim_start().starts_with("<!--"))
-            .filter(|b| b.kind == crate::markdown::BlockKind::Html)
-            .map(|b| {
-                let mut of = b.lines.clone();
-                let close = of.find(|&k| lines[k].contains("-->"));
-                b.lines.start..close.map_or(b.lines.end, |k| k + 1)
-            })
-            .collect(),
-        false => Vec::new(),
-    };
+    let hidden = crate::markdown::comments(text);
     let mut out: Vec<Head> = Vec::new();
     let mut titled: Option<usize> = None;
     for (k, level, title) in crate::markdown::headings(text) {

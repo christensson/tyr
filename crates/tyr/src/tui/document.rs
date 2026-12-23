@@ -286,7 +286,11 @@ impl DocView {
             for p in &self.doc.parts {
                 match p {
                     Part::Text { line, text } if self.doc.markdown => {
-                        for (k, level, t) in tyr_core::markdown::headings(text) {
+                        let hidden = tyr_core::markdown::comments(text);
+                        let shown = |k: &usize| !hidden.iter().any(|h| h.contains(k));
+                        for (k, level, t) in (tyr_core::markdown::headings(text).into_iter())
+                            .filter(|(k, ..)| shown(k))
+                        {
                             rows.push(OutlineRow::Heading {
                                 level,
                                 text: t,

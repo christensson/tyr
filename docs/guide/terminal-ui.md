@@ -172,7 +172,7 @@ after asking, remove the list or table whose query finds it (`space` `d`, as
 (see [Reviewed links](review-and-history.md#reviewed-links)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
 **`n`** puts a new item where the cursor is. On an item it goes right after it. In Document,
-select a heading in the outline (`Tab`), or choose one with `V`, and it goes under that
+select a heading in the outline (`Shift+Tab` from the document), or choose one with `V`, and it goes under that
 heading, also in a chapter with nothing in it yet; on a document's row, there or in the tree
 by files, and in a document without items (`/` opens it), it goes at the end. In the document
 itself `↑` `↓` stop at items only, so use the outline or `V` for an empty chapter. Each
