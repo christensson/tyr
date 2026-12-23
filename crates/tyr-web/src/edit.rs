@@ -562,6 +562,26 @@ impl InPlace {
         }
         .into_any()
     }
+
+    /// Move… beside Edit, shown and hidden as that is, its words only where the margin is a
+    /// line of its own (a line more in every margin would stretch short items): it focuses the item, named `name`, and
+    /// asks in its pane where it goes.
+    pub fn move_button(self, name: String) -> AnyView {
+        let text = self.text;
+        let id = self.id.get_value();
+        view! {
+            <button class="sm ghost edit-item" data-move-here=id.clone() class:invisible=move || text.get()
+                title="Move it in this document or to another (tyr move)" aria-label=format!("Move {name}…")
+                on:click=move |ev| {
+                    ev.stop_propagation();
+                    crate::shell::focus_in_place(&name);
+                    crate::moving::ask_from(&id);
+                }>
+                {icon(Icon::Move)}<span class="words">"Move…"</span>
+            </button>
+        }
+        .into_any()
+    }
 }
 
 /// The button that opens [`open_field_editor`], for a writable project.

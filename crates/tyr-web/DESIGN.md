@@ -600,7 +600,14 @@ shows its error and a link to the Source.
   headings and a list of places are too much for one; the headings are stepped in by three
   no-break spaces a level. It opens on where the item stands, the keyboard in Chapter, **Move**
   disabled and "SW-1 is there already" beside it; a chapter chosen starts on its last place.
-  The command shows once there is something to move. Its state is kept outside the pane,
+  The places come in the document's order. The command shows once there is something to move;
+  the form then scrolls so that its buttons stay in view.
+  Document has **Move…** in the item's margin beside **Edit** (`.margin-tools`), shown and
+  hidden as that is: only the ↕ icon, its name in the tooltip and for screen readers, since a
+  second line of buttons would stretch every short item; in words under 760 px, where the margin
+  is a line of its own. It and Go to's command (`ask_from`) focus the item and open the item
+  pane, as a drawer where it has no room; closing the form gives the keyboard back to the
+  button and closes that drawer. Its state is kept outside the pane,
   which every change draws again. After the move the item is shown where it is now, with the
   keyboard (`land`).
 

@@ -1,4 +1,4 @@
-//! Move… in an item's actions: a form that asks for the file, the chapter and the place
+//! Move… in an item's actions, at the item in Document and in Go to: a form that asks for the file, the chapter and the place
 //! under it, in the words of the core's places (ADR 0051), and moves the item with `move`.
 //! What is chosen is kept outside the item pane, which every change draws again.
 
@@ -61,14 +61,14 @@ impl Moving {
         m
     }
 
-    /// Every place it can go to in the file, in document order.
+    /// Every place it can go to in the file, in the order they have down the page.
     fn offers(&self) -> Vec<Offer> {
         if self.reading {
             return Vec::new();
         }
         let me = std::slice::from_ref(&self.id);
         if let Some(o) = &self.to.outline {
-            return (o.without(me).places().into_iter())
+            return (o.without(me).places_down().into_iter())
                 .map(|(at, p)| (p.line, at, p.text))
                 .collect();
         }
@@ -117,12 +117,7 @@ impl Moving {
         self.chapter = Some(c);
         let places = self.places();
         let own = places.iter().find(|(at, _)| self.stands(at));
-        let last = || match c {
-            // Under a heading, that place is offered first.
-            Some(_) => places.first(),
-            None => places.last(),
-        };
-        self.at = own.or_else(last).map(|(at, _)| at.clone());
+        self.at = own.or(places.last()).map(|(at, _)| at.clone());
     }
 
     /// Whether it stands at `at` already.
@@ -231,6 +226,12 @@ thread_local! {
     /// Counts the forms opened and closed, and the files chosen: an answer that comes after
     /// the next one is not for it.
     static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The form was just asked for: the keyboard goes to it once it is drawn.
+    static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What asked for the form outside the item pane, which gets the keyboard back, and
+    /// whether the pane was opened as a drawer for it.
+    static OPENER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static DRAWER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The item being moved, if any, and why moving it was refused.
     static STATE: std::cell::OnceCell<(ArcRwSignal<Option<Moving>>, ArcRwSignal<String>)> =
         const { std::cell::OnceCell::new() };
@@ -266,12 +267,58 @@ fn file_of(id: &str) -> Option<String> {
 
 /// Ask where the item `id` goes; again: close the form.
 pub fn ask(id: &str) {
-    let (moving, said) = st();
-    said.set(String::new());
-    if moving.with_untracked(|m| m.as_ref().is_some_and(|m| m.id == id)) {
+    if is_moving(id) {
         close();
         return;
     }
+    OPENER.set(None);
+    DRAWER.set(false);
+    open(id);
+}
+
+/// Ask where the item in focus, `id`, goes from outside its pane, which opens for it (in
+/// place, or as a drawer). A form open for it stays, and gets the keyboard.
+pub fn ask_from(id: &str) {
+    use crate::panes::{Pane, is_drawer, is_open, toggle};
+    OPENER.set(Some(format!("[data-move-here=\"{id}\"]")));
+    if !untrack(|| is_open(Pane::Inspector) || is_drawer(Pane::Inspector)) {
+        toggle(Pane::Inspector);
+        DRAWER.set(untrack(|| is_drawer(Pane::Inspector)));
+    }
+    if is_moving(id) {
+        focus(FIRST);
+    } else {
+        open(id);
+    }
+}
+
+/// Move… of Go to: [`ask_from`] for the item in focus, or why not.
+pub fn ask_focused() {
+    let s = store();
+    if let Some(why) = crate::edit::read_only_why(None) {
+        s.toast(why, true);
+        return;
+    }
+    let id = (s.route.with_untracked(|r| r.item.clone()))
+        .and_then(|n| (s.index).with_untracked(|i| i.find(&n).map(|r| r.id.clone())));
+    match id.filter(|_| crate::edit::writable()) {
+        Some(id) => ask_from(&id),
+        None => s.toast("Nothing to move: focus an item", false),
+    }
+}
+
+/// Whether the form is open for the item `id`.
+fn is_moving(id: &str) -> bool {
+    (st().0).with_untracked(|m| m.as_ref().is_some_and(|m| m.id == id))
+}
+
+/// The first list that has the keyboard as the form opens.
+const FIRST: &str = ".move-item select[data-chapter], .move-item select[data-place]";
+
+/// Open the form for the item `id`.
+fn open(id: &str) {
+    let (moving, said) = st();
+    said.set(String::new());
     let Some(from) = file_of(id) else { return };
     let id = id.to_string();
     let mine = turn();
@@ -282,31 +329,47 @@ pub fn ask(id: &str) {
         }
         match read {
             Ok((to, items)) => {
+                ASKED.set(true);
                 moving.set(Some(Moving::open(&id, &from, to, items)));
-                focus(".move-item select[data-chapter], .move-item select[data-place]");
             }
             Err(e) => store().toast(e.message, true),
         }
     });
 }
 
+/// The first element `sel` finds, unless it is not shown.
+fn shown(sel: &str) -> Option<web_sys::HtmlElement> {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(sel).ok().flatten())
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        .filter(|e| e.offset_parent().is_some())
+}
+
 /// The keyboard to the first control `sel` finds, once drawn.
 fn focus(sel: &'static str) {
     request_animation_frame(move || {
-        let e = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.query_selector(sel).ok().flatten())
-            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
-        if let Some(e) = e {
+        if let Some(e) = shown(sel) {
             let _ = e.focus();
-            // The form whole, its buttons too.
-            if let Ok(Some(f)) = e.closest(".move-item") {
-                let o = web_sys::ScrollIntoViewOptions::new();
-                o.set_block(web_sys::ScrollLogicalPosition::Nearest);
-                f.scroll_into_view_with_scroll_into_view_options(&o);
-            }
+            whole();
         }
     });
+}
+
+/// The form scrolled into view whole, its buttons too.
+fn whole() {
+    if let Some(f) = shown(".move-item") {
+        let o = web_sys::ScrollIntoViewOptions::new();
+        o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        f.scroll_into_view_with_scroll_into_view_options(&o);
+    }
+}
+
+/// The drawer opened for the form goes with it.
+fn close_drawer() {
+    if DRAWER.take() {
+        store().panes.drawer.set(None);
+    }
 }
 
 /// Whether the keyboard is in the form, or nowhere: its button, disabled, lets it go.
@@ -335,7 +398,16 @@ fn close() {
     turn();
     AT.set(None);
     st().0.set(None);
-    focus(".inspector [data-move]");
+    let from = OPENER.take();
+    request_animation_frame(move || {
+        let back = from.and_then(|sel| shown(&sel));
+        if back.is_some() {
+            close_drawer();
+        }
+        if let Some(e) = back.or_else(|| shown(".inspector [data-move]")) {
+            let _ = e.focus();
+        }
+    });
 }
 
 /// Whether the item `id` is being moved. Another one's form closes.
@@ -547,6 +619,7 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                                 *m = Moving::open(&m.id, &m.from, to, items);
                             }
                         });
+                        request_animation_frame(whole);
                     }
                     // The file before, whose places are known.
                     Err(why) => {
@@ -578,6 +651,8 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                 m.at = m.places().into_iter().nth(k).map(|(at, _)| at);
             }
         });
+        // The command that shows now moves the buttons down.
+        request_animation_frame(whole);
     };
     let go = move || {
         let Some(mut a) = untrack(args).filter(|_| !busy.get_untracked()) else {
@@ -600,6 +675,7 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
                 Ok(v) => {
                     turn();
                     st().0.set(None);
+                    close_drawer();
                     // What the user has gone on to keeps the keyboard.
                     let to = &v["moved"][0];
                     if let Some(f) = to["file"].as_str().filter(|_| has_keyboard()) {
@@ -612,7 +688,10 @@ pub fn form(id: &str, name: &str, ty: &str) -> AnyView {
             }
         });
     };
-    keep_keyboard();
+    match ASKED.take() {
+        true => focus(FIRST),
+        false => keep_keyboard(),
+    }
     view! {
         <div class="edit-form move-item" role="group" aria-label=move || format!("Move {}", name.get_value())
             on:change=chosen
@@ -733,8 +812,8 @@ mod tests {
     /// <tyr-item id="450eed2e-7dae-4eb4-b66a-203ee4d85627" type="unittest">
     /// Move… opens on the place the item has, said to be there already; its chapters are
     /// the document's headings in order, stepped in by level, equal ones told apart; a
-    /// chapter chosen starts on its last place; the places are the core's words, without
-    /// the item itself, and what is sent is `move`'s, with a line for one of equal headings.
+    /// chapter chosen starts on its last place; the places are the core's words in the order
+    /// they have down the page, without the item itself, and what is sent is `move`'s, with a line for one of equal headings.
     /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -758,16 +837,16 @@ mod tests {
         assert_eq!(
             words(&m),
             [
-                "under Limits, after R-2",
                 "first under Limits, above its text",
-                "before R-2"
+                "before R-2",
+                "under Limits, after R-2",
             ]
         );
         m.enter(Some(24));
-        assert_eq!(words(&m)[0], "under Faults, after R-3");
+        assert_eq!(words(&m), ["before R-3", "under Faults, after R-3"]);
         assert!(!m.stands(m.at.as_ref().unwrap()));
         assert_eq!(cmd(&m), "tyr move R-1 --under Faults");
-        m.at = Some(m.places()[1].0.clone());
+        m.at = Some(m.places()[0].0.clone());
         assert_eq!(cmd(&m), "tyr move R-1 --before R-3");
         m.enter(Some(30));
         m.at = Some(new_item::under_line(30, true));
@@ -877,5 +956,38 @@ mod tests {
         let at = &pane[pane.find("let where_ = crate::effects::memo(").unwrap()..];
         assert!(at[..300].contains("(r.file.clone(), r.line as u64)"));
         assert!(include_str!("edit.rs").contains("crate::moving::ask("));
+    }
+
+    /// <tyr-item id="5244404a-d148-4e9b-9d4e-a1088fdab61f" type="unittest">
+    /// Move… also stands at the item in Document beside Edit, shown as that is, and in Go
+    /// to: both open the item pane for the form, which takes the keyboard once drawn.
+    /// Closed, the button at the item has the keyboard again, and the drawer opened for the
+    /// form goes. A place chosen scrolls the form into view with its buttons.
+    /// <tyr-link type="verifies" target="0c06c093-bf24-4ec5-9251-86704bf66bc3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn move_from_the_document_and_go_to() {
+        let part = |code: &'static str, from: &str, to: &str| {
+            let at = &code[code.find(from).unwrap()..];
+            &at[..at.find(to).unwrap()]
+        };
+        let edit = include_str!("edit.rs");
+        let button = part(edit, "pub fn move_button(", "\n    }\n");
+        assert!(button.contains("edit-item") && button.contains("data-move-here="));
+        // Its item is the focused one before the form asks for it.
+        let focused = button.find("focus_in_place(").unwrap();
+        assert!(focused < button.find("moving::ask_from(").unwrap());
+        let document = include_str!("views/document.rs");
+        let tools = part(document, "\"margin-tools\"", "</span>");
+        assert!(tools.find("ed_here.button(") < tools.find("ed_here.move_button("));
+        let palette = include_str!("shell/palette.rs");
+        assert!(palette.contains("(\"move\", \"Move the focused item…\")"));
+        assert!(palette.contains("\"move\" => crate::moving::ask_focused()"));
+        let code = include_str!("moving.rs");
+        assert!(part(code, "pub fn ask_from(", "\n}\n").contains("toggle(Pane::Inspector)"));
+        let close = part(code, "\nfn close() {", "\n}\n");
+        assert!(close.contains("OPENER.take()") && close.contains("close_drawer()"));
+        let chosen = part(code, "let chosen = move", "let go = move");
+        assert_eq!(chosen.matches("request_animation_frame(whole)").count(), 2);
     }
 }

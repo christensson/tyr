@@ -1097,9 +1097,12 @@ fn doc_body(
                                 remove_entry(file.clone(), line, id.clone(), name.clone())
                             }
                         });
-                        let edit_button = writable.then(|| {
+                        let tools = writable.then(|| {
                             let id6 = id.clone();
-                            ed_here.button(name.clone(), Signal::derive(move || focus().as_deref() == Some(id6.as_str())))
+                            let focused = Signal::derive(move || focus().as_deref() == Some(id6.as_str()));
+                            view! {
+                                <span class="margin-tools">{ed_here.button(name.clone(), focused)}{ed_here.move_button(name.clone())}</span>
+                            }
                         });
                         let body = move || ed_here.editor().unwrap_or_else(|| laid_body(html.clone(), &laid, obsolete, &id7));
                         // Anywhere on the item selects it; references in its text follow
@@ -1116,7 +1119,7 @@ fn doc_body(
                                 <div class="margin">
                                     <span class="key" title=tip>{label}</span>
                                     {(!id.is_empty()).then(|| marks(&id))}
-                                    {edit_button}
+                                    {tools}
                                     {unlist}
                                 </div>
                                 {body}

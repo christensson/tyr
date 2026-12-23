@@ -136,8 +136,10 @@ command shown and selects the item. What you type stays when the file changes me
 for the place again), when you look at another item in Browse (**Continue** comes back), when
 the write is refused, and on the first `Escape` or **Cancel**, which asks once more.
 
-**Move…** in the item pane moves an item in three lists: the **File**, the **Chapter** (its
-headings) and the **Place** under it, starting where the item is now. **Move** (`Ctrl+Enter`)
+**Move…** moves an item. It stands beside **Edit** at the item in Document (↕ where the key stands
+beside the text), in the item pane, and in Go to (`Ctrl+K`, "move"). It opens in the item pane, with
+three lists: the **File**, the **Chapter** (its headings) and the **Place** under it, in the
+document's order, starting where the item is now. **Move** (`Ctrl+Enter`)
 runs the `tyr move` shown; the item stays selected, in Document where it is now.
 
 Items are made of a document's text where they stand (see [Items of an existing

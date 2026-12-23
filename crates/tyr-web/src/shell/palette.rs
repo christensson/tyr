@@ -166,7 +166,7 @@ pub(super) fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 28] = [
+    const COMMANDS: [(&str, &str); 29] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -206,6 +206,7 @@ pub(super) fn Palette() -> impl IntoView {
             "show-selected",
             "Show the selected item in the document (L)",
         ),
+        ("move", "Move the focused item…"),
         ("reload", "Read the project again (r)"),
         ("pin", "Pin or unpin the focused item (p)"),
         ("pinned", "Pinned items (')"),
@@ -274,6 +275,7 @@ pub(super) fn Palette() -> impl IntoView {
                 "trace-here" => crate::current::trace_here(),
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
+                "move" => crate::moving::ask_focused(),
                 "pin" => crate::pins::toggle_focused(),
                 "model-source" => crate::model::toggle_view(),
                 "pins-search" => crate::pins::read_together(),
