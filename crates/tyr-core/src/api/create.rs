@@ -477,7 +477,8 @@ pub(crate) fn prepare<'w>(
         Some(Placement::Append(p))
         | Some(Placement::After { path: p, .. })
         | Some(Placement::Before { path: p, .. })
-        | Some(Placement::AtLine { path: p, .. }) => {
+        | Some(Placement::AtLine { path: p, .. })
+        | Some(Placement::Under { path: p, .. }) => {
             let ft = model.file_type_for(p).ok_or_else(|| {
                 err!(
                     NotAllowed,

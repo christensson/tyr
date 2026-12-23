@@ -1,0 +1,905 @@
+//! The places of a Markdown document an item can go to: under a heading, next to an item,
+//! at the end. One reading of them ([`outline`]) and one wording ([`Place`]) for every
+//! front end (ADR 0051).
+
+use serde::{Deserialize, Serialize};
+
+use super::*;
+
+/// Where an item is or would go: in words, and as data.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Place {
+    /// In words: `under Limits, after SW-PED-1`.
+    pub text: String,
+    /// The heading above it, the nearest outside items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
+    /// That heading's line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// Right below the heading, above its text and items.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first: bool,
+    /// The item right above it under that heading, no text between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// The item right below it under that heading, no text between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// Said when its title's level is not that of the item beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// A place asked for in a Markdown document, items by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum At {
+    /// Under the heading on this line (1-based): last in its own text, before its first
+    /// subheading, or with `first` right below it.
+    Under {
+        line: usize,
+        first: bool,
+    },
+    Before(String),
+    After(String),
+    /// At the end of the document.
+    End,
+}
+
+/// A heading of a document, outside items and code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Heading {
+    pub text: String,
+    pub level: usize,
+    /// Its (first) line, 1-based.
+    pub line: usize,
+    /// As written, with its `#`s or its underline: what `under` takes too.
+    pub whole: String,
+    /// What tells it from the document's other headings of the same text: `in Limits`, the
+    /// heading around it, or its line where that is the same too.
+    pub apart: Option<String>,
+}
+
+impl Heading {
+    /// Its text, with what tells it from its equals: `Tests (in Limits)`.
+    pub fn label(&self) -> String {
+        match &self.apart {
+            Some(a) => format!("{} ({a})", self.text),
+            None => self.text.clone(),
+        }
+    }
+
+    /// The title's level of a new item under it: one below.
+    pub fn item_level(&self) -> u8 {
+        (self.level + 1).min(6) as u8
+    }
+}
+
+/// What stands under a heading before the next one, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Part {
+    Item {
+        id: String,
+        /// Its key, else its short id.
+        name: String,
+        /// The level of its title, when that is a heading.
+        level: Option<usize>,
+    },
+    /// Text outside items, lists and tables of items too.
+    Text,
+}
+
+/// A heading with its own text: what stands before the next heading of any level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chapter {
+    /// `None` above the document's first heading.
+    pub heading: Option<Heading>,
+    pub parts: Vec<Part>,
+}
+
+/// A Markdown document as the places an item can go to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outline {
+    /// Its path in the project.
+    pub file: String,
+    pub chapters: Vec<Chapter>,
+}
+
+/// A heading line of a document's text, of an item only its title.
+pub(super) struct Head {
+    /// Where its line starts; on the first line the start of the file, a byte order mark
+    /// included.
+    pub at: usize,
+    /// Where its own text starts: after its line, or its underline.
+    pub end: usize,
+    pub level: usize,
+    pub text: String,
+    /// Its whole line; a setext heading's with its underline.
+    pub whole: String,
+    /// 1-based.
+    pub line: usize,
+    /// The item it is the title of: where that starts.
+    pub item: Option<usize>,
+}
+
+/// The headings of the Markdown document `doc` outside code: those outside items, and
+/// each item's title.
+pub(super) fn heads(doc: &Doc) -> Vec<Head> {
+    let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
+    // `markdown::headings` knows code blocks and front matter; its lines as offsets here.
+    let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
+    let text = &doc.text[bom..];
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(p, _)| p + 1));
+    let line = |k: usize| {
+        let end = starts.get(k + 1).map_or(text.len(), |e| e - 1);
+        text[starts[k]..end].trim()
+    };
+    let mut out: Vec<Head> = Vec::new();
+    let mut titled: Option<usize> = None;
+    for (k, level, title) in crate::markdown::headings(text) {
+        // A section starting on the first line takes the byte order mark along.
+        let at = if k == 0 { 0 } else { bom + starts[k] };
+        let item = items.iter().find(|r| r.contains(&at)).map(|r| r.start);
+        // Of an item only the first counts: its title. The others are its text.
+        if item.is_some() && std::mem::replace(&mut titled, item) == item {
+            continue;
+        }
+        let (whole, last) = if crate::markdown::heading(line(k)).is_some() {
+            (line(k).to_string(), k)
+        } else {
+            let under = (k + 1..starts.len())
+                .find(|&l| crate::markdown::setext_underline(line(l)).is_some());
+            let l = under.unwrap_or(k);
+            (format!("{title}\n{}", under.map_or("", line)), l)
+        };
+        out.push(Head {
+            at,
+            end: starts.get(last + 1).map_or(doc.text.len(), |e| bom + e),
+            level,
+            text: title,
+            whole,
+            line: k + 1,
+            item,
+        });
+    }
+    out
+}
+
+/// The lines of the document's `<tyr-doc>` tag (its tag block's, when in one).
+fn doc_tag(doc: &Doc) -> Option<Range<usize>> {
+    let span = doc.parsed.doc.as_ref()?.span.clone();
+    let start = match doc.block_at(span.start) {
+        Some(b) => doc.fence_open_start(b.start),
+        None => doc.text[..span.start].rfind('\n').map_or(0, |p| p + 1),
+    };
+    Some(start..(doc.item_end(&span) + 1).min(doc.text.len()))
+}
+
+/// The document at `path` as the places an item can go to; refused for a file that is not
+/// Markdown.
+pub fn outline(model: &Model, path: &Path) -> Result<Outline> {
+    if !crate::store::exists(path) {
+        bail!(NotFound, "{} does not exist", model.rel_path(path));
+    }
+    let doc = Doc::load(model, path)?;
+    if !doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "`under` is for Markdown documents; {} is not one",
+            model.rel_path(path)
+        );
+    }
+    Ok(outline_of(model, &doc))
+}
+
+fn outline_of(model: &Model, doc: &Doc) -> Outline {
+    let heads = heads(doc);
+    let tag = doc_tag(doc);
+    let mut items: Vec<(Range<usize>, Part)> = (doc.parsed.raw.iter().zip(&doc.parsed.items))
+        .map(|(raw, it)| {
+            let span = doc.item_span(raw);
+            let name = crate::graph::key_in(model, it)
+                .or_else(|| (!it.id.is_empty()).then(|| it.short_id().to_string()))
+                .unwrap_or_else(|| format!("the item on line {}", it.line));
+            let level = (heads.iter())
+                .find(|h| h.item == Some(span.start))
+                .map(|h| h.level);
+            let id = it.id.clone();
+            (span, Part::Item { id, name, level })
+        })
+        .collect();
+    items.sort_by_key(|(r, _)| r.start);
+    // Text between `from` and `to`, the document's own tag left out.
+    let text = |from: usize, to: usize| {
+        let has = |a: usize, b: usize| {
+            a < b && !doc.text[a..b].trim_matches('\u{feff}').trim().is_empty()
+        };
+        match &tag {
+            Some(t) if from <= t.start && t.end <= to => has(from, t.start) || has(t.end, to),
+            _ => has(from, to),
+        }
+    };
+    let parts = |from: usize, to: usize| {
+        let mut out = Vec::new();
+        let mut at = from;
+        for (r, item) in items
+            .iter()
+            .filter(|(r, _)| from <= r.start && r.start < to)
+        {
+            if text(at, r.start) {
+                out.push(Part::Text);
+            }
+            out.push(item.clone());
+            at = at.max(r.end);
+        }
+        if text(at, to) {
+            out.push(Part::Text);
+        }
+        out
+    };
+    let own: Vec<&Head> = heads.iter().filter(|h| h.item.is_none()).collect();
+    let end = |n: usize| own.get(n).map_or(doc.text.len(), |h| h.at);
+    // The heading around each, to tell equal ones apart.
+    let around: Vec<Option<&str>> = (own.iter().enumerate())
+        .map(|(n, h)| {
+            let up = own[..n].iter().rev().find(|a| a.level < h.level);
+            up.map(|a| a.text.as_str())
+        })
+        .collect();
+    let mut chapters = vec![Chapter {
+        heading: None,
+        parts: parts(0, end(0)),
+    }];
+    for (n, h) in own.iter().enumerate() {
+        let equal: Vec<usize> = (0..own.len())
+            .filter(|&m| m != n && own[m].text == h.text)
+            .collect();
+        let apart = (!equal.is_empty()).then(|| {
+            let told = equal.iter().all(|&m| around[m] != around[n]);
+            match around[n] {
+                Some(a) if told => format!("in {a}"),
+                Some(a) => format!("in {a}, line {}", h.line),
+                None => format!("line {}", h.line),
+            }
+        });
+        chapters.push(Chapter {
+            heading: Some(Heading {
+                text: h.text.clone(),
+                level: h.level,
+                line: h.line,
+                whole: h.whole.clone(),
+                apart,
+            }),
+            parts: parts(h.end, end(n + 1)),
+        });
+    }
+    Outline {
+        file: model.rel_path(&doc.path),
+        chapters,
+    }
+}
+
+/// How a place was asked for: which neighbour its words name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    Under,
+    First,
+    Before,
+    After,
+    End,
+}
+
+impl From<&At> for How {
+    fn from(at: &At) -> How {
+        match at {
+            At::Under { first: false, .. } => How::Under,
+            At::Under { first: true, .. } => How::First,
+            At::Before(_) => How::Before,
+            At::After(_) => How::After,
+            At::End => How::End,
+        }
+    }
+}
+
+impl Outline {
+    /// The headings, in document order.
+    pub fn headings(&self) -> impl Iterator<Item = &Heading> {
+        self.chapters.iter().filter_map(|c| c.heading.as_ref())
+    }
+
+    /// The heading `want` (its text, or its whole line), with `line` the first such heading
+    /// on or after it. Refused: none, or several without `line`.
+    pub fn heading(&self, want: &str, line: Option<usize>) -> Result<&Heading> {
+        let want = want.trim().replace("\r\n", "\n");
+        if want.is_empty() {
+            bail!(InvalidInput, "name the heading: `under` is empty");
+        }
+        let file = &self.file;
+        let equal: Vec<&Heading> = self
+            .headings()
+            .filter(|h| h.text == want || h.whole == want)
+            .collect();
+        match (equal.as_slice(), line) {
+            ([], _) => bail!(
+                NotFound,
+                "no heading '{want}' outside items in {file}{}",
+                self.close_to(&want)
+            ),
+            (many, Some(n)) => many.iter().find(|h| h.line >= n).copied().ok_or_else(|| {
+                let last = many.last().expect("one at least");
+                err!(
+                    NotFound,
+                    "no heading '{want}' on or after line {n} of {file}; the last one is on line {}",
+                    last.line
+                )
+            }),
+            ([one], None) => Ok(one),
+            (many, None) => {
+                let each: Vec<String> = (many.iter())
+                    .map(|h| match h.apart.as_deref() {
+                        Some(a) if a.starts_with("in ") => {
+                            let a = a.split_once(", line ").map_or(a, |(a, _)| a);
+                            format!("line {} ({a})", h.line)
+                        }
+                        _ => format!("line {}", h.line),
+                    })
+                    .collect();
+                bail!(
+                    Ambiguous,
+                    "{} headings read '{want}' in {file}: {}; say which with `line`, such as `--line {}`",
+                    many.len(),
+                    each.join(", "),
+                    many[1].line
+                )
+            }
+        }
+    }
+
+    /// `; close to it: 'Limits' (line 23)`, to end the message that no heading reads `want`:
+    /// up to three, else where to look.
+    fn close_to(&self, want: &str) -> String {
+        let want = want.trim_start_matches('#').trim().to_lowercase();
+        let mut close: Vec<(usize, &Heading)> = (self.headings())
+            .filter_map(|h| {
+                let text = h.text.to_lowercase();
+                let within = want.chars().count() >= 3 && text.contains(&want)
+                    || text.chars().count() >= 3 && want.contains(&text);
+                let d = match within {
+                    true => 0,
+                    false => crate::diagnostic::edit_distance(&want, &text),
+                };
+                (d <= (want.chars().count() / 3).clamp(1, 4)).then_some((d, h))
+            })
+            .collect();
+        close.sort_by_key(|(d, _)| *d);
+        if close.is_empty() {
+            return match self.headings().next() {
+                Some(_) => format!("; `tyr doc {} --outline` shows them", self.file),
+                None => ": it has no headings".to_string(),
+            };
+        }
+        let named: Vec<String> = (close.iter().take(3))
+            .map(|(_, h)| format!("'{}' (line {})", h.text, h.line))
+            .collect();
+        format!("; close to it: {}", named.join(", "))
+    }
+
+    /// The outline without the items `ids`: where items being moved can go.
+    pub fn without(&self, ids: &[String]) -> Outline {
+        let mut out = self.clone();
+        for c in &mut out.chapters {
+            c.parts
+                .retain(|p| !matches!(p, Part::Item { id, .. } if ids.contains(id)));
+        }
+        out
+    }
+
+    /// The level of the title of the item `id`, when that is a heading.
+    pub fn title_level(&self, id: &str) -> Option<usize> {
+        let (c, i) = self.find(id)?;
+        match &self.chapters[c].parts[i] {
+            Part::Item { level, .. } => *level,
+            Part::Text => None,
+        }
+    }
+
+    /// The chapter of the item `id`, and its index there.
+    fn find(&self, id: &str) -> Option<(usize, usize)> {
+        self.chapters.iter().enumerate().find_map(|(c, ch)| {
+            let at = |p: &Part| matches!(p, Part::Item { id: i, .. } if i == id);
+            Some((c, ch.parts.iter().position(at)?))
+        })
+    }
+
+    /// The chapter `at` is in, and the index an item put there gets.
+    fn index(&self, at: &At) -> Option<(usize, usize)> {
+        match at {
+            At::Under { line, first } => {
+                let c = (self.chapters.iter())
+                    .position(|c| c.heading.as_ref().is_some_and(|h| h.line == *line))?;
+                Some((
+                    c,
+                    if *first {
+                        0
+                    } else {
+                        self.chapters[c].parts.len()
+                    },
+                ))
+            }
+            At::Before(id) => self.find(id),
+            At::After(id) => self.find(id).map(|(c, i)| (c, i + 1)),
+            At::End => {
+                let c = self.chapters.len().checked_sub(1)?;
+                Some((c, self.chapters[c].parts.len()))
+            }
+        }
+    }
+
+    /// The place `at`, before anything is written there; `None` when its heading or item is
+    /// not in the document.
+    pub fn place(&self, at: &At) -> Option<Place> {
+        let (c, i) = self.index(at)?;
+        Some(self.describe(c, i, at.into(), None))
+    }
+
+    /// Where the item `id` is now, in the words of the place asked for, `at`; `None` when it
+    /// is not in the document. Give the document as it is with the item in it.
+    pub fn landed(&self, id: &str, at: &At) -> Option<Place> {
+        let (c, i) = self.find(id)?;
+        let level = self.title_level(id);
+        let rest = self.without(&[id.to_string()]);
+        Some(rest.describe(c, i, at.into(), level))
+    }
+
+    /// Whether the items `ids` stand at the place `at` already, in that order.
+    pub fn stand_at(&self, ids: &[String], at: &At) -> bool {
+        let rest = self.without(ids);
+        let Some((c, i)) = rest.index(at) else {
+            return false;
+        };
+        let now = &self.chapters[c].parts;
+        now.len() == rest.chapters[c].parts.len() + ids.len()
+            && now[i..i + ids.len()]
+                .iter()
+                .zip(ids)
+                .all(|(p, want)| matches!(p, Part::Item { id, .. } if id == want))
+    }
+
+    /// Every place an item can go to, in document order, each once and in the words of the
+    /// nearest way to say it: under each heading; first under it where that is above its
+    /// text; before and after its items (after the last one is `under`); and at the end of a
+    /// document without headings. For items being moved, those of [`Outline::without`].
+    pub fn places(&self) -> Vec<(At, Place)> {
+        let mut out = Vec::new();
+        for (c, ch) in self.chapters.iter().enumerate() {
+            let mut add = |at: At, i: usize| {
+                let place = self.describe(c, i, (&at).into(), None);
+                out.push((at, place));
+            };
+            if let Some(h) = &ch.heading {
+                let (line, n) = (h.line, ch.parts.len());
+                add(At::Under { line, first: false }, n);
+                if ch.parts.first() == Some(&Part::Text) {
+                    add(At::Under { line, first: true }, 0);
+                }
+            }
+            let last_said = ch.heading.is_some() || self.chapters.len() == 1;
+            for (i, p) in ch.parts.iter().enumerate() {
+                let Part::Item { id, .. } = p else { continue };
+                if i == 0 || ch.parts[i - 1] == Part::Text {
+                    add(At::Before(id.clone()), i);
+                }
+                if i + 1 < ch.parts.len() || !last_said {
+                    add(At::After(id.clone()), i + 1);
+                }
+            }
+            if self.chapters.len() == 1 {
+                add(At::End, ch.parts.len());
+            }
+        }
+        out
+    }
+
+    /// The words and data of the place at index `i` of chapter `c`, for an item whose title
+    /// has `level`.
+    fn describe(&self, c: usize, i: usize, how: How, level: Option<usize>) -> Place {
+        let ch = &self.chapters[c];
+        let name = |p: Option<&Part>| match p {
+            Some(Part::Item { name, .. }) => Some(name.clone()),
+            _ => None,
+        };
+        let above = i.checked_sub(1).and_then(|k| ch.parts.get(k));
+        let below = ch.parts.get(i);
+        let (after, before) = (name(above), name(below));
+        let label = ch.heading.as_ref().map(Heading::label);
+        let under = label.as_ref().map(|l| format!("under {l}"));
+        let next_to = |word: &str, n: &Option<String>| n.as_ref().map(|n| format!("{word} {n}"));
+        let text = match how {
+            How::Under => {
+                let beside = match above {
+                    Some(Part::Text) => Some("after its text".to_string()),
+                    _ => next_to("after", &after),
+                };
+                [under, beside]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+            How::First => {
+                let beside = match below {
+                    Some(Part::Text) => Some("above its text".to_string()),
+                    _ => next_to("before", &before),
+                };
+                match (under, beside) {
+                    (Some(u), Some(b)) => format!("first {u}, {b}"),
+                    (u, b) => u.or(b).unwrap_or_default(),
+                }
+            }
+            How::After => next_to("after", &after).or(under).unwrap_or_default(),
+            How::Before => next_to("before", &before).or(under).unwrap_or_default(),
+            How::End => {
+                let file = self.file.rsplit('/').next().unwrap_or(&self.file);
+                let end = format!("at the end of {file}");
+                [Some(end), under]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        };
+        // The item it is compared with: the one its words name, else the nearest on that
+        // side under the heading.
+        let level_of = |p: &Part| match p {
+            Part::Item { name, level, .. } => Some((name.clone(), (*level)?)),
+            Part::Text => None,
+        };
+        let beside = match how {
+            How::First | How::Before => ch.parts[i..].iter().find_map(level_of),
+            _ => ch.parts[..i].iter().rev().find_map(level_of),
+        };
+        let note = level.zip(beside).and_then(|(l, (n, b))| {
+            (l != b).then(|| format!("its title is level {l}; {n} beside it is level {b}"))
+        });
+        Place {
+            text,
+            under: ch.heading.as_ref().map(|h| h.text.clone()),
+            line: ch.heading.as_ref().map(|h| h.line),
+            first: ch.heading.is_some() && i == 0 && !ch.parts.is_empty(),
+            after,
+            before,
+            note,
+        }
+    }
+}
+
+/// Where an item goes under the heading on `line` of `doc`: after its own text, or with
+/// `first` right below it (and below the document's own tag there).
+pub(super) fn under_at(model: &Model, doc: &Doc, line: usize, first: bool) -> Result<usize> {
+    let heads = heads(doc);
+    let own: Vec<&Head> = heads.iter().filter(|h| h.item.is_none()).collect();
+    let n = own.iter().position(|h| h.line == line).ok_or_else(|| {
+        err!(
+            Conflict,
+            "line {line} of {} is no heading outside items any more",
+            model.rel_path(&doc.path)
+        )
+    })?;
+    let last = own.get(n + 1).map_or(doc.text.len(), |h| h.at);
+    if !first {
+        return Ok(last);
+    }
+    let mut top = own[n].end;
+    if let Some(t) = doc_tag(doc)
+        && t.start >= top
+        && t.end <= last
+        && doc.text[top..t.start].trim().is_empty()
+        // Not a tag block it shares with an item.
+        && !doc.parsed.raw.iter().any(|r| doc.item_span(r).start < t.end && t.start < doc.item_span(r).end)
+    {
+        top = t.end;
+    }
+    // Nothing under the heading: the same place, the same blank lines.
+    Ok(match doc.text[top..last].trim().is_empty() {
+        true => last,
+        false => top,
+    })
+}
+
+/// `text` with `block` (whole lines) put at `at`, the start of a line or the end, and a
+/// blank line before and after it where there is none.
+pub(super) fn put_at(text: &str, at: usize, block: &str, nl: &str) -> String {
+    let (before, after) = text.split_at(at);
+    let lead = match before.strip_suffix('\n') {
+        None if before.is_empty() => String::new(),
+        None => format!("{nl}{nl}"),
+        Some(b) if b.rsplit('\n').next().unwrap_or(b).trim().is_empty() => String::new(),
+        Some(_) => nl.to_string(),
+    };
+    let next = after.split('\n').next().unwrap_or(after);
+    let trail = match after.is_empty() || next.trim().is_empty() {
+        true => "",
+        false => nl,
+    };
+    format!("{before}{lead}{block}{trail}{after}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "11111111-1111-4111-8111-111111111111";
+    const B: &str = "22222222-2222-4222-8222-222222222222";
+    const C: &str = "33333333-3333-4333-8333-333333333333";
+
+    fn model(dir: &Path) -> Model {
+        let yaml =
+            "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n";
+        Model::from_str(yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    /// An item as it stands in a document, its title a heading of this level.
+    fn item(id: &str, key: &str, level: usize) -> String {
+        let hashes = "#".repeat(level);
+        format!(
+            "<tyr-item id=\"{id}\" type=\"req\" key=\"{key}\">\n\n{hashes} Title\n\n~~~sh\n# a comment\n~~~\n\n</tyr-item>\n"
+        )
+    }
+
+    fn doc(m: &Model, text: &str) -> Doc {
+        Doc::from_text(m, &m.root.join("d.md"), text.to_string()).unwrap()
+    }
+
+    /// The document with `X` put under the heading on `line`.
+    fn put(m: &Model, text: &str, line: usize, first: bool) -> String {
+        let d = doc(m, text);
+        let at = under_at(m, &d, line, first).unwrap();
+        put_at(text, at, &format!("X{}", d.nl), d.nl)
+    }
+
+    /// <tyr-item id="df9cc79a-c11f-44e6-80c1-c92a30eee025" type="unittest">
+    /// An item goes last in a heading's own text, before the next heading of any level, or
+    /// with `first` right below the heading (and the document's own tag), a blank line
+    /// around it where there is none and every other byte kept: with text, with items (whose
+    /// titles, of any level, and comments in code end nothing), with neither, headings
+    /// without blank lines, underlined ones, no line break at the end, front matter, a byte
+    /// order mark and CRLF.
+    /// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_place_under_a_heading() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let a = item(A, "R-1", 1);
+        let tag = "<tyr-doc tyr-layout=\"spec\"/>\n";
+        // (the text, the heading's line, last under it, first under it)
+        let cases: Vec<(String, usize, String, String)> = vec![
+            (
+                "# T\n\nIntro.\n\n## A\n\nText.\n\n### S\n\nSub.\n".into(),
+                5,
+                "# T\n\nIntro.\n\n## A\n\nText.\n\nX\n\n### S\n\nSub.\n".into(),
+                "# T\n\nIntro.\n\n## A\n\nX\n\nText.\n\n### S\n\nSub.\n".into(),
+            ),
+            (
+                format!("## A\n\n{a}\n## B\n"),
+                1,
+                format!("## A\n\n{a}\nX\n\n## B\n"),
+                format!("## A\n\nX\n\n{a}\n## B\n"),
+            ),
+            (
+                "## A\n## B\n".into(),
+                1,
+                "## A\n\nX\n\n## B\n".into(),
+                "## A\n\nX\n\n## B\n".into(),
+            ),
+            (
+                "## A\n\n\n## B\n".into(),
+                1,
+                "## A\n\n\nX\n\n## B\n".into(),
+                "## A\n\n\nX\n\n## B\n".into(),
+            ),
+            (
+                "## A\ntext\n## B".into(),
+                1,
+                "## A\ntext\n\nX\n\n## B".into(),
+                "## A\n\nX\n\ntext\n## B".into(),
+            ),
+            ("## A".into(), 1, "## A\n\nX\n".into(), "## A\n\nX\n".into()),
+            (
+                "## A\n\ntext".into(),
+                1,
+                "## A\n\ntext\n\nX\n".into(),
+                "## A\n\nX\n\ntext".into(),
+            ),
+            (
+                "Under\nlined\n-----\ntext\n\nNext\n====\n".into(),
+                1,
+                "Under\nlined\n-----\ntext\n\nX\n\nNext\n====\n".into(),
+                "Under\nlined\n-----\n\nX\n\ntext\n\nNext\n====\n".into(),
+            ),
+            (
+                "---\ntitle: x\n---\n# T\n\ntext\n".into(),
+                4,
+                "---\ntitle: x\n---\n# T\n\ntext\n\nX\n".into(),
+                "---\ntitle: x\n---\n# T\n\nX\n\ntext\n".into(),
+            ),
+            (
+                format!("# T\n\n{tag}\ntext\n"),
+                1,
+                format!("# T\n\n{tag}\ntext\n\nX\n"),
+                format!("# T\n\n{tag}\nX\n\ntext\n"),
+            ),
+            (
+                format!("# T\n\n{tag}"),
+                1,
+                format!("# T\n\n{tag}\nX\n"),
+                format!("# T\n\n{tag}\nX\n"),
+            ),
+        ];
+        for (text, line, last, first) in &cases {
+            assert_eq!(&put(&m, text, *line, false), last, "{text}");
+            assert_eq!(&put(&m, text, *line, true), first, "{text}");
+            let (text, last) = (text.replace('\n', "\r\n"), last.replace('\n', "\r\n"));
+            // A text without a line break has no CRLF to keep.
+            if text.contains('\n') {
+                assert_eq!(put(&m, &text, *line, false), last);
+                let bom = format!("\u{feff}{text}");
+                assert_eq!(put(&m, &bom, *line, false), format!("\u{feff}{last}"));
+                let first = format!("\u{feff}{}", first.replace('\n', "\r\n"));
+                assert_eq!(put(&m, &bom, *line, true), first);
+            }
+        }
+        let gone = under_at(&m, &doc(&m, "## A\n\ntext\n"), 3, false).unwrap_err();
+        assert_eq!(gone.kind, crate::ErrorKind::Conflict);
+    }
+
+    /// <tyr-item id="cc46bdd1-850c-455a-a153-5f2bf47178fb" type="unittest">
+    /// A heading is found by its text or its whole line, outside items and code; several of
+    /// one text are refused with their lines and the headings around them, or chosen by
+    /// `line`; one not there names up to three close ones.
+    /// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_heading_by_its_text_and_line() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let text = format!(
+            "# Doc\n\n## Limits\n\n{}\n### Tests\n\n## R-1\n\n### Tests\n\nEnd\n---\n",
+            item(A, "R-1", 3)
+        );
+        let o = outline_of(&m, &doc(&m, &text));
+        let line = |w: &str, l| o.heading(w, l).map(|h| h.line);
+        assert_eq!(line("Limits", None).unwrap(), 3);
+        assert_eq!(line("## Limits", None).unwrap(), 3);
+        assert_eq!(line("R-1", None).unwrap(), 17);
+        assert_eq!(line("End\r\n---", None).unwrap(), 21);
+        assert_eq!(line("Tests", Some(1)).unwrap(), 15);
+        assert_eq!(line("Tests", Some(16)).unwrap(), 19);
+        let e = |w: &str, l| line(w, l).unwrap_err().message;
+        assert_eq!(
+            e("Tests", None),
+            "2 headings read 'Tests' in d.md: line 15 (in Limits), line 19 (in R-1); say which with `line`, such as `--line 19`"
+        );
+        assert_eq!(
+            e("Tests", Some(20)),
+            "no heading 'Tests' on or after line 20 of d.md; the last one is on line 19"
+        );
+        assert_eq!(
+            e("Lmits", None),
+            "no heading 'Lmits' outside items in d.md; close to it: 'Limits' (line 3)"
+        );
+        // An item's title and a comment in code are none.
+        for w in ["Title", "a comment"] {
+            assert!(e(w, None).starts_with("no heading"), "{w}");
+        }
+        assert_eq!(
+            e("Overview", None),
+            "no heading 'Overview' outside items in d.md; `tyr doc d.md --outline` shows them"
+        );
+        assert!(e(" ", None).contains("name the heading"));
+    }
+
+    /// <tyr-item id="51d9e302-cbcf-40b4-8026-c2205a37244e" type="unittest">
+    /// The places of a document, once each, in the words every front end shows; equal
+    /// headings told apart by the heading around them, else by their line; those left when an
+    /// item is moved; and a note when a title is not at the level of the item beside it.
+    /// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn places_in_words() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let text = format!(
+            "# Doc\n\n{}\n{}\n## Limits\n\nIntro.\n\n{}\n### Tests\n\n## Empty\n\n### Tests\n\nText.\n\n## Empty\n",
+            item(A, "R-1", 3),
+            item(B, "R-2", 3),
+            item(C, "R-3", 3)
+        );
+        let o = outline_of(&m, &doc(&m, &text));
+        let words =
+            |o: &Outline| -> Vec<String> { o.places().into_iter().map(|(_, p)| p.text).collect() };
+        assert_eq!(
+            words(&o),
+            [
+                "under Doc, after R-2",
+                "before R-1",
+                "after R-1",
+                "under Limits, after R-3",
+                "first under Limits, above its text",
+                "before R-3",
+                "under Tests (in Limits)",
+                "under Empty (in Doc, line 39)",
+                "under Tests (in Empty), after its text",
+                "first under Tests (in Empty), above its text",
+                "under Empty (in Doc, line 45)",
+            ]
+        );
+        // Each listed place is found again by what it answers.
+        for (at, p) in o.places() {
+            assert_eq!(o.place(&at).unwrap(), p);
+        }
+        // Without the item being moved.
+        let rest = o.without(&[A.to_string(), B.to_string()]);
+        assert_eq!(words(&rest)[..2], ["under Doc", "under Limits, after R-3"]);
+        assert!(o.stand_at(
+            &[A.into(), B.into()],
+            &At::Under {
+                line: 1,
+                first: false
+            }
+        ));
+        assert!(!o.stand_at(
+            &[B.into(), A.into()],
+            &At::Under {
+                line: 1,
+                first: false
+            }
+        ));
+        assert!(!o.stand_at(
+            &[B.into()],
+            &At::Under {
+                line: 1,
+                first: true
+            }
+        ));
+
+        let first = At::Under {
+            line: 1,
+            first: true,
+        };
+        let p = o.landed(A, &first).unwrap();
+        assert_eq!(p.text, "first under Doc, before R-2");
+        assert_eq!((p.first, p.line), (true, Some(1)));
+        assert_eq!((p.after, p.before.as_deref()), (None, Some("R-2")));
+        assert_eq!(p.note, None);
+        assert_eq!(
+            o.place(&At::End).unwrap().text,
+            "at the end of d.md, under Empty (in Doc, line 45)"
+        );
+
+        // A level that is not the neighbour's, and a document without headings.
+        let text = format!("# Doc\n\n{}\n{}", item(A, "R-1", 3), item(B, "R-2", 2));
+        let o = outline_of(&m, &doc(&m, &text));
+        let p = o
+            .landed(
+                B,
+                &At::Under {
+                    line: 1,
+                    first: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            p.note.as_deref(),
+            Some("its title is level 2; R-1 beside it is level 3")
+        );
+        assert_eq!(
+            words(&outline_of(&m, &doc(&m, "Text.\n"))),
+            ["at the end of d.md"]
+        );
+        assert_eq!(words(&outline_of(&m, &doc(&m, ""))), ["at the end of d.md"]);
+        let one = outline_of(&m, &doc(&m, &item(A, "R-1", 3)));
+        assert_eq!(words(&one), ["before R-1", "at the end of d.md"]);
+    }
+}

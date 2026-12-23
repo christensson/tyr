@@ -162,30 +162,32 @@ impl std::fmt::Display for Code {
     }
 }
 
+/// How many characters to change, add or drop to make `a` of `b`.
+pub fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let next = (row[j + 1] + 1)
+                .min(row[j] + 1)
+                .min(prev + usize::from(x != *y));
+            prev = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
+}
+
 /// The candidate `word` was probably meant to be: the nearest by edit distance, at most 2
 /// edits away and fewer than the word's length, or `None`.
 pub fn did_you_mean<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
-    let w: Vec<char> = word.to_lowercase().chars().collect();
-    let distance = |c: &str| {
-        let c: Vec<char> = c.to_lowercase().chars().collect();
-        let mut row: Vec<usize> = (0..=c.len()).collect();
-        for (i, a) in w.iter().enumerate() {
-            let mut prev = row[0];
-            row[0] = i + 1;
-            for (j, b) in c.iter().enumerate() {
-                let next = (row[j + 1] + 1)
-                    .min(row[j] + 1)
-                    .min(prev + usize::from(a != b));
-                prev = row[j + 1];
-                row[j + 1] = next;
-            }
-        }
-        row[c.len()]
-    };
+    let w = word.to_lowercase();
     candidates
         .iter()
-        .map(|c| (distance(c), *c))
-        .filter(|&(d, _)| d > 0 && d <= 2 && d < w.len())
+        .map(|c| (edit_distance(&w, &c.to_lowercase()), *c))
+        .filter(|&(d, _)| d > 0 && d <= 2 && d < w.chars().count())
         .min_by_key(|&(d, _)| d)
         .map(|(_, c)| c)
 }

@@ -47,11 +47,13 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
     Ok(false)
 }
 
-/// Where [`move_item`] puts an item: next to the item with this id, or at the file's end.
+/// Where [`move_item`] puts an item: next to the item with this id, under a heading of a
+/// Markdown document (its 1-based line; `first`: right below it), or at the file's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveTo {
     Before(String),
     After(String),
+    Under { line: usize, first: bool },
     End,
 }
 
@@ -95,7 +97,7 @@ fn with_line_endings(block: &str, nl: &str) -> String {
 
 /// `text` with `block` (whole lines, ending with a line break) put where `place` says in
 /// the Markdown document `doc` holds, a blank line between it and its neighbours.
-fn insert_block(doc: &Doc, block: &str, place: &MoveTo) -> Result<String> {
+fn insert_block(model: &Model, doc: &Doc, block: &str, place: &MoveTo) -> Result<String> {
     let nl = doc.nl;
     let block = with_line_endings(block, nl);
     let mut out = doc.text.clone();
@@ -123,6 +125,10 @@ fn insert_block(doc: &Doc, block: &str, place: &MoveTo) -> Result<String> {
                 format!("{nl}{nl}")
             };
             out.insert_str(at, &format!("{lead}{block}"));
+        }
+        MoveTo::Under { line, first } => {
+            let at = under_at(model, doc, *line, *first)?;
+            out = put_at(&doc.text, at, &block, nl);
         }
     }
     Ok(out)
@@ -231,7 +237,19 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             let others = others(&d);
             (d, Some(others), Some(left))
         };
-        let out = insert_block(&dest, &block, place)?;
+        // In one file, the heading's line once the item is out of the text above it.
+        let place = match place {
+            MoveTo::Under { line, first } if from == to => {
+                let above = src.text[..span.start].matches('\n').count() < *line;
+                let gone = src.text[span.clone()].matches('\n').count();
+                &MoveTo::Under {
+                    line: if above { line - gone.min(*line) } else { *line },
+                    first: *first,
+                }
+            }
+            p => p,
+        };
+        let out = insert_block(model, &dest, &block, place)?;
         let check = Doc::from_text(model, to, out.clone())?;
         let moved_ok = check.item(id).is_ok()
             && check.parsed.items.len() == dest.parsed.items.len() + 1
@@ -265,6 +283,11 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             path: to.to_path_buf(),
             id: a.clone(),
         },
+        MoveTo::Under { line, first } => Placement::Under {
+            path: to.to_path_buf(),
+            line: *line,
+            first: *first,
+        },
         MoveTo::Before(_) => bail!(
             InvalidInput,
             "into a source file, an item goes after another (`after`) or at the end (`to` alone)"
@@ -291,45 +314,13 @@ pub enum SectionTo {
 /// title (its first heading) is such a heading. `heading` is the heading's text, or its
 /// whole line with `#`s; it must name one heading outside items.
 pub(super) fn section_span(model: &Model, doc: &Doc, heading: &str) -> Result<Range<usize>> {
-    let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
-    let in_item = |p: usize| items.iter().find(|r| r.contains(&p)).cloned();
     let want = heading.trim();
-    // `markdown::headings` knows code blocks and front matter; its lines as offsets here.
-    let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
-    let text = &doc.text[bom..];
-    let mut starts = vec![0];
-    starts.extend(text.match_indices('\n').map(|(p, _)| p + 1));
-    // (offset, level, text, its whole line; a setext heading's with its underline)
-    let mut lines: Vec<(usize, usize, String, String)> = Vec::new();
-    let mut titled: Option<usize> = None;
-    for (k, level, title) in crate::markdown::headings(text) {
-        // A section starting on the first line takes the byte order mark along.
-        let at = if k == 0 { 0 } else { bom + starts[k] };
-        // Of an item only the first counts: its title. The others are its text.
-        if let Some(item) = in_item(at)
-            && titled.replace(item.start) == Some(item.start)
-        {
-            continue;
-        }
-        let line = |k: usize| {
-            let end = starts.get(k + 1).map_or(text.len(), |e| e - 1);
-            text[starts[k]..end].trim()
-        };
-        let whole = if crate::markdown::heading(line(k)).is_some() {
-            line(k).to_string()
-        } else {
-            let under = (k + 1..starts.len())
-                .map(line)
-                .find(|l| crate::markdown::setext_underline(l).is_some());
-            format!("{title}\n{}", under.unwrap_or_default())
-        };
-        lines.push((at, level, title, whole));
-    }
-    let found: Vec<&(usize, usize, String, String)> = (lines.iter())
-        .filter(|(at, _, text, whole)| in_item(*at).is_none() && (text == want || whole == want))
+    let lines = heads(doc);
+    let found: Vec<&Head> = (lines.iter())
+        .filter(|h| h.item.is_none() && (h.text == want || h.whole == want))
         .collect();
-    let &&(start, level, _, _) = match found.as_slice() {
-        [one] => one,
+    let one = match found.as_slice() {
+        [one] => *one,
         [] => bail!(
             NotFound,
             "no heading '{want}' outside items in {} (`tyr doc {} --outline` lists them)",
@@ -344,14 +335,11 @@ pub(super) fn section_span(model: &Model, doc: &Doc, heading: &str) -> Result<Ra
         ),
     };
     let end = (lines.iter())
-        .filter(|(at, l, _, _)| *at > start && *l <= level)
-        .map(|(at, _, _, _)| match in_item(*at) {
-            Some(item) => item.start,
-            None => *at,
-        })
-        .find(|&e| e > start)
+        .filter(|h| h.at > one.at && h.level <= one.level)
+        .map(|h| h.item.unwrap_or(h.at))
+        .find(|&e| e > one.at)
         .unwrap_or(doc.text.len());
-    Ok(start..end)
+    Ok(one.at..end)
 }
 
 /// Move the section of `heading` (its heading, prose and items) from the Markdown file at

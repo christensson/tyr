@@ -665,3 +665,16 @@ As a project lead of a product line, I need my project to take field types, even
 <tyr-field name="key">STK-51</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5" type="stakeholder-req" priority="should">
+```
+
+### Put a requirement under a chapter
+
+As a requirements author, I need to put a new requirement, or one I move, under a chapter's heading, also one that holds no requirement yet, in the terminal UI, the web UI, on the command line and through an assistant, and to be told where it goes, so that I can fill a document's structure without an editor and nothing lands in the wrong chapter.
+
+```xml tyr
+<tyr-field name="key">STK-52</tyr-field>
+</tyr-item>
+```

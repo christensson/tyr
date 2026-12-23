@@ -144,6 +144,48 @@ For whole blocks of a document's text and an item type, tyr shall propose the it
 ```
 
 ```xml tyr
+<tyr-item id="8a170d38-5061-48db-a3b5-792349804fc3" type="sw-req" status="implemented">
+```
+
+### Create an item under a heading
+
+`create` with `under` (`tyr create TYPE FILE --under HEADING`, MCP `tyr_create {file, under}`) shall put the new item in the Markdown document FILE last in that heading's own text: before the next heading of any level outside items and code (an item's own title ends no chapter), else at the end of the file. With `first` it shall go right below the heading, above its text and items (and below the document's `<tyr-doc>` tag there); under a heading with neither, that is the same place. A blank line shall stand before and after the item, and every other byte stay as it was. HEADING is the heading's text or its whole line, outside items; `line` shall take the first such heading on or after it. Several headings of that text without `line` shall be refused, naming each one's line and the heading around it; one that is not there, naming up to three close ones with their lines; so shall a name that is an item's, a file that is not Markdown or does not exist, `under` without FILE or with `after`, `before`, `heading`, `doc_title`, `intro` or `prose`, and `first` without `under`, each without writing anything. With `items`, `under` around them shall put the first there and each next one after the one before it. An `after` or `before` that names no item but a heading of FILE shall be refused saying so, with `under`.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-11</tyr-field>
+<tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="334e16fa-cb8e-4d2e-8739-e1c620ed7c99" type="sw-req" status="implemented">
+```
+
+### A new title's level fits its place
+
+In a Markdown document, a new item's title shall be one level below the heading it goes under (at most 6), and next to an item (`after`, `before`) at the level of that item's title, unless its text gives the level (SW-CREATE-1). At the end of a file, and next to an item whose title is no heading, it shall have the template's level.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-12</tyr-field>
+<tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2559a5cc-ff90-4a22-9409-3c2ce1280b14" type="sw-req" status="implemented">
+```
+
+### Say where an item went
+
+`create` and `move` shall answer where in its Markdown document each item stands: as data (`place`: the heading `under` which it is with that heading's `line`, `first`, and the item directly `after` or `before` which it stands) and in words, written by one function for every front end: `under Limits, after SW-PED-1`; `under Limits, after its text`; `under Empty chapter`; `first under Limits, above its text` (or `before SW-PED-1`); `after SW-PED-1`; `before SW-PED-1`; `at the end of lamps.md, under Rear lamp`. A heading whose text the document has more than once shall be told apart by the heading around it, `under Tests (in Limits)`, else by its line. When the item's title is not at the level of the item beside it, the answer shall say so (`its title is level 2; SW-BRK-1 beside it is level 3`). The core shall list a document's headings with what stands under each, and every place an item can go to, once each, for the front ends to offer.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-13</tyr-field>
+<tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="c7ab9d72-972f-488a-b2bc-35b118410c74" type="sw-req" status="implemented">
 ```
 

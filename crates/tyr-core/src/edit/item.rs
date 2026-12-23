@@ -39,6 +39,13 @@ pub enum Placement {
     Before { path: PathBuf, id: String },
     /// Insert above the code at `line` (1-based) of the source file `path`.
     AtLine { path: PathBuf, line: usize },
+    /// Under the heading on `line` (1-based) of the Markdown document `path`: last in its
+    /// own text, before its first subheading, or with `first` right below it.
+    Under {
+        path: PathBuf,
+        line: usize,
+        first: bool,
+    },
 }
 
 /// `tag` as a Markdown code span, with a delimiter longer than any backtick run inside it.
@@ -365,6 +372,17 @@ pub fn insert_item(
         }
         Placement::Before { path, id } => insert_before(model, path, id, item),
         Placement::AtLine { path, line } => insert_at_line(model, path, *line, item),
+        Placement::Under { path, line, first } => {
+            let doc = Doc::load(model, path)?;
+            let at = under_at(model, &doc, *line, *first)?;
+            let lines = item_lines(&doc.layout, doc.tags, item, doc.line_width);
+            let (block, _) = comment_block(&lines, "", None, doc.nl);
+            let out = put_at(&doc.text, at, &block, doc.nl);
+            let check = Doc::from_text(model, path, out.clone())?;
+            let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+            doc.save_checked(&out, model, check)?;
+            Ok((path.clone(), line))
+        }
         Placement::After { path, id } => {
             let doc = Doc::load(model, path)?;
             let anchor = doc.item(id)?;
