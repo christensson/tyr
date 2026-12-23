@@ -228,6 +228,9 @@ pub struct Picker {
     /// Nothing is chosen until ↑ ↓ or typing chooses one: a required choice without a
     /// default (making items of text).
     pub unchosen: bool,
+    /// The options that are places of a document, by index, in order: a row too narrow for
+    /// one cuts its heading in the middle.
+    pub places: Vec<place::PlaceRow>,
 }
 
 impl Picker {
@@ -242,6 +245,7 @@ impl Picker {
             ticks: None,
             headers: Vec::new(),
             unchosen: false,
+            places: Vec::new(),
         };
         p.refilter();
         p
@@ -333,6 +337,18 @@ impl Picker {
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         self.filtered = scored.into_iter().map(|(_, i)| i).collect();
         self.selected = 0;
+    }
+
+    /// The place option `i` stands for, if it is one.
+    pub fn place(&self, i: usize) -> Option<&place::PlaceRow> {
+        let k = self.places.binary_search_by_key(&i, |r| r.option).ok()?;
+        Some(&self.places[k])
+    }
+
+    /// The place chosen, when the option selected is one.
+    fn chosen_place(&self) -> Option<&place::PlaceRow> {
+        self.current()?;
+        self.place(*self.filtered.get(self.selected)?)
     }
 
     pub fn current(&self) -> Option<&Opt> {
@@ -458,7 +474,7 @@ pub struct Wizard {
     pub prompt: Prompt,
     /// Why the last answer, or the write after it, was refused; the prompt stays open.
     pub error: Option<String>,
-    /// The heading or document a new item goes to ([`WizardKind::Under`]).
+    /// The heading or document an item goes to ([`WizardKind::Under`], [`WizardKind::Move`]).
     pub spot: Option<place::Spot>,
     /// Where the new item goes, once it is known: a line of each question.
     pub place: Option<Box<tyr_core::api::place::Place>>,
@@ -1567,6 +1583,11 @@ impl App {
                         };
                         match answer {
                             Some(a) => {
+                                if let Prompt::Pick(p) = &w.prompt
+                                    && let Some(row) = p.chosen_place()
+                                {
+                                    w.spot = Some(row.spot.clone());
+                                }
                                 w.answers.push(a);
                                 // A field of several lines is written in your editor.
                                 if let Some(e) = self.long_field_edit(&w) {

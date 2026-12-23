@@ -3057,9 +3057,19 @@ fn picker_row(p: &Picker, i: usize, width: usize, selected: bool) -> ListItem<'s
             Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
         ));
     }
-    spans.push(Span::raw(o.label.clone()));
     // The highlight symbol, the box and the label come first; the aside goes whole or not.
-    let used = 2 + if p.checked.is_some() { 4 } else { 0 } + o.label.chars().count();
+    let before = 2 + if p.checked.is_some() { 4 } else { 0 };
+    let room = width.saturating_sub(before);
+    let mut label = match p.place(i) {
+        Some(row) => place_text(&row.place, room),
+        None => o.label.clone(),
+    };
+    if label.chars().count() > room {
+        label = label.chars().take(room.saturating_sub(1)).collect();
+        label.push('…');
+    }
+    let used = before + label.chars().count();
+    spans.push(Span::raw(label));
     if !o.aside.is_empty() && used + 2 + o.aside.chars().count() <= width {
         let grey = if selected {
             Color::Gray

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use super::itemize::{Links, first_type};
-use super::wizard::created;
+use super::wizard::{created, moved};
 use super::*;
 use tyr_core::api::create::prose::types_for;
 use tyr_core::api::place::{self, At, Outline, Part, Place, PlaceArgs};
@@ -162,6 +162,19 @@ impl Spot {
         let below = o.chapters[c + 1..].iter().flat_map(ids);
         above.into_iter().rev().chain(below).collect()
     }
+}
+
+/// The answer of a picker's option that is a place ([`PlaceRow`]); others answer an item's id.
+pub(super) const PLACE_OPT: &str = "\u{1}place";
+
+/// An option of a picker that is a place of a document.
+#[derive(Debug, Clone)]
+pub struct PlaceRow {
+    /// Its index among the options.
+    pub option: usize,
+    pub spot: Spot,
+    /// The spot in words, as its label.
+    pub place: Place,
 }
 
 /// The next question of [`WizardKind::Under`], or what its answers make.
@@ -426,6 +439,102 @@ impl App {
         Ok(created(&r, read))
     }
 
+    /// Where item `from` can go: the headings of its own document, then the items there,
+    /// then the other documents its type may be in likewise, by path; where it stands now
+    /// is left out. A heading's row is `under` it, above its text and before its first item
+    /// where those differ; an item asks before or after next.
+    pub(super) fn move_picker(&self, from: usize) -> Result<Picker> {
+        let p = self.ws.project();
+        let (model, it) = (&p.model, &p.items[from]);
+        let shown = |i: &usize| {
+            let x = &p.items[*i];
+            *i != from && !x.id.is_empty() && (self.tree.show_obsolete || !x.obsolete)
+        };
+        let mut files: Vec<String> = tyr_core::scan::markdown_files(model)
+            .into_iter()
+            .filter(|(_, types)| types.contains(&it.item_type))
+            .map(|(f, _)| f)
+            .collect();
+        let documents = files.clone();
+        for x in &p.items {
+            let one = std::iter::once(it);
+            if !files.contains(&x.file)
+                && tyr_core::api::moving::allowed_in(model, one, &x.path).is_ok()
+            {
+                files.push(x.file.clone());
+            }
+        }
+        // Its own file first; the others by path.
+        files.sort_by(|a, b| (*a != it.file, a).cmp(&(*b != it.file, b)));
+        let mut options: Vec<Opt> = Vec::new();
+        let mut places = Vec::new();
+        for file in files {
+            if documents.contains(&file)
+                && let Ok(outline) = place::outline(&self.ws, &file)
+            {
+                for (spot, place) in move_places(outline, it, &file) {
+                    options.push(place_opt(&spot, &place));
+                    places.push(PlaceRow {
+                        option: options.len() - 1,
+                        spot,
+                        place,
+                    });
+                }
+            }
+            for i in (0..p.items.len()).filter(|&i| p.items[i].file == file && shown(&i)) {
+                options.push(Opt {
+                    aside: file.clone(),
+                    ..self.item_opt(ItemRef::local(i))
+                });
+            }
+        }
+        if options.is_empty() {
+            anyhow::bail!("there is no other place for it");
+        }
+        Ok(Picker {
+            places,
+            ..Picker::new(format!("Move {} to", self.name_of(from)), options)
+        })
+    }
+
+    /// Move the item the wizard started from where its answers say: `tyr move`.
+    pub(super) fn make_move(&mut self, w: &Wizard) -> Result<String> {
+        let (to, at) = match (&w.spot, w.answers.as_slice()) {
+            (Some(spot), [_]) => {
+                let at = spot.args(&self.ws)?;
+                let to = at.before.is_none().then(|| spot.file.clone());
+                (to, at)
+            }
+            (_, [item, side]) => {
+                let mut at = PlaceArgs::default();
+                match side.as_str() {
+                    "before" => at.before = Some(item.clone()),
+                    _ => at.after = Some(item.clone()),
+                }
+                (None, at)
+            }
+            _ => anyhow::bail!("no place is chosen"),
+        };
+        let r = tyr_core::api::moving::run(
+            &mut self.ws,
+            &tyr_core::api::moving::MoveArgs {
+                items: vec![w.origin.clone()],
+                before: at.before,
+                after: at.after,
+                under: at.under,
+                first: at.first,
+                line: at.line,
+                to,
+                expected: Vec::new(),
+            },
+        )?;
+        // The move rescanned the workspace: the focus is found again by id.
+        self.reload_written()?;
+        self.focus_id(&w.origin, false);
+        let m = (r.moved.first()).ok_or_else(|| anyhow::anyhow!("item not found"))?;
+        Ok(with_findings(moved(m, r.unchanged), &r.findings))
+    }
+
     /// The status of a project without items: how to make the first.
     pub(super) fn no_items_yet(&self) -> String {
         let open = tyr_core::scan::markdown_files(&self.ws.project().model);
@@ -433,5 +542,57 @@ impl App {
             true => "no items yet: / opens a document, n makes an item in it".into(),
             false => "no items yet: press c to create one".into(),
         }
+    }
+}
+
+/// The places of `outline`, the document `file`, item `it` can move to but for where it
+/// stands: under each heading, above its text, and before its first item; the end of a
+/// document without headings.
+fn move_places(outline: Outline, it: &tyr_core::scan::Item, file: &str) -> Vec<(Spot, Place)> {
+    let ids = [it.id.clone()];
+    let rest = Rc::new(outline.without(&ids));
+    let first_items: Vec<&str> = (rest.chapters.iter())
+        .filter_map(|c| {
+            c.parts.iter().find_map(|p| match p {
+                Part::Item { id, .. } => Some(id.as_str()),
+                Part::Text => None,
+            })
+        })
+        .collect();
+    (rest.places().into_iter())
+        .filter(|(at, _)| match at {
+            At::Under { .. } | At::End => true,
+            At::Before(id) => first_items.contains(&id.as_str()),
+            At::After(_) => false,
+        })
+        .filter(|(at, _)| !outline.stand_at(&ids, at))
+        .map(|(at, place)| {
+            let spot = Spot {
+                file: file.to_string(),
+                outline: Some(rest.clone()),
+                at,
+            };
+            (spot, place)
+        })
+        .collect()
+}
+
+/// The picker's option for `place`: its words, found by the heading's (whole words before
+/// those of an item), `first` finding the place above its text or before its first item.
+fn place_opt(spot: &Spot, place: &Place) -> Opt {
+    let label = (spot.outline.as_ref())
+        .and_then(|o| o.headings().find(|h| Some(h.line) == place.line))
+        .map(|h| h.label())
+        .unwrap_or_default();
+    let first = match &spot.at {
+        At::Under { first: false, .. } | At::End => "",
+        _ => "first ",
+    };
+    Opt {
+        // The comma after a key: typed in full, it finds the item itself before this.
+        search: format!("{first}under {label} {}, {}", place.text, spot.file),
+        label: place.text.clone(),
+        value: PLACE_OPT.into(),
+        aside: spot.file.clone(),
     }
 }

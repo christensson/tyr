@@ -1,4 +1,4 @@
-use super::place::{Spot, Step};
+use super::place::{PLACE_OPT, Spot, Step};
 use super::*;
 use tyr_core::api::place::{self, At, Place};
 
@@ -373,28 +373,9 @@ impl App {
                     .origin(w)
                     .ok_or_else(|| anyhow::anyhow!("item not found"))?;
                 match a.len() {
-                    0 => {
-                        // Only next to items in files the item's type may be in.
-                        let others: Vec<usize> = (0..items.len())
-                            .filter(|&i| i != from)
-                            .filter(|&i| {
-                                tyr_core::api::moving::allowed_in(
-                                    model,
-                                    std::iter::once(self.ws.item(from)),
-                                    &self.ws.item(i).path,
-                                )
-                                .is_ok()
-                            })
-                            .collect();
-                        if others.is_empty() {
-                            anyhow::bail!("there is no other item to move it next to");
-                        }
-                        Ok(Some(Prompt::Pick(self.item_picker(
-                            "Move it next to",
-                            Some(&others),
-                            &[],
-                        ))))
-                    }
+                    0 => Ok(Some(Prompt::Pick(self.move_picker(from)?))),
+                    // A heading, or a document's end: nothing more to ask.
+                    1 if a[0] == PLACE_OPT => Ok(None),
                     1 => {
                         let to = self.ws.resolve_own(&a[0], "move next to")?;
                         let markdown = (model.file_type_for(&self.ws.item(to).path))
@@ -409,7 +390,7 @@ impl App {
                             places.insert(0, "before");
                         }
                         Ok(Some(Prompt::Pick(Picker::new(
-                            "Put it",
+                            format!("Put {}", self.name_of(from)),
                             places
                                 .iter()
                                 .map(|p| Opt {
@@ -913,42 +894,7 @@ impl App {
                     &r.findings,
                 ));
             }
-            WizardKind::Move => {
-                let (before, after) = match a.get(1).map(String::as_str) {
-                    Some("before") => (Some(a[0].clone()), None),
-                    _ => (None, Some(a[0].clone())),
-                };
-                let r = tyr_core::api::moving::run(
-                    &mut self.ws,
-                    &tyr_core::api::moving::MoveArgs {
-                        items: vec![w.origin.clone()],
-                        before,
-                        after,
-                        under: None,
-                        first: false,
-                        line: None,
-                        to: None,
-                        expected: Vec::new(),
-                    },
-                )?;
-                // The move rescanned the workspace: the focus is found again by id.
-                self.reload_written()?;
-                let m = r
-                    .moved
-                    .first()
-                    .map(|m| &m.item)
-                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                self.focus_id(&m.id, false);
-                return Ok(with_findings(
-                    format!(
-                        "moved {} to {}:{}",
-                        m.key.clone().unwrap_or(m.short_id.clone()),
-                        m.file,
-                        m.line
-                    ),
-                    &r.findings,
-                ));
-            }
+            WizardKind::Move => return self.make_move(w),
             WizardKind::Obsolete => {
                 let undo = self.origin(w).is_some_and(|o| self.ws.item(o).obsolete);
                 let r = obsolete::run(
@@ -1272,5 +1218,19 @@ pub(super) fn created(r: &create::CreateResult, read: Result<Vec<String>>) -> St
     match read {
         Ok(findings) => with_findings(format!("{said} · e writes its text"), &findings),
         Err(e) => format!("{said} · error: {e:#}"),
+    }
+}
+
+/// The status line of an item moved, or left where it stood, in the words of `tyr move`.
+pub(super) fn moved(m: &tyr_core::api::moving::Moved, unchanged: bool) -> String {
+    let name = m.item.name();
+    let at = format!("{}:{}", m.item.file, m.item.line);
+    match &m.place {
+        Some(p) if unchanged => format!("{name} is already {}; nothing written", p.text),
+        Some(p) => {
+            let note = p.note.as_ref().map(|n| format!(" · {n}"));
+            format!("moved {name} {}, {at}{}", p.text, note.unwrap_or_default())
+        }
+        None => format!("moved {name} to {at}"),
     }
 }

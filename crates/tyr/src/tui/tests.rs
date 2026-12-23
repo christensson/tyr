@@ -2358,7 +2358,7 @@ fn move_from_the_actions_menu() {
     app.handle_key(key(KeyCode::Char(' ')));
     app.handle_key(key(KeyCode::Char('m')));
     let s = screen(&app, 120, 40);
-    assert!(s.contains("Move it next to"), "{s}");
+    assert!(s.contains("Move SW-BRK-2 to"), "{s}");
     answer(&mut app, "SW-BRK-1");
     let s = screen(&app, 120, 40);
     assert!(
@@ -2368,7 +2368,7 @@ fn move_from_the_actions_menu() {
     answer(&mut app, "before");
     assert!(
         app.status
-            .starts_with("moved SW-BRK-2 to requirements/software/brake-sw.md:"),
+            .starts_with("moved SW-BRK-2 before SW-BRK-1, requirements/software/brake-sw.md:"),
         "{}",
         app.status
     );
@@ -10015,6 +10015,120 @@ fn the_first_item_of_a_project() {
         app.status
     );
     assert!(app.focus.is_some());
+}
+
+/// <tyr-item id="9e096f9a-7309-4f22-ba79-b36682c561b3" type="unittest">
+/// Move lists the item's own document first, its headings, then its items, then the other
+/// documents, also one without items or headings, each place in the core's words and the
+/// place it stands at left out. What is typed finds a heading by its text, the plain
+/// `under` before `first under`, two equal ones by the chapter around them, and a key the
+/// item itself. A heading moves it there without a second question, also one that moved
+/// to another line meanwhile, and the status says where it stands; next to the item it
+/// stands by already, nothing is written.
+/// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_under_a_heading() {
+    let (d, mut app) = chapters();
+    let start = |app: &mut App| {
+        press(app, KeyCode::Char(' '));
+        press(app, KeyCode::Char('m'));
+    };
+    let shown = |app: &App| -> Vec<String> {
+        let Mode::Wizard(w) = &app.mode else {
+            panic!("no wizard: {}", app.status)
+        };
+        let app::Prompt::Pick(p) = &w.prompt else {
+            panic!("no picker")
+        };
+        assert_eq!(p.title, "Move SW-PED-1 to");
+        (p.filtered.iter())
+            .map(|&i| {
+                let o = &p.options[i];
+                let label = o.label.split("  ").next().unwrap_or_default();
+                format!("{label} | {}", o.aside)
+            })
+            .collect()
+    };
+    start(&mut app);
+    let long = "What the pedal does while the cart rolls backwards in the rain";
+    assert_eq!(
+        shown(&app),
+        [
+            "under Pedal | reqs/pedal.md",
+            "first under Limits, above its text | reqs/pedal.md",
+            "under Tests (in Limits) | reqs/pedal.md",
+            "under Empty chapter | reqs/pedal.md",
+            "under Prose chapter, after its text | reqs/pedal.md",
+            "first under Prose chapter, above its text | reqs/pedal.md",
+            "under Diagnostics, after SW-PED-2 | reqs/pedal.md",
+            "before SW-PED-2 | reqs/pedal.md",
+            "under Tests (in Diagnostics) | reqs/pedal.md",
+            &format!("under {long} | reqs/pedal.md"),
+            "SW-PED-2 | reqs/pedal.md",
+            "at the end of plain.md | reqs/plain.md",
+            "under System, after SYS-2 | reqs/system.md",
+            "before SYS-1 | reqs/system.md",
+            "SYS-1 | reqs/system.md",
+            "SYS-2 | reqs/system.md",
+        ]
+    );
+    // Narrow: the path gives way, then the heading's middle.
+    let s = screen(&app, 70, 40);
+    let row = s.lines().find(|l| l.contains("  under What the")).unwrap();
+    assert!(row.contains("…") && row.contains("in the rain│"), "{s}");
+    let find = |app: &mut App, text: &str| {
+        app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        typed(app, text);
+        shown(app)[0].clone()
+    };
+    for (text, first) in [
+        (
+            "prose",
+            "under Prose chapter, after its text | reqs/pedal.md",
+        ),
+        (
+            "first pro",
+            "first under Prose chapter, above its text | reqs/pedal.md",
+        ),
+        ("diag tests", "under Tests (in Diagnostics) | reqs/pedal.md"),
+        ("SW-PED-2", "SW-PED-2 | reqs/pedal.md"),
+        ("before sys", "before SYS-1 | reqs/system.md"),
+    ] {
+        assert_eq!(find(&mut app, text), first, "{text}");
+    }
+    find(&mut app, "diag tests");
+    let file = d.path().join("reqs/pedal.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("Only words.\n\n", "", 1)).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        (app.status).starts_with("moved SW-PED-1 under Tests (in Diagnostics), reqs/pedal.md:"),
+        "{}",
+        app.status
+    );
+    assert_eq!(focused_key(&app), "SW-PED-1");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.find("SW-PED-1").unwrap() > text.find("SW-PED-2").unwrap());
+
+    start(&mut app);
+    find(&mut app, "plain");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.status,
+        "moved SW-PED-1 at the end of plain.md, reqs/plain.md:5"
+    );
+    for said in [
+        "moved SW-PED-1 before SW-PED-2, reqs/pedal.md:",
+        "SW-PED-1 is already before SW-PED-2; nothing written",
+    ] {
+        start(&mut app);
+        find(&mut app, "SW-PED-2");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(question(&app).0, "Put SW-PED-1");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.status.starts_with(said), "{}", app.status);
+    }
 }
 
 /// The open question of a wizard: its title, what is typed or chosen, and its error.

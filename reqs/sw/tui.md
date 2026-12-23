@@ -506,7 +506,7 @@ The TUI shall give a key the same meaning in every perspective and pane where it
 
 ### Move an item from the TUI
 
-The actions menu's `m` shall move the focused item next to another item of the project, picked from a list, before it (in Markdown) or after it, through the same operation as `tyr move`; the status line says where the item is now.
+The actions menu's `m` shall move the focused item under a heading, to the end of a document without headings, or next to another item of the project, before it (in Markdown) or after it, through the same operation as `tyr move`. One list shall offer the headings of the item's own document in their order, then its items, then those of every other document the item's type may be in, also one without items, by path: per heading `under` it, `first under` it where text stands below it, and before its first item, in the core's words (SW-CREATE-11), the place the item stands at left out. What is typed shall find a heading by its text, two equal ones by the heading around them, and an item by its key before the headings that name it. In a narrow list the path shall give way first, then the middle of a heading. A heading chosen shall move the item at once, found again when the document changed meanwhile; an item chosen shall ask before or after. The status line shall say where the item is now, as `tyr move` does, or that it stands there already.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-34</tyr-field>
