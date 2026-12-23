@@ -91,7 +91,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the
-  server's `ops/places`, ADR 0051), `rich.rs` `wysiwyg.rs`
+  server's `ops/places`, ADR 0051), `moving.rs` (Move…), `rich.rs` `wysiwyg.rs`
   (the text editor; a list is nested `rich::Item`s, an edited paragraph keeps its line
   breaks), `md.rs` (escaping Markdown renderer, through a `Sink`), `static/` (page, CSS);
   `DESIGN.md` holds the tokens, layout and behaviour. Native tests: `cd crates/tyr-web &&

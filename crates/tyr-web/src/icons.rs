@@ -72,6 +72,8 @@ pub enum Icon {
     User,
     Disk,
     Undo,
+    /// `move-vertical`.
+    Move,
     UnfoldAll,
     FoldAll,
     ListX,
@@ -158,6 +160,7 @@ impl Icon {
         Icon::User,
         Icon::Disk,
         Icon::Undo,
+        Icon::Move,
         Icon::UnfoldAll,
         Icon::FoldAll,
         Icon::ListX,
@@ -466,6 +469,9 @@ impl Icon {
                 r#"<path d="M10 16h.01"/> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/> <path d="M21.946 12.013H2.054"/> <path d="M6 16h.01"/>"#
             }
             // undo-2
+            Icon::Move => {
+                r#"<path d="M12 2v20"/> <path d="m8 18 4 4 4-4"/> <path d="m8 6 4-4 4 4"/>"#
+            }
             Icon::Undo => {
                 r#"<path d="M9 14 4 9l5-5"/> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>"#
             }

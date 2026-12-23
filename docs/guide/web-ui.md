@@ -74,7 +74,8 @@ Unless started with `--readonly`, it edits as the command line does: fields and 
 (**Edit** beside Fields), the text as written (**Edit text**, at the top right of the item
 in Browse, above its title and fields, and in the item pane beside **Key** and
 **Id** in every perspective, opening the editor where the item is shown, else in Browse),
-links (**Add link**, and ×, which asks first), new items after or downstream of an item (**New after**, **New downstream**, below), obsolete, delete (the confirm
+links (**Add link**, and ×, which asks first), new items after or downstream of an item (**New after**, **New downstream**, below),
+**Move…** (below), obsolete, delete (the confirm
 lists the references, lists and tables that name the item, which then dangle), review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
 when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
@@ -134,6 +135,10 @@ command shown and selects the item. What you type stays when the file changes me
 (the document waits, the places follow; were the heading or the item to go, the form asks
 for the place again), when you look at another item in Browse (**Continue** comes back), when
 the write is refused, and on the first `Escape` or **Cancel**, which asks once more.
+
+**Move…** in the item pane moves an item in three lists: the **File**, the **Chapter** (its
+headings) and the **Place** under it, starting where the item is now. **Move** (`Ctrl+Enter`)
+runs the `tyr move` shown; the item stays selected, in Document where it is now.
 
 Items are made of a document's text where they stand (see [Items of an existing
 document](items.md#items-of-an-existing-document)): in Document, the handle beside a block of the

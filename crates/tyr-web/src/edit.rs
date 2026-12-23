@@ -128,6 +128,13 @@ pub fn say_read_only(note: Option<&str>) -> bool {
 /// when that is not the opened one (`project`, its name), and the first line of what the
 /// check now finds about it (`findings`), with how many more, as the TUI's status line.
 fn told(v: &Value, done: &str, project: Option<&str>) -> (String, bool) {
+    // `move` of one item: said as `create` says where, with its answer's findings.
+    let one = (v["moved"].as_array()).filter(|m| m.len() == 1).map(|m| {
+        let mut one = m[0].clone();
+        one["findings"] = v["findings"].clone();
+        one
+    });
+    let v = one.as_ref().unwrap_or(v);
     let item = v["item"]["key"]
         .as_str()
         .or(v["item"]["short_id"].as_str())
@@ -1102,11 +1109,15 @@ pub fn item_actions(v: &Value) -> AnyView {
     let id3 = id.clone();
     let new_from = StoredValue::new((id.clone(), name.clone()));
     let after = move |down| new_from.with_value(|(i, n)| crate::itemize::open_beside(i, n, down));
+    let is_moving =
+        crate::effects::memo(move || new_from.with_value(|(i, _)| crate::moving::is_open(i)));
     view! {
         <div class="actions">
             <button class="sm" data-new="after" on:click=move |_| after(false) title="New item after this one, in its file (tyr create --after)">{icon(Icon::Plus)}"New after"</button>
             <button class="sm" data-new="down" on:click=move |_| after(true) prop:disabled=no_way.is_some()
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
+            <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
+                title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
             <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             <button on:click=move |_| {
                 write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
@@ -1138,6 +1149,7 @@ pub fn item_actions(v: &Value) -> AnyView {
                 view! { <button class="sm danger-ghost" on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             }}
         </div>
+        {move || is_moving.get().then(|| new_from.with_value(|(i, n)| crate::moving::form(i, n, &ty)))}
         {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, Vec::new(), move || referring.set(false)))}
     }
     .into_any()
@@ -1928,7 +1940,7 @@ mod tests {
     /// type without `from` allows every type), and a write's notice names the item, the
     /// link with its type and target, or where a new item went, the project when it is an
     /// external, and the first line of what the check now finds about it, with how many
-    /// more, for every write.
+    /// more, for every write; a move says where the item is now.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// <tyr-link type="verifies" target="7b4848bb-70eb-4bc8-aa63-9f39fa5f1bde"></tyr-link>
     /// </tyr-item>
@@ -2001,6 +2013,11 @@ mod tests {
         assert_eq!(
             told(&placed, "Created", None).0,
             "Created SW-3 under Limits, after SW-2, a.md:4; its title is level 2; SW-2 beside it is level 3"
+        );
+        let moved = json!({"moved": [placed], "findings": []});
+        assert_eq!(
+            told(&moved, "Moved", None).0,
+            "Moved SW-3 under Limits, after SW-2, a.md:4; its title is level 2; SW-2 beside it is level 3"
         );
     }
 

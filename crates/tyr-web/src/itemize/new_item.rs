@@ -714,6 +714,35 @@ pub fn slot(k: usize) -> AnyView {
     .into_any()
 }
 
+/// The item `id` was moved to `line` of `file`: it stays the one shown, in Document where it
+/// is now, with the keyboard on it.
+pub fn land(id: &str, file: &str, line: Option<u64>) {
+    use crate::state::Persp;
+    let (s, state) = (store(), st());
+    s.panes.drawer.set(None);
+    let mut r = s.route.get_untracked();
+    match r.persp {
+        Persp::Document => {
+            r.item = (s.index).with_untracked(|i| i.find(id).map(|r| r.name()));
+            r.file = Some(file.to_string());
+            state.landed_on.set(line);
+        }
+        Persp::Browse => {}
+        _ => return,
+    }
+    state.landed.set(true);
+    s.go(r);
+    request_animation_frame(settle);
+    // Never drawn there (changed again meanwhile): the keyboard is left alone.
+    set_timeout(
+        || {
+            st().landed.set(false);
+            st().landed_on.set(None);
+        },
+        std::time::Duration::from_secs(5),
+    );
+}
+
 /// The item just made takes the keyboard once it is drawn, in Document or Browse.
 pub fn settle() {
     let landed = st().landed;
@@ -724,7 +753,17 @@ pub fn settle() {
     let Some(e) = doc().and_then(|d| d.query_selector(sel).ok().flatten()) else {
         return;
     };
+    // One moved: not where it was before, in a document not drawn again yet.
+    let on = st().landed_on;
+    let in_doc = e.class_list().contains("doc-item");
+    if in_doc && (on.get_untracked()).is_some_and(|l| e.id() != format!("l{l}")) {
+        return;
+    }
     landed.set(false);
+    if on.get_untracked().is_some() {
+        on.set(None);
+        crate::views::show_selected();
+    }
     let _ = e.set_attribute("tabindex", "-1");
     if let Some(e) = e.dyn_ref::<web_sys::HtmlElement>() {
         let _ = e.focus();

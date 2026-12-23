@@ -595,6 +595,14 @@ shows its error and a link to the Source.
   The text (`text_row`) is the item editor (`mode_switch`, `rich_editor`), its headings off on
   the first line (`Headings::Below`): that is the title, which a pasted heading fills when it
   is empty. While empty a muted line below says that the template's text is written.
+- **Move…** (`moving.rs`, ADR 0051) is a form in the item pane under the actions, as wide as
+  it: File, Chapter and Place, each a select under its label (`.move-item`), since a tree of
+  headings and a list of places are too much for one; the headings are stepped in by three
+  no-break spaces a level. It opens on where the item stands, the keyboard in Chapter, **Move**
+  disabled and "SW-1 is there already" beside it; a chapter chosen starts on its last place.
+  The command shows once there is something to move. Its state is kept outside the pane,
+  which every change draws again. After the move the item is shown where it is now, with the
+  keyboard (`land`).
 
 ## Behaviour
 

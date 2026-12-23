@@ -256,8 +256,19 @@ fn inspector_body(v: Value) -> AnyView {
             .with(|d| d.iter().filter(|x| x.is_about(&row)).cloned().collect())
     };
     let (n1, id1) = (name.clone(), id.clone());
-    let where_ = format!("{file}:{line}");
-    let file2 = file.clone();
+    // Where it is now: the pane is not read again when lines are written above the item, or
+    // when it is moved. Another project's is where it was read.
+    let read_at = (file.clone(), line);
+    let row_id = v["project"]
+        .is_null()
+        .then(|| v["id"].as_str().unwrap_or("").to_string());
+    let where_ = crate::effects::memo(move || {
+        let row = row_id.as_ref().and_then(|id| {
+            s.index
+                .with(|i| i.find(id).map(|r| (r.file.clone(), r.line as u64)))
+        });
+        row.unwrap_or_else(|| read_at.clone())
+    });
     view! {
         <div class="insp">
             <div class="insp-head">
@@ -294,15 +305,15 @@ fn inspector_body(v: Value) -> AnyView {
                     let to = move || {
                         let mut r = s.route.get();
                         r.persp = Persp::Document;
-                        r.file = Some(file2.clone());
+                        r.file = Some(where_.get().0);
                         r
                     };
-                    let to2 = to.clone();
+                    let to2 = to;
                     view! { <a class="where" href=move || to().url() title="Show it in its document" on:click=move |ev| {
                         if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
                         ev.prevent_default();
                         s.go(to2());
-                    }>{where_}</a> }
+                    }>{move || where_.with(|(f, l)| format!("{f}:{l}"))}</a> }
                 }
                 {doc_about(&v)}
             </div>

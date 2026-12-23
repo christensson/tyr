@@ -116,6 +116,8 @@ pre-release and builds from source.
 - **New item** in the web UI's Document: beside every heading, also one with nothing below
   it, and in the document's bar. The form opens where the item will be and says where; what
   is typed is kept when the file changes, when the write is refused and on the first Escape.
+- **Move…** in the web UI's item pane: an item under another heading, beside another item or
+  into another file, from three lists.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
   document's row or in a document without items at its end, each question saying where; Move
   (`space` `m`) lists the headings too. `e` on a heading opens its line.

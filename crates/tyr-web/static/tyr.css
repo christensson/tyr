@@ -1000,7 +1000,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 @media (max-width: 759.98px) { .md[data-part] { padding-left: 24px; } }
 .choose-bar { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; padding: 6px var(--s5); border-bottom: 1px solid var(--border); background: var(--accent-soft); position: sticky; top: var(--doc-bar-h); z-index: 2; }
 .choose-bar .muted { font-size: var(--t-sm); }
-.make-items, .make-items .asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.make-items, .move-item, .make-items .asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .make-items { margin: var(--s2) 0 var(--s4); max-width: 760px; }
 .make-items .row { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .make-items select, .make-items input { max-width: 100%; min-width: 0; }
@@ -1025,6 +1025,13 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .make-items h4, .make-items p { margin: 0; }
 .make-items .notice, .make-items .error-text { white-space: normal; }
 .make-items { scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
+/* Move…, in the item pane: the labels above the lists, which are as wide as the pane. */
+.move-item .row { display: grid; gap: 2px; }
+.move-item .asked:empty { display: none; }
+.move-item select { width: 100%; min-width: 0; color: var(--text); }
+.move-item select.unchosen { border-color: var(--warn); color: var(--muted); }
+.move-item .error-text { margin: 0; white-space: normal; }
+.move-item .form-actions { flex-wrap: wrap; }
 /* New item (ADR 0051): beside a heading's words, below a long one; clear of the text's own
    Edit in the corner. Always shown where no item stands under the heading. */
 .md[data-part] > .md-h.beside { display: inline-block; max-width: 100%; margin-right: var(--s2); }
@@ -1043,7 +1050,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .items-preview td.t { width: 35%; }
 .items-preview .t-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mark-warn { color: var(--warn); display: block; }
-.make-items pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
+.make-items pre.cmd, .move-item pre.cmd { white-space: pre-wrap; word-break: break-all; margin: 0; padding: 6px var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); font: var(--t-sm) var(--mono); color: var(--muted); }
 /* An item's text edited in place in the document; its Edit shows on hover and focus. */
 .margin .edit-item { opacity: 0; margin-top: 2px; }
 .doc-item:hover .edit-item, .doc-item.focused .edit-item, .margin .edit-item:focus-visible { opacity: 1; }

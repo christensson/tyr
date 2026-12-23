@@ -23,13 +23,15 @@ use tyr_core::markdown::{Block, BlockKind};
 use crate::asked::{Asked, At, Refused, asked, offered, why_refused};
 
 mod form;
-mod new_item;
+pub(crate) mod new_item;
 pub use form::form_body;
+pub(crate) use form::shell_word;
 use form::*;
-use new_item::Places;
 use new_item::stand_of;
+pub(crate) use new_item::{Places, Spot};
 pub use new_item::{
-    in_the_way, left_behind, on_page, open_beside, open_new, page_of, reveal, settle, slot, ways,
+    in_the_way, land, left_behind, on_page, open_beside, open_new, page_of, reveal, settle, slot,
+    ways,
 };
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
@@ -112,8 +114,10 @@ struct State {
     file_typed: ArcRwSignal<bool>,
     /// Counts the forms let go: whether the one a write was sent from is still open.
     gone: ArcRwSignal<u32>,
-    /// An item was made: the keyboard goes to it once it is drawn.
+    /// An item was made or moved: the keyboard goes to it once it is drawn, one moved on
+    /// this line of the document.
     landed: ArcRwSignal<bool>,
+    landed_on: ArcRwSignal<Option<u64>>,
 }
 
 thread_local! {
@@ -142,6 +146,7 @@ fn st() -> State {
             file_typed: ArcRwSignal::new(false),
             gone: ArcRwSignal::new(0),
             landed: ArcRwSignal::new(false),
+            landed_on: ArcRwSignal::new(None),
         })
         .clone()
     })

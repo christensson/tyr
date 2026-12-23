@@ -700,3 +700,17 @@ In Document of a Markdown document some item type may be in, unless served read-
 <tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="0c06c093-bf24-4ec5-9251-86704bf66bc3" type="sw-req" status="implemented">
+```
+
+### Move an item
+
+Unless served read-only, the web UI shall move an item (SW-EDIT-20) with **Move…** among its actions in the item pane, in every perspective: a form that asks with three lists for the file (those the model lets its type be in, also Markdown files without items yet), the chapter (the document's headings in order, stepped in by level, equal ones told apart; none for a source file or a document without headings) and the place under it in the core's words (SW-CREATE-11). It shall open on where the item stands, with the keyboard in the chapter, say that the item is there already while nothing else is chosen, with **Move** disabled, and in another file with several chapters start with none chosen. Another chapter shall start on its last place. **Move** (Ctrl+Enter) shall run one `move`, shown as its command, with the item's hash as read; the notice says where the item went and when its title is not at the level of the item beside it. The item shall stay the one shown, in Document in its new place scrolled into view, with the keyboard on it. While the form is open it shall follow changes of the file, the chapter by its heading; a chapter or place that is gone is chosen again. Escape and Cancel shall give the keyboard back to the button.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-50</tyr-field>
+<tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
+</tyr-item>
+```

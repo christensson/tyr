@@ -15,6 +15,7 @@ mod icons;
 mod itemize;
 mod md;
 mod model;
+mod moving;
 mod panes;
 mod pins;
 mod rdiff;
