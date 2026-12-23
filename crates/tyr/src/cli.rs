@@ -512,16 +512,17 @@ pub enum Command {
     /// report about the items around (`findings` in JSON).
     Delete(DeleteCli),
 
-    /// Move items next to another item or into a file.
+    /// Move items next to an item, under a heading or into a file.
     ///
     /// An item keeps its id, fields, links and text, so links to it and their review
     /// fingerprints stay as they were. Between Markdown files its bytes move as they are;
     /// into or out of a source file it is written again in that file's comment style.
+    /// A moved title keeps its level; the answer says when the item beside it has another.
     /// Several items keep the order given. Refused where the model does not allow the
     /// item's type, when the item shares its comment with other text, and when it would not
     /// read the same where it lands; all or nothing. A section (a heading with its prose and
     /// items) moves with `tyr doc FILE --move HEADING`.
-    #[command(group(clap::ArgGroup::new("place").required(true).multiple(true).args(["before", "after", "to"])))]
+    #[command(group(clap::ArgGroup::new("place").required(true).multiple(true).args(["before", "after", "under", "to"])))]
     Move(MoveCli),
 
     /// Retire an item, or bring it back.
@@ -1268,8 +1269,18 @@ pub struct MoveCli {
     /// Put them just after this item.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
-    /// The file to move them to (created if missing): at its end, or with --before or
-    /// --after naming an item in it.
+    /// Put them under this heading of --to, else of their own document: last in its own text,
+    /// before its first subheading. HEADING is its text, or its whole line with the `#`s.
+    #[arg(long, value_name = "HEADING", conflicts_with_all = ["before", "after"])]
+    pub under: Option<String>,
+    /// With --under: right below the heading, above its text and items.
+    #[arg(long, requires = "under")]
+    pub first: bool,
+    /// With --under: the first such heading on or after line N, when several read the same.
+    #[arg(long, value_name = "N", requires = "under")]
+    pub line: Option<usize>,
+    /// The file to move them to (created if missing): at its end, or with --before, --after
+    /// or --under naming a place in it.
     #[arg(long, value_name = "FILE")]
     pub to: Option<String>,
     /// The items' hashes as last read (`tyr show --format json`), one per ITEM in order:

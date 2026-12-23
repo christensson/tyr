@@ -872,6 +872,9 @@ impl App {
                         items: vec![w.origin.clone()],
                         before,
                         after,
+                        under: None,
+                        first: false,
+                        line: None,
                         to: None,
                         expected: Vec::new(),
                     },
@@ -881,6 +884,7 @@ impl App {
                 let m = r
                     .moved
                     .first()
+                    .map(|m| &m.item)
                     .ok_or_else(|| anyhow::anyhow!("item not found"))?;
                 self.focus_id(&m.id, false);
                 return Ok(with_findings(

@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::place::{self, At, Place};
 use super::{ItemSummary, Workspace};
 use crate::edit::MoveTo;
 use crate::{Result, bail};
@@ -24,7 +25,16 @@ pub struct MoveArgs {
     /// Just after this item.
     #[serde(default)]
     pub after: Option<String>,
-    /// Into this file (created if missing): at its end, or by `before`/`after`.
+    /// Under this heading of `to` (default: their own file), as `create` places it.
+    #[serde(default)]
+    pub under: Option<String>,
+    /// With `under`: right below the heading, above its text and items.
+    #[serde(default)]
+    pub first: bool,
+    /// With `under`: the first such heading from this line on.
+    #[serde(default)]
+    pub line: Option<usize>,
+    /// Into this file (created if missing): at its end, or by `before`/`after`/`under`.
     #[serde(default)]
     pub to: Option<String>,
     /// The items' `hash`es as last read, in order.
@@ -32,10 +42,23 @@ pub struct MoveArgs {
     pub expected: Vec<String>,
 }
 
+/// An item where it is now.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct Moved {
+    #[serde(flatten)]
+    pub item: ItemSummary,
+    /// In a Markdown document: under which heading, next to which item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct MoveResult {
     /// The items where they are now, in the order given.
-    pub moved: Vec<ItemSummary>,
+    pub moved: Vec<Moved>,
+    /// They stood there already, in that order: nothing was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
     /// Files that held nothing else and were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
@@ -50,9 +73,37 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     if args.items.is_empty() {
         bail!(InvalidInput, "name the items to move");
     }
+    place::check_args(
+        args.under.as_deref(),
+        args.first,
+        &[
+            ("before", args.before.is_some()),
+            ("after", args.after.is_some()),
+        ],
+    )?;
+    if args.line.is_some() && args.under.is_none() {
+        bail!(
+            InvalidInput,
+            "`line` goes with `under`: which of several equal headings"
+        );
+    }
     let anchor = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
-        (Some(r), None) | (None, Some(r)) => Some(ws.resolve_own(r, "move next to")?),
+        (Some(r), None) | (None, Some(r)) => {
+            let found = ws.resolve_own(r, "move next to");
+            Some(found.map_err(|e| {
+                let to = args
+                    .to
+                    .as_ref()
+                    .and_then(|f| super::document::rel_file(ws, f).ok());
+                let own = || {
+                    let first = ws.resolve_own(args.items.first()?, "move").ok()?;
+                    Some(ws.item(first).path.clone())
+                };
+                let path = to.map(|(p, _)| p).or_else(own);
+                place::or_heading(ws, e, r, path.as_deref())
+            })?)
+        }
         (None, None) => None,
     };
     if !args.expected.is_empty() && args.expected.len() != args.items.len() {
@@ -97,13 +148,50 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             (path, a)
         }
         (None, Some(a)) => (ws.item(a).path.clone(), Some(a)),
+        (None, None) if args.under.is_some() => {
+            let path = ws.item(set[0]).path.clone();
+            if set.iter().any(|&i| ws.item(i).path != path) {
+                bail!(
+                    InvalidInput,
+                    "the items are in several files: say with `to` which one has the heading"
+                );
+            }
+            (path, None)
+        }
         (None, None) => bail!(
             InvalidInput,
-            "say where: `before` or `after` an item, or `to` a file"
+            "say where: `before` or `after` an item, `under` a heading, or `to` a file"
         ),
     };
     let rel = model.rel_path(&to);
+    let heading = match &args.under {
+        Some(under) => Some(place::heading(ws, &to, under, args.line)?),
+        None => None,
+    };
     allowed_in(&model, set.iter().map(|&i| ws.item(i)), &to)?;
+    let ids: Vec<String> = set.iter().map(|&i| ws.item(i).id.clone()).collect();
+    let anchor_id = place_of.map(|a| ws.item(a).id.clone());
+    let at = match (&anchor_id, &heading) {
+        (Some(a), _) if args.before.is_some() => At::Before(a.clone()),
+        (Some(a), _) => At::After(a.clone()),
+        (None, Some(h)) => At::Under {
+            line: h.line,
+            first: args.first,
+        },
+        (None, None) => At::End,
+    };
+    let markdown = (model.file_type_for(&to)).is_some_and(crate::model::FileType::is_markdown);
+    if markdown
+        && crate::store::exists(&to)
+        && crate::edit::places::outline(&model, &to)?.stand_at(&ids, &at)
+    {
+        return Ok(MoveResult {
+            moved: moved(ws, &model, &ids, &to, &at)?,
+            unchanged: true,
+            files_removed: Vec::new(),
+            findings: Vec::new(),
+        });
+    }
 
     let checked = {
         let ids: Vec<&str> = set.iter().map(|&i| ws.item(i).id.as_str()).collect();
@@ -111,8 +199,6 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     };
     // What each item is now, to compare where it lands.
     let before: Vec<Shape> = set.iter().map(|&i| shape(ws, i)).collect();
-    let ids: Vec<String> = set.iter().map(|&i| ws.item(i).id.clone()).collect();
-    let anchor_id = place_of.map(|a| ws.item(a).id.clone());
     let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
     let mut keep = |p: &std::path::Path| -> Result<()> {
         if !saved.iter().any(|(q, _)| q == p) {
@@ -142,7 +228,8 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         }
         let _ = ws.refresh_written();
     };
-    // In order: after the anchor, each after the one before; before it, each before it.
+    // In order: after the anchor or under the heading, each after the one before; before
+    // the anchor, each before it.
     let mut prev = anchor_id.clone();
     for id in &ids {
         let from = match ws.project().items.iter().find(|it| &it.id == id) {
@@ -159,13 +246,19 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         let place = match (&args.before, &prev) {
             (Some(_), _) => MoveTo::Before(anchor_id.clone().expect("an anchor")),
             (None, Some(p)) => MoveTo::After(p.clone()),
-            (None, None) => MoveTo::End,
+            (None, None) => match &at {
+                At::Under { line, first } => MoveTo::Under {
+                    line: *line,
+                    first: *first,
+                },
+                _ => MoveTo::End,
+            },
         };
         if let Err(e) = crate::edit::move_item(&model, &from, id, &to, &place) {
             restore(ws, &saved);
             return Err(e);
         }
-        if args.after.is_some() {
+        if args.after.is_some() || args.under.is_some() {
             prev = Some(id.clone());
         }
         if let Err(e) = ws.refresh_written() {
@@ -185,11 +278,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             );
         }
     }
-    let moved = ids
-        .iter()
-        .filter_map(|id| ws.project().items.iter().position(|it| &it.id == id))
-        .map(|i| ws.summary(i))
-        .collect();
+    let moved = moved(ws, &model, &ids, &to, &at)?;
     let files_removed = saved
         .iter()
         .filter(|(p, t)| t.is_some() && !crate::store::exists(p))
@@ -199,9 +288,43 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
     Ok(MoveResult {
         moved,
+        unchanged: false,
         files_removed,
         findings,
     })
+}
+
+/// The items `ids` in the file at `to`, where they were asked to go `at`; each one's place in
+/// a Markdown document as if those after it were not there yet.
+fn moved(
+    ws: &Workspace,
+    model: &crate::model::Model,
+    ids: &[String],
+    to: &std::path::Path,
+    at: &At,
+) -> Result<Vec<Moved>> {
+    let markdown = (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown);
+    let outline = match markdown {
+        true => Some(crate::edit::places::outline(model, to)?),
+        false => None,
+    };
+    let mut out = Vec::new();
+    for (n, id) in ids.iter().enumerate() {
+        let Some(i) = ws.project().items.iter().position(|it| &it.id == id) else {
+            continue;
+        };
+        // Each after the one before it, but for those put before an item.
+        let at = match (n, at) {
+            (0, _) | (_, At::Before(_) | At::End | At::Under { first: false, .. }) => at.clone(),
+            _ => At::After(ids[n - 1].clone()),
+        };
+        let place = (outline.as_ref()).and_then(|o| o.without(&ids[n + 1..]).landed(id, &at));
+        out.push(Moved {
+            item: ws.summary(i),
+            place,
+        });
+    }
+    Ok(out)
 }
 
 /// Refused unless the model allows each item's type in the file at `to`: its file types

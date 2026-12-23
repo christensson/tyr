@@ -360,6 +360,20 @@ Every write operation (`create`, `link`, `unlink`, `set`, `ref`, `move`, `obsole
 ```
 
 ```xml tyr
+<tyr-item id="bebb5b27-ed56-46b5-a6c4-9fcdd7d6cf06" type="sw-req" status="implemented">
+```
+
+### Move items under a heading
+
+`move` with `under` (`tyr move ITEM… --under HEADING [--first] [--line N] [--to FILE]`, MCP `tyr_move {items, under, first, line, to}`) shall put the items at the place `create` gives an item there (SW-CREATE-11), in the document FILE, else in the one the items are in, refused when they are in several. The items' text shall not change, their titles' level neither, and several shall keep the order given. A move that would leave the items where they are shall write nothing and say so (`unchanged`), and be no error.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-20</tyr-field>
+<tyr-link type="refines" target="f8ac86ad-12ff-40f8-8fbc-9f64e40f40b5"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0b7cc107-2d39-4abb-999d-6d82cc370fbc" type="sw-req" status="implemented">
 ```
 

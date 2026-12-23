@@ -732,7 +732,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "move",
             title: "Move items",
-            description: "Move items `before`/`after` an item or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc` `move`.",
+            description: "Move items `before`/`after` an item, `under` a heading or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc` `move`.",
             kind: Kind::Write,
             args_schema: schema::<super::moving::MoveArgs>,
             result_schema: schema::<super::moving::MoveResult>,
@@ -1585,6 +1585,19 @@ mod tests {
                         json!({"type": "sw_req", "after": "SW-BRK-1", "title": "Release",
                         "fields": ["key=SW-BRK-8", "asil=B"]}),
                         2,
+                    ),
+                    (
+                        "create",
+                        json!({"type": "sw_req", "file": sw, "title": "Under",
+                        "under": "Software requirements: braking", "first": true,
+                        "fields": ["key=SW-BRK-7", "asil=B"]}),
+                        2,
+                    ),
+                    (
+                        "move",
+                        json!({"items": ["SW-BRK-7"],
+                        "under": "Software requirements: braking"}),
+                        3,
                     ),
                     ("link", json!({"from": "SW-BRK-9", "to": "SYS-BRK-1"}), 2),
                     // It checks the file without the item too.

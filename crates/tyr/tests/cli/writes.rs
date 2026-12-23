@@ -393,9 +393,8 @@ fn move_items() {
 
     // In the same file.
     let out = ok(&["move", "SW-BRK-2", "--before", "SW-BRK-1"]);
-    assert!(out.contains("moved: SW-BRK-2"), "{out}");
     assert!(
-        out.contains("(requirements/software/brake-sw.md:4)"),
+        out.starts_with("moved SW-BRK-2 before SW-BRK-1, requirements/software/brake-sw.md:4\n"),
         "{out}"
     );
     let t = read(p, sw);
@@ -990,4 +989,164 @@ fn a_writer_waiting_for_the_lock_names_the_holder() {
     let r = tyr_env(p, &args, &[("TYR_LOCK_WAIT", "2")]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(r.stderr.is_empty(), "{}", r.stderr);
+}
+
+/// <tyr-item id="5e463816-5571-48cf-82c9-343dbfe1aeb5" type="integrationtest">
+/// `tyr move --under HEADING` puts items under a heading of their own document, up and down
+/// past other headings of the same text, first under it, in the order given, or of another
+/// document with `--to`, also from a source file; bytes and title level stay, the answer
+/// says when the levels differ. One already there writes nothing and says so. Refused,
+/// writing nothing: items of several files without `--to`, equal headings, a type's paths.
+/// <tyr-link type="verifies" target="bebb5b27-ed56-46b5-a6c4-9fcdd7d6cf06"></tyr-link>
+/// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_items_under_a_heading() {
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let run = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let original = read(p, sw);
+    let chapters = "\n## Tests\n\n## Limits\n\nIntro.\n\n## Tests\n";
+    write_file(p, sw, &format!("{original}{chapters}"));
+    let (one, two) = (
+        original.find("\n```xml tyr\n<tyr-item").unwrap() + 1,
+        "SW-BRK-1</tyr-field>",
+    );
+    assert!(original[one..].contains(two));
+
+    // Down, past an equal heading: the line is that of the file as it was.
+    let line = |t: &str, h: &str, n: usize| {
+        let mut at = t.lines().enumerate().filter(|(_, l)| *l == h);
+        (at.nth(n).unwrap().0 + 1).to_string()
+    };
+    let last = line(&read(p, sw), "## Tests", 1);
+    let out = run(&[
+        "move", "SW-BRK-1", "SW-BRK-2", "--under", "Tests", "--line", &last,
+    ]);
+    let mut lines = out.lines();
+    let says = lines.next().unwrap();
+    assert!(says.starts_with("moved SW-BRK-1 under Tests (in "), "{out}");
+    let says = lines.next().unwrap();
+    assert!(says.starts_with("moved SW-BRK-2 under Tests (in "), "{out}");
+    assert!(says.contains("), after SW-BRK-1, "), "{out}");
+    let t = read(p, sw);
+    assert!(t.rfind("## Tests").unwrap() < t.find(two).unwrap(), "{t}");
+    assert!(
+        t.find(two).unwrap() < t.find("SW-BRK-2</tyr-field>").unwrap(),
+        "{t}"
+    );
+
+    // There already: nothing is written.
+    let there = [
+        "move", "SW-BRK-1", "SW-BRK-2", "--under", "Tests", "--line", "9999",
+    ];
+    assert_eq!(tyr(p, &there).code, 2);
+    let last = line(&t, "## Tests", 1);
+    let there = [
+        "move", "SW-BRK-1", "SW-BRK-2", "--under", "Tests", "--line", &last,
+    ];
+    let out = run(&there);
+    assert!(out.contains("SW-BRK-1 is already under Tests"), "{out}");
+    assert!(out.contains("; nothing written"), "{out}");
+    let mut json = there.to_vec();
+    json.extend(["--format", "json"]);
+    assert_eq!(tyr(p, &json).json()["unchanged"], true);
+    assert_eq!(read(p, sw), t);
+
+    // Up, first and last; a title keeps its level.
+    let out = run(&["move", "SW-BRK-2", "--under", "Limits", "--first"]);
+    assert!(
+        out.starts_with("moved SW-BRK-2 first under Limits, above its text, "),
+        "{out}"
+    );
+    let out = run(&["move", "SW-BRK-1", "--under", "Limits"]);
+    assert!(
+        out.starts_with("moved SW-BRK-1 under Limits, after its text, "),
+        "{out}"
+    );
+    let t = read(p, sw);
+    let item = &original[one..];
+    let item = &item[..item.find("</tyr-item>").unwrap()];
+    assert!(t.contains(item), "{t}");
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("0 errors"), "{}", r.stdout);
+
+    // Another document, and its level beside one there.
+    let other = "requirements/software/lamps.md";
+    write_file(p, other, "# Lamps\n\n## Rear lamp\n\n## Front lamp\n");
+    run(&[
+        "create",
+        "sw_req",
+        other,
+        "--under",
+        "Lamps",
+        "--title",
+        "L",
+        "-f",
+        "key=SW-LMP-1",
+        "-f",
+        "asil=B",
+    ]);
+    let out = run(&["move", "SW-BRK-1", "--to", other, "--under", "Lamps"]);
+    assert!(
+        out.starts_with("moved SW-BRK-1 under Lamps, after SW-LMP-1, "),
+        "{out}"
+    );
+    assert!(
+        out.contains("its title is level 3; SW-LMP-1 beside it is level 2"),
+        "{out}"
+    );
+    let j = tyr(
+        p,
+        &[
+            "move",
+            "SW-BRK-1",
+            "--under",
+            "Rear lamp",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["moved"][0]["key"], "SW-BRK-1");
+    assert_eq!(j["moved"][0]["place"]["under"], "Rear lamp");
+    let t = read(p, other);
+    assert_eq!(
+        j["moved"][0]["place"]["line"].to_string(),
+        line(&t, "## Rear lamp", 0)
+    );
+
+    let before = (read(p, sw), t);
+    for (args, says) in [
+        (
+            &["SW-BRK-1", "SW-BRK-2", "--under", "Limits"][..],
+            "in several files",
+        ),
+        (&["SW-BRK-2", "--under", "Tests"], "2 headings read 'Tests'"),
+        (
+            &["SW-BRK-2", "--under", "Limits", "--to", other],
+            "no heading 'Limits'",
+        ),
+        (
+            &["SW-BRK-2", "--under", "Limits", "--after", "SW-BRK-1"],
+            "cannot be used with",
+        ),
+        (
+            &["SW-BRK-2", "--after", "Limits"],
+            "it is a heading of requirements/software/brake-sw.md",
+        ),
+        (&["4a31d54d", "--under", "Limits"], "is not one"),
+    ] {
+        let mut a = vec!["move"];
+        a.extend(args);
+        let r = tyr(p, &a);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!((read(p, sw), read(p, other)), before);
 }

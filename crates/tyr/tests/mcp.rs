@@ -2138,3 +2138,100 @@ fn counts_per_value_over_mcp() {
     );
     assert_eq!(r["isError"], true, "{r}");
 }
+
+/// <tyr-item id="5008db81-4b73-493d-8fe0-4cdbe20aa239" type="integrationtest">
+/// `tyr_create` and `tyr_move` take `under`, `first` and `line`, and answer each item's
+/// place as data an assistant can check without reading the file; `first` without `under`,
+/// and `under` with another place or without a file, are refused.
+/// <tyr-link type="verifies" target="8a170d38-5061-48db-a3b5-792349804fc3"></tyr-link>
+/// <tyr-link type="verifies" target="2559a5cc-ff90-4a22-9409-3c2ce1280b14"></tyr-link>
+/// <tyr-link type="verifies" target="bebb5b27-ed56-46b5-a6c4-9fcdd7d6cf06"></tyr-link>
+/// </tyr-item>
+#[test]
+fn items_under_headings_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.path().join("r.md"),
+        "# Reqs\n\n## A\n\n### Tests\n\n## B\n\nIntro.\n\n### Tests\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "under": "B", "items": [
+            {"title": "One"}, {"title": "Two"}, {"title": "Three", "under": "A"}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let made = &r["structuredContent"]["created"];
+    assert_eq!(
+        made[1]["place"],
+        json!({"text": "under B, after R-1", "under": "B", "line": 7, "after": "R-1"})
+    );
+    assert_eq!(
+        made[2]["place"],
+        json!({"text": "under A", "under": "A", "line": 3})
+    );
+
+    let r = c.call(
+        "tyr_move",
+        json!({"items": ["R-3", "R-1"], "under": "Tests", "line": 20, "first": true}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let moved = &r["structuredContent"]["moved"];
+    assert_eq!(moved[0]["place"]["text"], "under Tests (in B)", "{r}");
+    assert_eq!(moved[1]["place"]["after"], "R-3", "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("moved R-3 under Tests (in B), r.md:"),
+        "{text}"
+    );
+
+    for (tool, args, says) in [
+        (
+            "tyr_create",
+            json!({"type": "req", "file": "r.md", "first": true}),
+            "`first` goes with `under`",
+        ),
+        (
+            "tyr_create",
+            json!({"type": "req", "under": "A"}),
+            "give `file`",
+        ),
+        (
+            "tyr_create",
+            json!({"type": "req", "file": "r.md", "under": "A", "before": "R-1"}),
+            "not both",
+        ),
+        (
+            "tyr_create",
+            json!({"type": "req", "file": "r.md", "under": "A", "prose": "Intro."}),
+            "does not go with `prose`",
+        ),
+        (
+            "tyr_move",
+            json!({"items": ["R-1"], "to": "r.md", "first": true}),
+            "`first` goes with `under`",
+        ),
+        (
+            "tyr_move",
+            json!({"items": ["R-1"], "to": "r.md", "line": 3}),
+            "`line` goes with `under`",
+        ),
+        (
+            "tyr_move",
+            json!({"items": ["R-1"], "under": "Tests"}),
+            "say which with `line`",
+        ),
+    ] {
+        let r = c.call(tool, args.clone());
+        assert_eq!(r["isError"], true, "{args}: {r}");
+        let m = r["structuredContent"]["error"]["message"].as_str().unwrap();
+        assert!(m.contains(says), "{args}: {m}");
+    }
+}
