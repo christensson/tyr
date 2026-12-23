@@ -1,4 +1,4 @@
-//! Whose item types a taken definition names (ADR 0048).
+//! Whose item types and links a taken definition names (ADR 0048).
 //!
 //! On its way from the project that defines it, a definition's names are marked with the
 //! project they are of ([`mark`]); at each project on the way that takes the very type, by
@@ -6,7 +6,7 @@
 //! opened project a name of its own is written plain, another one `PROJECT:NAME`. A name the
 //! definition writes with a project itself is never marked: it stays that project's.
 
-use super::super::raw::{OneOrMany, RawException, RawLink, RawRequire, RawRequirement};
+use super::super::raw::{OneOrMany, RawEvent, RawException, RawLink, RawRequire, RawRequirement};
 use super::super::{qualified, split_qualified};
 use super::{Entry, Kind, Resolver};
 
@@ -31,18 +31,27 @@ fn plain(t: &str, own: &str) -> String {
     }
 }
 
-/// Each name of an item type in `e`, to be changed in place.
+/// Each name of an item type, or of a link type events are judged through, in `e`, to be changed in place.
 fn each(e: &mut Entry, f: &mut dyn FnMut(Kind, &mut String)) {
     let mut list = |kind: Kind, l: &mut OneOrMany| {
         let mut v = std::mem::take(l).into_vec();
         v.iter_mut().for_each(|t| f(kind, t));
         *l = OneOrMany::Many(v);
     };
-    if let Entry::Links(rules) = e {
-        for r in rules {
-            list(Kind::Item, &mut r.from);
-            list(Kind::Item, &mut r.to);
+    match e {
+        Entry::Links(rules) => {
+            for r in rules {
+                list(Kind::Item, &mut r.from);
+                list(Kind::Item, &mut r.to);
+            }
         }
+        Entry::Event(ev) => {
+            list(Kind::Item, &mut ev.targets);
+            if let Some(o) = &mut ev.outcome {
+                list(Kind::Link, &mut o.through);
+            }
+        }
+        Entry::FieldType(_) | Entry::Item(_) | Entry::EventSource(_) => {}
     }
 }
 
@@ -169,6 +178,47 @@ pub(super) fn links(rules: Vec<RawLink>, own: &str, has: &dyn Fn(&str) -> bool) 
         out.rules.push(into);
     }
     out
+}
+
+/// Write the names of a taken event type as the project `own` reads them: its targets are
+/// this project's items of the types taken too, else the other project's, and each is judged
+/// through the links of its own project. Returns the link types, with their projects, that
+/// this project's items are judged through and that it does not take.
+pub(super) fn event(ev: &mut RawEvent, own: &str) -> Vec<(String, String)> {
+    let targets = std::mem::take(&mut ev.targets).into_vec();
+    // Of the names the definition writes without a project: where its own items are.
+    let mut projects: Vec<&str> = Vec::new();
+    for (p, _) in targets.iter().filter_map(|t| marked(t)) {
+        if !projects.contains(&p) {
+            projects.push(p);
+        }
+    }
+    let mut missing = Vec::new();
+    if let Some(o) = &mut ev.outcome {
+        let mut through: Vec<String> = Vec::new();
+        for t in std::mem::take(&mut o.through).into_vec() {
+            let Some((p, link)) = marked(&t) else {
+                through.push(plain(&t, own));
+                continue;
+            };
+            if projects.is_empty() {
+                through.push(plain(&t, own));
+            }
+            for q in &projects {
+                if *q == own {
+                    through.push(link.to_string());
+                    if p != own {
+                        missing.push((p.to_string(), link.to_string()));
+                    }
+                } else {
+                    through.push(qualified(q, link));
+                }
+            }
+        }
+        o.through = OneOrMany::Many(through);
+    }
+    ev.targets = OneOrMany::Many(targets.iter().map(|t| plain(t, own)).collect());
+    missing
 }
 
 /// `require_incoming` of a rule into items of other projects (`types`), written so that it

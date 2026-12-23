@@ -1,0 +1,27 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - {name: verdict, type: enum, values: [passed, failed]}
+items:
+  - name: prd_req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - {name: verifies, from: test, to: [req, prd_req], require_incoming: true}
+event_sources:
+  - {name: rig, default_event: result}
+events:
+  - name: result
+    label: Test results
+    sources: [rig]
+    targets: [test]
+    fields:
+      - {name: status, type: verdict, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}

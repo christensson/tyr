@@ -1714,6 +1714,26 @@ Malfunction it reveals: a taken event type judging through the vehicle's own lin
 ```
 
 ```xml tyr
+<tyr-item id="9ca3477c-672e-4940-8a3a-3473631d5609" type="case">
+```
+
+### A taken event type judges this project's tests when their type is taken too
+
+Fault: the project takes from `product` the event type `result`, its target type `test`, the link type `verifies` and the item type `req`. Its own test `T-2` failed in the run.
+
+Near miss: its test `T-1` passed. The product's rule also lets a test verify a `prd_req` and requires a test of each; `PRD-1`, of the product, has none here. Case `events-shared` is the same without the target type taken: the product's tests are judged.
+
+Expected: `T-1` and `R-1` pass, `T-2` and `R-2` fail, through this project's `verifies`; `PRD-1` reads `no link needed`, not `no link`.
+
+Malfunction it reveals: this project's tests refused as targets, or judged through the product's links so that its requirements have no result, or the product's requirements missed in this project's run.
+
+```xml tyr
+<tyr-field name="case">events-shared-own</tyr-field>
+<tyr-link type="verifies" target="f5d0cf16-2250-4819-aedc-9acc4185d4ba"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="3fd682c8-d035-4ad6-9805-9bd4a44e96f0" type="case">
 ```
 

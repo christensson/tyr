@@ -1,0 +1,12 @@
+id: part
+externals:
+  - id: product
+    path: product
+    readonly: true
+    uses:
+      items: [req, test]
+      links: [verifies]
+      event_sources: [rig]
+      events: [result]
+files:
+  - {name: markdown, tags: hidden}

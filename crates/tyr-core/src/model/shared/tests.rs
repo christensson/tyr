@@ -3,6 +3,7 @@ use std::path::Path;
 use super::*;
 use crate::model::Model;
 
+mod events;
 mod links;
 mod types;
 

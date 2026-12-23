@@ -7,9 +7,9 @@
 //! turn is followed to where it is defined, one definition at a time, so projects may list
 //! each other as externals; only a definition whose way leads back to itself is refused.
 //! Field types a taken definition uses come with it; the item types and links it names are
-//! the home project's (`test` reads `tyr/platform:test`). Where the items of a taken item
-//! type are (its files, paths and template) is never taken. A taken link type reads in terms
-//! of the opened project ([`refs`]).
+//! this project's own where it takes them too, else the home project's (`test` reads
+//! `tyr/platform:test`; [`refs`]). Where the items of a taken item
+//! type are (its files, paths and template) is never taken.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -521,7 +521,6 @@ impl Resolver<'_> {
             (Some(e), None) => {
                 let with = self.with(at, &e, way)?;
                 let mut e = e;
-                qualify(&mut e, at);
                 refs::mark(&mut e, at);
                 if let Entry::Item(i) = &mut e {
                     without_place(i);
@@ -705,49 +704,6 @@ fn circle(way: &[Step]) -> Error {
     }
     let text = text.trim_end_matches(", which").to_string();
     err!(Model, "{text}; define it in one of them")
-}
-
-/// Make the item types and links `e`, defined in `home`, names into `home`'s
-/// (`test` → `home:test`).
-fn qualify(e: &mut Entry, home: &str) {
-    let q = |list: &mut OneOrMany| {
-        let v = std::mem::take(list).into_vec();
-        *list = OneOrMany::Many(
-            v.into_iter()
-                .map(|t| match t.contains(':') {
-                    true => t,
-                    false => super::qualified(home, t.trim()),
-                })
-                .collect(),
-        );
-    };
-    if let Entry::Event(ev) = e {
-        q(&mut ev.targets);
-        if let Some(o) = &mut ev.outcome {
-            q(&mut o.through);
-        }
-    }
-}
-
-/// Make the names of `own`'s item types and links in `e` plain again (`own:test` → `test`).
-fn unqualify(e: &mut Entry, own: &str) {
-    let u = |list: &mut OneOrMany| {
-        let v = std::mem::take(list).into_vec();
-        *list = OneOrMany::Many(
-            v.into_iter()
-                .map(|t| match super::split_qualified(&t) {
-                    Some((p, ty)) if p == own => ty.to_string(),
-                    _ => t,
-                })
-                .collect(),
-        );
-    };
-    if let Entry::Event(ev) = e {
-        u(&mut ev.targets);
-        if let Some(o) = &mut ev.outcome {
-            u(&mut o.through);
-        }
-    }
 }
 
 /// Whether the model takes anything, so that nothing more is read when it does not.
@@ -1094,7 +1050,6 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             if home == own && matches!(how, How::With(_)) {
                 continue;
             }
-            unqualify(&mut entry, &own);
             r.rename(&own, &mut entry);
             let mut left_out = Vec::new();
             if let Entry::Links(rules) = &mut entry {
@@ -1107,10 +1062,30 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                     {
                         errors.push(starts_nowhere(&name, &by, &read.missing, &has));
                     }
+                    failed.push((Kind::Link, name.clone()));
                     continue;
                 }
                 *rules = read.rules;
                 left_out = read.left_out;
+            }
+            if let Entry::Event(ev) = &mut entry {
+                for (p, l) in refs::event(ev, &own) {
+                    if failed.contains(&(Kind::Link, l.clone())) {
+                        continue;
+                    }
+                    let what = format!("event type '{name}' taken from {by}");
+                    let take = format!("(`uses: {{links: [{l}]}}` under externals '{p}')");
+                    errors.push(match raw.links.iter().any(|x| x.name == l) {
+                        true => err!(
+                            Model,
+                            "{what} judges this project's items through '{l}', and '{l}' here is this model's own link type; take {p}'s {take}: rules written here under its name add to it"
+                        ),
+                        false => err!(
+                            Model,
+                            "{what} judges this project's items through '{l}', which this model does not have; take it too {take}"
+                        ),
+                    });
+                }
             }
             // Of an entry of a project on the way, only what the opened one's says is own.
             let mine = match how {
@@ -1121,7 +1096,9 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             let theirs = match mine.theirs {
                 None => value.clone(),
                 Some(mut t) => {
-                    unqualify(&mut t, &own);
+                    if let Entry::Event(ev) = &mut t {
+                        refs::event(ev, &own);
+                    }
                     t.value()
                 }
             };

@@ -27,8 +27,8 @@ its versions identified.
   and nothing is narrowed.
 - **Names.** A taken definition keeps its name; a name defined here and taken is refused.
   Field types a taken definition uses come with it. The item types and links a taken event
-  type names are the defining project's (`test` reads `tyr/platform:test`), the opened
-  project's own without a prefix; that project must be among the model's externals, as
+  type names and this model does not take are the defining project's (`test` reads
+  `tyr/platform:test`), the opened project's own without a prefix; that project must be among the model's externals, as
   must the event sources a taken event type is made by (an error names what to add, rather
   than taking more than the model names).
 - **Only the models along the way are read.** To take a definition tyr reads the source's
@@ -61,7 +61,7 @@ its versions identified.
   whose item it is.
 - **Link types** (amended 2026-12) are taken with all their rules, by `uses:` only, since a
   rule's `from` names item types; a project adds rules by writing them under the same name.
-- **Whose type a rule means.** In a taken rule an item type the model takes too, by where it
+- **Whose type a definition means.** In a taken rule or event type an item type the model takes too, by where it
   is defined and not by its name, is its own. Any other is the source's: as a target
   `PROJECT:TYPE`, and as the start of a rule left out, which `tyr model` shows; a link type
   none of whose rules starts here is refused. A link into the source's items is asked of
@@ -69,6 +69,8 @@ its versions identified.
   source's (`require_incoming`), which is the source's duty. The latter is written as
   an exception of every item with `severity: off` (ADR 0049), so that `tyr events` does not
   report another project's part as `no link`. A rule into types of both projects becomes two.
+  An event type whose target type is taken judges this project's items, through this
+  project's links, which it must then take too; the other project's as long as it is not.
   A definition taken through a third project reads as that project has it: a type that
   project takes, and this one does not, is that project's.
 - **Not yet.** Taking every definition of a kind.
@@ -92,6 +94,8 @@ its versions identified.
   lists what it takes.
 - Dropping `require_outgoing` with `require_incoming`: no project would then check that this
   one's items have their link.
+- Judging both projects' tests with a taken event type whose target type is taken too: one
+  run would need the results of both. `tyr events` runs in each project.
 - Dropping an exception whose query names a type that is not taken: tyr would have to know
   what the query means, and a needed link could be excused, or asked for, without a word.
 - Reading the source's whole project (its items, its externals): loading one project would
@@ -104,7 +108,7 @@ its versions identified.
 - `tyr model`, its JSON and the Model perspective of both UIs say what each external gives.
 - New validation cases `shared-field-type`, `events-shared`, `shared-unavailable` and
   `shared-circle` (U2, U7), `shared-item-type` and `shared-item-type-missing` (U2), and
-  `shared-link-type` and `shared-link-type-split` (U3).
+  `shared-link-type` and `shared-link-type-split` (U3), and `events-shared-own` (U7).
 - The source's own coverage does not count links written in the projects that take from it
   (ADR 0009): that each of its requirements is satisfied by some project is a query there.
 - An item type the source renames stops every project that takes it until the old name is

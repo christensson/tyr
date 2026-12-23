@@ -1167,7 +1167,7 @@ impl Model {
                 let mut required = |key: &str, raw, subjects: &[String]| {
                     let scope = except::Scope::new(subjects, &items, &documents);
                     requirement(&what, &l.name, key, raw, &scope).unwrap_or_else(|mut e| {
-                        if l.taken {
+                        if l.taken && e.message.contains(": items: ") {
                             e.message.push_str(TAKE_IT_TOO);
                         }
                         errors.push(e);
@@ -1702,7 +1702,12 @@ fn events(
                 &sources,
                 (project, &selection_types),
             )
-            .unwrap_or_else(|e| {
+            .unwrap_or_else(|mut e| {
+                if !took.origin(Kind::Event, &def.name).is_empty()
+                    && e.message.contains(": items: ")
+                {
+                    e.message.push_str(TAKE_IT_TOO);
+                }
                 // Told on its own: the type stays, so that a `default_event` naming it is
                 // not reported too.
                 errors.push(e);

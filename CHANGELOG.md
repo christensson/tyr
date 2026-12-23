@@ -91,6 +91,9 @@ pre-release and builds from source.
   taken is left out and shown by `tyr model`, never dropped unseen. Models that take none
   are checked as before. New cases `shared-link-type` and `shared-link-type-split`; no
   expected report of an existing case changes.
+- U7: a taken event type whose target type is taken too judges this project's items, through
+  this project's links (SW-MODEL-29, ADR 0048); without the target type the other project's,
+  as before. New case `events-shared-own`; no expected report of an existing case changes.
 - U3: exceptions from a required link (SW-MODEL-25, SW-CHECK-28, ADR 0049): `except` on
   `require_incoming` or `require_outgoing` names the items that need no such link, each
   with a reason; `check` does not report them, and `coverage`, `info` and `report` count
@@ -149,7 +152,8 @@ pre-release and builds from source.
   to give its own `files`, `paths` and `template`, more fields and a key pattern with its
   own prefix (ADR 0048).
 - Link types taken from another project with `uses: {links: [verifies]}`: its rules, read for
-  this project's items, and more rules written here under the same name (ADR 0048).
+  this project's items, and more rules written here under the same name (ADR 0048). An event
+  type taken with its target type and links judges this project's tests.
 - `tyr self-test`: the validation cases built into the binary and run against it, with a
   report per use, requirement and case.
 - `--stamp` on `check`, `coverage`, `info` and `review --list`: reports name the tyr, model

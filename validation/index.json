@@ -771,6 +771,15 @@
       ]
     },
     {
+      "case": "events-shared-own",
+      "hash": "4c2cb7f5ca1ff697",
+      "id": "9ca3477c-672e-4940-8a3a-3473631d5609",
+      "title": "A taken event type judges this project's tests when their type is taken too",
+      "verifies": [
+        "SW-MODEL-29"
+      ]
+    },
+    {
       "case": "events-strict",
       "hash": "0d45cbaac8b5ea11",
       "id": "54c240c6-ee15-4135-944f-aaeb9b987e26",
@@ -2438,7 +2447,7 @@
         "events-shared",
         "shared-field-type"
       ],
-      "hash": "93bf753280ff2d6b",
+      "hash": "17d61e07a153a8f3",
       "id": "aa2b1098-5df3-4228-b41f-551d53f8c603",
       "key": "SW-MODEL-20",
       "title": "Definitions taken from another project",
@@ -2495,6 +2504,18 @@
       "title": "Link types taken from another project",
       "uses": [
         "U3"
+      ]
+    },
+    {
+      "cases": [
+        "events-shared-own"
+      ],
+      "hash": "1a0e4296c6a2eb16",
+      "id": "f5d0cf16-2250-4819-aedc-9acc4185d4ba",
+      "key": "SW-MODEL-29",
+      "title": "Taken event types on this project's items",
+      "uses": [
+        "U7"
       ]
     },
     {
@@ -3080,6 +3101,7 @@
         "SW-EVT-14",
         "SW-EVT-7",
         "SW-MODEL-20",
+        "SW-MODEL-29",
         "SW-MODEL-25",
         "SW-LIST-15"
       ],

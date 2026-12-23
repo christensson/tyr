@@ -112,7 +112,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   type (which gives its own `files`, `paths` and `template`, may add fields, and may give
   the key's type, for a prefix of its own). In a taken link rule an item type taken too is
   this project's own, another one the other project's; more rules are written here under the
-  same name, never with `from: ID`. They are read from its model each time; it must
+  same name, never with `from: ID`. A taken event type judges this project's tests when
+  their type is taken too, else the other project's. They are read from its model each time; it must
   then be found (`tyr projects add ID PATH`).
 - **Results of a run** (test results, review decisions, analysis findings) are events,
   not items: `event_sources:` types the run (commit with `role: commit`, environment),

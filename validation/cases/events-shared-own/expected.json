@@ -1,0 +1,580 @@
+{
+  "args": [
+    "--events",
+    "run.log"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 4,
+    "links": 2,
+    "ok": true,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 2,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "other_types": [
+          "test"
+        ],
+        "percent": 100.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "total": 2
+      }
+    ]
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 2,
+        "file": "run.log",
+        "sha256": "69fe5fe3bc1803c80835d10daec4f6eb7f22de294e08dc932169bfd5a63d107c",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "pass": 1
+        },
+        "events": 2,
+        "label": "Test results",
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "failed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "fail",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 17,
+              "file": "r.md",
+              "id": "bbbbbbbb-0000-4000-8000-00000000000b",
+              "key": "T-2",
+              "line": 14,
+              "short_id": "bbbbbbbb-0000-4000-8000-00000000000b",
+              "title": "The second test.",
+              "type": "test"
+            },
+            "outcome": "fail"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 12,
+              "file": "r.md",
+              "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+              "key": "T-1",
+              "line": 9,
+              "short_id": "bbbbbbbb-0000-4000-8000-00000000000a",
+              "title": "The first test.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "no_link_needed": 1,
+              "pass": 1
+            },
+            "exceptions": [
+              {
+                "count": 1,
+                "items": "true",
+                "reason": "product asks for what its own items need."
+              }
+            ],
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "bbbbbbbb-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "bbbbbbbb-0000-4000-8000-000000000002",
+                  "title": "A requirement whose test failed.",
+                  "type": "req"
+                },
+                "status": "fail",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-00000000000b",
+                    "name": "T-2",
+                    "outcome": "fail"
+                  }
+                ]
+              },
+              {
+                "exception": 0,
+                "item": {
+                  "end_line": 3,
+                  "file": "p.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "key": "PRD-1",
+                  "line": 1,
+                  "project": "product",
+                  "short_id": "aaaaaaaa",
+                  "title": "A product requirement no test of this project verifies.",
+                  "type": "prd_req"
+                },
+                "status": "no_link_needed",
+                "targets": []
+              },
+              {
+                "item": {
+                  "end_line": 3,
+                  "file": "r.md",
+                  "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                  "key": "R-1",
+                  "line": 1,
+                  "short_id": "bbbbbbbb-0000-4000-8000-000000000001",
+                  "title": "A requirement whose test passed.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                    "name": "T-1",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "link": "verifies"
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 1,
+        "links": 0,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 4,
+    "items_by_type": {
+      "req": 2,
+      "test": 2
+    },
+    "links": 2,
+    "links_by_type": {
+      "verifies": 2
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 2,
+          "file": "run.log",
+          "sha256": "69fe5fe3bc1803c80835d10daec4f6eb7f22de294e08dc932169bfd5a63d107c",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "pass": 1
+          },
+          "events": 2,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 17,
+                "file": "r.md",
+                "id": "bbbbbbbb-0000-4000-8000-00000000000b",
+                "key": "T-2",
+                "line": 14,
+                "short_id": "bbbbbbbb-0000-4000-8000-00000000000b",
+                "title": "The second test.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 12,
+                "file": "r.md",
+                "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                "key": "T-1",
+                "line": 9,
+                "short_id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                "title": "The first test.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "no_link_needed": 1,
+                "pass": 1
+              },
+              "exceptions": [
+                {
+                  "count": 1,
+                  "items": "true",
+                  "reason": "product asks for what its own items need."
+                }
+              ],
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "bbbbbbbb-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "bbbbbbbb-0000-4000-8000-000000000002",
+                    "title": "A requirement whose test failed.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-00000000000b",
+                      "name": "T-2",
+                      "outcome": "fail"
+                    }
+                  ]
+                },
+                {
+                  "exception": 0,
+                  "item": {
+                    "end_line": 3,
+                    "file": "p.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "PRD-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "aaaaaaaa",
+                    "title": "A product requirement no test of this project verifies.",
+                    "type": "prd_req"
+                  },
+                  "status": "no_link_needed",
+                  "targets": []
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "bbbbbbbb-0000-4000-8000-000000000001",
+                    "title": "A requirement whose test passed.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 4,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "2376a85dbfd850d8",
+          "id": "bbbbbbbb-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "A requirement whose test passed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "445c8542ed32aedd",
+          "id": "bbbbbbbb-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "A requirement whose test failed.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ef4abb8381a4c9c5",
+          "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 9,
+          "title": "The first test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "ca7b7811e4b950c3",
+          "id": "bbbbbbbb-0000-4000-8000-00000000000b",
+          "key": "T-2",
+          "line": 14,
+          "title": "The second test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "69fe5fe3bc1803c80835d10daec4f6eb7f22de294e08dc932169bfd5a63d107c"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "13d8ac4ee8166500f2c95125778d96600eaf4255e157b184f18920716b3028af"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "6a1057d4990bc05d9bd87250400cc5f531c2fdb83bce830e0ff9afa65cd29142"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 0
+        },
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "The first test."
+              },
+              "linked": [
+                "R-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-00000000000b",
+                "name": "T-2",
+                "title": "The second test."
+              },
+              "linked": [
+                "R-2"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "A requirement whose test passed."
+              },
+              "linked": [
+                "T-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "bbbbbbbb-0000-4000-8000-000000000002",
+                "name": "R-2",
+                "title": "A requirement whose test failed."
+              },
+              "linked": [
+                "T-2"
+              ]
+            }
+          ]
+        },
+        "total": 2
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 1,
+        "ok": true,
+        "rules": 1
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 2,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "pass": 1
+            },
+            "targets": 2,
+            "through": {
+              "verifies": {
+                "fail": 1,
+                "no_link_needed": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

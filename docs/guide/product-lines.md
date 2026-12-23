@@ -162,6 +162,18 @@ or `selected(…)` ([Looking at part of a run](events.md#looking-at-part-of-a-ru
 tyr events ../wiper-platform/test-results/rig-base.log -q '"rain" in needs'
 ```
 
+## Requirements and tests of the project's own
+
+A project that also writes software requirements and tests of its own, of the product's
+kinds, takes the product's item types and link types, with the product's required links
+([Item types and link types from another
+project](several-projects.md#item-types-and-link-types-from-another-project)).
+
+Taking the target type of `testrun` changes whose tests it judges: with `items: [test]` a run
+is judged on this project's tests, no longer on the product's. To judge both, leave `test`
+untaken and give this project a test type and an event type of its own, or judge the
+product's results in the product's directory.
+
 ## When the product changes
 
 The selection's queries run live: a requirement the product adds to a selected document

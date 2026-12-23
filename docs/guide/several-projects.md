@@ -133,7 +133,7 @@ events:
   a change there applies at once, and `tyr check` reports the items that no longer fit.
 - A taken definition keeps its name. The field types it uses come with it; the item types
   and links an event type names are the other project's (`test` reads
-  `tyr/wiper-platform:test`).
+  `tyr/wiper-platform:test`), unless you take those too (below).
 - Field types and event sources are taken as they are. An event type taken with `from:`
   may add `out_of_scope` rules, which come first: where one of them and one of the other
   project's both hold, the project's own reason is shown. Nothing taken can be changed but
@@ -142,8 +142,8 @@ events:
   both `uses:` and `from:` are refused.
 - Projects may list each other as externals and take from each other; tyr follows a
   definition to the project that defines it. One whose way leads back to itself is
-  refused, naming each project on the way. A taken event type names the defining
-  project's item types and links, so list that project under `externals` too; take the
+  refused, naming each project on the way. Item types and links a taken event type names and
+  you don't take are the defining project's, so list that project under `externals` too; take the
   event sources that make it as well (the error names what to add).
 - A project the model takes definitions from must be found: otherwise no command reads
   the model, and the error names the project and where tyr looked. `tyr projects add ID
@@ -215,6 +215,10 @@ For the link types:
 - What the rules ask of your items is asked here, also a link into the other project
   (`require_outgoing`). What they ask of the other project's items (`require_incoming`) is
   that project's to check, and `tyr events` reads those items as `no link needed`.
+- **A taken event type judges your tests when you take their type.** With `events: [testrun]`
+  alone, a run is judged on the pump's tests. With `items: [test]` and `links: [verifies]`
+  too, it is judged on yours, through your links. `tyr model` shows the targets, and a result
+  for the other project's test is then an error, not left out.
 - An exception (`except`) whose query names a type you don't take is refused: take the type
   too, or write the rule yourself.
 
