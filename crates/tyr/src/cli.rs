@@ -327,10 +327,10 @@ pub enum Command {
     /// Show coverage per link rule, and the items that miss it.
     ///
     /// Covered and total items per `require_incoming` / `require_outgoing` rule, then the
-    /// items without the link. What lies in an external project that is not available is
-    /// not counted: such a rule reads `not checked`. Exits with status 0 whatever the
-    /// coverage (`tyr check` fails on missing links), unless --strict: then with 1 unless
-    /// every rule shown is met in full.
+    /// items its `except` excuses, with their reasons, and those without the link. What
+    /// lies in an external project that is not available is not counted: such a rule reads
+    /// `not checked`. Exits with status 0 whatever the coverage (`tyr check` fails on
+    /// missing links), unless --strict: then with 1 unless every rule shown is met in full.
     #[command(visible_alias = "cov")]
     Coverage(CoverageCli),
 

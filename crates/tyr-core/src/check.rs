@@ -984,6 +984,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         out.extend(plain_keys(project));
     }
 
+    // Exceptions from a required link that cannot work: they excuse nothing (ADR 0049).
+    for p in crate::exceptions::problems(w) {
+        out.push(model_diag(model, e, Code::InvalidQuery, p));
+    }
+
     // Cycles of one link type: reported once each, on the item whose link closes it.
     link_cycles(project, graph, &mut out);
 
@@ -1845,6 +1850,15 @@ fn plain_keys(project: &Project) -> Vec<Diagnostic> {
     out
 }
 
+/// An exception of a rule, and the items it excuses from the link (ADR 0049).
+#[derive(Debug, Clone)]
+pub struct NotNeeded {
+    pub exception: crate::model::Exception,
+    pub subjects: Vec<ItemRef>,
+    /// Those of `subjects` that have the link all the same.
+    pub linked: Vec<ItemRef>,
+}
+
 /// Coverage of one `require_incoming` / `require_outgoing` rule.
 #[derive(Debug, Clone)]
 pub struct Coverage {
@@ -1872,6 +1886,9 @@ pub struct Coverage {
     /// Items of this project whose only link the rule counts goes into a project that is not
     /// loaded: taken as given by `check`, but not counted as covered (nor in `total`).
     pub unchecked: Vec<usize>,
+    /// The items the rule's exceptions excuse, by exception (none without `except`): not in
+    /// `total`, `missing` nor `unchecked`.
+    pub not_needed: Vec<NotNeeded>,
     /// With [`coverage_with`] asked for them: each covered subject with the items at the
     /// other end of the links that cover it, in the order of the subjects.
     pub covering: Vec<(ItemRef, Vec<ItemRef>)>,
@@ -1901,6 +1918,9 @@ impl Coverage {
             others: self.other_types.clone(),
             incoming: self.incoming,
             severity: self.severity,
+            exceptions: (self.not_needed.iter())
+                .map(|n| n.exception.clone())
+                .collect(),
         }
     }
 
@@ -1985,10 +2005,54 @@ pub fn coverage_with(
             let mut unavailable: Vec<String> = Vec::new();
             let mut unchecked = Vec::new();
             let mut covers: Vec<(ItemRef, Vec<ItemRef>)> = Vec::new();
+            // The items excepted, asked for all at once, and those found with the link.
+            let external_subjects: Vec<usize> = (rule.external_projects().into_iter())
+                .filter(|_| incoming && externals)
+                .filter_map(|p| w.index_of(p))
+                .collect();
+            let except = rule.exceptions(incoming);
+            let is_subject = |r: ItemRef, m: &Member| {
+                let it = &m.project.items[r.item];
+                !it.obsolete
+                    && !m.graph.is_copy(r.item)
+                    && match r.is_local() {
+                        true => applies(&it.item_type) && keep(r.item),
+                        false => rule.allows_to(&w.type_name(r, 0)),
+                    }
+            };
+            let excepted = if except.is_empty() {
+                Default::default()
+            } else {
+                let mut all: Vec<ItemRef> = Vec::new();
+                for k in std::iter::once(0).chain(external_subjects.iter().copied()) {
+                    let Some(m) = w.member(k) else { continue };
+                    all.extend(
+                        (0..m.project.items.len())
+                            .map(|item| ItemRef { project: k, item })
+                            .filter(|&r| is_subject(r, &m)),
+                    );
+                }
+                crate::exceptions::excepted(w, except, &all).by
+            };
+            let mut not_needed: Vec<NotNeeded> = (except.iter())
+                .map(|x| NotNeeded {
+                    exception: x.clone(),
+                    subjects: Vec::new(),
+                    linked: Vec::new(),
+                })
+                .collect();
             for (i, it) in items.iter().enumerate() {
                 // A duplicate's copy is reported as `duplicate-id` only: links to its id
                 // reach the first item, so it would lack them all.
                 if !applies(&it.item_type) || !keep(i) || it.obsolete || graph.is_copy(i) {
+                    continue;
+                }
+                if let Some(&n) = excepted.get(&ItemRef::local(i)) {
+                    let n = &mut not_needed[n];
+                    n.subjects.push(ItemRef::local(i));
+                    if !covering_of(w, incoming, i, &counts).is_empty() {
+                        n.linked.push(ItemRef::local(i));
+                    }
                     continue;
                 }
                 total += 1;
@@ -2077,7 +2141,6 @@ pub fn coverage_with(
                         {
                             continue;
                         }
-                        total += 1;
                         let to = w.type_name(r, 0);
                         let ok =
                             w.cross
@@ -2091,6 +2154,14 @@ pub fn coverage_with(
                                         && !from.obsolete
                                         && counts(&from.links[li].link_type, &from.item_type, &to)
                                 });
+                        if let Some(&n) = excepted.get(&r) {
+                            not_needed[n].subjects.push(r);
+                            if ok {
+                                not_needed[n].linked.push(r);
+                            }
+                            continue;
+                        }
+                        total += 1;
                         if !ok {
                             missing_external.push(r);
                         } else if covering {
@@ -2127,6 +2198,7 @@ pub fn coverage_with(
                 missing_external,
                 unavailable,
                 unchecked,
+                not_needed,
                 covering: covers,
             });
         }

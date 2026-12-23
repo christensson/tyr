@@ -13,6 +13,7 @@ use crate::display::{Case, Display};
 use crate::formats::{BlockComment, CommentFormat, CommentSpec, LineComment, Registry, StringRule};
 use crate::{Result, bail, err};
 
+mod except;
 mod out_of_scope;
 
 /// The smallest `line_width`, to catch typos. An opening tag's first line, with a UUID id and
@@ -1136,19 +1137,28 @@ impl Model {
                         "{what}: direction must be 'up' or 'down', not '{other}'"
                     ),
                 };
-                let (require_incoming, incoming_any_of) =
-                    requirement(&what, &l.name, "require_incoming", l.require_incoming)?;
-                let (require_outgoing, outgoing_any_of) =
-                    requirement(&what, &l.name, "require_outgoing", l.require_outgoing)?;
+                // A requirement that is wrong is told on its own: the rule stays, so that
+                // what names its link is not reported too.
+                let mut required = |key: &str, raw, subjects: &[String]| {
+                    let scope = except::Scope::new(subjects, &items, &documents);
+                    requirement(&what, &l.name, key, raw, &scope).unwrap_or_else(|e| {
+                        errors.push(e);
+                        Requirement::default()
+                    })
+                };
+                let incoming = required("require_incoming", l.require_incoming, &to);
+                let outgoing = required("require_outgoing", l.require_outgoing, &from);
                 links.push(LinkRule {
                     name: l.name,
                     from,
                     to,
                     direction,
-                    require_incoming,
-                    require_outgoing,
-                    incoming_any_of,
-                    outgoing_any_of,
+                    require_incoming: incoming.severity,
+                    require_outgoing: outgoing.severity,
+                    incoming_any_of: incoming.any_of,
+                    outgoing_any_of: outgoing.any_of,
+                    incoming_except: incoming.except,
+                    outgoing_except: outgoing.except,
                     review: l.review,
                 });
                 Ok(())
@@ -1665,13 +1675,24 @@ fn events(
 }
 
 /// A coverage requirement: `true` is an error when the link is missing, `warn` a warning.
-/// A requirement's severity, and the other link names that meet it.
+/// A requirement as written: its severity (`None`: not required), the other link names that
+/// meet it and the items excepted from it.
+#[derive(Default)]
+struct Requirement {
+    severity: Option<crate::diagnostic::Severity>,
+    any_of: Vec<String>,
+    except: Vec<super::Exception>,
+}
+
+/// The requirement `key` of the rule `what` of the link `name`; `scope`: what its
+/// exceptions may read.
 fn requirement(
     what: &str,
     name: &str,
     key: &str,
     raw: super::raw::RawRequire,
-) -> Result<(Option<crate::diagnostic::Severity>, Vec<String>)> {
+    scope: &except::Scope,
+) -> Result<Requirement> {
     use super::raw::RawRequire;
     use crate::diagnostic::Severity;
     let severity = |w: &str| match w {
@@ -1682,30 +1703,62 @@ fn requirement(
             "{what}: {key} is true, false or warn, not '{w}'"
         )),
     };
-    Ok(match raw {
-        RawRequire::No | RawRequire::Bool(false) => (None, Vec::new()),
-        RawRequire::Bool(true) => (Some(Severity::Error), Vec::new()),
-        RawRequire::Word(w) => (Some(severity(&w)?), Vec::new()),
-        RawRequire::Alternatives(a) => {
-            if a.any_of.is_empty() {
-                bail!(
-                    Model,
-                    "{what}: {key}: any_of is empty; give the link names that meet it, or `true`"
-                );
-            }
-            let sev = match a.severity.as_deref() {
-                None => Severity::Error,
-                Some(w) => severity(w).map_err(|_| {
-                    crate::err!(Model, "{what}: {key}: severity is error or warn, not '{w}'")
-                })?,
-            };
-            let mut others: Vec<String> = Vec::new();
-            for n in a.any_of {
-                if n != name && !others.contains(&n) {
-                    others.push(n);
-                }
-            }
-            (Some(sev), others)
+    let a = match raw {
+        RawRequire::No | RawRequire::Bool(false) => return Ok(Requirement::default()),
+        RawRequire::Bool(true) => {
+            return Ok(Requirement {
+                severity: Some(Severity::Error),
+                ..Default::default()
+            });
         }
+        RawRequire::Word(w) => {
+            return Ok(Requirement {
+                severity: Some(severity(&w)?),
+                ..Default::default()
+            });
+        }
+        RawRequire::Object(a) => a,
+    };
+    if a.any_of.is_none() && a.except.is_none() {
+        bail!(
+            Model,
+            "{what}: {key}: give any_of (other links that meet it) or except (items that do not need it), or write only `true`, `warn` or `false`"
+        );
+    }
+    if a.any_of.as_ref().is_some_and(Vec::is_empty) {
+        bail!(
+            Model,
+            "{what}: {key}: any_of is empty; give the link names that meet it, or `true`"
+        );
+    }
+    let severity = match a.severity.as_deref() {
+        None => Some(Severity::Error),
+        Some("off") if a.except.is_some() => None,
+        Some("off") => bail!(
+            Model,
+            "{what}: {key}: severity off is for a rule with `except`, whose exceptions `tyr events` reads; without them write `false`"
+        ),
+        Some(w) => Some(severity(w).map_err(|_| {
+            let off = match a.except {
+                Some(_) => "error, warn or off",
+                None => "error or warn",
+            };
+            crate::err!(Model, "{what}: {key}: severity is {off}, not '{w}'")
+        })?),
+    };
+    let mut any_of: Vec<String> = Vec::new();
+    for n in a.any_of.unwrap_or_default() {
+        if n != name && !any_of.contains(&n) {
+            any_of.push(n);
+        }
+    }
+    let except = match a.except {
+        None => Vec::new(),
+        Some(e) => except::exceptions(e, &format!("{what}: {key}"), scope)?,
+    };
+    Ok(Requirement {
+        severity,
+        any_of,
+        except,
     })
 }

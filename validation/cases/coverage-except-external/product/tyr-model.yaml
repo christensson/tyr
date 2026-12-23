@@ -1,0 +1,8 @@
+id: product
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: verified_by, type: {type: enum, values: [test, review]}}

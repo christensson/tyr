@@ -1,0 +1,29 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: verified_by, type: {type: enum, values: [test, analysis, review, none]}}
+      - {name: rationale, type: string}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: review_record
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: 'verified_by == "review"'
+          reason: Verified by a review, not by a test.
+  - name: reviews
+    from: review_record
+    to: req
+    require_incoming:
+      except:
+        - items: 'verified_by != "review"'
+          reason: Only for requirements verified by a review.

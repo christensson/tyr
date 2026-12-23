@@ -31,6 +31,19 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
     let empty = rules.iter().filter(|r| r.no_items()).count();
     let empty =
         (empty > 0).then(|| format!("{}: {}", s.warn("no items yet"), count_of(empty, "rule")));
+    // Rules whose every item is excepted: neither met nor failed, said apart.
+    let unneeded = rules.iter().filter(|r| r.none_needed()).count();
+    let unneeded = (unneeded > 0).then(|| {
+        format!(
+            "{}: {}",
+            s.warn("no item needs the link"),
+            count_of(unneeded, "rule")
+        )
+    });
+    let empty = match (empty, unneeded) {
+        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+        (a, b) => a.or(b),
+    };
     let checked: Vec<&RuleCoverage> = rules.iter().filter(|r| r.total > 0).collect();
     if checked.is_empty() {
         return match (empty, tail.is_empty()) {
@@ -42,6 +55,15 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
     let tail: String = (empty.into_iter().chain((!tail.is_empty()).then_some(tail)))
         .map(|t| format!("; {t}"))
         .collect();
+    // 100 % is of the items that need a link: those that need none are always said.
+    let tail = match rules.iter().map(RuleCoverage::excepted).sum::<usize>() {
+        0 => tail,
+        n => format!(
+            "; {} {} none{tail}",
+            count_of(n, "item"),
+            if n == 1 { "needs" } else { "need" }
+        ),
+    };
     let missing: usize = checked.iter().map(|r| r.total - r.covered).sum();
     let met = checked.iter().filter(|r| r.covered == r.total).count();
     let n = count_of(checked.len(), "rule");
@@ -49,7 +71,15 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
         .iter()
         .any(|r| r.covered < r.total && r.severity == Severity::Error);
     if missing == 0 {
-        format!("{}: {n}, every item has its links{tail}\n", s.ok("covered"))
+        let that_needs = match rules.iter().any(|r| r.excepted() > 0) {
+            true => "that needs one ",
+            false => "",
+        };
+        format!(
+            "{}: {n}, every item {}has its links{tail}\n",
+            s.ok("covered"),
+            that_needs
+        )
     } else {
         format!(
             "{}: {n}, {met} met; {}{tail}\n",
@@ -85,6 +115,9 @@ pub(super) fn coverage_lines(
         let warn = c.severity == Severity::Warning;
         let count = match c.percent {
             None if c.not_checked() => s.warn("not checked"),
+            None if c.none_needed() => {
+                s.warn(&format!("no item needs it ({} excepted)", c.excepted()))
+            }
             None => s.dim(if scoped {
                 "none in scope"
             } else {
@@ -118,6 +151,17 @@ pub(super) fn coverage_lines(
                     "not checked: links into {}{from} (not available)",
                     c.unavailable.join(", ")
                 ))
+            ));
+        }
+        // `tyr info` says how many only.
+        for line in (c.exception_lines().iter()).take(if missing { usize::MAX } else { 1 }) {
+            out.push_str(&format!(
+                "    {}\n",
+                if missing {
+                    line
+                } else {
+                    line.trim_end_matches(':')
+                }
             ));
         }
         if missing {

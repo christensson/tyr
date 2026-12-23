@@ -202,6 +202,7 @@ pub fn obligation(row: &Value) -> Obligation {
         } else {
             Severity::Error
         },
+        exceptions: Vec::new(),
     }
 }
 

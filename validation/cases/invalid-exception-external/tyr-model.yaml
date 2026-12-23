@@ -1,0 +1,17 @@
+id: rig
+externals:
+  - {id: product, path: product, readonly: true}
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+links:
+  - name: verifies
+    from: test
+    to: 'product:req'
+    require_incoming:
+      except:
+        - items: 'verified_by == "reveiw"'
+          reason: Verified by a review, not by a test.

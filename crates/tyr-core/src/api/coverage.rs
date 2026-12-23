@@ -57,6 +57,31 @@ pub struct RuleCoverage {
     /// Items here whose link goes into an `unavailable` project, left out of `total`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchecked: usize,
+    /// With `except` on the rule: the items that do not need the link, by exception, left
+    /// out of `total` (ADR 0049). `tyr list --query` lists an exception's items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_needed: Vec<NotNeeded>,
+    /// With `except`: the query for the items without the link, the excepted left out (an
+    /// item it cannot tell apart is listed); absent without one, or when every type is
+    /// another project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncovered_query: Option<String>,
+}
+
+/// An exception of a rule: items that do not need its link.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct NotNeeded {
+    /// The query of the items.
+    pub items: String,
+    pub reason: String,
+    /// The items it excepts, each counted at the first exception that does.
+    pub count: usize,
+    /// How many of them have the link all the same.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub linked: usize,
+    /// Those; left out with `summary`, and when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_items: Vec<ItemSummary>,
 }
 
 impl RuleCoverage {
@@ -69,7 +94,31 @@ impl RuleCoverage {
     /// The rule has no items, and nothing was left unchecked: none written yet (or none
     /// in the paths asked for). Not met, nor failed.
     pub fn no_items(&self) -> bool {
-        self.total == 0 && self.unavailable.is_empty()
+        self.total == 0 && self.unavailable.is_empty() && self.excepted() == 0
+    }
+
+    /// Every item of the rule is excepted: not met, nor failed.
+    pub fn none_needed(&self) -> bool {
+        self.total == 0 && self.unavailable.is_empty() && self.excepted() > 0
+    }
+
+    /// The items the rule's exceptions excuse, as [`exception_lines`] says them.
+    pub fn exception_lines(&self) -> Vec<String> {
+        let rows: Vec<Excused> = (self.not_needed.iter())
+            .map(|n| Excused {
+                items: n.items.clone(),
+                reason: n.reason.clone(),
+                count: n.count,
+                linked: n.linked,
+                names: n.linked_items.iter().map(|i| i.name()).collect(),
+            })
+            .collect();
+        exception_lines(&rows)
+    }
+
+    /// The items the rule's exceptions excuse.
+    pub fn excepted(&self) -> usize {
+        self.not_needed.iter().map(|n| n.count).sum()
     }
 
     /// The rule as an obligation: its sentence in pieces, its query for the items without
@@ -88,8 +137,59 @@ impl RuleCoverage {
             others: self.other_types.clone(),
             incoming: self.direction == "incoming",
             severity: self.severity,
+            exceptions: (self.not_needed.iter())
+                .map(|n| crate::model::Exception {
+                    items: n.items.clone(),
+                    reason: n.reason.clone(),
+                })
+                .collect(),
         }
     }
+}
+
+/// An exception of a rule for [`exception_lines`].
+#[derive(Debug, Clone, Default)]
+pub struct Excused {
+    pub items: String,
+    pub reason: String,
+    pub count: usize,
+    pub linked: usize,
+    /// The names of the `linked` ones, when they are told.
+    pub names: Vec<String>,
+}
+
+/// What a rule's exceptions excuse, in lines, the same in every front end: how many items
+/// in all, each exception with its count, query and reason, and those that have the link all
+/// the same. None without exceptions.
+pub fn exception_lines(rows: &[Excused]) -> Vec<String> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let items = |n: usize| format!("{n} item{}", if n == 1 { "" } else { "s" });
+    let all = rows.iter().map(|x| x.count).sum();
+    let mut out = vec![format!("not needed by {}:", items(all))];
+    for (k, x) in rows.iter().enumerate() {
+        out.push(format!(
+            "  ({}) {} `{}`: {}",
+            super::events::letter(k),
+            items(x.count),
+            x.items.replace('`', "'"),
+            x.reason
+        ));
+    }
+    let n: usize = rows.iter().map(|x| x.linked).sum();
+    if n > 0 {
+        let names: Vec<&str> = (rows.iter())
+            .flat_map(|x| x.names.iter().map(String::as_str))
+            .collect();
+        out.push(format!(
+            "  {n} of them {} the link all the same{}{}",
+            if n == 1 { "has" } else { "have" },
+            if names.is_empty() { "" } else { ": " },
+            names.join(", ")
+        ));
+    }
+    out
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -229,6 +329,21 @@ pub(crate) fn rules(
                 },
                 unavailable: c.unavailable.clone(),
                 unchecked: c.unchecked.len(),
+                not_needed: (c.not_needed.iter())
+                    .map(|n| NotNeeded {
+                        items: n.exception.items.clone(),
+                        reason: n.exception.reason.clone(),
+                        count: n.subjects.len(),
+                        linked: n.linked.len(),
+                        linked_items: match uncovered {
+                            true => n.linked.iter().map(|&r| ws.summary_ref(r)).collect(),
+                            false => Vec::new(),
+                        },
+                    })
+                    .collect(),
+                uncovered_query: (!c.not_needed.is_empty())
+                    .then(|| crate::exceptions::uncovered_query(&p.model, &c.obligation()))
+                    .flatten(),
             }
         })
         .collect()

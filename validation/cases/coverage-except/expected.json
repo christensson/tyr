@@ -1,0 +1,356 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-2",
+        "line": 5,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-5",
+        "line": 17,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-6",
+        "line": 21,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-7",
+        "line": 25,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 4,
+    "files_scanned": 2,
+    "items": 8,
+    "links": 1,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 1,
+            "items": "verified_by == \"review\"",
+            "reason": "Verified by a review, not by a test."
+          },
+          {
+            "count": 1,
+            "items": "verified_by == \"none\" && size(rationale) > 0",
+            "reason": "Not applicable; the requirement's rationale says why."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 20.0,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 2 exceptions",
+        "total": 5,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "R-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Verified by a test, without one: a gap.",
+            "type": "req"
+          },
+          {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "key": "R-5",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+            "title": "Not applicable, without a rationale: a gap.",
+            "type": "req"
+          },
+          {
+            "end_line": 23,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "R-6",
+            "line": 21,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "How it is verified was never said: a gap.",
+            "type": "req"
+          },
+          {
+            "end_line": 27,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "key": "R-7",
+            "line": 25,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "title": "Verified by an analysis, which no exception names: a gap.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(\"verified_by\" in fields) || !(verified_by == \"review\")) && (!(\"rationale\" in fields) || !(\"verified_by\" in fields) || !(verified_by == \"none\" && size(rationale) > 0))"
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 8,
+    "items_by_type": {
+      "req": 7,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 8,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "b48e98d952496c03",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified by a test, with one.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b4672856f526427f",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "Verified by a test, without one: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9ebcdaa70dad1026",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 9,
+          "title": "Verified by a review: needs no test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "dcc057a9bb4e404d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 13,
+          "title": "Not applicable, with its rationale: needs no test.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9fa5d821c69ada5d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-5",
+          "line": 17,
+          "title": "Not applicable, without a rationale: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "b62b1241adb97004",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 21,
+          "title": "How it is verified was never said: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "452e0ccd8d724583",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 25,
+          "title": "Verified by an analysis, which no exception names: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8eb1d50904140409",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 29,
+          "title": "A test.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "12f168111bfe3a94b8d5a99f0e69152bb2436407ebab4ce4fc06c4c459198ce8"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 4,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-2",
+            "line": 5,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 17,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-6",
+            "line": 21,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-7",
+            "line": 25,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 4,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "R-2",
+              "title": "Verified by a test, without one: a gap."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "name": "R-5",
+              "title": "Not applicable, without a rationale: a gap."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "name": "R-6",
+              "title": "How it is verified was never said: a gap."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000007",
+              "name": "R-7",
+              "title": "Verified by an analysis, which no exception names: a gap."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 2 exceptions",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified by a test, with one."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 5
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 4,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 4,
+        "met": 0,
+        "ok": false,
+        "rules": 1
+      }
+    }
+  }
+}

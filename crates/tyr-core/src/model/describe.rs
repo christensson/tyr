@@ -141,14 +141,25 @@ impl Model {
             }];
             use crate::diagnostic::Severity::{Error, Warning};
             let mut owned: Vec<String> = Vec::new();
-            for (dir, req, others) in [
-                ("incoming", l.require_incoming, &l.incoming_any_of),
-                ("outgoing", l.require_outgoing, &l.outgoing_any_of),
+            for (dir, req, others, except) in [
+                (
+                    "incoming",
+                    l.require_incoming,
+                    &l.incoming_any_of,
+                    &l.incoming_except,
+                ),
+                (
+                    "outgoing",
+                    l.require_outgoing,
+                    &l.outgoing_any_of,
+                    &l.outgoing_except,
+                ),
             ] {
                 let what = match req {
                     Some(Error) => "required",
                     Some(Warning) => "wanted (warn)",
-                    None => continue,
+                    None if except.is_empty() => continue,
+                    None => "not required (off)",
                 };
                 let also = if others.is_empty() {
                     String::new()
@@ -239,6 +250,16 @@ impl Model {
             s.push_str("coverage rules:\n");
             for o in &rules {
                 s.push_str(&format!("  {} ({})\n", o.sentence(), o.severity_word()));
+                s.push_str(&exceptions_text(&o.exceptions));
+            }
+        }
+        // `severity: off`: no coverage rule, but `tyr events` reads the exceptions.
+        let off = m.exceptions_only();
+        if !off.is_empty() {
+            s.push_str("exceptions of links not required (off), which `tyr events` reads:\n");
+            for o in &off {
+                s.push_str(&format!("  {}\n", o.not_required()));
+                s.push_str(&exceptions_text(&o.exceptions));
             }
         }
         if !m.layouts.is_empty() {
@@ -530,8 +551,8 @@ impl Model {
                 "from": l.from,
                 "to": l.to,
                 "direction": if l.direction == Direction::Up { "up" } else { "down" },
-                "require_incoming": requirement_json(&l.name, l.require_incoming, &l.incoming_any_of),
-                "require_outgoing": requirement_json(&l.name, l.require_outgoing, &l.outgoing_any_of),
+                "require_incoming": requirement_json(&l.name, l.require_incoming, &l.incoming_any_of, &l.incoming_except),
+                "require_outgoing": requirement_json(&l.name, l.require_outgoing, &l.outgoing_any_of, &l.outgoing_except),
                 "review": l.review,
             })).collect::<Vec<_>>(),
         })
@@ -577,6 +598,9 @@ fn obligation_json(o: &super::trace::Obligation) -> Value {
     });
     if o.links.len() > 1 {
         v["any_of"] = json!(o.links[1..]);
+    }
+    if !o.exceptions.is_empty() {
+        v["except"] = except_json(&o.exceptions);
     }
     v
 }
@@ -736,20 +760,42 @@ impl Model {
     }
 }
 
-/// `true`, `false`, `"warn"` or `{any_of, severity}`, as the model file writes it.
+/// Exceptions under their rule, lettered: the query and the reason.
+fn exceptions_text(except: &[super::Exception]) -> String {
+    (except.iter().enumerate())
+        .map(|(k, x)| format!("    {}\n", x.line(k)))
+        .collect()
+}
+
+fn except_json(except: &[super::Exception]) -> Value {
+    (except.iter())
+        .map(|x| json!({"items": x.items, "reason": x.reason}))
+        .collect()
+}
+
+/// `true`, `false`, `"warn"` or `{any_of, except, severity}`, as the model file writes it.
 fn requirement_json(
     name: &str,
     r: Option<crate::diagnostic::Severity>,
     others: &[String],
+    except: &[super::Exception],
 ) -> serde_json::Value {
-    if let (Some(sev), false) = (r, others.is_empty()) {
-        let mut any_of = vec![name.to_string()];
-        any_of.extend(others.iter().cloned());
-        let severity = match sev {
-            crate::diagnostic::Severity::Error => "error",
-            crate::diagnostic::Severity::Warning => "warn",
+    if !others.is_empty() || !except.is_empty() {
+        let severity = match r {
+            Some(crate::diagnostic::Severity::Error) => "error",
+            Some(crate::diagnostic::Severity::Warning) => "warn",
+            None => "off",
         };
-        return json!({"any_of": any_of, "severity": severity});
+        let mut v = json!({"severity": severity});
+        if !others.is_empty() {
+            let mut any_of = vec![name.to_string()];
+            any_of.extend(others.iter().cloned());
+            v["any_of"] = json!(any_of);
+        }
+        if !except.is_empty() {
+            v["except"] = except_json(except);
+        }
+        return v;
     }
     match r {
         None => serde_json::Value::Bool(false),

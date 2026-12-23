@@ -1,0 +1,410 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-4",
+        "line": 9,
+        "message": "needs at least one incoming 'reviews' link from review_record",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-6",
+        "line": 13,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-6",
+        "line": 13,
+        "message": "needs at least one incoming 'reviews' link from review_record",
+        "severity": "error"
+      },
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-7",
+        "line": 17,
+        "message": "needs at least one incoming 'verifies' link from test",
+        "severity": "error"
+      }
+    ],
+    "errors": 4,
+    "files_scanned": 2,
+    "items": 7,
+    "links": 2,
+    "ok": false,
+    "warnings": 0
+  },
+  "coverage": {
+    "rules": [
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "verifies",
+        "not_needed": [
+          {
+            "count": 2,
+            "items": "verified_by == \"review\"",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
+        "other_types": [
+          "test"
+        ],
+        "percent": 33.3,
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 15,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "R-6",
+            "line": 13,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "How it is verified was never said: a gap of both rules.",
+            "type": "req"
+          },
+          {
+            "end_line": 19,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "key": "R-7",
+            "line": 17,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "title": "Verified by an analysis: a gap of the first rule.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"verifies\") && (!(\"verified_by\" in fields) || !(verified_by == \"review\"))"
+      },
+      {
+        "covered": 1,
+        "direction": "incoming",
+        "item_types": [
+          "req"
+        ],
+        "link": "reviews",
+        "not_needed": [
+          {
+            "count": 2,
+            "items": "verified_by != \"review\"",
+            "reason": "Only for requirements verified by a review."
+          }
+        ],
+        "other_types": [
+          "review_record"
+        ],
+        "percent": 33.3,
+        "rule": "req ← reviews from review_record",
+        "sentence": "Every req needs a reviews link from review_record, with 1 exception",
+        "total": 3,
+        "uncovered": [
+          {
+            "end_line": 11,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "key": "R-4",
+            "line": 9,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+            "title": "Verified by a review, without a record: a gap of the second rule.",
+            "type": "req"
+          },
+          {
+            "end_line": 15,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "R-6",
+            "line": 13,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "How it is verified was never said: a gap of both rules.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !linked_from(\"reviews\") && (!(\"verified_by\" in fields) || !(verified_by != \"review\"))"
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 7,
+    "items_by_type": {
+      "req": 5,
+      "review_record": 1,
+      "test": 1
+    },
+    "links": 2,
+    "links_by_type": {
+      "reviews": 1,
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 7,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "b48e98d952496c03",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "Verified by a test, with one.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "5850c244419937fc",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-3",
+          "line": 5,
+          "title": "Verified by a review, with its record.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "1ddba3813e726db8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-4",
+          "line": 9,
+          "title": "Verified by a review, without a record: a gap of the second rule.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "63dd345dd3f7ed0a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-6",
+          "line": 13,
+          "title": "How it is verified was never said: a gap of both rules.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "eba7e92ecf56a3e3",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-7",
+          "line": 17,
+          "title": "Verified by an analysis: a gap of the first rule.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "8eb1d50904140409",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+          "key": "T-1",
+          "line": 21,
+          "title": "A test.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "8e1e23d2c43d0c21",
+          "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+          "key": "V-1",
+          "line": 26,
+          "title": "The record of a review.",
+          "type": "review_record"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "84aa94724238680d426e226da80ccd19eea36f1430adb239971633b8a27cf843"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 4,
+        "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 9,
+            "message": "needs at least one incoming 'reviews' link from review_record",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-6",
+            "line": 13,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-6",
+            "line": 13,
+            "message": "needs at least one incoming 'reviews' link from review_record",
+            "severity": "error"
+          },
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-7",
+            "line": 17,
+            "message": "needs at least one incoming 'verifies' link from test",
+            "severity": "error"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "name": "R-6",
+              "title": "How it is verified was never said: a gap of both rules."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000007",
+              "name": "R-7",
+              "title": "Verified by an analysis: a gap of the first rule."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000a",
+                "name": "T-1",
+                "title": "A test."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← verifies from test",
+        "sentence": "Every req needs a verifies link from test, with 1 exception",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "R-1",
+                "title": "Verified by a test, with one."
+              },
+              "linked": [
+                "T-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      },
+      {
+        "covered": 1,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "name": "R-4",
+              "title": "Verified by a review, without a record: a gap of the second rule."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "name": "R-6",
+              "title": "How it is verified was never said: a gap of both rules."
+            }
+          ]
+        },
+        "others": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-00000000000b",
+                "name": "V-1",
+                "title": "The record of a review."
+              },
+              "linked": [
+                "R-3"
+              ]
+            }
+          ]
+        },
+        "rule": "req ← reviews from review_record",
+        "sentence": "Every req needs a reviews link from review_record, with 1 exception",
+        "subjects": {
+          "count": 1,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-3",
+                "title": "Verified by a review, with its record."
+              },
+              "linked": [
+                "V-1"
+              ]
+            }
+          ]
+        },
+        "total": 3
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 4,
+        "ok": false,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 4,
+        "met": 0,
+        "ok": false,
+        "rules": 2
+      }
+    }
+  }
+}

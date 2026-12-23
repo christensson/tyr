@@ -633,6 +633,27 @@ pub enum Direction {
     Down,
 }
 
+/// An exception from a required link (ADR 0049), checked when the model is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exception {
+    /// A query over the items the rule applies to.
+    pub items: String,
+    /// Why, in one line.
+    pub reason: String,
+}
+
+impl Exception {
+    /// As every front end shows the `k`th under its rule: "(a) not needed by `QUERY`: why".
+    pub fn line(&self, k: usize) -> String {
+        format!(
+            "({}) not needed by `{}`: {}",
+            crate::api::events::letter(k),
+            self.items.replace('`', "'"),
+            self.reason
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LinkRule {
     pub name: String,
@@ -650,12 +671,25 @@ pub struct LinkRule {
     pub incoming_any_of: Vec<String>,
     /// Other link names that meet `require_outgoing`.
     pub outgoing_any_of: Vec<String>,
+    /// The items `require_incoming` does not ask for the link (its `except`; ADR 0049).
+    /// With `require_incoming` `None`, the rule was written `severity: off`: no link is
+    /// asked for, and only `tyr events` reads them.
+    pub incoming_except: Vec<Exception>,
+    /// The items `require_outgoing` does not ask for the link.
+    pub outgoing_except: Vec<Exception>,
     /// Links of this type are reviewed: they record a fingerprint of their target and are
     /// suspect when it changes (`review: true`).
     pub review: bool,
 }
 
 impl LinkRule {
+    /// The exceptions of `require_incoming` (`incoming`), else of `require_outgoing`.
+    pub fn exceptions(&self, incoming: bool) -> &[Exception] {
+        match incoming {
+            true => &self.incoming_except,
+            false => &self.outgoing_except,
+        }
+    }
     pub fn allows_from(&self, t: &str) -> bool {
         self.from.is_empty() || self.from.iter().any(|f| f == t)
     }

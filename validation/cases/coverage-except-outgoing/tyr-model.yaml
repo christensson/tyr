@@ -1,0 +1,24 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: need
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: rule
+    fields:
+      - {name: key, type: string, unique: true}
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: origin, type: {type: enum, values: [need, internal]}}
+links:
+  - {name: satisfies, from: req, to: need}
+  - name: complies_with
+    from: req
+    to: rule
+    require_outgoing:
+      any_of: [satisfies]
+      severity: warn
+      except:
+        - items: 'origin == "internal"'
+          reason: A design choice of our own, from no need.

@@ -55,7 +55,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   long-running front end watches: known files looked at often, the tree walked rarely;
   racy stamps read again before a write; ADR 0030), `derive.rs` (derived fields, `{CEL}`
   holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
-  `query.rs` (CEL; words or a query), `query_builder.rs` (Search's builder; ADR 0025),
+  `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
+  `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
+  fields and enum values), `query_builder.rs` (Search's builder; ADR 0025),
   `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; `grid`/`table_cells`
   serve every front end; ADR 0015),
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never

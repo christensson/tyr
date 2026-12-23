@@ -1,0 +1,304 @@
+{
+  "args": [],
+  "check": {
+    "diagnostics": [
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-4",
+        "line": 23,
+        "message": "needs at least one outgoing 'complies_with' or 'satisfies' link to need or rule (`tyr link R-4 complies_with TARGET`)",
+        "severity": "warning"
+      },
+      {
+        "code": "missing-outgoing-link",
+        "col": 1,
+        "file": "r.md",
+        "item": "R-5",
+        "line": 27,
+        "message": "needs at least one outgoing 'complies_with' or 'satisfies' link to need or rule (`tyr link R-5 complies_with TARGET`)",
+        "severity": "warning"
+      }
+    ],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 7,
+    "links": 2,
+    "ok": true,
+    "warnings": 2
+  },
+  "coverage": {
+    "rules": [
+      {
+        "any_of": [
+          "satisfies"
+        ],
+        "covered": 2,
+        "direction": "outgoing",
+        "item_types": [
+          "req"
+        ],
+        "link": "complies_with",
+        "not_needed": [
+          {
+            "count": 1,
+            "items": "origin == \"internal\"",
+            "reason": "A design choice of our own, from no need."
+          }
+        ],
+        "other_types": [
+          "need",
+          "rule"
+        ],
+        "percent": 50.0,
+        "rule": "req → complies_with or satisfies to need|rule",
+        "sentence": "Every req needs a complies_with or satisfies link to need or rule, with 1 exception",
+        "severity": "warning",
+        "total": 4,
+        "uncovered": [
+          {
+            "end_line": 25,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "key": "R-4",
+            "line": 23,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+            "title": "From a need, without a link: a gap.",
+            "type": "req"
+          },
+          {
+            "end_line": 29,
+            "file": "r.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "key": "R-5",
+            "line": 27,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000007",
+            "title": "Its origin was never said: a gap.",
+            "type": "req"
+          }
+        ],
+        "uncovered_query": "type == \"req\" && !links_to(\"complies_with\") && !links_to(\"satisfies\") && (!(\"origin\" in fields) || !(origin == \"internal\"))"
+      }
+    ]
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 7,
+    "items_by_type": {
+      "need": 1,
+      "req": 5,
+      "rule": 1
+    },
+    "links": 2,
+    "links_by_type": {
+      "complies_with": 1,
+      "satisfies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "items": {
+      "count": 7,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "216b0c76db7bed43",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "N-1",
+          "line": 1,
+          "title": "A need.",
+          "type": "need"
+        },
+        {
+          "file": "r.md",
+          "hash": "bb386fc1eeb32956",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "L-1",
+          "line": 5,
+          "title": "A rule.",
+          "type": "rule"
+        },
+        {
+          "file": "r.md",
+          "hash": "e8c3db8b68cec5a4",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "R-1",
+          "line": 9,
+          "title": "Satisfies the need.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "68b98d7ff8fb93d2",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "R-2",
+          "line": 14,
+          "title": "Complies with the rule.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "2b1215ed5d73c621",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "R-3",
+          "line": 19,
+          "title": "Internal: needs neither link.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "c73dda9238ca4b35",
+          "id": "aaaaaaaa-0000-4000-8000-000000000006",
+          "key": "R-4",
+          "line": 23,
+          "title": "From a need, without a link: a gap.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "46d802df0ede4a7a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000007",
+          "key": "R-5",
+          "line": 27,
+          "title": "Its origin was never said: a gap.",
+          "type": "req"
+        }
+      ]
+    },
+    "manifest": {
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "fe4b33bbd7c5bbd0ed755c38119e0bdbf2a34d756809070f166b733bec79b254"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 2,
+        "rows": [
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-4",
+            "line": 23,
+            "message": "needs at least one outgoing 'complies_with' or 'satisfies' link to need or rule (`tyr link R-4 complies_with TARGET`)",
+            "severity": "warning"
+          },
+          {
+            "code": "missing-outgoing-link",
+            "col": 1,
+            "file": "r.md",
+            "item": "R-5",
+            "line": 27,
+            "message": "needs at least one outgoing 'complies_with' or 'satisfies' link to need or rule (`tyr link R-5 complies_with TARGET`)",
+            "severity": "warning"
+          }
+        ]
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [
+      {
+        "covered": 2,
+        "gaps": {
+          "count": 2,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000006",
+              "name": "R-4",
+              "title": "From a need, without a link: a gap."
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000007",
+              "name": "R-5",
+              "title": "Its origin was never said: a gap."
+            }
+          ]
+        },
+        "others": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "name": "L-1",
+                "title": "A rule."
+              },
+              "linked": [
+                "R-2"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "name": "N-1",
+                "title": "A need."
+              },
+              "linked": [
+                "R-1"
+              ]
+            }
+          ]
+        },
+        "rule": "req → complies_with or satisfies to need|rule",
+        "sentence": "Every req needs a complies_with or satisfies link to need or rule, with 1 exception",
+        "severity": "warning",
+        "subjects": {
+          "count": 2,
+          "rows": [
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "name": "R-1",
+                "title": "Satisfies the need."
+              },
+              "linked": [
+                "N-1"
+              ]
+            },
+            {
+              "item": {
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "name": "R-2",
+                "title": "Complies with the rule."
+              },
+              "linked": [
+                "L-1"
+              ]
+            }
+          ]
+        },
+        "total": 4
+      }
+    ],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 2
+      },
+      "coverage": {
+        "gaps": 2,
+        "met": 0,
+        "ok": true,
+        "rules": 1
+      }
+    }
+  }
+}

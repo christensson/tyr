@@ -69,6 +69,73 @@
       ]
     },
     {
+      "case": "coverage-except",
+      "hash": "718ea25108f84bf6",
+      "id": "8b33f0c2-f09a-44b1-9949-e2655491ed70",
+      "title": "Items excepted from a required link",
+      "verifies": [
+        "SW-MODEL-25",
+        "SW-CHECK-28"
+      ]
+    },
+    {
+      "case": "coverage-except-all-strict",
+      "hash": "b77e41094281fac4",
+      "id": "3e3541c3-d456-4d1a-aaad-9d6fbf7d1ba6",
+      "title": "A rule that excepts every item is not met",
+      "verifies": [
+        "SW-CHECK-28",
+        "SW-CHECK-3"
+      ]
+    },
+    {
+      "case": "coverage-except-external",
+      "hash": "bb6601fedfd80151",
+      "id": "431c4d78-b9d7-420b-bfca-5e8b74aec9a0",
+      "title": "Exceptions over another project's items",
+      "verifies": [
+        "SW-CHECK-28",
+        "SW-PROJ-6"
+      ]
+    },
+    {
+      "case": "coverage-except-linked",
+      "hash": "c8ccc9c69fe074f3",
+      "id": "3cbc480f-8a54-47f7-ad9b-c738daafecac",
+      "title": "An excepted item that has the link all the same",
+      "verifies": [
+        "SW-CHECK-28"
+      ]
+    },
+    {
+      "case": "coverage-except-multiple",
+      "hash": "b921e70598fb7bc2",
+      "id": "ee7e8c56-61f5-4149-bbc0-2c618e5427f6",
+      "title": "An exception does not excuse an item without a value",
+      "verifies": [
+        "SW-CHECK-28"
+      ]
+    },
+    {
+      "case": "coverage-except-outgoing",
+      "hash": "b0fb7819b1ababe7",
+      "id": "9071610c-0710-4dcd-82c8-d1fa4c9001fd",
+      "title": "Exceptions of an outgoing rule with alternatives",
+      "verifies": [
+        "SW-CHECK-28",
+        "SW-MODEL-25"
+      ]
+    },
+    {
+      "case": "coverage-except-two-rules",
+      "hash": "0ce081b849952efb",
+      "id": "dbe72164-3d4c-42b0-acfe-1d778d9ff08f",
+      "title": "A rule per way of verifying",
+      "verifies": [
+        "SW-CHECK-28"
+      ]
+    },
+    {
       "case": "coverage-external-subject",
       "hash": "0549197755735fc3",
       "id": "b6f3b479-fdbe-406e-9884-12978ab146e8",
@@ -629,6 +696,24 @@
       "verifies": [
         "SW-EDIT-18",
         "SW-CHECK-5"
+      ]
+    },
+    {
+      "case": "invalid-exception",
+      "hash": "369182e826da6cc1",
+      "id": "3368fe2f-ddb4-4d02-9d28-31a920aa71dc",
+      "title": "An exception that names no value of its enum",
+      "verifies": [
+        "SW-MODEL-25"
+      ]
+    },
+    {
+      "case": "invalid-exception-external",
+      "hash": "b27984dfd3755667",
+      "id": "12b8ddbf-5e4f-434c-be65-4f11466b5a50",
+      "title": "An exception that names no value of another project's enum",
+      "verifies": [
+        "SW-MODEL-25"
       ]
     },
     {
@@ -1466,6 +1551,7 @@
         "coverage-any-of",
         "coverage-any-type",
         "coverage-every-format",
+        "coverage-except-all-strict",
         "coverage-incoming",
         "coverage-link-by-key",
         "coverage-link-cycle",
@@ -1485,7 +1571,7 @@
         "link-to-obsolete",
         "missing-links"
       ],
-      "hash": "072a4a30014455af",
+      "hash": "9b6079e5f2cd9da6",
       "id": "164b5713-a9c1-40d3-a3e1-5405c81ffa03",
       "key": "SW-CHECK-3",
       "title": "Coverage",
@@ -1499,7 +1585,7 @@
         "coverage-several-types",
         "missing-links"
       ],
-      "hash": "98d9ffed9391c31e",
+      "hash": "d5a7211c79511ea7",
       "id": "8d5a5016-424c-4389-884a-a12fa95eed7e",
       "key": "SW-CHECK-23",
       "title": "Coverage rules in words",
@@ -1704,6 +1790,24 @@
       "title": "A link outside the project's selections",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "coverage-except",
+        "coverage-except-all-strict",
+        "coverage-except-external",
+        "coverage-except-linked",
+        "coverage-except-multiple",
+        "coverage-except-outgoing",
+        "coverage-except-two-rules"
+      ],
+      "hash": "2ab982ea970408e3",
+      "id": "2ac2b45d-aa32-49db-bff9-50c90feca33b",
+      "key": "SW-CHECK-28",
+      "title": "Items that need no link",
+      "uses": [
+        "U3"
       ]
     },
     {
@@ -1992,7 +2096,7 @@
         "coverage-any-of",
         "coverage-two-rules-one-name"
       ],
-      "hash": "719213d1658269fd",
+      "hash": "73b9c881b0bbe630",
       "id": "7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc",
       "key": "SW-MODEL-12",
       "title": "Coverage by link name, with alternatives",
@@ -2062,6 +2166,22 @@
       "title": "A project to take from that cannot be found",
       "uses": [
         "U2"
+      ]
+    },
+    {
+      "cases": [
+        "coverage-except",
+        "coverage-except-outgoing",
+        "invalid-exception",
+        "invalid-exception-external"
+      ],
+      "hash": "36ee90a2be826db9",
+      "id": "0c8b0838-a380-405e-8246-924c98c1b538",
+      "key": "SW-MODEL-25",
+      "title": "Exceptions from a required link",
+      "uses": [
+        "U3",
+        "U7"
       ]
     },
     {
@@ -2358,6 +2478,7 @@
     },
     {
       "cases": [
+        "coverage-except-external",
         "coverage-external-subject",
         "coverage-external-target",
         "external-unavailable"
@@ -2567,9 +2688,11 @@
         "SW-CHECK-3",
         "SW-CHECK-23",
         "SW-CHECK-26",
+        "SW-CHECK-28",
         "SW-MODEL-2",
         "SW-MODEL-10",
         "SW-MODEL-12",
+        "SW-MODEL-25",
         "SW-OBS-3",
         "SW-PROJ-6",
         "SW-PROJ-10"
@@ -2620,6 +2743,7 @@
         "SW-EVT-11",
         "SW-EVT-7",
         "SW-MODEL-20",
+        "SW-MODEL-25",
         "SW-LIST-15"
       ],
       "use": "U7"

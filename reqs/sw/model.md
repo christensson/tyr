@@ -169,7 +169,7 @@ The `edit_model` operation and `tyr model --replace OLD --with NEW` (or `--conte
 
 ### Coverage by link name, with alternatives
 
-A `require_incoming` or `require_outgoing` rule shall count a link of its name under any rule of that name, and shall take `{any_of: [names], severity: error|warn}`, so that a link of any listed name meets it; the rule's own name always counts. A name in `any_of` that is not a link name shall be a model error. `model` shall print the requirement as written, and `check` and `coverage` shall name every counted link (ADR 0012).
+A `require_incoming` or `require_outgoing` rule shall count a link of its name under any rule of that name, and shall take `{any_of: [names], severity: error|warn}`, so that a link of any listed name meets it; the rule's own name always counts. A name in `any_of` that is not a link name shall be a model error. The object may also hold `except` (SW-MODEL-25). `model` shall print the requirement as written, and `check` and `coverage` shall name every counted link (ADR 0012).
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-12</tyr-field>
@@ -345,5 +345,22 @@ Where tyr reads the model of an old version (`diff`, `report --base`, `report --
 ```xml tyr
 <tyr-field name="key">SW-MODEL-24</tyr-field>
 <tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
+  status="implemented"
+  uses="U3, U7">
+```
+
+### Exceptions from a required link
+
+`require_incoming` and `require_outgoing` as an object shall take `except`, beside or without `any_of`: a list of the items that do not need the link, each with `items` (a query, as `tyr list --query` takes it, over the items the requirement is about) and a `reason` of one line; its `severity` shall then be `error` (when left out), `warn` or `off`, which YAML may read as false. The model shall refuse an empty `except`, an exception without `items` or a `reason`, a query that does not compile, calls `selected` or treats a field of several values as one, a name in it that is neither a variable of queries nor a field of a type the requirement is about (for `doc`, of documents), and a value compared (`==`, `!=`, `in`) with an enum field that no such type's field has, naming the known ones and the likely one; `severity: off` without `except`; and an object with neither `any_of` nor `except`. Where such a type is another project's, whose fields are not known when the model is read, `tyr check` shall report the mistake as an error once that project is loaded (`invalid-query`, at the model file). `tyr model` shall list the exceptions with their reasons under their coverage rule, and those of a requirement that is `off` apart, saying that the link is not required; its JSON shall keep the written form (ADR 0049).
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-25</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```

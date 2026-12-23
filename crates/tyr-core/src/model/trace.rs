@@ -379,6 +379,8 @@ pub struct Obligation {
     pub incoming: bool,
     /// An error (required) or a warning (wanted) for an item without the link.
     pub severity: Severity,
+    /// The items that do not need it (`except`; ADR 0049).
+    pub exceptions: Vec<super::Exception>,
 }
 
 /// A piece of an obligation's sentence, for front ends that style the names.
@@ -429,6 +431,11 @@ impl Obligation {
             }
             out.push(Part::Type(t.clone()));
         }
+        match self.exceptions.len() {
+            0 => {}
+            1 => out.push(text(", with 1 exception")),
+            n => out.push(Part::Text(format!(", with {n} exceptions"))),
+        }
         out
     }
 
@@ -441,6 +448,23 @@ impl Obligation {
                 Part::Text(s) | Part::Type(s) | Part::Link(s) => s,
             })
             .collect()
+    }
+
+    /// The rule of a requirement that is off, in words: "sw_req: verifies link from test".
+    pub fn not_required(&self) -> String {
+        let subjects = match self.subjects.is_empty() {
+            true => "any".to_string(),
+            false => self.subjects.join(", "),
+        };
+        let others = match self.others.is_empty() {
+            true => "any item".to_string(),
+            false => self.others.join(", "),
+        };
+        format!(
+            "{subjects}: {} link {} {others}",
+            self.links.join(" or "),
+            if self.incoming { "from" } else { "to" }
+        )
     }
 
     /// `required` for an error, `wanted` for a warning.
@@ -456,7 +480,8 @@ impl Obligation {
     /// coverage, not the same: a link of those names counts whatever the type at its other
     /// end, also from or to an obsolete or missing item, so it may list fewer items than
     /// coverage counts. Another project's types among the subjects are left out; `None`
-    /// when no subject is left.
+    /// when no subject is left. The rule's exceptions are not in it: with them ask
+    /// [`crate::exceptions::uncovered_query`].
     pub fn uncovered_query(&self) -> Option<String> {
         let subjects: Vec<&String> = (self.subjects.iter())
             .filter(|t| split_qualified(t).is_none())
@@ -541,7 +566,35 @@ impl Model {
                     others: other_types(self, rule, incoming),
                     incoming,
                     severity,
+                    exceptions: rule.exceptions(incoming).to_vec(),
                 });
+            }
+        }
+        out
+    }
+
+    /// The requirements written `severity: off` with exceptions, as obligations: no
+    /// coverage rules, but `tyr events` reads their exceptions (ADR 0049).
+    pub fn exceptions_only(&self) -> Vec<Obligation> {
+        let mut out = Vec::new();
+        for rule in &self.links {
+            for incoming in [true, false] {
+                let (severity, subjects, also) = if incoming {
+                    (rule.require_incoming, &rule.to, &rule.incoming_any_of)
+                } else {
+                    (rule.require_outgoing, &rule.from, &rule.outgoing_any_of)
+                };
+                let exceptions = rule.exceptions(incoming);
+                if severity.is_none() && !exceptions.is_empty() {
+                    out.push(Obligation {
+                        subjects: subjects.clone(),
+                        links: std::iter::once(&rule.name).chain(also).cloned().collect(),
+                        others: other_types(self, rule, incoming),
+                        incoming,
+                        severity: Severity::Warning,
+                        exceptions: exceptions.to_vec(),
+                    });
+                }
             }
         }
         out
@@ -802,6 +855,7 @@ mod tests {
             others: vec!["a".into(), "b".into(), "c".into()],
             incoming: true,
             severity: Severity::Error,
+            exceptions: Vec::new(),
         };
         assert_eq!(
             two.sentence(),

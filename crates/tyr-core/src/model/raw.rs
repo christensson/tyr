@@ -574,10 +574,12 @@ pub(super) struct RawLink {
     pub(super) direction: Option<String>,
     /// Every item of the `to` types needs at least one such link from a `from` item:
     /// `true` (an error when missing), or `warn` (a warning: counted by `coverage` and `info`, but check
-    /// passes; for a level that is still being written).
+    /// passes; for a level that is still being written). An object adds other links that
+    /// meet it (`any_of`) and items that do not need it (`except`).
     #[serde(default)]
     pub(super) require_incoming: RawRequire,
-    /// Every item of the `from` types needs at least one such link: `true` or `warn`.
+    /// Every item of the `from` types needs at least one such link: `true` or `warn`,
+    /// or an object, as for `require_incoming`.
     #[serde(default)]
     pub(super) require_outgoing: RawRequire,
     /// Links record a fingerprint of their target; when the target changes, `check` reports
@@ -586,28 +588,79 @@ pub(super) struct RawLink {
     pub(super) review: bool,
 }
 
-/// `true`, `false`, `warn`, or `{any_of: [link names], severity: error|warn}`.
-#[derive(Deserialize, schemars::JsonSchema, Default)]
-#[serde(untagged)]
-#[schemars(rename = "Requirement")]
+/// `true`, `false`, `warn`, or `{any_of: [link names], except: [{items, reason}],
+/// severity: error|warn|off}`.
+#[derive(schemars::JsonSchema, Default)]
+#[schemars(untagged, rename = "Requirement")]
 pub(super) enum RawRequire {
     #[default]
     No,
     Bool(bool),
     Word(String),
-    Alternatives(RawAlternatives),
+    Object(RawRequirement),
 }
 
-/// A requirement that links of any of several names meet.
+/// Read by hand rather than as an untagged enum, so that a mistake inside the object is
+/// named (an untagged enum only says that nothing matched).
+impl<'de> Deserialize<'de> for RawRequire {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        Ok(match Value::deserialize(d)? {
+            Value::Null => RawRequire::No,
+            Value::Bool(b) => RawRequire::Bool(b),
+            Value::String(s) => RawRequire::Word(s),
+            v @ Value::Object(_) => {
+                RawRequire::Object(serde_json::from_value(v).map_err(D::Error::custom)?)
+            }
+            v => {
+                return Err(D::Error::custom(format!(
+                    "a requirement is true, false, warn or {{any_of, except, severity}}, not {v}"
+                )));
+            }
+        })
+    }
+}
+
+/// A requirement that links of any of several names meet, or that some items are excepted
+/// from.
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct RawAlternatives {
+pub(super) struct RawRequirement {
     /// Names of the links that meet the requirement; this rule's own name always does.
     /// Every link of a name counts, under whichever rule of that name.
-    pub(super) any_of: Vec<String>,
-    /// `error` (the default, as `true`) or `warn`.
     #[serde(default)]
+    pub(super) any_of: Option<Vec<String>>,
+    /// The items that do not need the link, each with a reason (ADR 0049). They are counted
+    /// apart; an item no exception names still needs the link.
+    #[serde(default)]
+    pub(super) except: Option<Vec<RawException>>,
+    /// `error` (the default, as `true`) or `warn`; with `except` also `off`: `check` and
+    /// `coverage` do not ask for the link, and only `tyr events` reads the exceptions.
+    #[serde(default, deserialize_with = "severity_word")]
+    #[schemars(with = "Option<String>")]
     pub(super) severity: Option<String>,
+}
+
+/// An exception from a required link: `{items: 'QUERY', reason: …}`.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "Exception")]
+pub(super) struct RawException {
+    /// A query, as `tyr list --query` takes it, over the items the rule applies to. An item
+    /// without a value for a field it reads (also a field of several values) is not
+    /// excepted.
+    #[serde(default)]
+    pub(super) items: String,
+    /// Why these items do not need the link, in one line; shown wherever they are counted.
+    pub(super) reason: Option<String>,
+}
+
+/// `severity`'s word; an unquoted `off` is `false` in YAML 1.1.
+fn severity_word<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<Scalar>::deserialize(d)?.map(|v| match v {
+        Scalar::B(false) => "off".to_string(),
+        v => v.text(),
+    }))
 }
 
 /// One name, or a list of names.

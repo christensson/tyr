@@ -88,6 +88,190 @@ Malfunction it reveals: Alternatives ignored, so that a covered item is reported
 ```
 
 ```xml tyr
+<tyr-item id="8b33f0c2-f09a-44b1-9949-e2655491ed70" type="case">
+```
+
+### Items excepted from a required link
+
+Fault: `R-2` is to be verified by a test and has none, `R-5` is not applicable but gives no rationale as its exception asks, nobody said how `R-6` is verified, and `R-7` is verified by an analysis, which no exception names.
+
+Near miss: `R-3` is verified by a review and `R-4` is not applicable with its rationale; each is excepted by an exception of the rule, and has no test.
+
+Expected: `check` reports `missing-incoming-link` on `R-2`, `R-5`, `R-6` and `R-7` only; `coverage` counts 1 of 5 and, apart, one item under each exception with its reason.
+
+Malfunction it reveals: An item no exception names, or without a value, left out of the gaps; or an excepted one counted as covered.
+
+```xml tyr
+<tyr-field name="case">coverage-except</tyr-field>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ee7e8c56-61f5-4149-bbc0-2c618e5427f6" type="case">
+```
+
+### An exception does not excuse an item without a value
+
+Fault: The exception's query is `!("test" in kinds)`; `R-2` has a test among its kinds and `R-3` has no kinds at all, and no test verifies either.
+
+Near miss: `R-1` is verified by a review only and is excepted.
+
+Expected: `check` reports `R-2` and `R-3`; `coverage` counts 0 of 2 with one item excepted.
+
+Malfunction it reveals: A list that is not set read as an empty one, so that a requirement nobody decided on disappears from the gaps.
+
+```xml tyr
+<tyr-field name="case">coverage-except-multiple</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9071610c-0710-4dcd-82c8-d1fa4c9001fd" type="case">
+```
+
+### Exceptions of an outgoing rule with alternatives
+
+Fault: `R-4` comes from a need and links to nothing; `R-5` does not say where it comes from.
+
+Near miss: `R-1` and `R-2` have one of the two links that meet the rule; `R-3` is internal, which the rule's exception names.
+
+Expected: `check` warns `missing-outgoing-link` on `R-4` and `R-5`; `coverage` counts 2 of 4, one item excepted.
+
+Malfunction it reveals: `except` ignored beside `any_of`, or on `require_outgoing`.
+
+```xml tyr
+<tyr-field name="case">coverage-except-outgoing</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="431c4d78-b9d7-420b-bfca-5e8b74aec9a0" type="case">
+```
+
+### Exceptions over another project's items
+
+Fault: `PRD-3` of the project `product`, which nobody said how to verify, has no test in this one.
+
+Near miss: `PRD-2` is verified by a review, by the field of its own project, and is excepted.
+
+Expected: `check` reports `PRD-3` only; `coverage` counts 1 of 2, one item excepted.
+
+Malfunction it reveals: An exception that is not applied, or excuses all, over the items of another project.
+
+```xml tyr
+<tyr-field name="case">coverage-except-external</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+<tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3cbc480f-8a54-47f7-ad9b-c738daafecac" type="case">
+```
+
+### An excepted item that has the link all the same
+
+Fault: none; `R-3` is verified by a review and a test verifies it too.
+
+Near miss: `R-4` is verified by a review and has no test.
+
+Expected: `check` reports nothing; `coverage` counts 1 of 1 and 2 items excepted, and names `R-3` as having the link.
+
+Malfunction it reveals: An excepted item with a link counted as covered, so that the share is of other items than those that need the link; or the link not told.
+
+```xml tyr
+<tyr-field name="case">coverage-except-linked</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3e3541c3-d456-4d1a-aaad-9d6fbf7d1ba6" type="case">
+```
+
+### A rule that excepts every item is not met
+
+Fault: The rule's exception is `true`; the case runs with `--strict`.
+
+Near miss: none.
+
+Expected: `coverage` counts 0 of 0 with one item excepted and no share, and exits 1; `check` reports nothing.
+
+Malfunction it reveals: A gate emptied by an exception that is too broad, and passing.
+
+```xml tyr
+<tyr-field name="case">coverage-except-all-strict</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+<tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="dbe72164-3d4c-42b0-acfe-1d778d9ff08f" type="case">
+```
+
+### A rule per way of verifying
+
+Fault: `R-4`, verified by a review, has no review record; `R-7`, verified by an analysis, no test; `R-6`, which nobody said how to verify, neither.
+
+Near miss: `R-1` has its test and `R-3` its review record; each is excepted from the other rule.
+
+Expected: `check` reports `R-4` for `reviews`, `R-7` for `verifies` and `R-6` for both; each rule counts 1 of 3, two items excepted.
+
+Malfunction it reveals: The exception of one rule applied to another.
+
+```xml tyr
+<tyr-field name="case">coverage-except-two-rules</tyr-field>
+<tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3368fe2f-ddb4-4d02-9d28-31a920aa71dc" type="case">
+```
+
+### An exception that names no value of its enum
+
+Fault: An exception's query compares `verified_by` with `reveiw`, which is none of its values.
+
+Near miss: none; a model is refused as a whole.
+
+Expected: Every command fails with the model error, which names the values and `review`.
+
+Malfunction it reveals: An exception that can never apply taken without a word.
+
+```xml tyr
+<tyr-field name="case">invalid-exception</tyr-field>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="12b8ddbf-5e4f-434c-be65-4f11466b5a50" type="case">
+```
+
+### An exception that names no value of another project's enum
+
+Fault: An exception over `product`'s requirements compares `verified_by` with `reveiw`, which is none of its values there.
+
+Near miss: `PRD-1` has its test and is not reported.
+
+Expected: `check` reports `invalid-query` at the model file, naming `review`, and `missing-incoming-link` on `PRD-2` and `PRD-3`: the exception excuses nothing.
+
+Malfunction it reveals: A mistake that cannot be seen when the model is read never told.
+
+```xml tyr
+<tyr-field name="case">invalid-exception-external</tyr-field>
+<tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0eccae6d-567c-4193-9948-3b8ed7692ad1" type="case">
 ```
 

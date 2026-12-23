@@ -68,9 +68,20 @@ pre-release and builds from source.
   `from:`, read live from that project's model; one that cannot be found, or that leads
   back to itself, stops the model. New cases `shared-field-type`, `events-shared`,
   `shared-unavailable` and `shared-circle`; no expected report of an existing case changes.
+- U3: exceptions from a required link (SW-MODEL-25, SW-CHECK-28, ADR 0049): `except` on
+  `require_incoming` or `require_outgoing` names the items that need no such link, each
+  with a reason; `check` does not report them, and `coverage`, `info` and `report` count
+  them apart. New cases `coverage-except`, `coverage-except-multiple`,
+  `coverage-except-outgoing`, `coverage-except-external`, `coverage-except-linked`,
+  `coverage-except-all-strict`, `coverage-except-two-rules`, `invalid-exception` and
+  `invalid-exception-external`; no expected report of an existing case changes.
 
 ### Added
 
+- Exceptions from a required link: `except` on a link rule's `require_incoming` or
+  `require_outgoing` says which items need no such link, by a query and a reason, such as
+  requirements verified by a review; with `severity: off` only `tyr events` reads them
+  (ADR 0049).
 - Definitions taken from another project (ADR 0048): `uses:` on an external, or `from:` on
   a field type, event source or event type, takes it from that project's model as it is
   now; `tyr model` says what each external gives.

@@ -20,9 +20,12 @@ use cel::objects::{Key, Map};
 use cel::{Context, Env, ExecutionError, Program, Value};
 
 use crate::graph::{Graph, ItemRef, World, key_or_short};
+use crate::model::ItemType;
 use crate::scan::Project;
 
+mod names;
 mod selection;
+pub use names::{Place, Reads};
 pub use selection::{Selecting, Selections, calls_selected, unknown_type};
 
 /// What the queries over the projects of one state find and share, kept by the snapshot
@@ -55,7 +58,7 @@ impl Prepared {
         Prepared {
             shared: Arc::new(Shared::new(project, graph.clone(), world, k)),
             docs: (project.docs.iter())
-                .map(|d| doc_map(d, &project.model.documents))
+                .map(|d| doc_map(d, Some(&project.model.documents)))
                 .collect(),
         }
     }
@@ -89,13 +92,15 @@ pub const DOC_VARIABLES: [&str; 9] = [
     "id", "type", "file", "line", "title", "key", "name", "dir", "fields",
 ];
 
-/// A document's fields as CEL values; an unset multiple field is `[]`, as for items.
-fn doc_fields(doc: &crate::scan::Document, def: &crate::model::ItemType) -> HashMap<Key, Value> {
+/// A document's fields as CEL values; an unset multiple field of `def` is `[]`, as for
+/// items.
+fn doc_fields(doc: &crate::scan::Document, def: Option<&ItemType>) -> HashMap<Key, Value> {
     let mut fields: HashMap<Key, Value> = HashMap::new();
     for (k, v) in &doc.fields {
         fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
     }
-    for f in def.fields.iter().filter(|f| f.multiple) {
+    let fields_of = def.map(|d| d.fields.as_slice()).unwrap_or_default();
+    for f in fields_of.iter().filter(|f| f.multiple) {
         if !doc.fields.contains_key(&f.name) {
             fields.insert(
                 Key::String(Arc::new(f.name.clone())),
@@ -108,7 +113,7 @@ fn doc_fields(doc: &crate::scan::Document, def: &crate::model::ItemType) -> Hash
 
 /// A document as a CEL map: `id`, `type`, `key`, `name`, `dir`, `title` and its fields
 /// (also under `fields`), as an item's `doc` gives it.
-fn doc_map(doc: &crate::scan::Document, def: &crate::model::ItemType) -> Value {
+fn doc_map(doc: &crate::scan::Document, def: Option<&ItemType>) -> Value {
     let mut m: HashMap<Key, Value> = HashMap::new();
     let fields = doc_fields(doc, def);
     for (k, v) in &fields {
@@ -124,6 +129,34 @@ fn doc_map(doc: &crate::scan::Document, def: &crate::model::ItemType) -> Value {
         Value::Map(Map::from(fields)),
     );
     Value::Map(Map::from(m))
+}
+
+/// What a query is given to run with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Given {
+    /// What it reads; an unset field of several values is `[]`.
+    Read,
+    /// The same, an unset field of several values missing.
+    Values,
+    /// Every variable and function, and nothing kept: a check that what is left out or
+    /// kept changes no answer.
+    #[cfg(test)]
+    Everything,
+}
+
+/// The fields of `types` that hold several values wherever they are: a comparison of one
+/// with a single value is a mistake CEL would answer with a silent false. A name that is
+/// single in some item type (a shared field type) can be compared.
+fn multiple_fields<'a>(types: impl Iterator<Item = &'a ItemType>) -> BTreeSet<&'a str> {
+    let (mut several, mut one) = (BTreeSet::new(), BTreeSet::new());
+    for f in types.flat_map(|t| t.fields.iter()) {
+        match f.multiple {
+            true => several.insert(f.name.as_str()),
+            false => one.insert(f.name.as_str()),
+        };
+    }
+    several.retain(|n| !one.contains(n));
+    several
 }
 
 /// Names of functions tyr adds to CEL.
@@ -302,20 +335,46 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<Vec<usize>> {
-        self.filter_with(world, k, graph, candidates, false)
+        self.filter_with(world, k, graph, candidates, Given::Read)
     }
 
-    /// [`Query::filter`]; with `everything`, every variable and function is given to the
-    /// program and nothing kept is used, as a check that what is left out or kept changes
-    /// no answer.
+    /// [`Query::filter`], where a field of several values that is not set is missing, as one
+    /// of a single value is, instead of an empty list: `!("test" in kinds)` does not match an
+    /// item without `kinds`. For a rule that lets the items it matches off something (ADR
+    /// 0049): one without a value is not let off by a query that reads the field.
+    pub fn filter_with_values(
+        &self,
+        world: &World,
+        k: usize,
+        graph: &Arc<Graph>,
+        candidates: &[usize],
+    ) -> Result<Vec<usize>> {
+        self.filter_with(world, k, graph, candidates, Given::Values)
+    }
+
+    /// Refuse a field of several values treated as one (`market == "eu"`) in a query over
+    /// items of `types`.
+    pub fn check_multiple<'a>(&self, types: impl Iterator<Item = &'a ItemType>) -> Result<()> {
+        let multiple = multiple_fields(types);
+        match multiple.is_empty() {
+            true => Ok(()),
+            false => check_lists(self.program.expression(), &multiple),
+        }
+    }
+
+    /// [`Query::filter`], with what `given` says.
     fn filter_with(
         &self,
         world: &World,
         k: usize,
         graph: &Arc<Graph>,
         candidates: &[usize],
-        everything: bool,
+        given: Given,
     ) -> Result<Vec<usize>> {
+        #[cfg(test)]
+        let everything = given == Given::Everything;
+        #[cfg(not(test))]
+        let everything = false;
         let project = world
             .member(k)
             .ok_or_else(|| err!(Internal, "query over a project that is not loaded"))?
@@ -333,18 +392,7 @@ impl Query {
             .iter()
             .flat_map(|i| i.fields.iter().map(|f| f.name.as_str()))
             .collect();
-        // Multiple fields hold lists: a comparison of one with a single value is a mistake
-        // CEL would answer with a silent false. A name that is single in some item type
-        // (a shared field type) can be compared.
-        let all_fields = || project.model.items.iter().flat_map(|i| i.fields.iter());
-        let multiple: BTreeSet<&str> = all_fields()
-            .filter(|f| f.multiple)
-            .map(|f| f.name.as_str())
-            .filter(|n| all_fields().all(|f| f.name != *n || f.multiple))
-            .collect();
-        if !multiple.is_empty() {
-            check_lists(self.program.expression(), &multiple)?;
-        }
+        self.check_multiple(project.model.items.iter())?;
         // Only what the program reads is given to it (an unread variable or function cannot
         // change its answer); `text` as read, for one, costs a pass over every item's text.
         let refs = self.program.references();
@@ -393,6 +441,8 @@ impl Query {
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
+        // With `Given::Values`: the maps of the documents met.
+        let mut values: HashMap<usize, Value> = HashMap::new();
         for &i in candidates {
             let it = &project.items[i];
             let mut ctx = Context::with_env(self.env.clone());
@@ -426,7 +476,13 @@ impl Query {
                 ctx.add_variable_from_value("key", key_or_short(project, it));
             }
             if doc && let Some(doc) = docs.get(it.doc) {
-                ctx.add_variable_from_value("doc", doc.clone());
+                let doc = match given {
+                    Given::Values => (values.entry(it.doc))
+                        .or_insert_with(|| doc_map(&project.docs[it.doc], None))
+                        .clone(),
+                    _ => doc.clone(),
+                };
+                ctx.add_variable_from_value("doc", doc);
             }
             // A multiple field that is not set is an empty list, so that `"uk" in market`
             // is false rather than an error.
@@ -438,7 +494,9 @@ impl Query {
                         fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
                     }
                 }
-                if let Some(def) = project.model.item_type(&it.item_type) {
+                if given != Given::Values
+                    && let Some(def) = project.model.item_type(&it.item_type)
+                {
                     for f in def.fields.iter().filter(|f| f.multiple) {
                         if !it.fields.contains_key(&f.name) {
                             if fields_var {
@@ -573,7 +631,7 @@ impl Query {
                 }
             }
             ctx.add_variable_from_value("line", doc.line as i64);
-            let fields = doc_fields(doc, def);
+            let fields = doc_fields(doc, Some(def));
             for (k, v) in &fields {
                 if let Key::String(name) = k
                     && !DOC_VARIABLES.contains(&name.as_str())
@@ -1586,7 +1644,7 @@ mod tests {
                 for q in queries {
                     let Ok(c) = Query::compile(q) else { continue };
                     let full = c
-                        .filter_with(&bare, k, graph, &all, true)
+                        .filter_with(&bare, k, graph, &all, Given::Everything)
                         .map_err(|e| e.message);
                     for round in 0..2 {
                         let kept = c.filter(world, k, graph, &all).map_err(|e| e.message);
@@ -1654,7 +1712,7 @@ mod tests {
                     let candidates: Vec<usize> = (0..m.project.items.len())
                         .filter(|&i| with_obsolete || !m.project.items[i].obsolete)
                         .collect();
-                    let found = c.filter_with(&bare, k, m.graph, &candidates, true);
+                    let found = c.filter_with(&bare, k, m.graph, &candidates, Given::Everything);
                     for sort in [crate::refs::Sort::File, crate::refs::Sort::Key] {
                         for limit in [None, Some(0), Some(1), Some(3)] {
                             let spec = crate::refs::QuerySpec {

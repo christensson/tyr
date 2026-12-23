@@ -1,0 +1,16 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: kinds, type: {type: enum, values: [test, review]}, multiple: true}
+  - name: test
+links:
+  - name: verifies
+    from: test
+    to: req
+    require_incoming:
+      except:
+        - items: '!("test" in kinds)'
+          reason: No test among the ways it is verified.
