@@ -19,6 +19,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::model::shared::Texts;
 use crate::model::{ExternalDecl, MODEL_NAMES, Model, is_project_id};
 use crate::{Context, Result, bail, err};
 
@@ -298,6 +299,12 @@ pub fn locate(
 /// The model of the project in `dir` (not in a directory above it), which must have the
 /// id `id`. The error says what is wrong, for showing to the user.
 pub fn model_at(dir: &Path, id: &str) -> std::result::Result<Model, String> {
+    model_at_with(dir, id, &Texts::default())
+}
+
+/// [`model_at`], the model files through `texts`: those a load has read already are not
+/// read again.
+pub fn model_at_with(dir: &Path, id: &str, texts: &Texts) -> std::result::Result<Model, String> {
     if !crate::store::is_dir(dir) {
         return Err(format!("{} does not exist", dir.display()));
     }
@@ -308,7 +315,7 @@ pub fn model_at(dir: &Path, id: &str) -> std::result::Result<Model, String> {
     else {
         return Err(format!("no {} in {}", MODEL_NAMES[0], dir.display()));
     };
-    let model = Model::load(&file).map_err(|e| e.to_string())?;
+    let model = Model::load_with(&file, &default_locations(), texts).map_err(|e| e.to_string())?;
     match model.id.as_deref() {
         Some(found) if found == id => Ok(model),
         Some(found) => Err(format!(

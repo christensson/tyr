@@ -151,6 +151,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
     let root = path.parent().unwrap_or(dir);
     let sources = crate::model::shared::Live {
         locations: locations.clone(),
+        texts: Default::default(),
     };
     let model = Model::from_str_with(&new, root, &path, &sources)?;
     let changed = new != old;
@@ -196,6 +197,7 @@ fn unreviewed(
 ) -> Option<(usize, String)> {
     let sources = crate::model::shared::Live {
         locations: locations.clone(),
+        texts: Default::default(),
     };
     let before: Vec<String> = Model::from_str_with(old, &model.root, &model.model_path, &sources)
         .map(|m| m.reviewed_types().iter().map(|t| t.to_string()).collect())

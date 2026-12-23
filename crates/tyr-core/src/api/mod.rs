@@ -48,6 +48,7 @@ use serde::Serialize;
 use crate::disk::DiskState;
 use crate::graph::{Cross, Graph, ItemRef, Member, World, item_key};
 use crate::model::Model;
+use crate::model::shared::Texts;
 use crate::resolver::{self, Located, Locations};
 use crate::scan::{Item, Keep, Project};
 use crate::{Result, bail};
@@ -155,7 +156,8 @@ impl Snapshot {
     /// ([`Project::parses`]).
     fn load_keeping(start: &Path, locations: &Locations, keep: Keep) -> Result<Snapshot> {
         let t0 = Instant::now();
-        let model = Model::discover_with(start, locations)?;
+        let texts = Texts::default();
+        let model = Model::discover_with(start, locations, &texts)?;
         let t1 = Instant::now();
         let project = Project::scan_with(model, keep);
         let t2 = Instant::now();
@@ -166,7 +168,7 @@ impl Snapshot {
             index: t2.elapsed(),
             derive: project.derive_time,
         };
-        let externals = load_externals(&project.model, locations, keep.for_externals())?;
+        let externals = load_externals(&project.model, locations, &texts, keep.for_externals())?;
         let mut snap = Snapshot {
             project,
             graph,
@@ -230,8 +232,14 @@ pub const NOT_FOUND: &str = "not found";
 
 /// The projects `model` declares, and theirs in turn, each loaded once. A project that
 /// cannot be found or read is listed as unavailable; only an unreadable location file is
-/// an error. Their parses are kept as `keep` says.
-fn load_externals(model: &Model, locations: &Locations, keep: Keep) -> Result<Vec<External>> {
+/// an error. Their parses are kept as `keep` says; `texts` holds the model files this load
+/// read for their definitions.
+fn load_externals(
+    model: &Model,
+    locations: &Locations,
+    texts: &Texts,
+    keep: Keep,
+) -> Result<Vec<External>> {
     let mut out: Vec<External> = Vec::new();
     let mut queue: std::collections::VecDeque<(PathBuf, crate::model::ExternalDecl, bool)> = model
         .externals
@@ -259,7 +267,7 @@ fn load_externals(model: &Model, locations: &Locations, keep: Keep) -> Result<Ve
         let location = resolver::locate(&model.root, &declaring_root, &decl, locations)?;
         let state = match &location {
             None => ExternalState::Unavailable(NOT_FOUND.into()),
-            Some(l) => match resolver::model_at(&l.path, &decl.id) {
+            Some(l) => match resolver::model_at_with(&l.path, &decl.id, texts) {
                 Err(why) => ExternalState::Unavailable(why),
                 Ok(m) => {
                     for d in &m.externals {

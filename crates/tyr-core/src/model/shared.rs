@@ -120,9 +120,35 @@ pub trait Sources {
     fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String>;
 }
 
+/// The model files read in one load, by path, so that a project read for its definitions
+/// and then loaded as an external is read once. Kept for that load only.
+#[derive(Clone, Default)]
+pub struct Texts(std::rc::Rc<std::cell::RefCell<BTreeMap<PathBuf, String>>>);
+
+#[cfg(test)]
+thread_local! {
+    /// The model files read from disk on this thread, for a test to count.
+    pub(super) static READ: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl Texts {
+    /// The text of the model file `file`, from disk the first time.
+    pub fn read(&self, file: &Path) -> std::io::Result<String> {
+        if let Some(t) = self.0.borrow().get(file) {
+            return Ok(t.clone());
+        }
+        #[cfg(test)]
+        READ.with(|r| r.borrow_mut().push(file.to_path_buf()));
+        let text = crate::store::read_string(file)?;
+        self.0.borrow_mut().insert(file.to_path_buf(), text.clone());
+        Ok(text)
+    }
+}
+
 /// The projects as they are on disk now, found as externals are ([`resolver::locate`]).
 pub struct Live {
     pub locations: Locations,
+    pub texts: Texts,
 }
 
 impl Live {
@@ -130,6 +156,7 @@ impl Live {
     pub fn process() -> Live {
         Live {
             locations: resolver::default_locations(),
+            texts: Texts::default(),
         }
     }
 }
@@ -141,7 +168,7 @@ impl Sources for Live {
         let Some(at) = located else {
             return Err(not_found(declaring_root, decl, &self.locations));
         };
-        let (file, text) = model_text(&at.path)
+        let (file, text) = model_text(&at.path, &self.texts)
             .map_err(|why| format!("{why} (found through {})", at.source.describe()))?;
         Ok(SourceText {
             dir: at.path,
@@ -213,7 +240,7 @@ impl Sources for AtRevision<'_> {
 }
 
 /// The name and text of the model file in `dir`.
-pub fn model_text(dir: &Path) -> Result<(String, String), String> {
+fn model_text(dir: &Path, texts: &Texts) -> Result<(String, String), String> {
     if !crate::store::is_dir(dir) {
         return Err(format!("{} does not exist", dir.display()));
     }
@@ -228,7 +255,8 @@ pub fn model_text(dir: &Path) -> Result<(String, String), String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    crate::store::read_string(&file)
+    texts
+        .read(&file)
         .map(|t| (name, t))
         .map_err(|e| format!("cannot read {}: {e}", file.display()))
 }

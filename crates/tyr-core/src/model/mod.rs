@@ -1132,14 +1132,16 @@ impl Model {
     }
 
     fn load_found(found: index::Found) -> Result<Model> {
-        Model::load_found_with(found, &crate::resolver::default_locations())
+        let locations = crate::resolver::default_locations();
+        Model::load_found_with(found, &locations, &shared::Texts::default())
     }
 
     fn load_found_with(
         found: index::Found,
         locations: &crate::resolver::Locations,
+        texts: &shared::Texts,
     ) -> Result<Model> {
-        let mut model = Model::load_with(&found.model_file, locations)?;
+        let mut model = Model::load_with(&found.model_file, locations, texts)?;
         model.index = found.via_index;
         Ok(model)
     }
@@ -1158,19 +1160,28 @@ impl Model {
     }
 
     /// [`Model::discover`], with the projects it takes definitions from found through
-    /// `locations` instead of this process's (ADR 0048).
-    pub fn discover_with(start: &Path, locations: &crate::resolver::Locations) -> Result<Model> {
-        Model::load_found_with(index::locate(start)?, locations)
+    /// `locations` instead of this process's (ADR 0048), the model files through `texts`.
+    pub fn discover_with(
+        start: &Path,
+        locations: &crate::resolver::Locations,
+        texts: &shared::Texts,
+    ) -> Result<Model> {
+        Model::load_found_with(index::locate(start)?, locations, texts)
     }
 
     pub fn load(model_path: &Path) -> Result<Model> {
-        Model::load_with(model_path, &crate::resolver::default_locations())
+        let locations = crate::resolver::default_locations();
+        Model::load_with(model_path, &locations, &shared::Texts::default())
     }
 
     /// [`Model::load`], with the projects it takes definitions from found through
-    /// `locations` (ADR 0048).
-    pub fn load_with(model_path: &Path, locations: &crate::resolver::Locations) -> Result<Model> {
-        let text = crate::store::read_string(model_path)
+    /// `locations` (ADR 0048), the model files through `texts`.
+    pub fn load_with(
+        model_path: &Path,
+        locations: &crate::resolver::Locations,
+        texts: &shared::Texts,
+    ) -> Result<Model> {
+        let text = (texts.read(model_path))
             .with_context(|| format!("cannot read {}", model_path.display()))?;
         let root = model_path
             .parent()
@@ -1178,6 +1189,7 @@ impl Model {
             .unwrap_or_else(|| PathBuf::from("."));
         let sources = shared::Live {
             locations: locations.clone(),
+            texts: texts.clone(),
         };
         Model::from_str_with(&text, &root, model_path, &sources)
             .with_context(|| format!("invalid model {}", model_path.display()))

@@ -449,3 +449,60 @@ items:
         assert_eq!(j["externals"][0]["takes"], j["externals"][1]["takes"]);
     }
 }
+
+/// <tyr-item id="d801a68c-17c5-4066-81d7-54d68d77a9de" type="unittest">
+/// Loading a project with its externals reads each model file once: the opened project's,
+/// and that of a project taken from, also through another external, which is then loaded
+/// as an external itself. The next load reads them again, as they are then.
+/// <tyr-link type="verifies" target="aa2b1098-5df3-4228-b41f-551d53f8c603"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_load_reads_each_model_once() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path();
+    let types = |v: &str| {
+        format!(
+            "id: tyr/d\nfield_types:\n  - {{name: verdict, type: enum, values: [{v}]}}\nitems:\n  - name: r\n"
+        )
+    };
+    project(&top.join("d"), &types("passed"));
+    for (name, from) in [("b", "d"), ("a", "b")] {
+        project(
+            &top.join(name),
+            &format!(
+                "id: tyr/{name}
+externals:
+  - {{id: tyr/{from}, path: ../{from}, uses: {{field_types: [verdict]}}}}
+items:
+  - name: r
+    fields:
+      - {{name: v, type: verdict}}
+"
+            ),
+        );
+    }
+    let load = || {
+        READ.take();
+        let snap = crate::api::Snapshot::load(&top.join("a")).unwrap();
+        assert_eq!(snap.externals.len(), 2);
+        assert!(snap.externals.iter().all(|e| e.loaded().is_some()));
+        let mut read: Vec<String> = (READ.take().iter())
+            .map(|p| {
+                let dir = p.parent().unwrap().file_name().unwrap();
+                dir.to_string_lossy().into_owned()
+            })
+            .collect();
+        read.sort();
+        (read, snap)
+    };
+    assert_eq!(load().0, ["a", "b", "d"]);
+    project(&top.join("d"), &types("passed, failed"));
+    let (read, snap) = load();
+    assert_eq!(read, ["a", "b", "d"]);
+    let v = &snap
+        .project
+        .model
+        .taken(Kind::FieldType, "verdict")
+        .unwrap();
+    assert_eq!(v.value["values"], serde_json::json!(["passed", "failed"]));
+}
