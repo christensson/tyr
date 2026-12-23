@@ -1570,7 +1570,7 @@ mod tests {
                 "{lane}"
             );
         }
-        assert!(test.contains("os: [ubuntu-latest, macos-latest, windows-latest]"));
+        assert!(test.contains("os: [ubuntu-latest, macos-26-intel, windows-latest]"));
         assert!(web.contains(
             "cargo xtask test-events run web -- --manifest-path crates/tyr-web/Cargo.toml"
         ));

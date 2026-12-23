@@ -57,13 +57,13 @@ procedure describes what a change must contain and how it is checked, whoever wr
 
 ## Verification
 
-- **On every push to main and every pull request** (`.github/workflows/ci.yml`), on Linux, macOS and
-  Windows: clippy with warnings as errors and every test of the workspace, with `--locked`,
-  on Rust 1.93.1 (pinned: the oldest supported); on Linux also `cargo fmt --check`, the
-  tests without the optional front ends, the feature matrix, the core built for wasm32, the
-  core's dependency rule and the repository's own requirements. A job builds the web app,
-  checks its lints and its size budget; a non-blocking job runs clippy and the tests on the
-  latest stable Rust, to warn early.
+- **On every push to main and every pull request** (`.github/workflows/ci.yml`), on Linux, macOS
+  (on Intel) and Windows: clippy with warnings as errors and every test of the workspace,
+  with `--locked`, on Rust 1.93.1 (pinned: the oldest supported); on Linux also
+  `cargo fmt --check`, the tests without the optional front ends, the feature matrix, the
+  core built for wasm32, the core's dependency rule and the repository's own requirements. A job
+  builds the web app, checks its lints and its size budget; a non-blocking job runs clippy
+  and the tests on the latest stable Rust, to warn early.
 - **Dependencies audited:** `cargo deny` in CI (`deny.toml`) checks the licences, sources
   and bans of every dependency of tyr and of the browser app it embeds, and reports known
   vulnerabilities and yanked versions (without blocking: a new advisory appears without a
@@ -83,8 +83,10 @@ procedure describes what a change must contain and how it is checked, whoever wr
   all of them, so that every software requirement passes only when every test and case
   verifying it passed; then per system over its own files, with the model's
   `out_of_scope` rules saying what a system's lanes are not meant to judge (ADR 0046), so
-  that a test cut out on one system by mistake fails the gate. The files and the judgement are kept 90 days (the artifact
-  `tyr-events` of the CI run); a release publishes those of its commit
+  that a test cut out on one system by mistake fails the gate. The macOS lane runs on an
+  Intel machine; the arm64 half of the macOS binary is checked by `tyr self-test`, on an
+  arm64 machine, before a release. The files and the judgement are kept 90 days (the
+  artifact `tyr-events` of the CI run); a release publishes those of its commit
   (`tyr-test-events-VERSION.tar.gz`) with its targets' self-test events, judged
   (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
 - **Decision tables:** `validation/cases/` holds a small project per diagnostic code and

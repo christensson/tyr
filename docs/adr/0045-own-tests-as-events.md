@@ -52,3 +52,7 @@ the means to say it per requirement, from a run's files.
 - The version under test judges its own results (U7): a failed test fails CI through
   cargo's exit status regardless, and xtask's counts are made without tyr's code, so a
   fault in U7 could only hide a missing result. docs/development-process.md says so.
+- The macOS lane runs on Intel (`macos-26-intel`, since 2026-12): GitHub's arm64 machines
+  were often not available, and a missing lane rightly fails the gate. The events name
+  `macos-x86_64`, and the model's rules match the system only. No test lane runs on arm64
+  macOS: a release's self-test there is the evidence for that slice.
