@@ -247,6 +247,8 @@ pre-release and builds from source.
 - `tyr report --base` failed when an external project is in a git repository of its own;
   it now leaves that project out of the comparison and says so.
 - A table whose query fails says why in a document and in the terminal UI, as a list does.
+- The terminal UI shows a message longer than its line on up to three rows: it was cut, so on a
+  narrow terminal the note on a new or moved item's title level could not be read.
 - The terminal UI's Impact says which external projects the comparison leaves out.
 - Going to the changes of an item an agent pointed at, when Impact does not list it, shows
   the first change and says so in both UIs; the web UI waited for the item.

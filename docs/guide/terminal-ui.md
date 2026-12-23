@@ -138,7 +138,9 @@ like items; a file with only references is in the outline with their count,
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
 error, `!` one with a gap or warning and `~` one changed since Impact's base; a
-required link an item lacks is named in the pane where it would be.
+required link an item lacks is named in the pane where it would be. What an action did, or why
+it did nothing, stands in place of the keys at the bottom until the next key; a message longer
+than the line takes up to three rows there.
 
 `f` filters the tree: by type, by status, items with a problem, items changed, links to
 review, or a CEL query you write (the query language of `tyr list`). The TUI notices files

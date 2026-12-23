@@ -25,10 +25,11 @@ pub fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
     // Where things are drawn, for the mouse: filled in below.
     *app.hits.borrow_mut() = Hits::default();
+    let said = status_rows(app, area);
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(3),
-        Constraint::Length(1),
+        Constraint::Length(said.len().max(1) as u16),
     ])
     .areas(area);
 
@@ -42,8 +43,36 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         draw_body(f, app, body);
     }
-    draw_footer(f, app, footer);
+    match said.is_empty() {
+        true => draw_footer(f, app, footer),
+        false => f.render_widget(Paragraph::new(said), footer),
+    }
     draw_dialog(f, app, area);
+}
+
+/// The status in place of the footer, whole: wrapped onto up to three rows, which the panes
+/// give, the last cut with `…`. Empty without one, and while the find bar is there.
+fn status_rows(app: &App, area: Rect) -> Vec<Line<'static>> {
+    if app.status.is_empty() || matches!(app.mode, Mode::Find(_)) {
+        return Vec::new();
+    }
+    let style = Style::new().fg(Color::Yellow);
+    let width = area.width as usize;
+    // The header and three rows of the panes stay.
+    let room = area.height.saturating_sub(4).clamp(1, 3) as usize;
+    let text = app.status.lines().collect::<Vec<_>>().join(" ");
+    let mut rows = wrap_line(Line::styled(format!(" {text}"), style), width);
+    if rows.len() > room {
+        rows.truncate(room);
+        if let Some(last) = rows.pop() {
+            let last: String = last.spans.iter().map(|s| s.content.as_ref()).collect();
+            let kept: String = (last.trim_end().chars())
+                .take(width.saturating_sub(1))
+                .collect();
+            rows.push(Line::styled(format!("{kept}…"), style));
+        }
+    }
+    rows
 }
 
 /// The panes of every perspective but Log: the left pane, and the focused item.
@@ -2535,8 +2564,6 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             Span::styled(format!("  {count}"), Style::new().fg(Color::Yellow)),
             Span::styled("   enter/↓ next · ↑ previous · esc close", faint),
         ])
-    } else if !app.status.is_empty() {
-        Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
     } else if app.perspective == Perspective::Document
         && let Some(c) = app.choice()
     {

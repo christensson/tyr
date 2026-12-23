@@ -1984,6 +1984,45 @@ fn footer(app: &App, w: u16, h: u16) -> String {
         .to_string()
 }
 
+/// <tyr-item id="b78bb80f-99a5-4a71-9fcf-f6827e3a9cbe" type="unittest">
+/// A message longer than the width takes up to three rows, wrapped at blanks, which the
+/// panes give: nothing of them is covered, and its end (a note on a title's level, the
+/// file) can be read at 70 and 100 columns; a longer one ends in `…` there, a low terminal
+/// keeps its panes, and without a message the keys have one row again.
+/// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_long_message_is_shown_whole() {
+    let (_d, mut app) = example();
+    // The rows below the panes, whose last one is a border.
+    let below = |app: &App, w: u16, h: u16| -> Vec<String> {
+        let s = screen(app, w, h);
+        let rows: Vec<&str> = s.lines().collect();
+        assert_eq!(rows.len(), h as usize);
+        let end = rows.iter().rposition(|r| r.contains('╰')).unwrap();
+        rows[end + 1..].iter().map(|r| r.to_string()).collect()
+    };
+    assert_eq!(below(&app, 70, 30).len(), 1);
+    app.status = "moved SW-BRK-2 under Limits, after its text · its title is level 2; SW-BRK-1 beside it is level 3 · requirements/software/brake-sw.md:36".into();
+    for (w, rows) in [(70, 2), (100, 2), (160, 1)] {
+        let said = below(&app, w, 30);
+        assert_eq!(said.len(), rows, "{w}: {said:?}");
+        assert!(said.iter().all(|r| r.starts_with(' ')), "{said:?}");
+        let whole: Vec<&str> = said.iter().map(|r| r.trim()).collect();
+        assert_eq!(whole.join(" "), app.status, "{w}");
+    }
+    // Too long for three rows, over several lines, and on a low terminal.
+    app.status = format!("first\n{}", "word ".repeat(60).trim_end());
+    let said = below(&app, 70, 30);
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].starts_with(" first word"), "{said:?}");
+    assert!(said[2].ends_with("word…"), "{said:?}");
+    let low = below(&app, 70, 5);
+    assert!(low.len() == 1 && low[0].ends_with('…'), "{low:?}");
+    app.status.clear();
+    assert!(below(&app, 70, 30)[0].ends_with("? help"));
+}
+
 /// <tyr-item id="2abd6bda-f7a9-422c-8905-c29219e70762" type="unittest">
 /// Rows, panes and keys at 80, 110 and 140 columns: keys never cut, titles cut with an
 /// ellipsis, list rows reading from the focused item (link type and arrow first, padded,
