@@ -525,3 +525,113 @@ fn selection_query_calling_selected_lists_nothing() {
     assert!(ours.contains("- written by hand"), "{ours}");
     assert!(!ours.contains("PRD-"), "{ours}");
 }
+
+/// <tyr-item id="c69296d8-6340-47b9-8951-afd0964440d0" type="integrationtest">
+/// `events -q` says first and last that it is filtered, lists what matches with its
+/// evidence, the platform's items without `--project`, and counts what is not shown, the
+/// failure in it too; `--strict` exits as without the query, the last line telling whether
+/// all that match pass; matching items out of scope are counted, not listed. A query that
+/// matches nothing says so, one that can never match is refused, one given as a path gets
+/// the flag to use.
+/// <tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"></tyr-link>
+/// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn part_of_a_run() {
+    let d = examples(&["wiper-vehicle", "wiper-platform"]);
+    let vehicle = d.path();
+    let log = "../wiper-platform/test-results/rig-base.log";
+    let text = read(vehicle, log);
+    let first = text.find("status=\"passed\"").expect("a passed event");
+    let failing = format!(
+        "{}status=\"failed\"{}",
+        &text[..first],
+        &text[first + "status=\"passed\"".len()..]
+    );
+    write_file(vehicle, "run.log", &failing);
+    let events = |args: &[&str]| {
+        let mut a = vec!["events", "run.log"];
+        a.extend(args);
+        tyr(vehicle, &a)
+    };
+    // The first event is of the test of PRD-WIPE-1.
+    let whole = events(&["--strict"]);
+    assert_eq!(whole.code, 1, "{}", whole.stdout);
+    assert!(
+        whole.stdout.contains("    fail  PRD-WIPE-1 "),
+        "{}",
+        whole.stdout
+    );
+    let last = |t: &str| t.lines().last().unwrap().to_string();
+
+    let q = r#"key.startsWith("PRD-WASH")"#;
+    let r = events(&["-q", q, "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert_eq!(
+        r.stdout.lines().next().unwrap(),
+        format!("filtered: only items matching `{q}` and the targets linking to them")
+    );
+    assert!(r.stdout.contains("    pass  PRD-WASH-1 "), "{}", r.stdout);
+    assert!(!r.stdout.contains("PRD-WIPE"), "{}", r.stdout);
+    for t in [
+        "  matching: 4 targets: 4 pass; 4 items through tyr/wiper-platform:verifies: 4 pass\n",
+        "  not shown: 3 targets: 1 fail, 2 pass; 6 items through tyr/wiper-platform:verifies: 1 fail, 3 out of scope, 2 pass\n",
+    ] {
+        assert!(r.stdout.contains(t), "{t}\n{}", r.stdout);
+    }
+    assert_eq!(
+        last(&r.stdout),
+        "failed: 7 events in 1 file; 0 errors, 0 warnings; not all pass, though all that match do; filtered, judged as a whole"
+    );
+    let r = events(&["-q", q]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(
+        last(&r.stdout),
+        "ok: 7 events in 1 file; 0 errors, 0 warnings; filtered, judged as a whole"
+    );
+
+    // What matches fails too; PRD-WIPE-3 is out of scope.
+    let r = events(&[
+        "-q",
+        r#"key.startsWith("PRD-WIPE")"#,
+        "--strict",
+        "--summary",
+    ]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("    fail  PRD-WIPE-1 "), "{}", r.stdout);
+    assert!(!r.stdout.contains("PRD-WIPE-2") && !r.stdout.contains("PRD-WIPE-3"));
+    assert!(
+        r.stdout.contains("4 items through tyr/wiper-platform:verifies: 1 fail, 1 out of scope (not listed), 2 pass"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        last(&r.stdout).ends_with("; not all pass; filtered, judged as a whole"),
+        "{}",
+        r.stdout
+    );
+
+    let r = events(&["-q", r#"type == "veh_req""#]);
+    assert!(
+        r.stdout.contains("  matching: 0 targets; 0 items through"),
+        "{}",
+        r.stdout
+    );
+    for (q, want) in [
+        (r#""rian" in needs"#, "did you mean 'rain'?"),
+        (r#"type == "prdreq""#, "(the model defines: veh_req,"),
+        (r#"needs == "rain""#, r#"use "rain" in needs"#),
+        (r#"frob(1)"#, "unknown variable 'frob'"),
+    ] {
+        let r = events(&["-q", q]);
+        assert_eq!(r.code, 2, "{q}: {}", r.stdout);
+        assert!(r.stderr.contains(want), "{q}: {}", r.stderr);
+    }
+    let r = events(&[r#"type == "prd_req""#]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("use -q 'type == \"prd_req\"'"),
+        "{}",
+        r.stderr
+    );
+}

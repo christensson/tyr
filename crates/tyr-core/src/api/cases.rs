@@ -54,6 +54,10 @@ pub(crate) fn parse_args(args: &[String]) -> (CheckArgs, CoverageArgs, InfoArgs)
             "--events" => {
                 it.next().expect("--events PATH");
             }
+            // Of `events` alone (`event_query`).
+            "--query" => {
+                it.next().expect("--query Q");
+            }
             flag if flag.starts_with('-') => panic!("a case's args do not take {flag}"),
             path => paths.push(path.to_string()),
         }
@@ -76,6 +80,12 @@ pub(crate) fn event_paths(args: &[String]) -> Vec<String> {
         .filter(|w| w[0] == "--events")
         .map(|w| w[1].clone())
         .collect()
+}
+
+/// The query a case's `args` give `events` (`--query Q`).
+fn event_query(args: &[String]) -> Option<String> {
+    let k = args.iter().position(|a| a == "--query")?;
+    args.get(k + 1).cloned()
 }
 
 /// Every string in `v` with the case's root, in any of the ways it is written, as
@@ -141,6 +151,7 @@ pub(crate) fn report(dir: &Path, args: &[String]) -> Value {
         let a = super::events::EventsArgs {
             paths: events,
             strict: check.strict,
+            query: event_query(args),
             ..Default::default()
         };
         v["events"] = as_value(super::events::run(&ws, &a).map(|r| json!(r)));

@@ -237,7 +237,9 @@ The tool descriptions are short; what they leave out is here.
   when every target linking to it passed; `partly`, `none`, `not_concluded`, `fail` and
   `no_link` otherwise, `no_link_needed` where the link's rules except the item, or `out_of_scope` where a model rule excuses a missing result
   (each rule shown with its reason). A requirement whose test has no event is not passed;
-  `summary` lists only what does not pass. `tyr_report {events}` adds them to a baseline.
+  `summary` lists only what does not pass. `query` lists only the items it matches (one
+  safety level) and their targets, in any project judged: `ok` and `counts` stay the whole
+  run's, so tell the user what is not shown. `tyr_report {events}` adds them to a baseline.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the
   type, when the item shares its comment with other text, and when it would not read the

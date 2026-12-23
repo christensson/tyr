@@ -1,0 +1,27 @@
+files:
+  - {name: markdown, tags: hidden}
+field_types:
+  - name: level
+    type: enum
+    values: [qm, asil_a, asil_b]
+    labels: {qm: QM, asil_a: ASIL A, asil_b: ASIL B}
+items:
+  - name: req
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: safety, type: level, multiple: true}
+  - name: test
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: safety, type: level, multiple: true}
+links:
+  - {name: verifies, from: test, to: req}
+event_sources:
+  - {name: rig, default_event: result}
+events:
+  - name: result
+    label: Test results
+    targets: [test]
+    fields:
+      - {name: status, type: {type: enum, values: [passed, failed]}, required: true}
+    outcome: {field: status, pass: [passed], fail: [failed], through: [verifies]}

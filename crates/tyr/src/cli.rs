@@ -807,7 +807,7 @@ pub struct EventsCli {
     /// Only events of this type (repeatable).
     #[arg(short = 't', long = "type", value_name = "TYPE")]
     pub types: Vec<String>,
-    /// Exit with status 1 on a warning too, and unless every outcome and status shown is
+    /// Exit with status 1 on a warning too, and unless every outcome and status of the run is
     /// pass (or out of scope, or no link needed): a gate for CI.
     #[arg(long)]
     pub strict: bool,
@@ -815,6 +815,10 @@ pub struct EventsCli {
     /// or need no link).
     #[arg(long)]
     pub summary: bool,
+    /// Show only the items matching this CEL query (see `tyr list --help`) and the targets
+    /// linking to them; statuses, counts and the exit status stay the whole run's.
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
 }
 
 const EVENTS_HELP: &str = "\
@@ -822,6 +826,7 @@ Examples:
   tyr events build/test-results/*.log          test results of a CI run
   tyr events run.log hil.xml --strict          fail unless everything passed
   tyr events 'logs/*.log' --strict --summary   the same gate, the failures only
+  tyr events run.log -q 'asil == \"D\"'        only these requirements; judged as a whole
   tyr events run.log --format json             the same as data
 
 A log line: <tyr-event target=\"ITEM ID\" status=\"passed\"/>, after a

@@ -78,7 +78,7 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### tyr events
 
-`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type` and `--strict`, and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise.
+`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type`, `--strict` and `--query` (SW-EVT-13), and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-6</tyr-field>
@@ -154,6 +154,20 @@ An item through a link that no target links to shall have the status `no_link_ne
 <tyr-field name="key">SW-EVT-12</tyr-field>
 <tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1d1232a2-a929-46ca-b3a5-106e36ca156e" type="sw-req" status="implemented" uses="U7">
+```
+
+### Looking at part of a run
+
+With a query (`tyr events --query QUERY`, `query` of `tyr_events`), of the items with a status through a link only those the query matches shall be listed, those of them out of scope counted and not listed; of the targets only those it matches and those linking to an item it matches. The query shall run over the items judged, in whichever loaded project they are, an item of a project that lacks a field matching no query that needs it; a query that no project judged can match shall be refused (SW-LIST-16) before a file is read, and one that fails over a project reported when nothing matches. Every status, outcome, rule, count of the whole run (`counts`), problem in the events and the exit status, with `--strict` too, shall be as without the query. The text shall say in its first line that it is filtered and by what, per event type how many match and how many are not shown, each per outcome and status, so that a failure that is not shown is counted, and in its last line that the run was judged as a whole, with `--strict` also when only something that does not match keeps it from passing. JSON shall carry the query, the counts of what matches (`matching`) and how many rows are not listed (`left_out`). `summary` shall list, of what matches, only what does not pass. A report shall take no such query (ADR 0050).
+
+```xml tyr
+<tyr-field name="key">SW-EVT-13</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
 </tyr-item>
 ```
 

@@ -1,0 +1,472 @@
+{
+  "args": [
+    "--events",
+    "run.log",
+    "--query",
+    "\"asil_b\" in safety"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 3,
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 3,
+        "file": "run.log",
+        "sha256": "12c2fe1ae7499745e2f725bdb1f0f4f17892799494a35763413be3479bbf407f",
+        "sources": 1
+      }
+    ],
+    "ok": true,
+    "query": "\"asil_b\" in safety",
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "pass": 2
+        },
+        "events": 3,
+        "label": "Test results",
+        "left_out": 1,
+        "matching": {
+          "count": 2,
+          "counts": {
+            "pass": 2
+          }
+        },
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 2,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 12,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "key": "T-1",
+              "line": 9,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+              "title": "Test 1.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          },
+          {
+            "events": [
+              {
+                "fields": {
+                  "status": "passed"
+                },
+                "file": "run.log",
+                "line": 3,
+                "outcome": "pass",
+                "source": 0
+              }
+            ],
+            "item": {
+              "end_line": 17,
+              "file": "r.md",
+              "id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "key": "T-2",
+              "line": 14,
+              "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+              "title": "Test 2.",
+              "type": "test"
+            },
+            "outcome": "pass"
+          }
+        ],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "pass": 1
+            },
+            "items": [
+              {
+                "item": {
+                  "end_line": 7,
+                  "file": "r.md",
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "key": "R-2",
+                  "line": 5,
+                  "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "title": "The pump shall start within 1 s.",
+                  "type": "req"
+                },
+                "status": "pass",
+                "targets": [
+                  {
+                    "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                    "name": "T-2",
+                    "outcome": "pass"
+                  }
+                ]
+              }
+            ],
+            "left_out": 1,
+            "link": "verifies",
+            "matching": {
+              "count": 1,
+              "counts": {
+                "pass": 1
+              }
+            }
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "req": 2,
+      "test": 3
+    },
+    "links": 3,
+    "links_by_type": {
+      "verifies": 3
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 3,
+          "file": "run.log",
+          "sha256": "12c2fe1ae7499745e2f725bdb1f0f4f17892799494a35763413be3479bbf407f",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "pass": 2
+          },
+          "events": 3,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 22,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "key": "T-3",
+                "line": 19,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "Test 3.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 12,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 17,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 14,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "Test 2.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "pass": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The lamp shall be dimmed at night.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                      "name": "T-3",
+                      "outcome": "fail"
+                    },
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "R-2",
+                    "line": 5,
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "The pump shall start within 1 s.",
+                    "type": "req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "name": "T-2",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "d937abc219b825b0",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The lamp shall be dimmed at night.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "9835b4387778425e",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "R-2",
+          "line": 5,
+          "title": "The pump shall start within 1 s.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "af6010f51949730d",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 9,
+          "title": "Test 1.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "4ccbfe97c97d65d1",
+          "id": "aaaaaaaa-0000-4000-8000-000000000012",
+          "key": "T-2",
+          "line": 14,
+          "title": "Test 2.",
+          "type": "test"
+        },
+        {
+          "file": "r.md",
+          "hash": "96f3b58cf1b2a758",
+          "id": "aaaaaaaa-0000-4000-8000-000000000013",
+          "key": "T-3",
+          "line": 19,
+          "title": "Test 3.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "12c2fe1ae7499745e2f725bdb1f0f4f17892799494a35763413be3479bbf407f"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8854a0787a941ad5822fb1c7441c946f9fb42b59853425324cb8db541d274468"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 3,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "pass": 2
+            },
+            "targets": 3,
+            "through": {
+              "verifies": {
+                "fail": 1,
+                "pass": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

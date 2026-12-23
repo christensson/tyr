@@ -1185,6 +1185,107 @@ Malfunction it reveals: Events written by a test framework that escapes its outp
 ```
 
 ```xml tyr
+<tyr-item id="121e9371-53ae-4c55-8457-f99a7cacfde9" type="case">
+```
+
+### One safety level of a run
+
+Fault: The run is looked at by `"asil_b" in safety`; `R-2`, of another level, fails, and `R-3`, with no level, has no test.
+
+Near miss: `R-1` matches and has two tests, one without an event; `R-4` has two levels, one of them the one asked for.
+
+Expected: `events` lists `R-1` as `partly` with both its tests, and `R-4` as `pass`, with the targets `T-1` and `T-4`; `matching` counts two items and two targets; `counts` are the whole run's, its `fail` and `no_link` among them, with two items and one target `left_out`.
+
+Malfunction it reveals: A status that changes with the query, a requirement of another level listed, or the numbers of the part given as those of the run.
+
+```xml tyr
+<tyr-field name="case">events-query</tyr-field>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c633e2ad-4e7d-42fd-b663-d74347db8561" type="case">
+```
+
+### A gate judges the whole run, whatever is shown
+
+Fault: With `--strict`, `R-2`, which the query does not match, fails.
+
+Near miss: `R-1`, all the query matches, passes.
+
+Expected: `ok` is false and the exit status 1, with only `R-1` listed and one `fail` in `counts`.
+
+Malfunction it reveals: A gate a query can turn green.
+
+```xml tyr
+<tyr-field name="case">events-query-strict</tyr-field>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b3ab781f-309d-4d48-bffa-7f66e53a82f9" type="case">
+```
+
+### A requirement is not matched through its test
+
+Fault: `T-1` has the level asked for and verifies `R-1`, which has another and fails by `T-3`.
+
+Near miss: `R-2` has the level and its test `T-2` has not: `T-2` is listed as its evidence.
+
+Expected: `matching` counts one item, `R-2`; the targets listed are `T-1`, which matches itself, and `T-2`.
+
+Malfunction it reveals: A requirement counted in a safety level it does not have, or the evidence of one that has it left out.
+
+```xml tyr
+<tyr-field name="case">events-query-tests</tyr-field>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ff6cdfe2-b386-44ff-b86a-09ca27acdfb6" type="case">
+```
+
+### A query over another project's items
+
+Fault: `safety` is a field of the product's model alone; `PRD-2` matches, its test failed, and the vehicle's selection leaves it out; `PRD-6`, without a level, has no result.
+
+Near miss: `PRD-1` and `PRD-4` match and are selected, and their tests passed; `PRD-5` matches and is out of scope, without a result.
+
+Expected: `events` lists `PRD-1` and `PRD-4` as `pass` and `PRD-2` as `fail` (a rule never removes a result), `matching` counts `PRD-5` as `out_of_scope` and it is not listed, and `counts` holds `PRD-6` as `none`; the query is not refused for a field the vehicle lacks.
+
+Malfunction it reveals: A query over the product refused, matching nothing, or a failure hidden as out of scope.
+
+```xml tyr
+<tyr-field name="case">events-query-external</tyr-field>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="db037c36-2236-4be2-ad7b-13cc17ff8866" type="case">
+```
+
+### A label asked for in place of its value
+
+Fault: The query names the label `ASIL B`, not the value `asil_b`; the one requirement of the level fails.
+
+Near miss: The model gives the value that label, which the refusal names.
+
+Expected: `events` gives an error in place of a result.
+
+Malfunction it reveals: A mistyped query answered by an empty list, which reads as nothing failing.
+
+```xml tyr
+<tyr-field name="case">events-query-value</tyr-field>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+<tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="b49fd83b-3af4-43cb-ba23-34359c03f71d" type="case">
 ```
 

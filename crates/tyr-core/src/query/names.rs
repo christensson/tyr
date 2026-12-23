@@ -96,6 +96,11 @@ impl Refusal {
         self.with(|p| format!("`tyr list --project {p}{documents}`"))
     }
 
+    /// The message of `tyr events`, which asks every project it judges.
+    pub fn for_events(&self) -> String {
+        self.with(|p| format!("{p}, whose items this run does not judge"))
+    }
+
     /// The message of `tyr check` on a `<tyr-query>`, with the attribute to add.
     pub fn for_document(&self) -> String {
         self.with(|p| format!("project=\"{p}\""))
@@ -154,10 +159,10 @@ fn wrong_value(name: &str, value: &str, types: &[&ItemType]) -> Option<(String, 
     Some((message, meant.map(|(v, _)| v.to_string())))
 }
 
-/// The other projects of `w` than `k` for which `has` holds.
-fn elsewhere(w: &World, k: usize, has: impl Fn(&Model) -> bool) -> Vec<String> {
+/// The other projects of `w` than `ks` for which `has` holds.
+fn elsewhere(w: &World, ks: &[usize], has: impl Fn(&Model) -> bool) -> Vec<String> {
     (w.members.iter().enumerate())
-        .filter(|&(j, m)| j != k && m.as_ref().is_some_and(|m| has(&m.project.model)))
+        .filter(|&(j, m)| !ks.contains(&j) && m.as_ref().is_some_and(|m| has(&m.project.model)))
         .filter_map(|(j, _)| w.ids[j].map(str::to_string))
         .collect()
 }
@@ -185,7 +190,11 @@ pub fn field_refusal(
         if docs && (name == "file" || name != "fields" && DOC_KEYS.contains(&name)) {
             return None;
         }
-        let whose = if docs { "documents" } else { "the model" };
+        let whose = if docs {
+            "documents"
+        } else {
+            "the model defines"
+        };
         return Some(Refusal {
             message: format!(
                 "'{name}' is not a field of {whose}{}",
@@ -193,7 +202,7 @@ pub fn field_refusal(
             ),
             docs,
             detail: String::new(),
-            elsewhere: elsewhere(w, k, |m| match docs {
+            elsewhere: elsewhere(w, &[k], |m| match docs {
                 true => m.documents.field(name).is_some(),
                 false => m.items.iter().any(|t| t.field(name).is_some()),
             }),
@@ -270,13 +279,25 @@ impl Query {
     /// there can have: a name that is neither a variable nor a field, also where an `&&`
     /// or `||` would hide it, a value its enum lacks or an item type the model lacks.
     pub fn refusal(&self, w: &World, k: usize, docs: bool) -> Option<Refusal> {
-        let model = &w.member(k)?.project.model;
+        self.refusal_over(w, &[k], docs)
+    }
+
+    /// [`Query::refusal`] over the items of the projects `ks` together: what one of them
+    /// has is known, and those not loaded are left out.
+    pub fn refusal_over(&self, w: &World, ks: &[usize], docs: bool) -> Option<Refusal> {
+        let models: Vec<&Model> = (ks.iter())
+            .filter_map(|&k| Some(&w.member(k)?.project.model))
+            .collect();
+        if models.is_empty() {
+            return None;
+        }
         let reads = self.reads_of();
+        let documents: Vec<&ItemType> = models.iter().map(|m| &m.documents).collect();
         let (types, documents, variables): (Vec<&ItemType>, Vec<&ItemType>, &[&str]) = match docs {
-            true => (vec![&model.documents], Vec::new(), &DOC_VARIABLES),
+            true => (documents, Vec::new(), &DOC_VARIABLES),
             false => (
-                model.items.iter().collect(),
-                vec![&model.documents],
+                models.iter().flat_map(|m| m.items.iter()).collect(),
+                documents,
                 &VARIABLES,
             ),
         };
@@ -300,7 +321,7 @@ impl Query {
                     message,
                     docs,
                     detail,
-                    elsewhere: elsewhere(w, k, has),
+                    elsewhere: elsewhere(w, ks, has),
                 });
             }
             Some(Mistake::Value {
@@ -327,7 +348,13 @@ impl Query {
         }
         let known: Vec<&str> = match docs {
             true => vec![DOC_TYPE],
-            false => model.items.iter().map(|t| t.name.as_str()).collect(),
+            false => {
+                // In the order the models define them, each once.
+                let mut names: BTreeSet<&str> = types.iter().map(|t| t.name.as_str()).collect();
+                (types.iter().map(|t| t.name.as_str()))
+                    .filter(|n| names.remove(n))
+                    .collect()
+            }
         };
         let (t, message) = unknown_type(&reads, &known)?;
         let message = match (docs, t) {
@@ -341,7 +368,7 @@ impl Query {
             message,
             docs,
             detail: String::new(),
-            elsewhere: elsewhere(w, k, |m| !docs && m.item_type(t).is_some()),
+            elsewhere: elsewhere(w, ks, |m| !docs && m.item_type(t).is_some()),
         })
     }
 
@@ -376,7 +403,7 @@ impl Query {
         };
         let (own, own_doc) = (of(types), of(docs));
         let whose = match types {
-            [t] if t.name == DOC_TYPE => "documents".to_string(),
+            [t, ..] if t.name == DOC_TYPE => "documents".to_string(),
             _ => (types.iter().map(|t| t.name.as_str()))
                 .collect::<Vec<_>>()
                 .join(" or "),

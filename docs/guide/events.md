@@ -215,6 +215,55 @@ the targets and items that do not pass or are out of scope (JSON counts the othe
 `left_out`): a gate over a run of a thousand tests then shows its failures in a few
 lines, with the same exit status.
 
+## Looking at part of a run
+
+`-q`/`--query` shows the part of a run you ask about, such as the requirements of one
+safety level, and every target that links to them:
+
+```text
+$ tyr events rig-base.log -q '"asil_b" in safety' --strict
+filtered: only items matching `"asil_b" in safety` and the targets linking to them
+Test results (testrun, 7 events)
+  …
+  targets:
+    pass  84605d62 test  The arm sweeps at both speeds.
+      …
+  through verifies:
+    pass  PRD-WIPE-1 4be1dd16 prd_req  Two speeds  ← 84605d62 pass
+  matching: 1 target: 1 pass; 4 items through verifies: 3 out of scope (not listed), 1 pass
+  not shown: 6 targets: 1 fail, 5 pass; 6 items through verifies: 1 fail, 5 pass
+failed: 7 events in 1 file; 0 errors, 0 warnings; not all pass, though all that match do; filtered, judged as a whole
+```
+
+- The query runs over the items the run judges, whichever project they are in: no
+  `--project`, and no need to repeat the project's selection. A requirement is listed when
+  it matches itself, not when its test does.
+- **Nothing is judged differently.** Each status comes from all the targets linking to the
+  item, and the exit status, `--strict` too, is the whole run's. `not shown` counts the
+  failures outside what you asked for.
+- Matching items that are out of scope are counted, not listed. With `--summary`, only what
+  matches and does not pass is listed.
+- A query that can never match, such as a misspelt level, is refused.
+- In JSON, `query` says that the result is filtered, `matching` counts what matches, and
+  `counts` and `ok` stay the whole run's.
+
+Use it to find what to fix, or beside the full report in a review. Don't archive it as
+evidence on its own: nobody has reviewed its query, and a requirement whose level was never
+set is missing without a word. `tyr report --events` takes no query; it holds the whole run
+([ADR 0050](../adr/0050-looking-at-part-of-a-run.md)).
+
+**A gate for one level** is a rule of the model, with its reason, for the runs meant for it:
+
+```yaml
+    out_of_scope:
+      - items: 'type == "prd_req" && !("asil_b" in safety)'
+        sources: 'purpose == "asil_b"'      # a field of the event source
+        reason: This run is judged for ASIL B only.
+```
+
+A failure of another level still fails that gate: a rule excuses a missing result, never a
+failed one.
+
 ## Out of scope of a run
 
 A run often covers part of the project by design: one system, one variant, one rig.
@@ -222,7 +271,8 @@ Judged alone, it shows every requirement whose tests run elsewhere as `partly` o
 An event type with an `outcome` may list **`out_of_scope` rules**: which items a run is
 not meant to judge, in which runs, and why. They are project content, reviewed and
 versioned with the model, and every result shows them with their reasons; there is no
-command-line filter ([ADR 0046](../adr/0046-out-of-scope-of-a-run.md)).
+command-line argument for them ([ADR 0046](../adr/0046-out-of-scope-of-a-run.md));
+`--query` above only chooses what to show.
 
 ```yaml
 events:

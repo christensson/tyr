@@ -1,0 +1,230 @@
+{
+  "args": [
+    "--events",
+    "run.log",
+    "--query",
+    "\"ASIL B\" in safety"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 2,
+    "links": 1,
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "error": "'ASIL B' is no value of safety: use 'asil_b' (shown as ASIL B)"
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 2,
+    "items_by_type": {
+      "req": 1,
+      "test": 1
+    },
+    "links": 1,
+    "links_by_type": {
+      "verifies": 1
+    },
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 1,
+          "file": "run.log",
+          "sha256": "7dcf37f0948103b538af61643e5d1c663f57a5fa5d6d55908de624e9395c44d9",
+          "sources": 1
+        }
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1
+          },
+          "events": 1,
+          "label": "Test results",
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 8,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-00000000001",
+                "title": "Test 1.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1
+              },
+              "items": [
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "r.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "R-1",
+                    "line": 1,
+                    "short_id": "aaaaaaaa-0000-4000-8000-00000000000",
+                    "title": "The pump shall start within 1 s.",
+                    "type": "req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "T-1",
+                      "outcome": "fail"
+                    }
+                  ]
+                }
+              ],
+              "link": "verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 2,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "83b874b8a15cacd8",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "R-1",
+          "line": 1,
+          "title": "The pump shall start within 1 s.",
+          "type": "req"
+        },
+        {
+          "file": "r.md",
+          "hash": "ae6f9edd661de356",
+          "id": "aaaaaaaa-0000-4000-8000-000000000011",
+          "key": "T-1",
+          "line": 5,
+          "title": "Test 1.",
+          "type": "test"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "7dcf37f0948103b538af61643e5d1c663f57a5fa5d6d55908de624e9395c44d9"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "a08c04a17cb576fce696357d89506585b9aac80d2860e514b6940f3cecaa374b"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 1,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1
+            },
+            "targets": 1,
+            "through": {
+              "verifies": {
+                "fail": 1
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

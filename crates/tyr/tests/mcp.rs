@@ -2068,3 +2068,36 @@ fn impossible_queries_over_mcp() {
         assert!(e["message"].as_str().unwrap().contains(want), "{r}");
     }
 }
+
+/// <tyr-item id="0d959cc6-d136-40ea-a10d-e3db0e942293" type="integrationtest">
+/// Over MCP, `tyr_events` with `query` lists only the requirements of that level, with
+/// `query` and `matching` beside `counts` and an `ok` of the whole run; its text says that
+/// it is filtered.
+/// <tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn part_of_a_run_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-query-strict"),
+        p,
+    );
+    let mut c = Client::start(p, true);
+    let q = "\"asil_b\" in safety";
+    let r = c.call(
+        "tyr_events",
+        json!({"paths": ["run.log"], "strict": true, "query": q}),
+    );
+    let v = &r["structuredContent"];
+    assert_eq!((&v["query"], &v["ok"]), (&json!(q), &json!(false)), "{r}");
+    let x = &v["types"][0]["through"][0];
+    assert_eq!(x["items"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(x["counts"], json!({"fail": 1, "pass": 1}), "{r}");
+    assert_eq!(
+        x["matching"],
+        json!({"count": 1, "counts": {"pass": 1}}),
+        "{r}"
+    );
+}

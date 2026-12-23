@@ -143,6 +143,8 @@ enum Given {
     Read,
     /// The same, an unset field of several values missing.
     Values,
+    /// As `Read`, a name the project lacks being one another project has.
+    Across,
     /// Every variable and function, and nothing kept: a check that what is left out or
     /// kept changes no answer.
     #[cfg(test)]
@@ -360,6 +362,21 @@ impl Query {
         candidates: &[usize],
     ) -> Result<(Vec<usize>, Option<String>)> {
         self.filter_with(world, k, graph, candidates, Given::Values)
+    }
+
+    /// [`Query::filter`] over one of several projects whose items are asked together, the
+    /// names checked over all of them ([`Query::refusal_over`]): an item of a project that
+    /// lacks a field does not match a query that needs it.
+    pub fn filter_across(
+        &self,
+        world: &World,
+        k: usize,
+        graph: &Arc<Graph>,
+        candidates: &[usize],
+    ) -> Result<Vec<usize>> {
+        Ok(self
+            .filter_with(world, k, graph, candidates, Given::Across)?
+            .0)
     }
 
     /// Refuse a field of several values treated as one (`market == "eu"`) in a query over
@@ -588,9 +605,10 @@ impl Query {
                     }
                     fails(e.to_string());
                 }
-                // A field of the rule's types in another project: no value here.
+                // A field of another project the rule or query spans: no value here.
                 Err(ExecutionError::UndeclaredReference(name))
-                    if given == Given::Values && refs.has_variable(name.as_str()) => {}
+                    if matches!(given, Given::Values | Given::Across)
+                        && refs.has_variable(name.as_str()) => {}
                 Err(ExecutionError::UndeclaredReference(name)) => {
                     // A model field this item lacks: no match. Anything else is a typo.
                     if !field_names.contains(name.as_str()) {

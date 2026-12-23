@@ -42,6 +42,8 @@ not verified, not to leave it out.
   for none and is not reported: source types differ in their fields, so a rule for one
   often has nothing to read in another.
 
+What to look at is another question: `tyr events --query` changes no judgement (ADR 0050).
+
 ## Alternatives turned down
 
 - **`--exclude QUERY` on the command line**: an unreviewed scope with no reason, and a

@@ -154,6 +154,14 @@ of scope (a)` with the rule and its reason. A rule removes an expectation, never
 result: an unselected requirement whose test failed still fails. A run's `commit` is
 compared with the product's last commit, since the targets are the product's.
 
+To see only some of the product's requirements, such as those of one safety level, give
+`tyr events` a query: it runs over the product's items as judged here, without `--project`
+or `selected(…)` ([Looking at part of a run](events.md#looking-at-part-of-a-run)):
+
+```sh
+tyr events ../wiper-platform/test-results/rig-base.log -q '"rain" in needs'
+```
+
 ## When the product changes
 
 The selection's queries run live: a requirement the product adds to a selected document

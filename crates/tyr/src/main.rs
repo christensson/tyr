@@ -1773,15 +1773,23 @@ fn run_project(
             }
         }
         Command::Events(a) => {
-            let r = api::events::run(
-                ws,
-                &api::events::EventsArgs {
-                    paths: a.paths,
-                    types: a.types,
-                    strict: a.strict,
-                    summary: a.summary,
-                },
-            )?;
+            let args = api::events::EventsArgs {
+                paths: a.paths,
+                types: a.types,
+                strict: a.strict,
+                summary: a.summary,
+                query: a.query,
+            };
+            let r = match api::events::run(ws, &args) {
+                Ok(r) => r,
+                Err(e) => {
+                    // A path that is no file may be a query without `-q`; a glob is none.
+                    if e.kind == tyr_core::ErrorKind::NotFound {
+                        query_hint(ws, &args.paths)?;
+                    }
+                    return Err(e.into());
+                }
+            };
             emit(f, &r, |s| r.text(s))?;
             if !r.ok {
                 return Ok(ExitCode::from(1));

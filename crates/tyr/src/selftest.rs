@@ -302,6 +302,8 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     let mut info = vec!["info".to_string()];
     let mut review_list = vec!["review".to_string(), "--list".to_string()];
     let mut events = vec!["events".to_string()];
+    // `--events` gives a run's files.
+    let mut run = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -317,6 +319,13 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
                     .next()
                     .with_context(|| format!("args: {a} needs a value"))?;
                 events.push(value.clone());
+                run = true;
+            }
+            "--query" => {
+                let value = it
+                    .next()
+                    .with_context(|| format!("args: {a} needs a value"))?;
+                events.extend([a.clone(), value.clone()]);
             }
             "--unscanned" | "--require-externals" => check.push(a.clone()),
             "--type" | "--rule" => {
@@ -327,7 +336,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
             }
             flag if flag.starts_with('-') => bail!(
                 "args: a case's args do not take {flag} (only --strict, --unscanned, \
-                 --require-externals, --type T, --rule R, --events PATH and paths)"
+                 --require-externals, --type T, --rule R, --events PATH, --query Q and paths)"
             ),
             path => {
                 for c in [&mut check, &mut coverage, &mut info] {
@@ -340,7 +349,7 @@ fn commands(args: &[String], review: bool) -> Result<Vec<(&'static str, Vec<Stri
     if review {
         all.push(("review", review_list));
     }
-    if events.iter().any(|a| !a.starts_with('-') && a != "events") {
+    if run {
         all.push(("events", events));
     }
     Ok(all)
@@ -353,7 +362,7 @@ fn report_command(args: &[String]) -> Vec<String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--strict" => report.push(a.clone()),
-            "--type" | "--rule" => {
+            "--type" | "--rule" | "--query" => {
                 it.next();
             }
             "--events" => {

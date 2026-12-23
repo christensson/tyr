@@ -26,6 +26,10 @@ pre-release and builds from source.
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
   count it (KI-8, found and fixed in 0.2.0). Case `duplicate-id` changed accordingly, with
   a near miss added: an item with an id of its own and no link is still reported.
+- U7: `tyr events --query` (ADR 0050) lists only the items a query matches and the targets
+  linking to them; every status, the counts, `ok` and the exit status stay the whole run's.
+  New cases `events-query`, `events-query-strict`, `events-query-tests`,
+  `events-query-external` and `events-query-value`; no other case changed.
 - U2: `check` reports a `<tyr-query>` that can never match as an `invalid-query` error: a
   name that is no field, a value its enum does not have, an item type the model lacks.
   Such a query passed before, with an empty list or, for a negation, every item. New case
@@ -97,6 +101,8 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr events -q QUERY` (MCP `query`): look at part of a run, such as the requirements of
+  one safety level; it says what it does not show and judges the run as a whole (ADR 0050).
 - Exceptions from a required link: `except` on a link rule's `require_incoming` or
   `require_outgoing` says which items need no such link, by a query and a reason, such as
   requirements verified by a review; with `severity: off` only `tyr events` reads them

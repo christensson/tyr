@@ -928,6 +928,8 @@ fn baseline(
                     types: Vec::new(),
                     strict: args.strict,
                     summary: false,
+                    // A report is of the whole run (ADR 0050).
+                    query: None,
                 },
             )
         })

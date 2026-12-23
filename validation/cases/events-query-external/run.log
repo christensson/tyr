@@ -1,0 +1,5 @@
+<tyr-event-source type="rig"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000011" status="passed"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000012" status="failed"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000013" status="passed"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000014" status="passed"/>

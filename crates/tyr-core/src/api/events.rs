@@ -25,6 +25,7 @@ use crate::{Result, bail, err};
 mod external;
 pub(crate) mod scope;
 mod stale;
+mod view;
 use scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -41,6 +42,10 @@ pub struct EventsArgs {
     /// The counts, and only the targets and items that do not pass.
     #[serde(default)]
     pub summary: bool,
+    /// Show only items matching this CEL query, and targets linking to them; `ok` and
+    /// `counts` stay the whole run's.
+    #[serde(default)]
+    pub query: Option<String>,
 }
 
 /// How events judge a target, or a target an item: `pass`, `fail`, `not_concluded` (any
@@ -237,6 +242,30 @@ pub struct LinkException {
     pub count: usize,
 }
 
+/// What a `query` matches: how many, and per outcome or status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Matching<K: Ord> {
+    pub count: usize,
+    pub counts: BTreeMap<K, usize>,
+}
+
+impl<K: Ord> Matching<K> {
+    /// Of rows with these outcomes or statuses (none: of a type without an outcome).
+    fn of(rows: impl Iterator<Item = Option<K>>) -> Matching<K> {
+        let mut m = Matching {
+            count: 0,
+            counts: BTreeMap::new(),
+        };
+        for k in rows {
+            m.count += 1;
+            if let Some(k) = k {
+                *m.counts.entry(k).or_insert(0) += 1;
+            }
+        }
+        m
+    }
+}
+
 /// The items one link of `outcome.through` reaches, worst status first.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Through {
@@ -245,11 +274,15 @@ pub struct Through {
     /// text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exceptions: Vec<LinkException>,
-    /// With `summary`, only those that do not pass (nor are excused by a model rule).
+    /// With `summary`, only those that do not pass (nor are excused by a model rule); with
+    /// `query`, only those it matches, but for those out of scope.
     pub items: Vec<StatusRow>,
-    /// Items per status.
+    /// Items per status, of the whole run.
     pub counts: BTreeMap<Status, usize>,
-    /// Items that pass or are excused, left out with `summary`.
+    /// With `query`: the items it matches, those out of scope too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matching: Option<Matching<Status>>,
+    /// Items not listed, by `summary` or `query`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
 }
@@ -297,9 +330,13 @@ pub struct TypeSection {
     /// source read that the type accepts (a run without its events still expects them).
     pub sources: Vec<SourceRow>,
     /// Each target with its events, worst outcome first; with `summary`, only those that
-    /// do not pass (none of a type without an outcome).
+    /// do not pass (none of a type without an outcome); with `query`, only those it matches
+    /// and those linking to an item it matches.
     pub targets: Vec<TargetRow>,
-    /// Targets left out with `summary`.
+    /// With `query`: the targets it matches or that link to an item it matches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matching: Option<Matching<Verdict>>,
+    /// Targets not listed, by `summary` or `query`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
     /// Through each link of `outcome.through`.
@@ -307,24 +344,32 @@ pub struct TypeSection {
     pub through: Vec<Through>,
     /// Events of this type read, with a target or not.
     pub events: usize,
-    /// Targets per outcome, with an `outcome`.
+    /// Targets per outcome, of the whole run, with an `outcome`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<Verdict, usize>,
 }
 
 impl TypeSection {
-    /// Whether every outcome and status shown is pass (or out of scope), with at least
-    /// one target (a type without an outcome shows none: its events are only listed).
+    /// Whether every outcome and status of the run is pass (or excused by a model rule),
+    /// shown or not, with at least one target (a type without an outcome has none: its
+    /// events are only listed).
     pub fn all_pass(&self) -> bool {
         self.target_count() > 0
-            && (self.outcome.is_none()
-                || (self.targets.iter()).all(|t| t.outcome == Some(Verdict::Pass)))
-            && (self.through.iter()).all(|t| t.items.iter().all(|i| i.status.accepted()))
+            && passes(&self.counts)
+            && self.through.iter().all(|t| accepts(&t.counts))
     }
 }
 
+fn passes(targets: &BTreeMap<Verdict, usize>) -> bool {
+    targets.keys().all(|v| *v == Verdict::Pass)
+}
+
+fn accepts(items: &BTreeMap<Status, usize>) -> bool {
+    items.keys().all(|s| s.accepted())
+}
+
 impl TypeSection {
-    /// Its targets, those left out with `summary` counted.
+    /// Its targets, those not listed counted.
     pub fn target_count(&self) -> usize {
         self.targets.len() + self.left_out
     }
@@ -336,17 +381,17 @@ impl TypeSection {
             Some(_) => (self.targets).retain(|t| t.outcome != Some(Verdict::Pass)),
             None => self.targets.clear(),
         }
-        self.left_out = before - self.targets.len();
+        self.left_out += before - self.targets.len();
         for x in &mut self.through {
             let before = x.items.len();
             x.items.retain(|i| !i.status.accepted());
-            x.left_out = before - x.items.len();
+            x.left_out += before - x.items.len();
         }
     }
 }
 
 impl Through {
-    /// Its items, those left out with `summary` counted.
+    /// Its items, those not listed counted.
     pub fn item_count(&self) -> usize {
         self.items.len() + self.left_out
     }
@@ -358,6 +403,10 @@ fn is_zero(n: &usize) -> bool {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventsResult {
+    /// Only the items this query matches are listed, and the targets linking to them:
+    /// `matching` counts them, `ok` and every `counts` are of the whole run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
     pub files: Vec<EventFile>,
     /// One section per event type with events (or asked for), in the model's order.
     pub types: Vec<TypeSection>,
@@ -365,10 +414,26 @@ pub struct EventsResult {
     pub errors: usize,
     pub warnings: usize,
     /// As the exit status says: no error; with `strict`, no warning either, and every
-    /// outcome and status shown pass.
+    /// outcome and status pass, shown or not.
     pub ok: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
+}
+
+impl EventsResult {
+    /// With a `query`: whether it matches something and all it matches passes, whatever
+    /// the rest of the run does.
+    pub fn matching_pass(&self) -> bool {
+        let targets = || self.types.iter().filter_map(|t| t.matching.as_ref());
+        let items = || {
+            (self.types.iter())
+                .flat_map(|t| t.through.iter())
+                .filter_map(|x| x.matching.as_ref())
+        };
+        targets().map(|m| m.count).sum::<usize>() + items().map(|m| m.count).sum::<usize>() > 0
+            && targets().all(|m| passes(&m.counts))
+            && items().all(|m| accepts(&m.counts))
+    }
 }
 
 pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
@@ -391,6 +456,10 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
             );
         }
     }
+    let query = (args.query.as_deref())
+        .filter(|q| !q.trim().is_empty())
+        .map(|q| view::compile(ws, &args.types, q))
+        .transpose()?;
     let paths = files(ws, &args.paths)?;
     let mut judged = Judged::new(ws, &args.types);
     for path in &paths {
@@ -421,6 +490,10 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
             || result.warnings == 0
                 && !result.types.is_empty()
                 && result.types.iter().all(TypeSection::all_pass));
+    // Only what is shown, from here on.
+    if let Some(q) = &query {
+        view::filter(ws, q, &mut result)?;
+    }
     if args.summary {
         result.types.iter_mut().for_each(TypeSection::summarized);
     }
@@ -971,6 +1044,7 @@ impl<'a> Judged<'a> {
         }
         sort_diagnostics(&mut self.diagnostics);
         EventsResult {
+            query: None,
             files: std::mem::take(&mut self.files),
             types,
             diagnostics: std::mem::take(&mut self.diagnostics),
@@ -1084,6 +1158,7 @@ impl<'a> Judged<'a> {
             },
             sources,
             targets,
+            matching: None,
             left_out: 0,
             through,
             events: self.read[k],
@@ -1219,6 +1294,7 @@ impl<'a> Judged<'a> {
             exceptions,
             items,
             counts,
+            matching: None,
             left_out: 0,
         }
     }
@@ -1642,6 +1718,7 @@ mod tests {
             types: types.iter().map(|t| t.to_string()).collect(),
             strict,
             summary: false,
+            ..Default::default()
         };
         let r = run_on(&dir, args(&["run.trx"], &[], false));
         let t = &r.types[0];

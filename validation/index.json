@@ -651,6 +651,52 @@
       ]
     },
     {
+      "case": "events-query",
+      "hash": "ee83e6ebff30ee1e",
+      "id": "121e9371-53ae-4c55-8457-f99a7cacfde9",
+      "title": "One safety level of a run",
+      "verifies": [
+        "SW-EVT-13"
+      ]
+    },
+    {
+      "case": "events-query-external",
+      "hash": "49510dca0987e59b",
+      "id": "ff6cdfe2-b386-44ff-b86a-09ca27acdfb6",
+      "title": "A query over another project's items",
+      "verifies": [
+        "SW-EVT-13"
+      ]
+    },
+    {
+      "case": "events-query-strict",
+      "hash": "92d753a5f8191525",
+      "id": "c633e2ad-4e7d-42fd-b663-d74347db8561",
+      "title": "A gate judges the whole run, whatever is shown",
+      "verifies": [
+        "SW-EVT-13"
+      ]
+    },
+    {
+      "case": "events-query-tests",
+      "hash": "4f156e877d87b343",
+      "id": "b3ab781f-309d-4d48-bffa-7f66e53a82f9",
+      "title": "A requirement is not matched through its test",
+      "verifies": [
+        "SW-EVT-13"
+      ]
+    },
+    {
+      "case": "events-query-value",
+      "hash": "15a43b77bfc09b86",
+      "id": "db037c36-2236-4be2-ad7b-13cc17ff8866",
+      "title": "A label asked for in place of its value",
+      "verifies": [
+        "SW-EVT-13",
+        "SW-LIST-16"
+      ]
+    },
+    {
       "case": "events-selection",
       "hash": "d714a886869a927a",
       "id": "afa2af03-2a6c-4210-968d-a86a915e9cb4",
@@ -2051,7 +2097,7 @@
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "dec56f9550d98aa4",
+      "hash": "8505b78ca4b8aea4",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -2116,6 +2162,22 @@
       "id": "5d967953-a031-400b-a490-1960e7a52997",
       "key": "SW-EVT-12",
       "title": "Items that need no link, in a run",
+      "uses": [
+        "U7"
+      ]
+    },
+    {
+      "cases": [
+        "events-query",
+        "events-query-external",
+        "events-query-strict",
+        "events-query-tests",
+        "events-query-value"
+      ],
+      "hash": "64458b78478e7a57",
+      "id": "1d1232a2-a929-46ca-b3a5-106e36ca156e",
+      "key": "SW-EVT-13",
+      "title": "Looking at part of a run",
       "uses": [
         "U7"
       ]
@@ -2885,6 +2947,7 @@
         "SW-EVT-10",
         "SW-EVT-11",
         "SW-EVT-12",
+        "SW-EVT-13",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-25",

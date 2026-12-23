@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{
@@ -100,30 +102,42 @@ fn fields_text(
         .join(" ")
 }
 
+type Counts<K> = BTreeMap<K, usize>;
+
 /// The counts of a section in one line: its targets per outcome (or in all), then its
 /// items per status through each link.
 pub fn section_counts(t: &TypeSection) -> String {
-    let mut parts = Vec::new();
-    if t.counts.is_empty() {
-        parts.push(count_of(t.target_count(), "target"));
-    } else {
-        let per: Vec<String> = (t.counts.iter())
-            .map(|(v, n)| format!("{n} {}", v.word()))
-            .collect();
-        parts.push(format!(
-            "{}: {}",
-            count_of(t.target_count(), "target"),
-            per.join(", ")
-        ));
-    }
-    for x in &t.through {
+    let items: Vec<_> = (t.through.iter())
+        .map(|x| (x.link.as_str(), x.item_count(), &x.counts))
+        .collect();
+    counts_text((t.target_count(), &t.counts), &items, false)
+}
+
+/// Targets, then the items through each link, each with how many per outcome or status;
+/// `view`: of a filtered output, where the items out of scope are not listed.
+fn counts_text(
+    (targets, outcomes): (usize, &Counts<Verdict>),
+    items: &[(&str, usize, &Counts<Status>)],
+    view: bool,
+) -> String {
+    let per: Vec<String> = (outcomes.iter())
+        .map(|(v, n)| format!("{n} {}", v.word()))
+        .collect();
+    let mut parts = vec![match per.is_empty() {
+        true => count_of(targets, "target"),
+        false => format!("{}: {}", count_of(targets, "target"), per.join(", ")),
+    }];
+    for (link, count, counts) in items {
         let per: Vec<String> = (Status::ALL.iter())
-            .filter_map(|st| x.counts.get(st).map(|n| format!("{n} {}", st.word())))
+            .filter_map(|st| counts.get(st).map(|n| (st, n)))
+            .map(|(st, n)| match view && *st == Status::OutOfScope {
+                true => format!("{n} {} (not listed)", st.word()),
+                false => format!("{n} {}", st.word()),
+            })
             .collect();
         parts.push(format!(
-            "{} through {}: {}",
-            count_of(x.item_count(), "item"),
-            x.link,
+            "{} through {link}: {}",
+            count_of(*count, "item"),
             if per.is_empty() {
                 "none".to_string()
             } else {
@@ -132,6 +146,38 @@ pub fn section_counts(t: &TypeSection) -> String {
         ));
     }
     parts.join("; ")
+}
+
+/// With a query, what of a section it matches and what it does not, a line each; `None`
+/// without one.
+fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
+    fn rest<K: Ord + Copy>(all: &Counts<K>, some: &Counts<K>) -> Counts<K> {
+        (all.iter())
+            .map(|(k, n)| (*k, n - some.get(k).unwrap_or(&0)))
+            .filter(|(_, n)| *n > 0)
+            .collect()
+    }
+    let m = t.matching.as_ref()?;
+    let through: Vec<_> = (t.through.iter())
+        .filter_map(|x| Some((x, x.matching.as_ref()?)))
+        .collect();
+    let matching: Vec<_> = (through.iter())
+        .map(|(x, m)| (x.link.as_str(), m.count, &m.counts))
+        .collect();
+    let others: Vec<_> = (through.iter())
+        .map(|(x, m)| (x, x.item_count() - m.count, rest(&x.counts, &m.counts)))
+        .collect();
+    let others: Vec<_> = (others.iter())
+        .map(|(x, n, c)| (x.link.as_str(), *n, c))
+        .collect();
+    let targets = (t.target_count() - m.count, &rest(&t.counts, &m.counts));
+    Some([
+        format!(
+            "matching: {}",
+            counts_text((m.count, &m.counts), &matching, true)
+        ),
+        format!("not shown: {}", counts_text(targets, &others, false)),
+    ])
 }
 
 fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
@@ -263,12 +309,22 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
             out.push_str(&format!("    {word}  {line}{from}\n"));
         }
     }
-    out.push_str(&format!("  {}\n", section_counts(t)));
+    match view_counts(t) {
+        Some(lines) => (lines.iter()).for_each(|l| out.push_str(&format!("  {l}\n"))),
+        None => out.push_str(&format!("  {}\n", section_counts(t))),
+    }
 }
 
 impl Text for EventsResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
+        if let Some(q) = &self.query {
+            out.push_str(&format!(
+                "{}: only items matching `{}` and the targets linking to them\n",
+                s.warn("filtered"),
+                tyr_core::model::query_line(q)
+            ));
+        }
         for t in &self.types {
             section_text(s, t, &mut out);
         }
@@ -299,12 +355,21 @@ impl Text for EventsResult {
         let not_pass =
             self.strict && (self.types.is_empty() || self.types.iter().any(|t| !t.all_pass()));
         out.push_str(&format!(
-            "{status}: {} in {}; {}, {}{}\n",
+            "{status}: {} in {}; {}, {}{}{}\n",
             count_of(events, "event"),
             count_of(self.files.len(), "file"),
             count_of(self.errors, "error"),
             count_of(self.warnings, "warning"),
-            if not_pass { "; not all pass" } else { "" }
+            match (not_pass, self.query.is_some() && self.matching_pass()) {
+                (false, _) => "",
+                (true, false) => "; not all pass",
+                (true, true) => "; not all pass, though all that match do",
+            },
+            if self.query.is_some() {
+                "; filtered, judged as a whole"
+            } else {
+                ""
+            }
         ));
         out
     }

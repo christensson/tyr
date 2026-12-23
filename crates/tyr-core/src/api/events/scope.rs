@@ -122,7 +122,7 @@ impl Scope {
 
 /// The projects whose items `def` judges: those loaded, the opened one first, and the ids
 /// of those that are not.
-fn judged_projects<'a>(
+pub(super) fn judged_projects<'a>(
     world: &World<'a>,
     model: &'a Model,
     def: &'a EventType,
