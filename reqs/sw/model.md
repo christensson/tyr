@@ -320,3 +320,17 @@ When a project the model takes definitions from cannot be found or read, the mod
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="2b24334e-5292-435f-bc1c-038830948c1d" type="sw-req" status="implemented">
+```
+
+### Taken definitions of an old version
+
+Where tyr reads the model of an old version (`diff`, `log`, `report --base`, `report --version`, an external's model at a run's commit in `events`), it shall read each project the model takes definitions from at that commit when the project is in the same repository, and as it is now otherwise, saying so. `diff` and `report --base` shall list the changes of the taken definitions between the two versions, also when the model file did not change.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-23</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+</tyr-item>
+```
+

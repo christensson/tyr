@@ -332,10 +332,10 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let vcs = ws.vcs()?;
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let (base, head, changes, at) = versions_named(vcs.as_ref(), args)?;
-    let model_lines = if args.item.is_none() && scope.is_all() && sel.everything() {
+    let (model_lines, model_notes) = if args.item.is_none() && scope.is_all() && sel.everything() {
         super::history::model_diff(model, vcs.as_ref(), at, &changes)?
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let changes: Vec<FileChange> = changes
         .into_iter()
@@ -371,7 +371,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let mut items = item_diffs(ws, &v, &ids, &sel, &opts, working_tree, single);
     // The external projects' changes, each read through its own version control, as
     // `impact` counts them.
-    let mut notes = Vec::new();
+    let mut notes = model_notes;
     if args.item.is_none() && scope.is_all() {
         let home = Home::new(vcs.as_ref());
         let w = ws.snapshot().world();

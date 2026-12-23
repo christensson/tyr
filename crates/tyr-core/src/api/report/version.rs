@@ -194,7 +194,9 @@ pub(super) fn project_at(
 ) -> Result<std::result::Result<Project, String>> {
     let changes = vcs.changed(rev, None)?;
     let model_rel = model.rel_path(&model.model_path);
-    let model_text = match changes.iter().any(|c| c.path == model_rel) {
+    // A model that takes definitions is read at the version too: they may differ there
+    // (ADR 0048).
+    let model_text = match changes.iter().any(|c| c.path == model_rel) || !model.taken.is_empty() {
         true => match vcs.read_at(Some(rev), &model_rel)? {
             Some(t) => Some(t),
             None => return Ok(Err(format!("{rev} has no {model_rel}"))),
@@ -202,8 +204,11 @@ pub(super) fn project_at(
         false => None,
     };
     let at_model = match &model_text {
-        Some(t) => match Model::from_str(t, &model.root, &model.model_path) {
-            Ok(m) => m,
+        Some(t) => match Model::from_str_at(t, &model.root, &model.model_path, vcs, rev) {
+            Ok(m) => {
+                notes.extend(m.taken_notes.iter().cloned());
+                m
+            }
             Err(e) => return Ok(Err(e.message)),
         },
         None => model.clone(),
@@ -264,7 +269,10 @@ fn written_out(model: &Model, at_model: Model, vcs: &dyn Vcs, rev: &str) -> Resu
     let root = vcs.export(rev, dir.path())?;
     let rel = model.rel_path(&model.model_path);
     let text = (crate::store::read_utf8(&root.join(&rel)).ok().flatten()).unwrap_or_default();
-    let there = Model::from_str(&text, &root, &root.join(&rel))?;
+    // Its externals are found from the project's own directory, not the copy's.
+    let mut sources = crate::model::shared::AtRevision::new(vcs, rev);
+    sources.stands_for = Some((root.clone(), model.root.clone()));
+    let there = Model::from_str_with(&text, &root, &root.join(&rel), &sources)?;
     // Kept whole, with the text: the check reads plain keys from it, not from the files
     // here.
     let mut project = Project::scan_with(there, Keep::Whole);

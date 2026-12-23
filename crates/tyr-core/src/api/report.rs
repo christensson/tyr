@@ -1014,9 +1014,8 @@ fn model_at(
     let rel = model.rel_path(&model.model_path);
     Ok(match vcs.read_at(Some(rev), &rel)? {
         None => Err(format!("{rev} has no {rel}")),
-        Some(t) => {
-            crate::model::Model::from_str(&t, &model.root, &model.model_path).map_err(|e| e.message)
-        }
+        Some(t) => crate::model::Model::from_str_at(&t, &model.root, &model.model_path, vcs, rev)
+            .map_err(|e| e.message),
     })
 }
 
@@ -1035,21 +1034,45 @@ fn model_changes(
         Some(h) => vcs.read_at(Some(h), &rel)?,
         None => crate::store::read_utf8(&model.model_path).ok().flatten(),
     };
-    if old == new {
-        return Ok(ModelChanges {
-            changed: false,
-            lines: Vec::new(),
-            weakened: Vec::new(),
-        });
-    }
     let head_model = match (head, &new) {
-        (Some(_), Some(t)) => crate::model::Model::from_str(t, &model.root, &model.model_path).ok(),
+        (Some(h), Some(t)) => {
+            crate::model::Model::from_str_at(t, &model.root, &model.model_path, vcs, h).ok()
+        }
         (Some(_), None) => None,
         (None, _) => Some(model.clone()),
     };
+    // The definitions taken from other projects may differ where the file does not
+    // (ADR 0048).
+    let taken = |m: Option<&crate::model::Model>| m.map(|m| m.taken.clone()).unwrap_or_default();
+    let taken_lines = crate::model::shared::taken_changes(
+        &taken(base_model.as_ref().ok()),
+        &taken(head_model.as_ref()),
+    );
+    // What the readers said: a project read as it is now, not at the version.
+    let mut notes: Vec<String> = Vec::new();
+    for m in [base_model.as_ref().ok(), head_model.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        for n in &m.taken_notes {
+            if !notes.contains(n) {
+                notes.push(n.clone());
+            }
+        }
+    }
+    if old == new && taken_lines.is_empty() {
+        return Ok(ModelChanges {
+            changed: false,
+            lines: notes,
+            weakened: Vec::new(),
+        });
+    }
+    let mut lines = crate::model::model_changes(old.as_deref(), new.as_deref());
+    lines.extend(taken_lines);
+    lines.extend(notes);
     Ok(ModelChanges {
         changed: true,
-        lines: crate::model::model_changes(old.as_deref(), new.as_deref()),
+        lines,
         weakened: match (base_model, &head_model) {
             (Ok(m), Some(h)) => weakened(m, h),
             _ => Vec::new(),

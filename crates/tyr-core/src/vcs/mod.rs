@@ -314,6 +314,13 @@ pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs
     }
 }
 
+/// The git work tree `dir` is in, if any, for reading a project of another model at a
+/// revision (ADR 0048); `None` without git or outside a work tree.
+pub fn git_at(dir: &Path) -> Option<Box<dyn Vcs>> {
+    detect(dir)?;
+    Git::open(dir).ok().map(|g| Box::new(g) as Box<dyn Vcs>)
+}
+
 /// The VCS whose repository holds `root`, by its metadata directory, without running any
 /// program. Used by `tyr init` to fill in `vcs:`.
 pub fn detect(root: &Path) -> Option<VcsKind> {

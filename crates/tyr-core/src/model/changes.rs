@@ -27,7 +27,7 @@ pub fn model_changes(old: Option<&str>, new: Option<&str>) -> Vec<String> {
     out
 }
 
-fn walk(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
+pub(super) fn walk(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
     if a == b {
         return;
     }

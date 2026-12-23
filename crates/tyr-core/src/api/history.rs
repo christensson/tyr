@@ -219,8 +219,53 @@ fn version(
 }
 
 /// What changed in the model file among `changes` (not filtered to item files), one line
-/// each (see [`crate::model::model_changes`]); empty when it did not change.
+/// each (see [`crate::model::model_changes`]), and in the definitions it takes from other
+/// projects; empty when nothing did. With it, what the readers of those projects said (one
+/// read as it is now).
 pub(super) fn model_diff(
+    model: &Model,
+    vcs: &dyn Vcs,
+    at: (At, At),
+    changes: &[FileChange],
+) -> Result<(Vec<String>, Vec<String>)> {
+    let rel = model.rel_path(&model.model_path);
+    let mut lines = model_file_diff(model, vcs, at, changes)?;
+    let mut notes = Vec::new();
+    // The definitions taken from other projects, at both versions (ADR 0048): they may
+    // change where the file does not. Only where both versions are named (not a commit of
+    // `log`, read through its handles).
+    let read = |at: At| -> Result<Option<Model>> {
+        let text = match at {
+            At::Rev(rev) => vcs.read_at(Some(rev), &rel)?,
+            At::WorkingTree => vcs.read_at(None, &rel)?,
+            At::Nowhere => None,
+        };
+        Ok(text.and_then(|t| match at {
+            At::Rev(rev) => Model::from_str_at(&t, &model.root, &model.model_path, vcs, rev).ok(),
+            _ => Model::from_str(&t, &model.root, &model.model_path).ok(),
+        }))
+    };
+    let named = |a: At| !matches!(a, At::Nowhere);
+    if named(at.0) && named(at.1) && (!model.taken.is_empty() || !lines.is_empty()) {
+        let (old, new) = (read(at.0)?, read(at.1)?);
+        let taken = |m: &Option<Model>| m.as_ref().map(|m| m.taken.clone()).unwrap_or_default();
+        let more = crate::model::shared::taken_changes(&taken(&old), &taken(&new));
+        lines.extend(more);
+        // A project read as it is now, not at the version: said even when nothing
+        // changed, since a change there would not show.
+        for m in [&old, &new].into_iter().flatten() {
+            for n in &m.taken_notes {
+                if !notes.contains(n) {
+                    notes.push(n.clone());
+                }
+            }
+        }
+    }
+    Ok((lines, notes))
+}
+
+/// What changed in the model file itself among `changes`.
+fn model_file_diff(
     model: &Model,
     vcs: &dyn Vcs,
     at: (At, At),
@@ -1520,7 +1565,7 @@ pub fn project_log_each(
         Ok(changes) => {
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let model_lines = if with_model {
-                model_diff(model, vcs.as_ref(), at, &changes)?
+                model_diff(model, vcs.as_ref(), at, &changes)?.0
             } else {
                 Vec::new()
             };
@@ -1679,7 +1724,7 @@ pub fn project_log_each(
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Nowhere);
         let model_lines = if with_model {
-            model_diff(model, vcs.as_ref(), at, &cc.files)?
+            model_diff(model, vcs.as_ref(), at, &cc.files)?.0
         } else {
             Vec::new()
         };

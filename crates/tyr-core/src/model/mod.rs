@@ -1076,6 +1076,19 @@ impl Model {
         Ok(model)
     }
 
+    /// The model in `text` as version `rev` of `vcs` has it: the projects it takes
+    /// definitions from read at that revision when they are in the same repository, as
+    /// they are now otherwise (ADR 0048).
+    pub fn from_str_at(
+        text: &str,
+        root: &Path,
+        model_path: &Path,
+        vcs: &dyn crate::vcs::Vcs,
+        rev: &str,
+    ) -> Result<Model> {
+        Model::from_str_with(text, root, model_path, &shared::AtRevision::new(vcs, rev))
+    }
+
     /// [`Model::discover`], with the projects it takes definitions from found through
     /// `locations` instead of this process's (ADR 0048).
     pub fn discover_with(start: &Path, locations: &crate::resolver::Locations) -> Result<Model> {

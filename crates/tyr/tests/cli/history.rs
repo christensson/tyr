@@ -1673,3 +1673,69 @@ fn diff_of_an_item_made_from_the_text() {
         r.stdout
     );
 }
+
+/// <tyr-item id="2c6e8a14-9b3d-4f70-a5e1-7d0b4c9f3e62" type="integrationtest">
+/// A model that takes a field type from a project in the same repository: `diff` lists the
+/// change of the taken type made in that project's directory, its own model file
+/// unchanged, and `diff --base` reads that project at the base commit; with the project in
+/// another repository, `diff` says it was read as it is now.
+/// <tyr-link type="verifies" target="2b24334e-5292-435f-bc1c-038830948c1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn taken_definitions_in_the_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let p_model = |values: &str| {
+        format!(
+            "id: t/p\nitems:\n  - name: req\nfield_types:\n  - {{name: verdict, type: enum, values: [{values}]}}\n"
+        )
+    };
+    write_file(&top, "p/tyr-model.yaml", &p_model("passed, failed"));
+    write_file(
+        &top,
+        "a/tyr-model.yaml",
+        "id: t/a\nvcs: git\nexternals:\n  - {id: t/p, path: ../p, uses: {field_types: [verdict]}}\nitems:\n  - name: req\n    fields:\n      - {name: v, type: verdict}\n",
+    );
+    if !git(&top, &["init", "-q"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    assert!(git(&top, &["add", "-A"]) && git(&top, &["commit", "-qm", "base"]));
+    let a = top.join("a");
+    write_file(&top, "p/tyr-model.yaml", &p_model("passed, failed, error"));
+    let r = tyr(&a, &["diff"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains(r#"field_types[verdict] (from t/p).values: ["passed","failed"] → ["passed","failed","error"]"#),
+        "{}",
+        r.stdout
+    );
+    assert!(git(&top, &["commit", "-qam", "error"]));
+    let r = tyr(&a, &["diff", "--base", "HEAD~1", "--head", "HEAD"]);
+    assert!(
+        r.stdout
+            .contains(r#"["passed","failed"] → ["passed","failed","error"]"#),
+        "{}",
+        r.stdout
+    );
+
+    // In a repository of its own, the project is read as it is now.
+    std::fs::rename(top.join("p"), top.join("p-own")).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let other = common::real_path(elsewhere.path()).join("p");
+    std::fs::rename(top.join("p-own"), &other).unwrap();
+    assert!(git(&other, &["init", "-q"]) && git(&other, &["add", "-A"]));
+    assert!(git(&other, &["commit", "-qm", "own"]));
+    write_file(
+        &a,
+        "tyr-projects.yml",
+        &format!("projects:\n  t/p: {:?}\n", other.display().to_string()),
+    );
+    let r = tyr(&a, &["diff"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("the definitions taken from t/p are as it is now: it is not in this project's repository"),
+        "{}",
+        r.stdout
+    );
+}

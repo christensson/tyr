@@ -140,6 +140,63 @@ impl Sources for Live {
     }
 }
 
+/// The projects at revision `rev` of the repository the project's history is in: a
+/// project in that repository as the revision has it, any other as it is now, saying so
+/// (ADR 0048).
+pub struct AtRevision<'a> {
+    pub live: Live,
+    pub vcs: &'a dyn crate::vcs::Vcs,
+    pub rev: String,
+    /// A directory the model was read from that stands for another (a version written out
+    /// elsewhere, ADR 0041): its externals are found from the other.
+    pub stands_for: Option<(PathBuf, PathBuf)>,
+}
+
+impl<'a> AtRevision<'a> {
+    pub fn new(vcs: &'a dyn crate::vcs::Vcs, rev: &str) -> AtRevision<'a> {
+        AtRevision {
+            live: Live::process(),
+            vcs,
+            rev: rev.to_string(),
+            stands_for: None,
+        }
+    }
+}
+
+impl Sources for AtRevision<'_> {
+    fn read(&self, declaring_root: &Path, decl: &ExternalDecl) -> Result<SourceText, String> {
+        let declaring_root = match &self.stands_for {
+            Some((given, real)) if given == declaring_root => real.as_path(),
+            _ => declaring_root,
+        };
+        let now = self.live.read(declaring_root, decl)?;
+        let there = crate::vcs::git_at(&now.dir);
+        let same = match (&there, self.vcs.repository()) {
+            (Some(g), Some(own)) => g.repository().as_ref() == Some(&own),
+            _ => false,
+        };
+        match (there, same) {
+            (Some(g), true) => match g.read_at(Some(&self.rev), &now.file) {
+                Ok(Some(text)) => Ok(SourceText { text, ..now }),
+                Ok(None) => Err(format!(
+                    "{} has no {} at {}",
+                    now.dir.display(),
+                    now.file,
+                    self.rev
+                )),
+                Err(e) => Err(e.message),
+            },
+            _ => Ok(SourceText {
+                note: Some(format!(
+                    "the definitions taken from {} are as it is now: it is not in this project's repository, so not at {}",
+                    decl.id, self.rev
+                )),
+                ..now
+            }),
+        }
+    }
+}
+
 /// The name and text of the model file in `dir`.
 pub fn model_text(dir: &Path) -> Result<(String, String), String> {
     if !crate::store::is_dir(dir) {
@@ -933,6 +990,36 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
     notes.sort();
     notes.dedup();
     Ok(Took { taken, notes })
+}
+
+/// The changes between the definitions two versions of a model take, one line each, as
+/// [`super::model_changes`] writes them: `events[testrun] (from tyr/p).outcome.fail: …`.
+pub fn taken_changes(old: &[Taken], new: &[Taken]) -> Vec<String> {
+    let mut out = Vec::new();
+    let key = |t: &Taken| format!("{}[{}] (from {})", t.kind.key(), t.name, t.home);
+    for t in new {
+        match old.iter().find(|o| o.kind == t.kind && o.name == t.name) {
+            None => out.push(format!("{}: taken", key(t))),
+            Some(o) if o.home != t.home => out.push(format!(
+                "{}[{}]: from {} → {}",
+                t.kind.key(),
+                t.name,
+                o.home,
+                t.home
+            )),
+            Some(o) => {
+                let mut lines = Vec::new();
+                super::changes::walk(&key(t), &o.value, &t.value, &mut lines);
+                out.extend(lines);
+            }
+        }
+    }
+    for o in old {
+        if !new.iter().any(|t| t.kind == o.kind && t.name == o.name) {
+            out.push(format!("{}: no longer taken", key(o)));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
