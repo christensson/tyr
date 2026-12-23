@@ -341,10 +341,15 @@ pub(super) fn change(
     // Inputs: the externals whose version moved.
     let inputs = inputs(&head_ws, base_ws.as_ref(), r, &needed, &made_suspect, size);
 
-    // Notes of `diff` and `impact` about externals the inputs compare themselves.
-    let moved: Vec<String> = inputs
-        .iter()
-        .map(|i| format!("project '{}':", i.id))
+    // Notes of `diff` and `impact` about externals the inputs compare themselves, or whose
+    // own note says already that they are taken as they are now.
+    let ids = head_ws.snapshot().externals.iter().map(|e| &e.id);
+    let moved: Vec<String> = ids
+        .map(|id| (id, format!("project '{id}':")))
+        .filter(|(id, lead)| {
+            inputs.iter().any(|i| i.id == **id) || r.notes.iter().any(|n| n.starts_with(lead))
+        })
+        .map(|(_, lead)| lead)
         .collect();
     for n in d.notes.iter().chain(&impact.notes) {
         if !moved.iter().any(|m| n.starts_with(m.as_str())) && !r.notes.contains(n) {

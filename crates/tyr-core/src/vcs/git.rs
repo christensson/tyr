@@ -580,6 +580,12 @@ impl Vcs for Git {
 
     fn nested_commit(&self, rev: &str, path: &str) -> Result<Option<String>> {
         self.check_rev(rev)?;
+        // Beside or above the repository, not in it: git refuses such a path.
+        let depth = self.run(&["rev-parse", "--show-prefix"])?;
+        let depth = depth.trim().split('/').filter(|p| !p.is_empty()).count();
+        if path.split('/').take_while(|p| *p == "..").count() > depth {
+            return Ok(None);
+        }
         let out = self.run(&["ls-tree", rev, "--", path.trim_end_matches('/')])?;
         Ok(out.lines().find_map(|l| {
             let (meta, _) = l.split_once('\t')?;

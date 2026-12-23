@@ -287,6 +287,68 @@ fn report_names_model_and_input_changes() {
     assert_eq!(v["verdict"]["change"]["inputs_changed"], false, "{v}");
 }
 
+/// <tyr-item id="c74a7c47-f32b-474a-9c72-0d64d5cc4987" type="integrationtest">
+/// With an external project in a git repository of its own beside this project's, also
+/// with this project below the top of its repository, `report --base` leaves the external
+/// out of the comparison, though it changed, and says so once in the notes, in Markdown
+/// and JSON, with the command that compares it in its own repository; the change here is
+/// reported.
+/// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_leaves_out_an_external_of_another_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    if !git(&top, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let item = |text: &str| {
+        format!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"req\">\n{text}\n</tyr-item>\n"
+        )
+    };
+    write_file(
+        &top,
+        "up/tyr-model.yaml",
+        "id: t/up\nvcs: git\nitems:\n  - name: req\n",
+    );
+    write_file(&top, "up/r.md", &item("The rain."));
+    for (rel, up) in [("home", "../up"), ("deep/home", "../../up")] {
+        let model = format!(
+            "id: t/home\nvcs: git\nexternals:\n  - {{id: t/up, path: {up}}}\nitems:\n  - name: req\n"
+        );
+        write_file(&top, &format!("{rel}/tyr-model.yaml"), &model);
+        write_file(&top, &format!("{rel}/r.md"), &item("The wiper."));
+    }
+    for repo in ["up", "home", "deep"] {
+        let repo = top.join(repo);
+        assert!(git(&repo, &["init", "-q"]) && git(&repo, &["add", "-A"]));
+        assert!(git(&repo, &["commit", "-qm", "First"]));
+    }
+    write_file(&top, "up/r.md", &item("The heavy rain."));
+    assert!(git(&top.join("up"), &["commit", "-qam", "Second"]));
+    let note = "project 't/up': it is in another repository that this version does not name \
+                (`tyr report --base REV --project t/up` compares it in its own); it is taken as \
+                it is now at HEAD";
+    for rel in ["home", "deep/home"] {
+        let home = top.join(rel);
+        write_file(&home, "r.md", &item("The fast wiper."));
+        let r = tyr(&home, &["report", "--base", "HEAD", "--format", "json"]);
+        assert_eq!(r.code, 0, "{rel}: {}", r.stderr);
+        let v = r.json();
+        assert_eq!(v["notes"], serde_json::json!([note]), "{rel}: {v}");
+        assert_eq!(v["inputs"], serde_json::json!([]), "{rel}: {v}");
+        assert_eq!(v["changed"]["count"], 1, "{rel}: {v}");
+        let md = tyr(&home, &["report", "--base", "HEAD"]);
+        assert_eq!(md.stdout.matches("t/up': ").count(), 1, "{}", md.stdout);
+        assert!(md.stdout.contains(note), "{rel}: {}", md.stdout);
+        let own = tyr(&home, &["report", "--base", "HEAD~1", "--project", "t/up"]);
+        assert_eq!(own.code, 0, "{}", own.stderr);
+        assert!(own.stdout.contains("Changed items (1)"), "{}", own.stdout);
+    }
+}
+
 /// <tyr-item id="5b3d921f-f33f-46c3-8f7a-59b5fd49aea6" type="integrationtest">
 /// Report lists items leaving and entering the scan: a `.tyrignore` that takes a file out
 /// of the scan lists its items as removed, though the file did not change, and the

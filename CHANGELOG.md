@@ -136,3 +136,5 @@ pre-release and builds from source.
 
 - The copy of a duplicate id was also reported as missing its links, and counted by
   `coverage` (KI-8).
+- `tyr report --base` failed when an external project is in a git repository of its own;
+  it now leaves that project out of the comparison and says so.

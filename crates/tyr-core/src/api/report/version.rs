@@ -145,7 +145,10 @@ fn external_at(
                     Ok(c) if c.commit.id == here => rev.to_string(),
                     _ => {
                         return Ok(as_now(
-                            "it is in another repository that this version does not name",
+                            &format!(
+                                "it is in another repository that this version does not name \
+                                 (`tyr report --base REV --project {id}` compares it in its own)"
+                            ),
                             notes,
                         ));
                     }
