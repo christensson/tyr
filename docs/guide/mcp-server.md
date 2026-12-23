@@ -6,18 +6,19 @@ how to add it to Claude Code.
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants. The read tools
 are `tyr_model`, `tyr_check`, `tyr_info`, `tyr_coverage`, `tyr_projects`, `tyr_list`,
 `tyr_show`, `tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_report`, `tyr_log`, `tyr_diff` and
-`tyr_pins`; the
+`tyr_pins`, and `tyr_guide`; the
 write tools are `tyr_init`, `tyr_edit_model`, `tyr_create`, `tyr_set`, `tyr_edit_doc`,
 `tyr_link`, `tyr_unlink`, `tyr_ref`, `tyr_obsolete`, `tyr_delete`, `tyr_move`, `tyr_review`
 and `tyr_assign_ids`, so an assistant writes the model, the items and the prose around them
 without editing a file by hand. The tools are generated from tyr's operations registry, with
-the schemas `tyr schema` prints; `tyr_point`, in a tyr built with the web UI, is the
-server's own: it points the user at places in the open UIs, as `tyr point` does. With
+the schemas `tyr schema` prints. Two are the server's own: `tyr_guide`, the guide for
+assistants (below), and, in a tyr built with the web UI, `tyr_point`, which points the user
+at places in the open UIs, as `tyr point` does. With
 `--readonly` only the read tools are offered and write calls fail; a call that only
 reads (`tyr_review` with `list`, `tyr_edit_model` with `check`) still runs.
 
 Started in a directory without a model, the server offers `tyr_init` and the model
-reference (`tyr_model` with `schema`); the other tools answer that there is no project yet.
+reference (`tyr_model` with `schema`), and `tyr_guide`; the other tools answer that there is no project yet.
 With `--readonly` the server does not start there.
 Hints in messages name tools rather than commands (`tyr_assign_ids`, not `tyr check --fix`);
 one for another directory names the tool on a server started there (`tyr_check` on
@@ -26,11 +27,13 @@ one for another directory names the tool on a server started there (`tyr_check` 
 The server's instructions tell an assistant the order of work and how to keep answers
 small. The longer guide, on choosing item types and fields, phrasing requirements and
 coverage queries, is a skill: copy `skills/tyr-requirements` into a project's
-`.claude/skills/` for Claude Code; the server also offers it as the prompt `tyr-guide`, and
-`tyr guide` prints the same text.
+`.claude/skills/` for Claude Code. An assistant without the skill reads it with
+`tyr_guide`: without arguments the introduction and a list of its sections, with `section`
+one section by its title, or `all` for the whole (about 31 kB). The server also offers it
+to you as the prompt `tyr-guide`, and `tyr guide` prints the same text.
 
-**Several projects, one server.** When the project has externals, every tool takes
-`project`, an external's id (or the id's last part), and runs in that project with its own
+**Several projects, one server.** When the project has externals, every tool but
+`tyr_guide` takes `project`, an external's id (or the id's last part), and runs in that project with its own
 model (ADR 0013). An external is read-only from here unless the server is started with
 `--write-externals`; then `tyr_init {project}` starts a library where its location says,
 and the write tools change it, but not an external the model marks `readonly: true`. `tyr_list {project}` keeps its own meaning: that project's

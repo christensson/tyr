@@ -188,6 +188,9 @@ pre-release and builds from source.
   reviews no link type lists nothing and says why (`note` in JSON) instead of failing.
 - `tyr self-test --events FILE`: the run's results also as events, one per case of tyr's,
   for `tyr events` with tyr's own model (as in a validation bundle).
+- The MCP tool `tyr_guide`: the guide of `tyr guide`, for an assistant that cannot open the
+  prompt `tyr-guide`. Without arguments it lists the sections; `section` gives one by its
+  title, or `all` of it.
 - `tyr events --summary` (MCP `summary`): the counts, and only the targets and items that
   do not pass.
 - Releases publish tyr's own test results on their commit: the events of every test and

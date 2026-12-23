@@ -11,7 +11,8 @@ re-read and placed for you); people, and assistants without the tools, edit the 
 described in "Editing files by hand" below. The model too goes through the tools: `tyr_model {raw: true}` shows the file as written, `tyr_edit_model {replace, with}`
 (or `{edits: [{replace, with}, …]}` for several) changes it and writes it only when it is valid (every problem is reported at once).
 One MCP server serves a project and the projects it links into: tools take `project`
-(see "A separate project" below). `tyr guide` prints this text.
+(see "A separate project" below). `tyr guide` prints this text, and
+`tyr_guide {section}` gives one section of it (`all`: the whole).
 
 ## Order of work
 

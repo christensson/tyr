@@ -35,4 +35,5 @@ the core.
   user's own state, so they take no project write lock and run on a read-only workspace;
   the MCP server offers only the reading one.
 - Commands about the binary or the user's settings rather than a project (`guide`,
-  `completions`, `config`, `self-test`) are not operations (ADR 0040).
+  `completions`, `config`, `self-test`) are not operations (ADR 0040). The MCP server's
+  `tyr_guide` is therefore a tool of its own, as `tyr_point` is.

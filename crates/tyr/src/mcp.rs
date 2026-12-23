@@ -5,7 +5,8 @@
 //! edits made outside the server. Over HTTP the server's hub runs them (ADR 0020): a read
 //! on its snapshot, after a look at the known files; a write under its gate, published
 //! once as the agent's. With `--readonly` the workspace is read-only and only read tools
-//! are listed. Tool calls run off the async workers.
+//! are listed. Tool calls run off the async workers. `tyr_guide` and `tyr_point` are the
+//! server's own tools, not operations.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{Value, json};
+
+mod guide;
 
 use crate::render::for_tools;
 use crate::render::{LinkText, Styles, Text};
@@ -168,6 +171,7 @@ impl TyrServer {
                 .annotate(ann)
             })
             .collect();
+        tools.push(guide::tool());
         #[cfg(feature = "webui")]
         tools.push(point_tool());
         tools
@@ -181,6 +185,9 @@ impl TyrServer {
         mut args: Value,
         #[cfg_attr(not(feature = "webui"), allow(unused_variables))] actor: &str,
     ) -> tyr_core::Result<(Value, String)> {
+        if name == guide::GUIDE {
+            return guide::call(&args);
+        }
         #[cfg(feature = "webui")]
         if name == POINT {
             return crate::webui::point(&self.dir, args, actor)
@@ -667,11 +674,11 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Keep answers small: tyr_list with select, count, group_by or limit; tyr_check {summary: true} and tyr_coverage {summary: true} (or tyr_info) for counts only; tyr_diff {summary: true} for what changed in many items; tyr_show for one item. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
 - Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
-- The prompt tyr-guide (or `tyr guide` on the command line) holds a longer guide: choosing types and fields, phrasing requirements, coverage queries.";
+- tyr_guide holds a longer guide, by section: choosing types and fields, phrasing requirements, coverage queries. Read the section you need before that work.";
 
 /// The opening of the instructions in file mode, instead of "Everything is written through
 /// these tools".
-const FILE_MODE: &str = "This server runs in file mode: edit the items' files with your own file tools. Text answers give each item of this project as `file:line-end`, relative to the project root {root}: the lines of its tags (in Markdown the ```xml tyr fences lie just outside): read those lines, edit them, then call tyr_assign_ids, which gives new items their ids, turns links and references written by key into ids and rewrites what tyr writes, and tyr_check. The prompt tyr-guide describes the file format (section \"Editing files by hand\"). Use the tools where tyr is needed: tyr_review to confirm a link after reading both items (never write `reviewed=` yourself), tyr_edit_model for the model, and tyr_create when you want the next free key (`key: PREFIX-#`).";
+const FILE_MODE: &str = "This server runs in file mode: edit the items' files with your own file tools. Text answers give each item of this project as `file:line-end`, relative to the project root {root}: the lines of its tags (in Markdown the ```xml tyr fences lie just outside): read those lines, edit them, then call tyr_assign_ids, which gives new items their ids, turns links and references written by key into ids and rewrites what tyr writes, and tyr_check. tyr_guide {section: \"Editing files by hand\"} describes the file format. Use the tools where tyr is needed: tyr_review to confirm a link after reading both items (never write `reviewed=` yourself), tyr_edit_model for the model, and tyr_create when you want the next free key (`key: PREFIX-#`).";
 
 /// The writing part of the order of work, which file mode replaces with [`FILE_WRITES`].
 const WRITE_TOOLS: &str = "write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; every write answers with `findings`, what it changed in the check (fix those); tyr_check once at the end.";
@@ -683,7 +690,7 @@ const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check aft
 const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";
 
 /// Added to the instructions where the project has externals.
-const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` (an external's id or its last part) and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
+const EXTERNALS: &str = "This project has externals: every tool but tyr_list and tyr_guide also takes `project` (an external's id or its last part) and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, never in one tyr_projects marks readonly, and its findings name this project's links to what it changed.";
 
 /// The name of the prompt that holds `tyr guide`.
 const GUIDE_PROMPT: &str = "tyr-guide";
@@ -763,10 +770,10 @@ impl ServerHandler for TyrServer {
         };
         let before = takes().await.unwrap_or(false);
         let name = request.name.to_string();
-        // Over HTTP the server's hub runs it; `tyr_point` asks the UIs over HTTP, perhaps
-        // this server among them, as on stdio.
+        // Over HTTP the server's hub runs the operations; the server's own tools run as on
+        // stdio (`tyr_point` asks the UIs over HTTP, perhaps this server among them).
         #[cfg(feature = "mcp-http")]
-        let hub = self.hub.as_ref().filter(|_| !is_point(&name));
+        let hub = self.hub.as_ref().filter(|_| !is_own(&name));
         // Over HTTP, the principal the server's guard authenticated the request as.
         #[cfg(feature = "mcp-http")]
         let who = (context.extensions)
@@ -817,10 +824,10 @@ impl ServerHandler for TyrServer {
 #[cfg(feature = "webui")]
 const POINT: &str = "tyr_point";
 
-/// Whether the tool `name` is `tyr_point`.
+/// Whether the tool `name` is the server's own, not an operation: `tyr_guide`, `tyr_point`.
 #[cfg(feature = "mcp-http")]
-fn is_point(name: &str) -> bool {
-    cfg!(feature = "webui") && name == "tyr_point"
+fn is_own(name: &str) -> bool {
+    name == guide::GUIDE || (cfg!(feature = "webui") && name == "tyr_point")
 }
 
 /// `tyr_point`: not an operation of the core (it needs the running UI), so its schema is

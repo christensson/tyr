@@ -76,7 +76,7 @@ Over MCP, a hint that names a command (`tyr check --fix`, `tyr review X --to Y`)
 
 ### Guidance for an assistant
 
-The MCP server's instructions shall state, in under 300 words, the order of work, how to refer to items, how to create several items and change wording, how to keep answers small, the suspect-link cycle and what crosses projects. A longer guide for assistants (choosing types and fields, splitting out a library, phrasing and sourcing requirements, coverage queries, documents) shall ship as a skill in the repository, be printed by `tyr guide`, and be offered by the MCP server as the prompt `tyr-guide`. Tool descriptions shall be short (what the tool does and returns, and its one trap, in one to three sentences) and each argument's description one line; the guide shall hold the rest (query variables, `select` properties, field forms, references, history paging). `tools/list` shall leave out what a client need not be told (the schema dialect, defaults of false or empty, an integer's format, `null` in an optional type, the argument types' own descriptions, hints at MCP's defaults), write an argument's type where it is used (no `$defs`, no `oneOf`), and stay under 36 kB for the example project with 1 kB of that in reserve, each tool within a budget that grows with its number of arguments.
+The MCP server's instructions shall state, in under 300 words, the order of work, how to refer to items, how to create several items and change wording, how to keep answers small, the suspect-link cycle and what crosses projects. A longer guide for assistants (choosing types and fields, splitting out a library, phrasing and sourcing requirements, coverage queries, documents) shall ship as a skill in the repository, be printed by `tyr guide`, and be offered by the MCP server as the prompt `tyr-guide` and by section as the tool `tyr_guide` (SW-MCP-12). Tool descriptions shall be short (what the tool does and returns, and its one trap, in one to three sentences) and each argument's description one line; the guide shall hold the rest (query variables, `select` properties, field forms, references, history paging). `tools/list` shall leave out what a client need not be told (the schema dialect, defaults of false or empty, an integer's format, `null` in an optional type, the argument types' own descriptions, hints at MCP's defaults), write an argument's type where it is used (no `$defs`, no `oneOf`), and stay under 36 kB for the example project with 1 kB of that in reserve, each tool within a budget that grows with its number of arguments.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-6</tyr-field>
@@ -90,7 +90,7 @@ The MCP server's instructions shall state, in under 300 words, the order of work
 
 ### One server for a project and its externals
 
-When the opened project has externals, or there is no model yet, every MCP tool shall take `project` (the server shall tell the client when that changes, and its instructions shall say whether it writes to externals), an external's id or the id's last part, and run the operation in that project with its own model, as if the server had been started there; `tyr --project ID COMMAND` shall do the same on the command line. An external shall be read-only from here unless the server is started with `--write-externals`, and a refused write shall name that flag; one the opened project's model marks `readonly: true` stays read-only with it (SW-PROJ-8). The web UI's own writes are not limited by `--write-externals` (SW-WEB-40). `init` with `project` shall write the starter model with the external's id in the directory its location names. `list` shall keep its own `project`, listing that project's items as seen from here (ADR 0013).
+When the opened project has externals, or there is no model yet, every MCP tool but `tyr_guide` shall take `project` (the server shall tell the client when that changes, and its instructions shall say whether it writes to externals), an external's id or the id's last part, and run the operation in that project with its own model, as if the server had been started there; `tyr --project ID COMMAND` shall do the same on the command line. An external shall be read-only from here unless the server is started with `--write-externals`, and a refused write shall name that flag; one the opened project's model marks `readonly: true` stays read-only with it (SW-PROJ-8). The web UI's own writes are not limited by `--write-externals` (SW-WEB-40). `init` with `project` shall write the starter model with the external's id in the directory its location names. `list` shall keep its own `project`, listing that project's items as seen from here (ADR 0013).
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-7</tyr-field>
@@ -153,5 +153,19 @@ The MCP server shall offer `tyr_pins`, the items and documents the user pinned i
 ```xml tyr
 <tyr-field name="key">SW-MCP-11</tyr-field>
 <tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="19692e7c-7e74-4bb3-925d-ca9c531d7ff0" type="sw-req" status="implemented">
+```
+
+### The guide as a tool
+
+The MCP server shall offer the guide of `tyr guide` as the read-only tool `tyr_guide`, an assistant being seldom able to open the prompt: without arguments its introduction and its sections, each with its title, a line on what it holds and its size; with `section` that section's text (its title in any letter case), or with `all` the whole guide, as written. An unknown section shall be refused as not found, naming those there are. It shall answer without a project and on a read-only server, over stdio and HTTP alike, and take no `project`, being the same in every project. The server's instructions shall point to it.
+
+```xml tyr
+<tyr-field name="key">SW-MCP-12</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```

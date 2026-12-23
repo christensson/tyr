@@ -88,12 +88,13 @@ impl Client {
     }
 }
 
-/// The tools that come from the operations: `tyr_point` (the UI's, with the
-/// `webui` feature) last, checked and left out.
+/// The tools that come from the operations: the server's own, `tyr_guide` and `tyr_point`
+/// (the UI's, with the `webui` feature), last, checked and left out.
 fn operation_tools(mut tools: Vec<String>) -> Vec<String> {
     if cfg!(feature = "webui") {
         assert_eq!(tools.pop().as_deref(), Some("tyr_point"));
     }
+    assert_eq!(tools.pop().as_deref(), Some("tyr_guide"));
     tools
 }
 
@@ -761,7 +762,7 @@ fn guidance_for_an_assistant() {
         "replace",
         "group_by",
         "tyr_review",
-        "tyr guide",
+        "tyr_guide",
     ] {
         assert!(text.contains(word), "{word}: {text}");
     }
@@ -791,6 +792,81 @@ fn guidance_for_an_assistant() {
         "{guide}"
     );
     assert!(guide.contains("tyr_create {type, file, items"), "{guide}");
+}
+
+/// <tyr-item id="86877782-5a61-4461-93d3-9f51230e4109" type="integrationtest">
+/// `tyr_guide` answers without a project and on a read-only server: without arguments the
+/// introduction and the sections with their sizes, in under 3 kB; with `section` that
+/// section as `tyr guide` prints it, in any letter case, and with `all` the whole guide. An
+/// unknown section is refused as not found, naming the sections. The tool is marked
+/// read-only and takes no `project`, and file mode's instructions name a section it gives.
+/// <tyr-link type="verifies" target="19692e7c-7e74-4bb3-925d-ca9c531d7ff0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn guide_by_section() {
+    let out = tyr_core::vcs::command_outside_repository(EXE)
+        .arg("guide")
+        .output()
+        .unwrap();
+    let guide = String::from_utf8(out.stdout).unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    let example = example();
+    for (dir, flags) in [
+        (empty.path(), &["--files"][..]),
+        (example.path(), &["--readonly"][..]),
+    ] {
+        let mut c = Client::start_with(dir, flags);
+        let list = c.request("tools/list", json!({}));
+        let tool = (list["tools"].as_array().unwrap().iter())
+            .find(|t| t["name"] == "tyr_guide")
+            .unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        let args = tool["inputSchema"]["properties"].as_object().unwrap();
+        assert_eq!(args.keys().collect::<Vec<_>>(), ["section"]);
+
+        let r = c.call("tyr_guide", json!({}));
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.len() < 3000
+                && guide.starts_with(r["structuredContent"]["intro"].as_str().unwrap()),
+            "{r}"
+        );
+        let sections = r["structuredContent"]["sections"].as_array().unwrap();
+        assert!(sections.len() > 5, "{r}");
+        for s in sections {
+            let title = s["section"].as_str().unwrap();
+            assert!(text.contains(&format!("- {title} (")), "{title}: {text}");
+            let r = c.call("tyr_guide", json!({"section": title.to_uppercase()}));
+            let part = r["content"][0]["text"].as_str().unwrap();
+            assert!(part.starts_with(&format!("## {title}\n")), "{r}");
+            assert!(guide.contains(part), "{title}");
+            assert_eq!(part.len() as u64, s["bytes"], "{title}");
+            assert_eq!(
+                r["structuredContent"],
+                json!({"section": title, "text": part})
+            );
+        }
+        let r = c.call("tyr_guide", json!({"section": "all"}));
+        assert_eq!(r["content"][0]["text"], guide, "the whole guide");
+
+        let r = c.call("tyr_guide", json!({"section": "Baking"}));
+        assert_eq!(r["isError"], true, "{r}");
+        let error = &r["structuredContent"]["error"];
+        assert_eq!(error["kind"], "not-found", "{r}");
+        for s in sections {
+            let title = s["section"].as_str().unwrap();
+            assert!(error["message"].as_str().unwrap().contains(title), "{r}");
+        }
+
+        if flags == ["--files"] {
+            let text = c.info["instructions"].as_str().unwrap();
+            let named = (text.split("tyr_guide {section: \"").nth(1))
+                .and_then(|t| t.split('"').next())
+                .unwrap();
+            let r = c.call("tyr_guide", json!({"section": named}));
+            assert_ne!(r["isError"], true, "{r}");
+        }
+    }
 }
 
 /// <tyr-item id="d2f6a9c3-5e8b-4f1a-9c7d-0b3e6a2f8d15" type="integrationtest">
@@ -1890,7 +1966,7 @@ fn tool_list_kept_small() {
     }
     let budget = |t: &Value| 450 + 115 * arguments(&t["inputSchema"]);
     let bytes = |t: &Value| t.to_string().len();
-    const WHERE: &str = "tool descriptions are in api/ops.rs, argument texts in the comments of the *Args types, tyr_point's in mcp.rs and api/point.rs";
+    const WHERE: &str = "tool descriptions are in api/ops.rs, argument texts in the comments of the *Args types, tyr_guide's in mcp/guide.rs, tyr_point's in mcp.rs and api/point.rs";
     let mut largest: Vec<&Value> = list["tools"].as_array().unwrap().iter().collect();
     largest.sort_by_key(|t| std::cmp::Reverse(bytes(t)));
     let largest: Vec<String> = (largest.iter().take(6))

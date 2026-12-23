@@ -105,7 +105,7 @@ is in `docs/architecture.md` and `docs/adr/`.
   time, `selftest/report.rs` its Markdown, `selftest/known.rs` the known issues of its
   version, `selftest/events.rs` `--events`; ADR 0040), `render.rs` (text output: traits, `Styles`, shared helpers)
   with `render/<op>.rs` named as `api/` (`history` log and impact, `tools` MCP's
-  `for_tools`), `mcp.rs`, `complete.rs`
+  `for_tools`), `mcp.rs` (`mcp/guide.rs` `tyr_guide`), `complete.rs`
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/` (`app.rs` state, loading, key
   dispatch, focus, writes, with `impl App` per concern in `app/`: a perspective's keys in

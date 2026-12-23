@@ -1061,6 +1061,27 @@ fn tokens_reach_only_their_routes() {
     assert_eq!(status, 200, "{answer}");
 }
 
+/// <tyr-item id="93a5c99b-df70-4133-94c7-221b0ee72abc" type="integrationtest">
+/// Over HTTP `tyr_guide` answers as on stdio, though it is no operation the hub runs: the
+/// sections, one section's text, and a refusal of an unknown one.
+/// <tyr-link type="verifies" target="19692e7c-7e74-4bb3-925d-ca9c531d7ff0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn mcp_guide_over_http() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, _) = webui_with_mcp(d.path(), runtime.path(), &[]);
+    let mcp = Mcp::open(port, &token);
+    let r = mcp.call("tyr_guide", serde_json::json!({}));
+    let title = &r["structuredContent"]["sections"][0]["section"];
+    assert_eq!(title, "Order of work", "{r}");
+    let r = mcp.call("tyr_guide", serde_json::json!({"section": title}));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("## Order of work\n"), "{r}");
+    let r = mcp.call("tyr_guide", serde_json::json!({"section": "Baking"}));
+    assert_eq!(r["structuredContent"]["error"]["kind"], "not-found", "{r}");
+}
+
 /// <tyr-item id="76e6acac-05f2-4dc3-b15c-1ce50236bc51" type="integrationtest">
 /// A read through `tyr webui --mcp`'s MCP endpoint sees a file as it is: an item edited
 /// in its file by another program a moment before is read as edited.
