@@ -1,0 +1,585 @@
+{
+  "args": [
+    "--strict",
+    "--events",
+    "run.log",
+    "--query",
+    "\"asil_b\" in safety",
+    "--group-by",
+    "safety"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 1,
+    "links": 0,
+    "notes": [
+      "no wording rules for 'platform_scope': --strict checks only that its items have titles (`tyr model --schema` describes required_words and the rest)"
+    ],
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 4,
+        "file": "run.log",
+        "sha256": "165afbe3ee3738dfb52c6a1cfb2b30c7eb658a661b69480bbb802e7acdcf0c2a",
+        "sources": 1
+      }
+    ],
+    "group_by": [
+      "safety"
+    ],
+    "ok": false,
+    "query": "\"asil_b\" in safety",
+    "strict": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "pass": 3
+        },
+        "events": 4,
+        "label": "Test results",
+        "left_out": 4,
+        "matching": {
+          "count": 3,
+          "counts": {
+            "fail": 1,
+            "pass": 2
+          }
+        },
+        "out_of_scope": [
+          {
+            "applies_to": [
+              0
+            ],
+            "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
+            "items_out": 1,
+            "reason": "Not in the vehicle's part of the product (SCOPE-1)."
+          }
+        ],
+        "outcome": {
+          "fail": [
+            "failed"
+          ],
+          "field": "status",
+          "pass": [
+            "passed"
+          ],
+          "through": [
+            "product:verifies"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "rig"
+          }
+        ],
+        "targets": [],
+        "through": [
+          {
+            "counts": {
+              "fail": 1,
+              "none": 1,
+              "out_of_scope": 1,
+              "pass": 3
+            },
+            "groups": [
+              {
+                "count": 4,
+                "counts": {
+                  "fail": 1,
+                  "out_of_scope": 1,
+                  "pass": 2
+                },
+                "values": {
+                  "safety": "asil_b"
+                }
+              }
+            ],
+            "items": [],
+            "left_out": 6,
+            "link": "product:verifies",
+            "matching": {
+              "count": 4,
+              "counts": {
+                "fail": 1,
+                "out_of_scope": 1,
+                "pass": 2
+              }
+            }
+          }
+        ],
+        "type": "result"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "externals": [
+      {
+        "available": true,
+        "id": "product",
+        "items": 12,
+        "links": 0,
+        "readonly": true,
+        "refs": 0
+      }
+    ],
+    "files_scanned": 2,
+    "items": 1,
+    "items_by_type": {
+      "platform_scope": 1
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0,
+    "refs": {
+      "dangling": 0,
+      "in_items": 0,
+      "invalid_queries": 0,
+      "items_referred_to": 0,
+      "lists": 0,
+      "outside_items": 0,
+      "queries": 2,
+      "stale": 0,
+      "stale_queries": 0,
+      "tables": 1,
+      "total": 0
+    }
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 4,
+          "file": "run.log",
+          "sha256": "165afbe3ee3738dfb52c6a1cfb2b30c7eb658a661b69480bbb802e7acdcf0c2a",
+          "sources": 1
+        }
+      ],
+      "group_by": [
+        "safety"
+      ],
+      "ok": false,
+      "strict": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "pass": 3
+          },
+          "events": 4,
+          "label": "Test results",
+          "out_of_scope": [
+            {
+              "applies_to": [
+                0
+              ],
+              "items": "type == \"prd_req\" && !selected(\"platform_scope\")",
+              "items_out": 1,
+              "reason": "Not in the vehicle's part of the product (SCOPE-1)."
+            }
+          ],
+          "outcome": {
+            "fail": [
+              "failed"
+            ],
+            "field": "status",
+            "pass": [
+              "passed"
+            ],
+            "through": [
+              "product:verifies"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "rig"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "failed"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 9,
+                "file": "tests.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "key": "T-2",
+                "line": 6,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000012",
+                "title": "The test of PRD-2.",
+                "type": "test"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 4,
+                "file": "tests.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "key": "T-1",
+                "line": 1,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000011",
+                "title": "The test of PRD-1.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 14,
+                "file": "tests.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "key": "T-3",
+                "line": 11,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000013",
+                "title": "The test of PRD-3.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "passed"
+                  },
+                  "file": "run.log",
+                  "line": 5,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 19,
+                "file": "tests.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "key": "T-4",
+                "line": 16,
+                "project": "product",
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000014",
+                "title": "The test of PRD-4.",
+                "type": "test"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "through": [
+            {
+              "counts": {
+                "fail": 1,
+                "none": 1,
+                "out_of_scope": 1,
+                "pass": 3
+              },
+              "groups": [
+                {
+                  "count": 4,
+                  "counts": {
+                    "fail": 1,
+                    "out_of_scope": 1,
+                    "pass": 2
+                  },
+                  "values": {
+                    "safety": "asil_b"
+                  }
+                },
+                {
+                  "count": 2,
+                  "counts": {
+                    "none": 1,
+                    "pass": 1
+                  },
+                  "values": {
+                    "safety": null
+                  }
+                }
+              ],
+              "items": [
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "wipe.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "key": "PRD-2",
+                    "line": 5,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                    "title": "The wiper shall start when the rain sensor reports rain.",
+                    "type": "prd_req"
+                  },
+                  "status": "fail",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000012",
+                      "name": "product:T-2",
+                      "outcome": "fail"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 11,
+                    "file": "wash.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000006",
+                    "key": "PRD-6",
+                    "line": 9,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000006",
+                    "title": "The nozzle heater shall switch on below 3 °C.",
+                    "type": "prd_req"
+                  },
+                  "status": "none",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000016",
+                      "name": "product:T-6",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 5,
+                    "file": "rain.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "key": "PRD-5",
+                    "line": 3,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000005",
+                    "title": "The rain sensor shall be read every 100 ms.",
+                    "type": "prd_req"
+                  },
+                  "out_of_scope": 0,
+                  "status": "out_of_scope",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000015",
+                      "name": "product:T-5",
+                      "outcome": "none"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "wipe.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "key": "PRD-1",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                    "title": "The wiper shall run at two speeds.",
+                    "type": "prd_req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000011",
+                      "name": "product:T-1",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 3,
+                    "file": "wash.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "key": "PRD-3",
+                    "line": 1,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                    "title": "The washer shall spray for 1 s per press.",
+                    "type": "prd_req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000013",
+                      "name": "product:T-3",
+                      "outcome": "pass"
+                    }
+                  ]
+                },
+                {
+                  "item": {
+                    "end_line": 7,
+                    "file": "wash.md",
+                    "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "key": "PRD-4",
+                    "line": 5,
+                    "project": "product",
+                    "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                    "title": "The washer shall stop after 5 s of continuous spray.",
+                    "type": "prd_req"
+                  },
+                  "status": "pass",
+                  "targets": [
+                    {
+                      "id": "aaaaaaaa-0000-4000-8000-000000000014",
+                      "name": "product:T-4",
+                      "outcome": "pass"
+                    }
+                  ]
+                }
+              ],
+              "link": "product:verifies"
+            }
+          ],
+          "type": "result"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 1,
+      "rows": [
+        {
+          "file": "scope.md",
+          "hash": "067e16684a953f48",
+          "id": "bbbbbbbb-0000-4000-8000-000000000001",
+          "key": "SCOPE-1",
+          "line": 1,
+          "title": "The vehicle uses the product's wiping and washing, without a rain sensor and with a",
+          "type": "platform_scope"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "165afbe3ee3738dfb52c6a1cfb2b30c7eb658a661b69480bbb802e7acdcf0c2a"
+        }
+      ],
+      "externals": [
+        {
+          "id": "product",
+          "model": {
+            "file": "tyr-model.yaml",
+            "sha256": "3dae65c015c2c4aa2f6dd7223bfd9f2bf7c317827d1fc6134b535792261f8b33"
+          }
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "8781ceca499b232dc6667c607a8a55b0fe82046332965838ac97330cd0fcddfa"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "strict": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": false,
+        "types": [
+          {
+            "events": 4,
+            "label": "Test results",
+            "outcomes": {
+              "fail": 1,
+              "pass": 3
+            },
+            "targets": 4,
+            "through": {
+              "product:verifies": {
+                "fail": 1,
+                "none": 1,
+                "out_of_scope": 1,
+                "pass": 3
+              }
+            },
+            "type": "result"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

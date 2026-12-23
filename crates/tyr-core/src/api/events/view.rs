@@ -1,62 +1,84 @@
-//! `tyr events --query`: which rows of a run to show (ADR 0050).
+//! `tyr events --query` and `--group-by`: which rows of a run to show, and their counts
+//! per value of a field (ADR 0050).
 //!
-//! It works on the finished result and only takes rows out. No status, count or verdict
-//! is computed here, so none can change with the query: a filtered output cannot pass for
-//! the whole one.
+//! It works on the finished result: it takes rows out and counts them. No status, count of
+//! the run or verdict is computed here, so none can change with the arguments: a filtered
+//! output cannot pass for the whole one.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use super::{EventsResult, Matching, QueryProblem, scope::judged_projects};
+use super::{CountGroup, EventsResult, Matching, QueryProblem, Status, scope::judged_projects};
+use crate::api::list::combinations;
+use crate::api::list::sort::{SortValue, compare_keys};
 use crate::api::{ItemSummary, Workspace};
-use crate::graph::ItemRef;
-use crate::model::EventType;
-use crate::query::Query;
+use crate::graph::{ItemRef, World};
+use crate::model::{EventType, FieldKind};
+use crate::query::{Query, field_refusal_over};
 use crate::{Result, bail};
+
+/// The loaded projects whose items the event types `types` (all when empty) judge, and in
+/// words those not available.
+fn projects(ws: &Workspace, types: &[String]) -> (Vec<usize>, String) {
+    let world = ws.snapshot().world();
+    let model = &ws.project().model;
+    let mut projects: BTreeSet<usize> = BTreeSet::new();
+    let mut missing: BTreeSet<&str> = BTreeSet::new();
+    let judged = |e: &&EventType| types.is_empty() || types.contains(&e.name);
+    for def in model.events.iter().filter(judged) {
+        let (loaded, not) = judged_projects(&world, model, def);
+        projects.extend(loaded);
+        missing.extend(not);
+    }
+    let missing: Vec<&str> = missing.into_iter().collect();
+    let missing = match missing.is_empty() {
+        true => String::new(),
+        false => format!("; not available, so not looked in: {}", missing.join(", ")),
+    };
+    (projects.into_iter().collect(), missing)
+}
 
 /// The query `q` over the items the event types `types` (all when empty) judge, refused
 /// when none of them can match it. Their projects are asked together: a field only one of
 /// them has is known.
 pub(super) fn compile(ws: &Workspace, types: &[String], q: &str) -> Result<Query> {
     let query = Query::compile(q)?;
-    let world = ws.snapshot().world();
-    let model = &ws.project().model;
-    let judged: Vec<&EventType> = (model.events.iter())
-        .filter(|e| types.is_empty() || types.contains(&e.name))
-        .collect();
-    let mut projects: BTreeSet<usize> = BTreeSet::new();
-    let mut missing: BTreeSet<&str> = BTreeSet::new();
-    for def in judged {
-        let (loaded, not) = judged_projects(&world, model, def);
-        projects.extend(loaded);
-        missing.extend(not);
-    }
-    let projects: Vec<usize> = projects.into_iter().collect();
-    if let Some(r) = query.refusal_over(&world, &projects, false) {
-        let missing = match missing.is_empty() {
-            true => String::new(),
-            false => format!(
-                "; not available, so not looked in: {}",
-                (missing.into_iter().collect::<Vec<_>>()).join(", ")
-            ),
-        };
+    let (projects, missing) = projects(ws, types);
+    if let Some(r) = query.refusal_over(&ws.snapshot().world(), &projects, false) {
         bail!(InvalidInput, "{}{missing}", r.for_events());
     }
     Ok(query)
 }
 
-/// Show of `result` only the items through a link that `query` matches, but for those out
-/// of scope, and the targets it matches or that link to an item it matches; count what
-/// matches, and what is not shown.
+/// Refuse a `group_by` field that no item type of the projects judged has.
+pub(super) fn check_group_by(ws: &Workspace, types: &[String], fields: &[String]) -> Result<()> {
+    if fields.is_empty() {
+        return Ok(());
+    }
+    let (projects, missing) = projects(ws, types);
+    let world = ws.snapshot().world();
+    for f in fields.iter().filter(|f| *f != "type") {
+        if let Some(r) = field_refusal_over(&world, &projects, false, f, None) {
+            bail!(InvalidInput, "{}{missing}", r.for_events());
+        }
+    }
+    Ok(())
+}
+
+/// The item `item` of a result names.
+fn place(world: &World, item: &ItemSummary) -> Option<ItemRef> {
+    let project = match &item.project {
+        None => 0,
+        Some(id) => world.index_of(id)?,
+    };
+    let item = *world.member(project)?.graph.by_id.get(&item.id)?;
+    Some(ItemRef { project, item })
+}
+
+/// Keep of `result` only the items through a link that `query` matches, and the targets it
+/// matches or that link to an item it matches; count what matches, and what is left out.
 pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -> Result<()> {
     let world = ws.snapshot().world();
-    let at = |item: &ItemSummary| -> Option<ItemRef> {
-        let project = match &item.project {
-            None => 0,
-            Some(id) => world.index_of(id)?,
-        };
-        let item = *world.member(project)?.graph.by_id.get(&item.id)?;
-        Some(ItemRef { project, item })
-    };
+    let at = |item: &ItemSummary| place(&world, item);
     let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for t in &result.types {
         let items = t
@@ -115,8 +137,6 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
                 evidence.extend(i.targets.iter().map(|l| l.at));
             }
             x.matching = Some(Matching::of(x.items.iter().map(|i| Some(i.status))));
-            // Counted, not listed: nothing of the run speaks of them.
-            x.items.retain(|i| i.status != super::Status::OutOfScope);
             x.left_out += all - x.items.len();
         }
         let all = t.targets.len();
@@ -130,13 +150,90 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
     Ok(())
 }
 
+/// With a query, the items out of scope are counted, not listed: nothing of the run speaks
+/// of them.
+pub(super) fn leave_out_of_scope(result: &mut EventsResult) {
+    for x in result.types.iter_mut().flat_map(|t| &mut t.through) {
+        let before = x.items.len();
+        x.items.retain(|i| i.status != Status::OutOfScope);
+        x.left_out += before - x.items.len();
+    }
+}
+
+/// Count the rows of `result` per value of `fields`: the items through each link by status,
+/// and of an event type that goes through none its targets by outcome.
+pub(super) fn group(ws: &Workspace, fields: &[String], result: &mut EventsResult) {
+    let world = ws.snapshot().world();
+    for t in &mut result.types {
+        for x in &mut t.through {
+            let rows = x.items.iter().map(|i| (&i.item, Some(i.status)));
+            (x.groups, x.groups_overlap) = groups(&world, fields, rows);
+        }
+        if t.through.is_empty() {
+            let rows = t.targets.iter().map(|r| (&r.item, r.outcome));
+            (t.groups, t.groups_overlap) = groups(&world, fields, rows);
+        }
+    }
+    result.group_by = fields.to_vec();
+}
+
+/// The groups of `rows` by the values of `fields`, and whether a row counts in several.
+fn groups<'a, K: Ord + Copy>(
+    world: &World,
+    fields: &[String],
+    rows: impl Iterator<Item = (&'a ItemSummary, Option<K>)>,
+) -> (Vec<CountGroup<K>>, bool) {
+    // The values in the order of the first item type judged that has the field.
+    let kinds: Vec<Option<&FieldKind>> = (fields.iter())
+        .map(|f| {
+            (world.members.iter().flatten())
+                .flat_map(|m| m.project.model.items.iter())
+                .find_map(|t| Some(&t.field(f)?.kind))
+        })
+        .collect();
+    let mut overlap = false;
+    let mut out: BTreeMap<Vec<String>, CountGroup<K>> = BTreeMap::new();
+    for (item, k) in rows {
+        let mut have = BTreeMap::new();
+        if let Some((m, r)) = place(world, item).and_then(|r| Some((world.member(r.project)?, r))) {
+            have.clone_from(&m.project.items[r.item].fields);
+        }
+        have.insert("type".to_string(), item.item_type.clone().into());
+        let combos = combinations(fields, &have);
+        overlap |= combos.len() > 1;
+        for values in combos {
+            let key: Vec<String> = fields.iter().map(|f| values[f].to_string()).collect();
+            let g = out.entry(key).or_insert_with(|| CountGroup {
+                values,
+                count: 0,
+                counts: BTreeMap::new(),
+            });
+            g.count += 1;
+            if let Some(k) = k {
+                *g.counts.entry(k).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut out: Vec<CountGroup<K>> = out.into_values().collect();
+    let ascending = vec![false; fields.len()];
+    let key = |g: &CountGroup<K>| -> Vec<Option<SortValue>> {
+        (fields.iter().zip(&kinds))
+            .map(|(f, kind)| SortValue::of(*kind, &g.values[f]))
+            .collect()
+    };
+    out.sort_by(|a, b| compare_keys(&key(a), &key(b), &ascending));
+    (out, overlap)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
 
-    use super::super::{EventsArgs, EventsResult, Status, Verdict, run};
+    use super::super::{CountGroup, EventsArgs, EventsResult, Status, Verdict, run};
     use crate::api::cases::{case_names, cases_dir, event_paths};
     use crate::api::{Access, Workspace};
+    use crate::model::FieldKind;
+    use std::collections::BTreeMap;
 
     /// Every row a filtered result lists is one of the whole result, unchanged, and what it
     /// lists and leaves out is the whole; the rest of the result is equal.
@@ -235,5 +332,105 @@ mod tests {
             }
         }
         assert!(seen > 20, "{seen}");
+    }
+
+    /// <tyr-item id="25673bff-e845-4d12-841f-b9168f37b8ce" type="unittest">
+    /// Over the run of every validation case, by `type` and a field of its model, with a
+    /// query too: the groups' counts add up to their `count`; they add up to the items of
+    /// the run, or that match, unless one has several values, and then to more; every
+    /// status there is stands in a group; `ok`, `counts` and the problems stay the same.
+    /// <tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn groups_hold_every_item() {
+        fn add_up<K: Ord + Copy + std::fmt::Debug>(
+            groups: &[CountGroup<K>],
+            overlap: bool,
+            (count, counts): (usize, &BTreeMap<K, usize>),
+            name: &str,
+        ) {
+            let mut sum: BTreeMap<K, usize> = BTreeMap::new();
+            for g in groups {
+                let judged: usize = g.counts.values().sum();
+                assert!(judged == g.count || counts.is_empty(), "{name}");
+                for (k, n) in &g.counts {
+                    *sum.entry(*k).or_default() += n;
+                }
+            }
+            let all: usize = groups.iter().map(|g| g.count).sum();
+            assert_eq!(all > count, overlap, "{name}: {all} of {count}");
+            assert!(all >= count, "{name}: {all} of {count}");
+            assert!(
+                sum.keys().eq(counts.keys()),
+                "{name}: {sum:?} of {counts:?}"
+            );
+            assert!(counts.iter().all(|(k, n)| sum[k] >= *n), "{name}");
+        }
+        let (mut seen, mut overlaps) = (0, 0);
+        for name in case_names() {
+            let dir = cases_dir().join(&name);
+            let text = std::fs::read_to_string(dir.join("expected.json")).unwrap();
+            let expected: Value = serde_json::from_str(&text).unwrap();
+            let args: Vec<String> = serde_json::from_value(expected["args"].clone()).unwrap();
+            let paths = event_paths(&args);
+            let Ok(ws) = Workspace::open(&dir, Access::ReadOnly) else {
+                continue;
+            };
+            if paths.is_empty() {
+                continue;
+            }
+            let mut fields = vec!["type".to_string()];
+            let world = ws.snapshot().world();
+            fields.extend(
+                (world.members.iter().flatten())
+                    .flat_map(|m| m.project.model.items.iter())
+                    .flat_map(|t| t.fields.iter())
+                    .filter(|f| f.multiple || matches!(f.kind, FieldKind::Enum(_)))
+                    .map(|f| f.name.clone())
+                    .take(2),
+            );
+            for query in [None, Some("line > 5".to_string())] {
+                let with = |group_by: &[String]| {
+                    let args = EventsArgs {
+                        paths: paths.clone(),
+                        query: query.clone(),
+                        group_by: group_by.to_vec(),
+                        ..Default::default()
+                    };
+                    run(&ws, &args).unwrap_or_else(|e| panic!("{name}: {group_by:?}: {e}"))
+                };
+                let plain = with(&[]);
+                for f in &fields {
+                    let r = with(std::slice::from_ref(f));
+                    let name = format!("{name} by {f}, {query:?}");
+                    assert_eq!((r.ok, r.errors), (plain.ok, plain.errors), "{name}");
+                    for (t, p) in r.types.iter().zip(&plain.types) {
+                        assert_eq!(t.counts, p.counts, "{name}");
+                        assert_eq!(t.target_count(), p.target_count(), "{name}");
+                        assert!(t.targets.is_empty(), "{name}");
+                        if t.through.is_empty() {
+                            let of = match &t.matching {
+                                Some(m) => (m.count, &m.counts),
+                                None => (t.target_count(), &t.counts),
+                            };
+                            add_up(&t.groups, t.groups_overlap, of, &name);
+                        }
+                        for (x, y) in t.through.iter().zip(&p.through) {
+                            assert_eq!(x.counts, y.counts, "{name}");
+                            assert_eq!(x.item_count(), y.item_count(), "{name}");
+                            assert!(x.items.is_empty(), "{name}");
+                            let of = match &x.matching {
+                                Some(m) => (m.count, &m.counts),
+                                None => (x.item_count(), &x.counts),
+                            };
+                            add_up(&x.groups, x.groups_overlap, of, &name);
+                            overlaps += usize::from(x.groups_overlap);
+                        }
+                    }
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 50 && overlaps > 0, "{seen}, {overlaps}");
     }
 }

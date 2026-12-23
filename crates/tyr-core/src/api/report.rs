@@ -168,6 +168,9 @@ pub struct ReportArgs {
     /// Add `events` of these files (a baseline).
     #[serde(default)]
     pub events: Vec<String>,
+    /// With `events`: also their counts per value of these fields.
+    #[serde(default)]
+    pub group_by: Vec<String>,
 }
 
 /// Which report: of a baseline, or of a change.
@@ -706,6 +709,20 @@ pub fn report(ws: &Workspace, args: &ReportArgs) -> Result<ReportResult> {
             "the section 'events' needs --events: the files of the run"
         );
     }
+    if !args.group_by.is_empty() {
+        if args.events.is_empty() {
+            bail!(
+                InvalidInput,
+                "group_by counts the results of a run: give its files with --events"
+            );
+        }
+        if !args.sections.is_empty() && !args.sections.contains(&Section::Events) {
+            bail!(
+                InvalidInput,
+                "group_by adds a table to the section 'events': ask for that section too"
+            );
+        }
+    }
     if args.sections.contains(&Section::Since) && args.since.is_none() {
         bail!(
             InvalidInput,
@@ -921,7 +938,7 @@ fn baseline(
     let s = state(ws, args)?;
     let events = (!args.events.is_empty())
         .then(|| {
-            super::events::run(
+            super::events::judge(
                 ws,
                 &super::events::EventsArgs {
                     paths: args.events.clone(),
@@ -930,6 +947,7 @@ fn baseline(
                     summary: false,
                     // A report is of the whole run (ADR 0050).
                     query: None,
+                    group_by: args.group_by.clone(),
                 },
             )
         })
@@ -947,8 +965,15 @@ fn baseline(
         v.events = events.as_ref().map(events_verdict);
         r.verdict = Some(v);
     }
-    if wants(Section::Events) && !size.summary {
-        r.events = events;
+    if wants(Section::Events) {
+        r.events = match size.summary {
+            false => events,
+            // The table is counts: kept, without the lists.
+            true => (events.filter(|_| !args.group_by.is_empty())).map(|mut e| {
+                e.only_counts();
+                e
+            }),
+        };
     }
     if wants(Section::Items) {
         r.items = Some(Rows::new(inventory(ws, args, scope), size));

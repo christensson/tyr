@@ -253,7 +253,8 @@ failed: 7 events in 1 file; 0 errors, 0 warnings; not all pass, though all that 
 
 Use it to find what to fix, or beside the full report in a review. Don't archive it as
 evidence on its own: nobody has reviewed its query, and a requirement whose level was never
-set is missing without a word. `tyr report --events` takes no query; it holds the whole run
+set is missing without a word. `tyr report --events` takes no query; it holds the whole run,
+with a [table per level](#counts-per-value-of-a-field) if you ask for one
 ([ADR 0050](../adr/0050-looking-at-part-of-a-run.md)).
 
 **A gate for one level** is a rule of the model, with its reason, for the runs meant for it:
@@ -267,6 +268,40 @@ set is missing without a word. `tyr report --events` takes no query; it holds th
 
 A failure of another level still fails that gate: a rule excuses a missing result, never a
 failed one.
+
+## Counts per value of a field
+
+`--group-by` answers for every safety level (or component, or `type`) at once, with a table
+in place of the lists:
+
+```text
+$ tyr events rig-base.log --group-by safety
+Test results (testrun, 7 events)
+  …
+  through verifies:
+    all items by safety:
+      safety    fail  out of scope  pass  in all
+      qm           1             -     1       2
+      asil_a       1             -     1       2
+      asil_b       -             3     2       5
+      no value     -             -     2       2
+      in all       2             3     5      10
+      items with several values count in the row of each, and once in the last row
+  7 targets: 2 fail, 5 pass; 10 items through verifies: 2 fail, 3 out of scope, 5 pass
+ok: 7 events in 1 file; 0 errors, 0 warnings
+```
+
+- **The rows need not add up to the last one**: an item with two levels counts in both.
+  The last row counts each item once. Which level governs such an item is for the project
+  to say; tyr does not take the highest.
+- **`no value` counts the items without one.** To rule them out, make the field `required`.
+- The rows are in the model's order of an enum's values, written as a query takes them:
+  copy one into `-q '"asil_b" in safety'` to see its items. With both, the table counts
+  what the query matches (`the matching items by safety`).
+- Several fields, separated by commas, give a row per combination. An event type without
+  `through` gives its targets per outcome.
+- `tyr report --events FILE --group-by safety` puts the table before the lists of each event
+  type, which stay whole: the form to archive and cite.
 
 ## Out of scope of a run
 

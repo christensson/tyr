@@ -686,3 +686,110 @@ fn a_query_failing_over_one_project() {
         "{last}"
     );
 }
+
+/// <tyr-item id="c6e4f649-1084-44f0-9332-12bacb8ae05a" type="integrationtest">
+/// `events --group-by` gives the table in place of the lists, aligned, a row for the items
+/// without a value and one that counts each once, with a note when some count twice; with
+/// `-q` its title says that it is of the matching items. `report --events --group-by` has it
+/// before the whole lists, with `--summary` without them. `type` is taken, a field no item
+/// judged has, `--summary` in `events` and a report without a run are refused.
+/// <tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn counts_per_value_of_a_field() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-group-by"),
+        p,
+    );
+    let r = tyr(
+        p,
+        &["events", "run.log", "--group-by", "safety", "--strict"],
+    );
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    let table = concat!(
+        "  through verifies:\n",
+        "    all items by safety:\n",
+        "      safety    fail  partly  no link  pass  in all\n",
+        "      qm           1       -        -     1       2\n",
+        "      asil_b       -       1        -     1       2\n",
+        "      no value     -       -        1     -       1\n",
+        "      in all       1       1        1     1       4\n",
+        "      items with several values count in the row of each, and once in the last row\n",
+        "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 1 partly, 1 no link, 1 pass\n",
+        "failed: 3 events in 1 file; 0 errors, 0 warnings; not all pass\n",
+    );
+    assert!(r.stdout.ends_with(table), "{}", r.stdout);
+    let q = r#"!("qm" in safety)"#;
+    let r = tyr(
+        p,
+        &["events", "run.log", "--group-by", "type,safety", "-q", q],
+    );
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let table = concat!(
+        "    the matching items by type, safety:\n",
+        "      type    safety    partly  no link  in all\n",
+        "      req     asil_b         1        -       1\n",
+        "      req     no value       -        1       1\n",
+        "      in all                 1        1       2\n",
+        "  matching: ",
+    );
+    assert!(r.stdout.contains(table), "{}", r.stdout);
+
+    let report = |more: &[&str]| {
+        let mut a = vec!["report", "--events", "run.log", "--group-by", "safety"];
+        a.extend(more);
+        tyr(p, &a)
+    };
+    let r = report(&[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let table = concat!(
+        "All items by safety:\n\n",
+        "| safety | fail | partly | no link | pass | in all |\n",
+        "|---|---:|---:|---:|---:|---:|\n",
+        "| qm | 1 | - | - | 1 | 2 |\n",
+        "| asil_b | - | 1 | - | 1 | 2 |\n",
+        "| no value | - | - | 1 | - | 1 |\n",
+        "| in all | 1 | 1 | 1 | 1 | 4 |\n\n",
+        "Items with several values count in the row of each, and once in the last row.\n\n",
+    );
+    assert!(
+        r.stdout.contains(&format!("{table}| Item | Status |")),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("| **R-3** "), "{}", r.stdout);
+    let r = report(&["--summary"]);
+    assert!(r.stdout.contains(table), "{}", r.stdout);
+    assert!(!r.stdout.contains("**R-3**"), "{}", r.stdout);
+
+    for (args, want) in [
+        (
+            vec!["events", "run.log", "--group-by", "safty"],
+            "'safty' is not a field of the model; did you mean 'safety'?",
+        ),
+        (
+            vec!["events", "run.log", "--group-by", "safety", "--summary"],
+            "cannot be used with",
+        ),
+        (vec!["report", "--group-by", "safety"], "--events"),
+        (
+            vec![
+                "report",
+                "--events",
+                "run.log",
+                "--group-by",
+                "safety",
+                "--section",
+                "items",
+            ],
+            "ask for that section too",
+        ),
+    ] {
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(want), "{args:?}: {}", r.stderr);
+    }
+}

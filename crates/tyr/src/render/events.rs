@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::*;
 use tyr_core::api::ItemSummary;
 use tyr_core::api::events::{
-    EventsResult, ScopeRule, Status, StatusRow, TypeSection, Verdict, letter,
+    CountGroup, EventsResult, ScopeRule, Status, StatusRow, Through, TypeSection, Verdict, letter,
 };
 
 /// The item as one line, its title cut so that the line, after `used` columns and before
@@ -104,6 +104,148 @@ fn fields_text(
 
 type Counts<K> = BTreeMap<K, usize>;
 
+/// Counts per value of the `group_by` fields as rows of cells: the names of the columns, a
+/// row per group (`-` for none) and one for all, which counts each item once. The columns
+/// are the fields, then `words` of the outcomes or statuses there are, then how many.
+struct GroupTable {
+    /// What is counted: "the 4 matching items by safety".
+    title: String,
+    rows: Vec<Vec<String>>,
+    /// How many columns the fields take.
+    fields: usize,
+    /// Why the rows add up to more than the last.
+    note: Option<String>,
+}
+
+fn group_table<K: Ord + Copy>(
+    by: &[String],
+    noun: &str,
+    groups: &[CountGroup<K>],
+    overlap: bool,
+    (count, counts, matching): (usize, &Counts<K>, bool),
+    words: &[(K, &'static str)],
+) -> GroupTable {
+    let words: Vec<_> = words
+        .iter()
+        .filter(|(k, _)| counts.contains_key(k))
+        .collect();
+    let row = |mut cells: Vec<String>, count: usize, counts: &Counts<K>| {
+        cells.extend(words.iter().map(|(k, _)| match counts.get(k) {
+            Some(n) => n.to_string(),
+            None => "-".to_string(),
+        }));
+        cells.push(count.to_string());
+        cells
+    };
+    let mut head: Vec<String> = by.to_vec();
+    head.extend(words.iter().map(|(_, w)| w.to_string()));
+    head.push("in all".to_string());
+    let mut rows = vec![head];
+    for g in groups {
+        let values = by.iter().map(|f| match &g.values[f] {
+            serde_json::Value::Null => "no value".to_string(),
+            v => value_text(v).replace(['\r', '\n'], " "),
+        });
+        rows.push(row(values.collect(), g.count, &g.counts));
+    }
+    let mut all = vec![String::new(); by.len()];
+    all[0] = "in all".to_string();
+    rows.push(row(all, count, counts));
+    let which = if matching { "the matching" } else { "all" };
+    GroupTable {
+        title: format!("{which} {noun}s by {}", by.join(", ")),
+        rows,
+        fields: by.len(),
+        note: overlap.then(|| {
+            format!(
+                "{noun}s with several values count in the row of each, and once in the last row"
+            )
+        }),
+    }
+}
+
+/// The table of the items through `x`; of what a query matches when there is one.
+fn through_table(by: &[String], x: &Through) -> GroupTable {
+    let of = match &x.matching {
+        Some(m) => (m.count, &m.counts, true),
+        None => (x.item_count(), &x.counts, false),
+    };
+    let words = Status::ALL.map(|st| (st, st.word()));
+    group_table(by, "item", &x.groups, x.groups_overlap, of, &words)
+}
+
+/// The table of the targets of a type that goes through no link.
+fn target_table(by: &[String], t: &TypeSection) -> GroupTable {
+    let of = match &t.matching {
+        Some(m) => (m.count, &m.counts, true),
+        None => (t.target_count(), &t.counts, false),
+    };
+    let words = [
+        Verdict::Fail,
+        Verdict::NotConcluded,
+        Verdict::None,
+        Verdict::Pass,
+    ]
+    .map(|v| (v, v.word()));
+    group_table(by, "target", &t.groups, t.groups_overlap, of, &words)
+}
+
+impl GroupTable {
+    /// Aligned, the fields to the left and the numbers to the right.
+    fn text(&self, s: &Styles, indent: &str, out: &mut String) {
+        out.push_str(&format!("{indent}{}:\n", self.title));
+        let widths: Vec<usize> = (0..self.rows[0].len())
+            .map(|c| {
+                let cells = self.rows.iter().map(|r| r[c].chars().count());
+                cells.max().unwrap_or(0)
+            })
+            .collect();
+        for r in &self.rows {
+            let cells: Vec<String> = (r.iter().zip(&widths).enumerate())
+                .map(|(c, (cell, &w))| match c < self.fields {
+                    true => format!("{cell:<w$}"),
+                    false => format!("{cell:>w$}"),
+                })
+                .collect();
+            out.push_str(&format!("{indent}  {}\n", cells.join("  ")));
+        }
+        if let Some(n) = &self.note {
+            out.push_str(&format!("{indent}  {}\n", s.dim(n)));
+        }
+    }
+
+    /// As a Markdown table, `cell` escaping what it holds.
+    fn markdown(&self, cell: impl Fn(&str) -> String) -> String {
+        let line = |r: &[String]| {
+            let cells: Vec<String> = r.iter().map(|c| cell(c)).collect();
+            format!("| {} |\n", cells.join(" | "))
+        };
+        let rule: String = (0..self.rows[0].len())
+            .map(|c| if c < self.fields { "---|" } else { "---:|" })
+            .collect();
+        let mut title = self.title.clone();
+        title[..1].make_ascii_uppercase();
+        let mut out = format!("{}:\n\n{}|{rule}\n", cell(&title), line(&self.rows[0]));
+        self.rows[1..].iter().for_each(|r| out.push_str(&line(r)));
+        if let Some(n) = &self.note {
+            let mut n = n.clone();
+            n[..1].make_ascii_uppercase();
+            out.push_str(&format!("\n{n}.\n"));
+        }
+        out + "\n"
+    }
+}
+
+/// The items through `x` per value of `by`, for a report.
+pub fn through_groups(by: &[String], x: &Through, cell: impl Fn(&str) -> String) -> String {
+    through_table(by, x).markdown(cell)
+}
+
+/// The targets of `t` per value of `by`, for a report.
+pub fn target_groups(by: &[String], t: &TypeSection, cell: impl Fn(&str) -> String) -> String {
+    target_table(by, t).markdown(cell)
+}
+
 /// The counts of a section in one line: its targets per outcome (or in all), then its
 /// items per status through each link.
 pub fn section_counts(t: &TypeSection) -> String {
@@ -180,7 +322,7 @@ fn view_counts(t: &TypeSection) -> Option<[String; 2]> {
     ])
 }
 
-fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
+fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
     out.push_str(&format!(
         "{} ({}, {})\n",
         s.bold(&t.label),
@@ -220,6 +362,9 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
                 s.dim(&place)
             ));
         }
+    }
+    if !by.is_empty() && t.through.is_empty() {
+        target_table(by, t).text(s, "  ", out);
     }
     if !t.targets.is_empty() {
         out.push_str("  targets:\n");
@@ -280,6 +425,9 @@ fn section_text(s: &Styles, t: &TypeSection, out: &mut String) {
                 ));
             }
         }
+        if !by.is_empty() {
+            through_table(by, x).text(s, "    ", out);
+        }
         for i in &x.items {
             let from: Vec<String> = (i.targets.iter())
                 .map(|l| match l.out_of_scope {
@@ -334,7 +482,7 @@ impl Text for EventsResult {
             ));
         }
         for t in &self.types {
-            section_text(s, t, &mut out);
+            section_text(s, t, &self.group_by, &mut out);
         }
         if self.types.is_empty() {
             out.push_str(&format!(

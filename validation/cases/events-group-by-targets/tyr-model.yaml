@@ -1,0 +1,16 @@
+files:
+  - {name: markdown, tags: hidden}
+items:
+  - name: part
+    fields:
+      - {name: key, type: string, unique: true}
+      - {name: area, type: {type: enum, values: [pump, lamp]}}
+event_sources:
+  - {name: tool, default_event: finding}
+events:
+  - name: finding
+    label: Findings
+    targets: [part]
+    fields:
+      - {name: status, type: {type: enum, values: [clean, defect, unsure]}, required: true}
+    outcome: {field: status, pass: [clean], fail: [defect]}

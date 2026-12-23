@@ -177,10 +177,23 @@ pub fn field_refusal(
     name: &str,
     value: Option<&str>,
 ) -> Option<Refusal> {
-    let model = &w.member(k)?.project.model;
+    field_refusal_over(w, &[k], docs, name, value)
+}
+
+/// [`field_refusal`] over the projects `ks` together: a field one of them has is known.
+pub fn field_refusal_over(
+    w: &World,
+    ks: &[usize],
+    docs: bool,
+    name: &str,
+    value: Option<&str>,
+) -> Option<Refusal> {
+    let models: Vec<&Model> = (ks.iter())
+        .filter_map(|&k| Some(&w.member(k)?.project.model))
+        .collect();
     let types: Vec<&ItemType> = match docs {
-        true => vec![&model.documents],
-        false => model.items.iter().collect(),
+        true => models.iter().map(|m| &m.documents).collect(),
+        false => models.iter().flat_map(|m| m.items.iter()).collect(),
     };
     let known: Vec<&str> = (types.iter())
         .flat_map(|t| t.fields.iter().map(|f| f.name.as_str()))
@@ -198,7 +211,7 @@ pub fn field_refusal(
             ),
             docs,
             detail: String::new(),
-            elsewhere: elsewhere(w, &[k], |m| match docs {
+            elsewhere: elsewhere(w, ks, |m| match docs {
                 true => m.documents.field(name).is_some(),
                 false => m.items.iter().any(|t| t.field(name).is_some()),
             }),

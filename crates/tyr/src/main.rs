@@ -1779,6 +1779,7 @@ fn run_project(
                 strict: a.strict,
                 summary: a.summary,
                 query: a.query,
+                group_by: a.group_by,
             };
             let r = match api::events::run(ws, &args) {
                 Ok(r) => r,
@@ -1819,6 +1820,7 @@ fn run_project(
                     diff_marks,
                     diff_limit: a.diff_limit,
                     events: a.events,
+                    group_by: a.group_by,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

@@ -251,6 +251,41 @@ fn field_args(args: &ListArgs) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
+/// Every combination of the values of the fields `group_by` in `have`, each once: a multiple
+/// field gives each of its values, an empty one or a missing field gives `null`.
+pub(crate) fn combinations(
+    group_by: &[String],
+    have: &BTreeMap<String, serde_json::Value>,
+) -> Vec<BTreeMap<String, serde_json::Value>> {
+    let mut combos: Vec<BTreeMap<String, serde_json::Value>> = vec![BTreeMap::new()];
+    for f in group_by {
+        let mut options = match have.get(f).cloned() {
+            Some(serde_json::Value::Array(a)) if !a.is_empty() => a,
+            Some(serde_json::Value::Array(_)) | None => vec![serde_json::Value::Null],
+            Some(v) => vec![v],
+        };
+        let mut seen = Vec::new();
+        options.retain(|o| {
+            let new = !seen.contains(o);
+            if new {
+                seen.push(o.clone());
+            }
+            new
+        });
+        combos = combos
+            .into_iter()
+            .flat_map(|c| {
+                options.iter().map(move |o| {
+                    let mut c = c.clone();
+                    c.insert(f.clone(), o.clone());
+                    c
+                })
+            })
+            .collect();
+    }
+    combos
+}
+
 /// The groups `group_by` makes of `entries`, each the values of one item or document (its
 /// type under `type`), sorted; and whether an entry counts in several (a multiple field).
 fn groups_of(
@@ -261,26 +296,7 @@ fn groups_of(
     let mut counts: BTreeMap<Vec<String>, (BTreeMap<String, serde_json::Value>, usize)> =
         BTreeMap::new();
     for have in entries {
-        // Every combination of the fields' values: a multiple field gives each of its
-        // values, an empty one or a missing field gives `null`.
-        let mut combos: Vec<BTreeMap<String, serde_json::Value>> = vec![BTreeMap::new()];
-        for f in group_by {
-            let options = match have.get(f).cloned() {
-                Some(serde_json::Value::Array(a)) if !a.is_empty() => a,
-                Some(serde_json::Value::Array(_)) | None => vec![serde_json::Value::Null],
-                Some(v) => vec![v],
-            };
-            combos = combos
-                .into_iter()
-                .flat_map(|c| {
-                    options.iter().map(move |o| {
-                        let mut c = c.clone();
-                        c.insert(f.clone(), o.clone());
-                        c
-                    })
-                })
-                .collect();
-        }
+        let combos = combinations(group_by, &have);
         overlap |= combos.len() > 1;
         for values in combos {
             let k: Vec<String> = values.values().map(value_text).collect();

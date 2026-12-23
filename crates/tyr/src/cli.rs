@@ -819,6 +819,15 @@ pub struct EventsCli {
     /// linking to them; statuses, counts and the exit status stay the whole run's.
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
+    /// Count the items per value of these fields (comma-separated; `type` too) and status,
+    /// in place of the lists; with --query, only those it matches.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "FIELD,…",
+        conflicts_with = "summary"
+    )]
+    pub group_by: Vec<String>,
 }
 
 const EVENTS_HELP: &str = "\
@@ -827,6 +836,7 @@ Examples:
   tyr events run.log hil.xml --strict          fail unless everything passed
   tyr events 'logs/*.log' --strict --summary   the same gate, the failures only
   tyr events run.log -q 'asil == \"D\"'        only these requirements; judged as a whole
+  tyr events run.log --group-by asil           how many pass, fail, … per level
   tyr events run.log --format json             the same as data
 
 A log line: <tyr-event target=\"ITEM ID\" status=\"passed\"/>, after a
@@ -878,6 +888,15 @@ pub struct ReportCli {
     /// allowed).
     #[arg(long, value_name = "PATH", conflicts_with = "base", value_hint = ValueHint::AnyPath)]
     pub events: Vec<String>,
+    /// With --events: before each event type's lists, its counts per value of these fields
+    /// (comma-separated; `type` too), as in `tyr events --group-by`.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "FIELD,…",
+        requires = "events"
+    )]
+    pub group_by: Vec<String>,
 }
 
 #[derive(Args, Debug)]

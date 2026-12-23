@@ -30,6 +30,10 @@ pre-release and builds from source.
   linking to them; every status, the counts, `ok` and the exit status stay the whole run's.
   New cases `events-query`, `events-query-strict`, `events-query-tests`,
   `events-query-external`, `events-query-fails` and `events-query-value`; no other case changed.
+- U5, U7: `tyr events --group-by` and `tyr report --events … --group-by` (ADR 0050) count
+  the statuses per value of a field, items without one in a row of their own. Without the
+  argument nothing changes. New cases `events-group-by`, `events-group-by-external`,
+  `events-group-by-query` and `events-group-by-targets`; no other case changed.
 - U2: `check` reports a `<tyr-query>` that can never match as an `invalid-query` error: a
   name that is no field, a value its enum does not have, an item type the model lacks.
   Such a query passed before, with an empty list or, for a negation, every item. New case
@@ -101,6 +105,8 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr events --group-by FIELD`, and the same for `tyr report --events` (MCP `group_by`): how
+  many requirements pass, fail, … per safety level or any other field (ADR 0050).
 - `tyr events -q QUERY` (MCP `query`): look at part of a run, such as the requirements of
   one safety level; it says what it does not show and judges the run as a whole (ADR 0050).
 - Exceptions from a required link: `except` on a link rule's `require_incoming` or

@@ -94,7 +94,7 @@ usually a near miss beside it that must not be reported. Its `expected.json` hol
 arguments (`args`, written by hand), the diagnostic codes its check must give (`codes`, by
 hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
 `review --list` where its model reviews links, and of `events` where it names a run's files
-(`--events PATH`, also given to `report`; `--query QUERY`, to `events` alone). The reports are compared whole: a diagnostic
+(`--events PATH`, also given to `report`; `--query QUERY`, to `events` alone; `--group-by FIELD`, to both). The reports are compared whole: a diagnostic
 added, lost, moved or reworded, a count changed, a field of the JSON renamed, each fails the
 case. A changed expected report is a changed decision: it is reviewed as a diff, and named in
 the changelog (below).

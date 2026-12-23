@@ -1,0 +1,5 @@
+<tyr-event-source type="tool"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000001" status="clean"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000002" status="defect"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000003" status="clean"/>
+<tyr-event target="aaaaaaaa-0000-4000-8000-000000000004" status="unsure"/>

@@ -2101,3 +2101,40 @@ fn part_of_a_run_over_mcp() {
         "{r}"
     );
 }
+
+/// <tyr-item id="cf5d54a5-aba0-4a69-a21b-7c7801f1d6bc" type="integrationtest">
+/// Over MCP, `tyr_events` and `tyr_report` take `group_by` and give the counts per value,
+/// `null` for the items without one; `summary` beside it is refused.
+/// <tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn counts_per_value_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    common::copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-group-by"),
+        p,
+    );
+    let mut c = Client::start(p, true);
+    let r = c.call(
+        "tyr_events",
+        json!({"paths": ["run.log"], "group_by": ["safety"]}),
+    );
+    let x = &r["structuredContent"]["types"][0]["through"][0];
+    assert_eq!(x["groups_overlap"], true, "{r}");
+    let last = json!({"values": {"safety": null}, "count": 1, "counts": {"no_link": 1}});
+    assert_eq!(x["groups"][2], last, "{r}");
+    let r = c.call(
+        "tyr_report",
+        json!({"events": ["run.log"], "group_by": ["safety"], "sections": ["events"]}),
+    );
+    let x = &r["structuredContent"]["events"]["types"][0]["through"][0];
+    assert_eq!(x["groups"][2], last, "{r}");
+    assert_eq!(x["items"].as_array().unwrap().len(), 4, "{r}");
+    let r = c.call(
+        "tyr_events",
+        json!({"paths": ["run.log"], "group_by": ["safety"], "summary": true}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+}

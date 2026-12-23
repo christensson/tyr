@@ -78,7 +78,7 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### tyr events
 
-`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type`, `--strict` and `--query` (SW-EVT-13), and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise.
+`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type`, `--strict`, `--query` (SW-EVT-13) and `--group-by` (SW-EVT-14), and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-6</tyr-field>
@@ -172,6 +172,22 @@ With a query (`tyr events --query QUERY`, `query` of `tyr_events`), of the items
 ```
 
 ```xml tyr
+<tyr-item id="68952604-f2df-4842-bc6f-02a8360f36e3" type="sw-req"
+  status="implemented"
+  uses="U5, U7">
+```
+
+### The counts of a run per value of a field
+
+`tyr events --group-by FIELD` and `group_by` of `tyr_events` (several fields too, and `type`) shall give, in place of the lists of targets and items, a table per link of the outcome: the items the run gives a status per value of the field, in whichever loaded project they are, how many have each status that occurs, and how many there are; for an event type without such a link, its targets per outcome. An item with several values shall count in the row of each, and the output shall then say so (`groups_overlap`); one without a value shall have a row of its own (`no value`, `null` in JSON), the last; the last line of the table shall count every item once. The rows shall be in the order the model gives an enum's values, other values as `list` sorts them, each written as a query takes it. With a query the table shall count what the query matches, items out of scope too, and say so (SW-EVT-13). A field that no item type of the projects judged has shall be refused, with the likely one, before a file is read, and so shall `summary` beside it. The counts of the run, the problems and the exit status shall be as without it. `tyr report --events` shall take the same argument and give the table before the whole lists of each event type, with `summary` in place of them.
+
+```xml tyr
+<tyr-field name="key">SW-EVT-14</tyr-field>
+<tyr-link type="refines" target="b9d4ace7-1ea8-4352-9491-16cd1d197ffb"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="572c1f3b-5857-4a7f-b0ec-1fc6649993f4" type="sw-req"
   status="implemented"
   uses="U5, U7">
@@ -179,7 +195,7 @@ With a query (`tyr events --query QUERY`, `query` of `tyr_events`), of the items
 
 ### Events in the baseline report
 
-`tyr report --events PATH…` shall add to a baseline report the events' verdict (as `tyr events` exits, with `--strict` as `tyr events --strict`) with each event type's counts, a section per event type as `tyr events` gives it, headed by its label, and each file read with its SHA-256 in the manifest; with `--base` it shall be refused.
+`tyr report --events PATH…` shall add to a baseline report the events' verdict (as `tyr events` exits, with `--strict` as `tyr events --strict`) with each event type's counts, a section per event type as `tyr events` gives it, headed by its label, each file read with its SHA-256 in the manifest, and with `--group-by` the counts per value of a field (SW-EVT-14); with `--base` it shall be refused.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-7</tyr-field>

@@ -1040,6 +1040,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             }
             b.push('\n');
         }
+        if !e.group_by.is_empty() && t.through.is_empty() {
+            b.push_str(&super::events::target_groups(&e.group_by, t, cell));
+        }
         if !t.targets.is_empty() {
             b.push_str("| Target | Outcome | Events |\n|---|---|---|\n");
             for r in &t.targets {
@@ -1080,6 +1083,13 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             }
             if !x.exceptions.is_empty() {
                 b.push('\n');
+            }
+            if !e.group_by.is_empty() {
+                b.push_str(&super::events::through_groups(&e.group_by, x, cell));
+            }
+            // Its rows are left out with `--summary`.
+            if x.items.is_empty() && x.left_out > 0 {
+                continue;
             }
             b.push_str("| Item | Status | Targets |\n|---|---|---|\n");
             for i in &x.items {

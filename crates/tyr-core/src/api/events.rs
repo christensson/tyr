@@ -46,6 +46,9 @@ pub struct EventsArgs {
     /// `counts` stay the whole run's.
     #[serde(default)]
     pub query: Option<String>,
+    /// Counts per value of these fields (`type` too) in place of the targets and items.
+    #[serde(default)]
+    pub group_by: Vec<String>,
 }
 
 /// How events judge a target, or a target an item: `pass`, `fail`, `not_concluded` (any
@@ -269,6 +272,15 @@ impl<K: Ord> Matching<K> {
     }
 }
 
+/// The items, or targets, that have the same values of the `group_by` fields.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct CountGroup<K: Ord> {
+    /// The fields' values; `null` for one without a value.
+    pub values: BTreeMap<String, Value>,
+    pub count: usize,
+    pub counts: BTreeMap<K, usize>,
+}
+
 /// The items one link of `outcome.through` reaches, worst status first.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Through {
@@ -285,7 +297,15 @@ pub struct Through {
     /// With `query`: the items it matches, those out of scope too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matching: Option<Matching<Status>>,
-    /// Items not listed, by `summary` or `query`.
+    /// With `group_by`: the items per combination of values, with `query` only of those it
+    /// matches; in the model's order of values, those without a value last.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<CountGroup<Status>>,
+    /// One with several values of a field counts in the group of each, so the groups add
+    /// up to more than there are.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub groups_overlap: bool,
+    /// Items not listed, by `summary`, `query` or `group_by`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
 }
@@ -339,7 +359,15 @@ pub struct TypeSection {
     /// With `query`: the targets it matches or that link to an item it matches.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matching: Option<Matching<Verdict>>,
-    /// Targets not listed, by `summary` or `query`.
+    /// With `group_by`: the targets of a type without `through`, per combination of
+    /// values, with `query` only of those it matches; in the model's order of values, those without a value last.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<CountGroup<Verdict>>,
+    /// One with several values of a field counts in the group of each, so the groups add
+    /// up to more than there are.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub groups_overlap: bool,
+    /// Targets not listed, by `summary`, `query` or `group_by`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
     /// Through each link of `outcome.through`.
@@ -423,6 +451,9 @@ pub struct EventsResult {
     /// not because the query says so.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub query_problems: Vec<QueryProblem>,
+    /// The fields the `groups` are of.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub group_by: Vec<String>,
     pub files: Vec<EventFile>,
     /// One section per event type with events (or asked for), in the model's order.
     pub types: Vec<TypeSection>,
@@ -437,6 +468,16 @@ pub struct EventsResult {
 }
 
 impl EventsResult {
+    /// Without the lists of targets and items.
+    pub(crate) fn only_counts(&mut self) {
+        for t in &mut self.types {
+            t.left_out += std::mem::take(&mut t.targets).len();
+            for x in &mut t.through {
+                x.left_out += std::mem::take(&mut x.items).len();
+            }
+        }
+    }
+
     /// With a `query`: whether something it matches passes and nothing it matches does
     /// not, whatever the rest of the run does.
     pub fn matching_pass(&self) -> bool {
@@ -454,6 +495,28 @@ impl EventsResult {
 }
 
 pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
+    if args.summary && !args.group_by.is_empty() {
+        bail!(
+            InvalidInput,
+            "group_by gives only counts already: leave out summary"
+        );
+    }
+    let mut result = judge(ws, args)?;
+    if !args.group_by.is_empty() {
+        result.only_counts();
+    }
+    if result.query.is_some() {
+        view::leave_out_of_scope(&mut result);
+    }
+    if args.summary {
+        result.types.iter_mut().for_each(TypeSection::summarized);
+    }
+    Ok(result)
+}
+
+/// The run judged, with its groups and with `query` only what it matches; `summary` is not
+/// read, and every row is listed.
+pub(crate) fn judge(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
     let model = &ws.project().model;
     if model.events.is_empty() {
         bail!(
@@ -477,6 +540,7 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
         .filter(|q| !q.trim().is_empty())
         .map(|q| view::compile(ws, &args.types, q))
         .transpose()?;
+    view::check_group_by(ws, &args.types, &args.group_by)?;
     let paths = files(ws, &args.paths)?;
     let mut judged = Judged::new(ws, &args.types);
     for path in &paths {
@@ -511,8 +575,8 @@ pub fn run(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
     if let Some(q) = &query {
         view::filter(ws, q, &mut result)?;
     }
-    if args.summary {
-        result.types.iter_mut().for_each(TypeSection::summarized);
+    if !args.group_by.is_empty() {
+        view::group(ws, &args.group_by, &mut result);
     }
     Ok(result)
 }
@@ -1063,6 +1127,7 @@ impl<'a> Judged<'a> {
         EventsResult {
             query: None,
             query_problems: Vec::new(),
+            group_by: Vec::new(),
             files: std::mem::take(&mut self.files),
             types,
             diagnostics: std::mem::take(&mut self.diagnostics),
@@ -1177,6 +1242,8 @@ impl<'a> Judged<'a> {
             sources,
             targets,
             matching: None,
+            groups: Vec::new(),
+            groups_overlap: false,
             left_out: 0,
             through,
             events: self.read[k],
@@ -1314,6 +1381,8 @@ impl<'a> Judged<'a> {
             items,
             counts,
             matching: None,
+            groups: Vec::new(),
+            groups_overlap: false,
             left_out: 0,
         }
     }

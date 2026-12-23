@@ -1,0 +1,400 @@
+{
+  "args": [
+    "--events",
+    "run.log",
+    "--group-by",
+    "area"
+  ],
+  "check": {
+    "diagnostics": [],
+    "errors": 0,
+    "files_scanned": 2,
+    "items": 5,
+    "links": 0,
+    "ok": true,
+    "warnings": 0
+  },
+  "codes": [],
+  "coverage": {
+    "rules": []
+  },
+  "events": {
+    "diagnostics": [],
+    "errors": 0,
+    "files": [
+      {
+        "events": 4,
+        "file": "run.log",
+        "sha256": "c99483674f9bc9ad88345dea075150959568d855f3f1c5e70cccc3393d57cc5b",
+        "sources": 1
+      }
+    ],
+    "group_by": [
+      "area"
+    ],
+    "ok": true,
+    "types": [
+      {
+        "counts": {
+          "fail": 1,
+          "not_concluded": 1,
+          "pass": 2
+        },
+        "events": 4,
+        "groups": [
+          {
+            "count": 2,
+            "counts": {
+              "fail": 1,
+              "pass": 1
+            },
+            "values": {
+              "area": "pump"
+            }
+          },
+          {
+            "count": 1,
+            "counts": {
+              "pass": 1
+            },
+            "values": {
+              "area": "lamp"
+            }
+          },
+          {
+            "count": 1,
+            "counts": {
+              "not_concluded": 1
+            },
+            "values": {
+              "area": null
+            }
+          }
+        ],
+        "label": "Findings",
+        "left_out": 4,
+        "outcome": {
+          "fail": [
+            "defect"
+          ],
+          "field": "status",
+          "pass": [
+            "clean"
+          ]
+        },
+        "sources": [
+          {
+            "fields": {},
+            "file": "run.log",
+            "line": 1,
+            "type": "tool"
+          }
+        ],
+        "targets": [],
+        "type": "finding"
+      }
+    ],
+    "warnings": 0
+  },
+  "info": {
+    "check": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "documents": {
+      "by_file_type": {
+        "markdown": 1
+      },
+      "total": 1,
+      "with_items": 1,
+      "without_items": 0
+    },
+    "files_scanned": 2,
+    "items": 5,
+    "items_by_type": {
+      "part": 5
+    },
+    "links": 0,
+    "links_by_type": {},
+    "obsolete": 0
+  },
+  "report": {
+    "events": {
+      "diagnostics": [],
+      "errors": 0,
+      "files": [
+        {
+          "events": 4,
+          "file": "run.log",
+          "sha256": "c99483674f9bc9ad88345dea075150959568d855f3f1c5e70cccc3393d57cc5b",
+          "sources": 1
+        }
+      ],
+      "group_by": [
+        "area"
+      ],
+      "ok": true,
+      "types": [
+        {
+          "counts": {
+            "fail": 1,
+            "not_concluded": 1,
+            "pass": 2
+          },
+          "events": 4,
+          "groups": [
+            {
+              "count": 2,
+              "counts": {
+                "fail": 1,
+                "pass": 1
+              },
+              "values": {
+                "area": "pump"
+              }
+            },
+            {
+              "count": 1,
+              "counts": {
+                "pass": 1
+              },
+              "values": {
+                "area": "lamp"
+              }
+            },
+            {
+              "count": 1,
+              "counts": {
+                "not_concluded": 1
+              },
+              "values": {
+                "area": null
+              }
+            }
+          ],
+          "label": "Findings",
+          "outcome": {
+            "fail": [
+              "defect"
+            ],
+            "field": "status",
+            "pass": [
+              "clean"
+            ]
+          },
+          "sources": [
+            {
+              "fields": {},
+              "file": "run.log",
+              "line": 1,
+              "type": "tool"
+            }
+          ],
+          "targets": [
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "defect"
+                  },
+                  "file": "run.log",
+                  "line": 3,
+                  "outcome": "fail",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 7,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "key": "P-2",
+                "line": 5,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+                "title": "Part 2.",
+                "type": "part"
+              },
+              "outcome": "fail"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "unsure"
+                  },
+                  "file": "run.log",
+                  "line": 5,
+                  "outcome": "not_concluded",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 15,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "key": "P-4",
+                "line": 13,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000004",
+                "title": "Part 4.",
+                "type": "part"
+              },
+              "outcome": "not_concluded"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "clean"
+                  },
+                  "file": "run.log",
+                  "line": 2,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 3,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "key": "P-1",
+                "line": 1,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000001",
+                "title": "Part 1.",
+                "type": "part"
+              },
+              "outcome": "pass"
+            },
+            {
+              "events": [
+                {
+                  "fields": {
+                    "status": "clean"
+                  },
+                  "file": "run.log",
+                  "line": 4,
+                  "outcome": "pass",
+                  "source": 0
+                }
+              ],
+              "item": {
+                "end_line": 11,
+                "file": "r.md",
+                "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "key": "P-3",
+                "line": 9,
+                "short_id": "aaaaaaaa-0000-4000-8000-000000000003",
+                "title": "Part 3.",
+                "type": "part"
+              },
+              "outcome": "pass"
+            }
+          ],
+          "type": "finding"
+        }
+      ],
+      "warnings": 0
+    },
+    "items": {
+      "count": 5,
+      "rows": [
+        {
+          "file": "r.md",
+          "hash": "7e76cf3a5b77973a",
+          "id": "aaaaaaaa-0000-4000-8000-000000000001",
+          "key": "P-1",
+          "line": 1,
+          "title": "Part 1.",
+          "type": "part"
+        },
+        {
+          "file": "r.md",
+          "hash": "99b60b7076502f97",
+          "id": "aaaaaaaa-0000-4000-8000-000000000002",
+          "key": "P-2",
+          "line": 5,
+          "title": "Part 2.",
+          "type": "part"
+        },
+        {
+          "file": "r.md",
+          "hash": "5d4850f6ddf377c6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000003",
+          "key": "P-3",
+          "line": 9,
+          "title": "Part 3.",
+          "type": "part"
+        },
+        {
+          "file": "r.md",
+          "hash": "e89b07be3315dd46",
+          "id": "aaaaaaaa-0000-4000-8000-000000000004",
+          "key": "P-4",
+          "line": 13,
+          "title": "Part 4.",
+          "type": "part"
+        },
+        {
+          "file": "r.md",
+          "hash": "cfd0a66601e4d2a6",
+          "id": "aaaaaaaa-0000-4000-8000-000000000005",
+          "key": "P-5",
+          "line": 17,
+          "title": "Part 5.",
+          "type": "part"
+        }
+      ]
+    },
+    "manifest": {
+      "event_files": [
+        {
+          "file": "run.log",
+          "sha256": "c99483674f9bc9ad88345dea075150959568d855f3f1c5e70cccc3393d57cc5b"
+        }
+      ],
+      "model": {
+        "file": "tyr-model.yaml",
+        "sha256": "9a80885ca3b6101853273b08dc1bd694778cc15b21bfb8051e1dbd9c0bc78c32"
+      }
+    },
+    "mode": "baseline",
+    "open": {
+      "findings": {
+        "count": 0
+      },
+      "links": {
+        "count": 0
+      }
+    },
+    "trace": [],
+    "verdict": {
+      "check": {
+        "errors": 0,
+        "ok": true,
+        "warnings": 0
+      },
+      "coverage": {
+        "gaps": 0,
+        "met": 0,
+        "ok": true,
+        "rules": 0
+      },
+      "events": {
+        "errors": 0,
+        "ok": true,
+        "types": [
+          {
+            "events": 4,
+            "label": "Findings",
+            "outcomes": {
+              "fail": 1,
+              "not_concluded": 1,
+              "pass": 2
+            },
+            "targets": 4,
+            "type": "finding"
+          }
+        ],
+        "warnings": 0
+      }
+    }
+  }
+}

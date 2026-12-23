@@ -1306,6 +1306,87 @@ Malfunction it reveals: A mistyped query answered by an empty list, which reads 
 ```
 
 ```xml tyr
+<tyr-item id="6489a65a-4beb-4c25-b786-3d747b2eb91d" type="case">
+```
+
+### The statuses of a run per safety level
+
+Fault: `R-2`, `qm`, fails, and `R-3`, with no level, has no test.
+
+Near miss: `R-4` has two levels, `qm` and `asil_b`, and passes; `R-1`, `asil_b`, is `partly`.
+
+Expected: `events` and `report` give the groups `qm` (one `fail`, one `pass`), `asil_b` (one `partly`, one `pass`) and `null` (one `no_link`), in that order, with `groups_overlap`; `counts` hold four items. `events` lists no rows, `report` all of them.
+
+Malfunction it reveals: A failure or an item without a level missing from the table, an item with two levels counted in one, or the rows taken for the sum.
+
+```xml tyr
+<tyr-field name="case">events-group-by</tyr-field>
+<tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="cc967404-b203-4d90-914b-706329ead05b" type="case">
+```
+
+### The statuses of a product's items per safety level
+
+Fault: `PRD-2`, `asil_b`, fails and is outside the vehicle's selection; `safety` is a field of the product's model alone.
+
+Near miss: `PRD-5`, `asil_b`, is out of scope; `PRD-3` and `PRD-6` have no level.
+
+Expected: The group `asil_b` counts one `fail`, one `out_of_scope` and two `pass`, the group `null` one `none` and one `pass`; no `groups_overlap`.
+
+Malfunction it reveals: A field of the product refused, or an item out of scope left out of its group without a word.
+
+```xml tyr
+<tyr-field name="case">events-group-by-external</tyr-field>
+<tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="45f04e39-878c-4d4f-9710-04a71f479531" type="case">
+```
+
+### A table of what a query matches
+
+Fault: With `--strict` and the query `"asil_b" in safety`, `PRD-2` fails.
+
+Near miss: `PRD-3` and `PRD-6`, without a level, do not match.
+
+Expected: The only group of `events` is `asil_b`, with the four items `matching` counts, `PRD-5`, out of scope, among them; `counts` stay the whole run's and `ok` is false. The `report`, which takes no query, has the group without a level too.
+
+Malfunction it reveals: A table of part of a run given as the whole one, or one that does not add up to what matches.
+
+```xml tyr
+<tyr-field name="case">events-group-by-query</tyr-field>
+<tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"/>
+<tyr-link type="verifies" target="1d1232a2-a929-46ca-b3a5-106e36ca156e"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="806973c4-67cb-44a4-8079-052cfb652bc2" type="case">
+```
+
+### The outcomes of targets per value of a field
+
+Fault: Findings on parts go through no link; `P-2`, a `pump`, has a defect, and `P-4`, with no area, is not concluded.
+
+Near miss: `P-1` and `P-3` are clean; `P-5` has no event and is no target of the run.
+
+Expected: The event type itself has the groups `pump` (one `fail`, one `pass`), `lamp` (one `pass`) and `null` (one `not_concluded`), in the model's order.
+
+Malfunction it reveals: An event type without links given no table, or its values in another order than the model's.
+
+```xml tyr
+<tyr-field name="case">events-group-by-targets</tyr-field>
+<tyr-link type="verifies" target="68952604-f2df-4842-bc6f-02a8360f36e3"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="b49fd83b-3af4-43cb-ba23-34359c03f71d" type="case">
 ```
 

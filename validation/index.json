@@ -590,6 +590,43 @@
       ]
     },
     {
+      "case": "events-group-by",
+      "hash": "53a0c4a2219d0682",
+      "id": "6489a65a-4beb-4c25-b786-3d747b2eb91d",
+      "title": "The statuses of a run per safety level",
+      "verifies": [
+        "SW-EVT-14"
+      ]
+    },
+    {
+      "case": "events-group-by-external",
+      "hash": "e9b4d22616b54b5c",
+      "id": "cc967404-b203-4d90-914b-706329ead05b",
+      "title": "The statuses of a product's items per safety level",
+      "verifies": [
+        "SW-EVT-14"
+      ]
+    },
+    {
+      "case": "events-group-by-query",
+      "hash": "62eb257a8f030a7c",
+      "id": "45f04e39-878c-4d4f-9710-04a71f479531",
+      "title": "A table of what a query matches",
+      "verifies": [
+        "SW-EVT-14",
+        "SW-EVT-13"
+      ]
+    },
+    {
+      "case": "events-group-by-targets",
+      "hash": "5c3e1853fd109da9",
+      "id": "806973c4-67cb-44a4-8079-052cfb652bc2",
+      "title": "The outcomes of targets per value of a field",
+      "verifies": [
+        "SW-EVT-14"
+      ]
+    },
+    {
       "case": "events-out-of-scope",
       "hash": "795a74f112617426",
       "id": "b49fd83b-3af4-43cb-ba23-34359c03f71d",
@@ -2106,7 +2143,7 @@
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "8505b78ca4b8aea4",
+      "hash": "9c0483861f239d21",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -2177,6 +2214,7 @@
     },
     {
       "cases": [
+        "events-group-by-query",
         "events-query",
         "events-query-external",
         "events-query-fails",
@@ -2194,9 +2232,25 @@
     },
     {
       "cases": [
+        "events-group-by",
+        "events-group-by-external",
+        "events-group-by-query",
+        "events-group-by-targets"
+      ],
+      "hash": "755b85b39bced41a",
+      "id": "68952604-f2df-4842-bc6f-02a8360f36e3",
+      "key": "SW-EVT-14",
+      "title": "The counts of a run per value of a field",
+      "uses": [
+        "U5",
+        "U7"
+      ]
+    },
+    {
+      "cases": [
         "events-outcomes"
       ],
-      "hash": "15aaf8a7b2f99da8",
+      "hash": "57733f574184e8e6",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
@@ -2931,6 +2985,7 @@
         "SW-ARCH-6",
         "SW-CHECK-13",
         "SW-CLI-1",
+        "SW-EVT-14",
         "SW-EVT-7",
         "SW-SCAN-4",
         "SW-PLAT-2",
@@ -2958,6 +3013,7 @@
         "SW-EVT-11",
         "SW-EVT-12",
         "SW-EVT-13",
+        "SW-EVT-14",
         "SW-EVT-7",
         "SW-MODEL-20",
         "SW-MODEL-25",
