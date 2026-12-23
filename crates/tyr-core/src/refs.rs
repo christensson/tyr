@@ -1712,7 +1712,8 @@ fn display_with(w: &World, k: usize, text: &str, which: Which, selection: Option
 }
 
 /// `text` with each `<tyr-table>` (tags, children and the text tyr wrote) made a pipe table
-/// of its rows as they are now, the `key` column a `[KEY](tyr:…)` link.
+/// of its rows as they are now, the `key` column a `[KEY](tyr:…)` link. A query that fails
+/// adds no rows: its reason stands below the table, or in its place when it has no row.
 fn display_tables<'a>(
     w: &World,
     k: usize,
@@ -1748,6 +1749,7 @@ fn display_tables<'a>(
         }
         let body = c.get(3).map_or("", |b| &text[b.range()]);
         let mut rows = Vec::new();
+        let mut failed: Vec<String> = Vec::new();
         for m in CHILD.captures_iter(body) {
             let node = m.get(0).expect("whole").as_str();
             let open_end = node.find('>').map_or(node.len(), |p| p + 1);
@@ -1766,15 +1768,30 @@ fn display_tables<'a>(
                     _ if target.is_empty() => {}
                     _ => rows.push(Row::Broken(broken(&target, project.as_deref()))),
                 }
-            } else if let Ok(spec) =
-                QuerySpec::from_attrs(attrs.iter().map(|a| (a.name.as_str(), a.value.as_str())))
-                && let Ok(found) = shown_rows(w, k, &spec, selection)
-            {
-                rows.extend(found.into_iter().map(Row::Item));
+            } else {
+                let spec = QuerySpec::from_attrs(
+                    attrs.iter().map(|a| (a.name.as_str(), a.value.as_str())),
+                );
+                match (spec.map_err(QueryError::Invalid))
+                    .and_then(|spec| shown_rows(w, k, &spec, selection))
+                {
+                    Ok(found) => rows.extend(found.into_iter().map(Row::Item)),
+                    Err(e) => {
+                        let why = query_failed(&e);
+                        if !failed.contains(&why) {
+                            failed.push(why);
+                        }
+                    }
+                }
             }
         }
+        // A paragraph each.
+        let failed = failed.join("\n\n");
         if rows.is_empty() {
-            return "*No item matches the table.*".to_string();
+            return match failed.is_empty() {
+                true => "*No item matches the table.*".to_string(),
+                false => failed,
+            };
         }
         let mut cells = table_cells(w, &columns, &rows);
         for (row, r) in cells.iter_mut().zip(&rows) {
@@ -1792,8 +1809,17 @@ fn display_tables<'a>(
         }
         let model = &w.member(k).unwrap_or_else(|| w.own()).project.model;
         let headings: Vec<String> = columns.iter().map(|c| heading_in(model, c)).collect();
-        format!("\n{}\n", grid(&headings, &cells, true).join("\n"))
+        let table = grid(&headings, &cells, true).join("\n");
+        match failed.is_empty() {
+            true => format!("\n{table}\n"),
+            false => format!("\n{table}\n\n{failed}\n"),
+        }
     })
+}
+
+/// Why a query shown in text lists nothing, as a reader sees it.
+fn query_failed(e: &QueryError) -> String {
+    escape_label(&format!("(query: {})", e.message()))
 }
 
 /// `text` with each `<tyr-query>` (tags and the text tyr wrote) made the items it finds
@@ -1839,7 +1865,7 @@ fn display_queries<'a>(
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Err(e) => escape_label(&format!("(query: {})", e.message())),
+            Err(e) => query_failed(&e),
         }
     })
 }
@@ -2365,6 +2391,51 @@ mod tests {
         let it = w.item(own);
         assert!(it.data.starts_with("Text: BUG-1, WIKI-2"), "{}", it.data);
         assert_eq!(it.fields["why"], "Why: BUG-1, WIKI-2.");
+    }
+
+    /// <tyr-item id="665e1d2a-46c4-4019-8cf1-bc4ae96a68a6" type="unittest">
+    /// Text as a reader sees it shows why a query of a table fails, any failure and each
+    /// once: below the rows its other children give, or in the table's place when it has
+    /// none; a table whose queries find nothing says so as before.
+    /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_table_shows_why_its_query_fails() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "items:\n  - name: r\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("a.md"),
+            "<tyr-item id=\"00000000-0000-4000-8000-000000000001\" type=\"r\" key=\"R-1\">\nA.\n</tyr-item>\n",
+        )
+        .unwrap();
+        let snap = crate::api::Snapshot::load(d.path()).unwrap();
+        let w = snap.world();
+        let table = |children: &str| {
+            display_in(
+                &w,
+                0,
+                &format!("<tyr-table columns=\"key\">\n{children}\n</tyr-table>"),
+            )
+        };
+        let named = "<tyr-ref target=\"00000000-0000-4000-8000-000000000001\"/>";
+        let unknown = "<tyr-query q='type == \"r\"' project=\"t/x\"/>";
+        let why = "(query: project 't/x' is not listed under externals in the model)";
+        let row = "| [R-1](tyr:00000000-0000-4000-8000-000000000001) |";
+        let s = table(&format!("{named}\n{unknown}\n{unknown}"));
+        assert!(s.contains(row), "{s}");
+        assert!(s.trim_end().ends_with(&format!(" |\n\n{why}")), "{s}");
+        assert_eq!(s.matches(why).count(), 1, "{s}");
+        assert_eq!(table(unknown).trim(), why);
+        let s = table(&format!("{unknown}\n<tyr-query q='type =='/>"));
+        assert_eq!(s.matches("(query: ").count(), 2, "{s}");
+        assert_eq!(
+            table("<tyr-query q='type == \"x\"'/>").trim(),
+            "*No item matches the table.*"
+        );
     }
 
     /// <tyr-item id="673d0796-825e-4cec-aedc-982980bf61fa" type="unittest">

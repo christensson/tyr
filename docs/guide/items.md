@@ -337,7 +337,7 @@ queries that find it (`query ←`), and its rendered text shows each reference a
 target's label as it is now and each query as the items it finds. `tyr doc FILE` shows
 the items a list names and its queries find where the list stands, with a dashed bar `╎` and where each
 is held, by the list's `layout="…"` or else the document's, and a table's rows as they are
-now; `tyr doc --containing ITEM`
+now; where a query fails, each says why. `tyr doc --containing ITEM`
 also lists the documents that only refer to ITEM.
 
 ### Selections

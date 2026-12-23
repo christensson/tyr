@@ -138,3 +138,4 @@ pre-release and builds from source.
   `coverage` (KI-8).
 - `tyr report --base` failed when an external project is in a git repository of its own;
   it now leaves that project out of the comparison and says so.
+- A table whose query fails says why where its text is read, as a list does.

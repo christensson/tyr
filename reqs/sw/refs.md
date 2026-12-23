@@ -244,7 +244,7 @@ The text after a table's last child shall be tyr's: `tyr check --fix` shall writ
 
 ### Tables shown
 
-`tyr doc FILE` shall give a document's table with its columns and rows (each with its item and cells), and the terminal UI's Document view shall draw it as a table whose rows can be selected like items, cutting rows too wide with `…`. Rendered item text shall show a table as a pipe table of its rows as they are now, the `key` column a link.
+`tyr doc FILE` shall give a document's table with its columns and rows (each with its item and cells), and the terminal UI's Document view shall draw it as a table whose rows can be selected like items, cutting rows too wide with `…`. Rendered item text shall show a table as a pipe table of its rows as they are now, the `key` column a link. In both, a query of the table that fails shall show why, below the rows the table's other children give or in their place.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-17</tyr-field>

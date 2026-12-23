@@ -402,11 +402,9 @@ mod tests {
                 item: host,
             },
         );
-        assert!(shown.contains("*No item matches the table.*"), "{shown}");
-        assert!(
-            shown.contains("(query: a query in a selection item (b_scope) cannot call selected(): it selects nothing)"),
-            "{shown}"
-        );
+        assert!(!shown.contains("No item matches"), "{shown}");
+        let refused = "(query: a query in a selection item (b_scope) cannot call selected(): it selects nothing)";
+        assert_eq!(shown.matches(refused).count(), 2, "{shown}");
         drop(w);
         let r = crate::api::check::run(&mut ws, &Default::default()).unwrap();
         let codes: Vec<(Code, &str)> = (r.diagnostics.iter().flatten())

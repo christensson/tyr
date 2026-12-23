@@ -37,7 +37,8 @@ pub enum Part {
     /// An item a `<tyr-query>` of such a list finds, with the query's index in the
     /// project's queries.
     Found { q: usize, item: ItemRef },
-    /// A query of such a list that lists nothing, and why: no item matches, or it fails.
+    /// A query of such a list that lists nothing, and why: no item matches, or it fails;
+    /// or one of the table before it that fails.
     QueryNote { q: usize, text: String },
     /// A `<tyr-table>` in the text outside items, by its index in the project's lists, and
     /// its rows as they are now.
@@ -402,6 +403,15 @@ pub fn document(w: &World, k: usize, file: &str) -> Result<Document> {
                             li,
                             rows: crate::refs::table_rows(w, k, li),
                         });
+                        // Below it, why a query of it adds no rows.
+                        parts.extend(
+                            (project.queries.iter().enumerate())
+                                .filter(|(_, x)| x.list == li)
+                                .filter_map(|(q, x)| {
+                                    let text = query_found(w, k, x).err()?;
+                                    Some(Part::QueryNote { q, text })
+                                }),
+                        );
                     } else {
                         parts.extend(list_parts(w, k, li));
                     }
@@ -446,27 +456,28 @@ fn list_parts(w: &World, k: usize, li: usize) -> Vec<Part> {
             }
             Err(q) => q,
         };
-        let x = &project.queries[q];
-        if !x.valid {
-            parts.push(Part::QueryNote {
-                q,
-                text: "a malformed query (see `tyr check`)".into(),
-            });
-            continue;
-        }
-        match crate::refs::rows_of(w, k, x) {
+        match query_found(w, k, &project.queries[q]) {
             Ok(rows) if rows.is_empty() => parts.push(Part::QueryNote {
                 q,
                 text: "no item matches the query".into(),
             }),
             Ok(rows) => parts.extend(rows.into_iter().map(|item| Part::Found { q, item })),
-            Err(e) => parts.push(Part::QueryNote {
-                q,
-                text: format!("the query fails: {}", e.message()),
-            }),
+            Err(text) => parts.push(Part::QueryNote { q, text }),
         }
     }
     parts
+}
+
+/// The items query `x` of a list or table of project `k` finds, or why it fails, in words.
+fn query_found(
+    w: &World,
+    k: usize,
+    x: &crate::scan::RefQuery,
+) -> std::result::Result<Vec<ItemRef>, String> {
+    if !x.valid {
+        return Err("a malformed query (see `tyr check`)".into());
+    }
+    crate::refs::rows_of(w, k, x).map_err(|e| format!("the query fails: {}", e.message()))
 }
 
 /// The range `start..end` widened to the fence lines of the tag blocks it starts and ends

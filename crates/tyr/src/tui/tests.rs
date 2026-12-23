@@ -6677,7 +6677,7 @@ fn query_rows_in_documents() {
 /// <tyr-item id="5e1d9c47-3a2b-4c8d-9e6f-0a1b2c3d4e5f" type="unittest">
 /// A document's table is drawn as a table, heading, rule and a row per item, whose
 /// rows the arrow keys reach like items, the focused one highlighted; a row too wide
-/// is cut with `…`.
+/// is cut with `…`; a query of it that fails says why below it.
 /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -6685,7 +6685,7 @@ fn tables_in_documents() {
     let (d, _) = example();
     std::fs::write(
         d.path().join("requirements/table.md"),
-        "# Table\n\n<tyr-table columns=\"key, title, asil\">\n<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n</tyr-table>\n",
+        "# Table\n\n<tyr-table columns=\"key, title, asil\">\n<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n<tyr-query q='type =='/>\n</tyr-table>\n",
     )
     .unwrap();
     let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
@@ -6699,6 +6699,7 @@ fn tables_in_documents() {
         "╎ ─────────  ────────────────────  ────",
         "╎ SYS-BRK-1  Brake on pedal press  D",
         "╎ SYS-BRK-2  Brake light           B",
+        "╎ the query fails:",
     ] {
         assert!(s.contains(t), "{t}: {s}");
     }
