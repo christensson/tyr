@@ -484,6 +484,7 @@ const MESSAGE_KEYS: &[&str] = &[
     "notes",
     "reason",
     "externals",
+    "no_key",
 ];
 
 /// The keys whose values are the project's own: item fields (a field may be named

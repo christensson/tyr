@@ -555,6 +555,28 @@ fn create_many_in_one_call() {
     );
     let msg = r["content"][0]["text"].as_str().unwrap();
     assert!(msg.contains("PREFIX-#"), "{msg}");
+    // A key that may be left out: the answer says how to add one, naming the tool, and
+    // `set` takes `#` as `create` does.
+    let model = std::fs::read_to_string(d.path().join("tyr-model.yaml")).unwrap();
+    let optional = model.replace("required: true, ", "");
+    std::fs::write(d.path().join("tyr-model.yaml"), optional).unwrap();
+    let r = c.call(
+        "tyr_create",
+        json!({"items": [{"type": "req", "file": "n.md", "title": "Seven", "fields": {"key": "R-N-7"}},
+            {"type": "req", "file": "n.md", "title": "Eight"}]}),
+    );
+    let made = &r["structuredContent"]["created"];
+    assert!(made[0].get("no_key").is_none(), "{r}");
+    let id = made[1]["id"].as_str().unwrap()[..8].to_string();
+    let how = format!("no key: `tyr_set ({id}, key=R-N-#)` gives it the next free one");
+    assert_eq!(made[1]["no_key"], how, "{r}");
+    assert!(
+        r["content"][0]["text"].as_str().unwrap().contains(&how),
+        "{r}"
+    );
+    let r = c.call("tyr_set", json!({"item": id, "fields": {"key": "R-N-#"}}));
+    assert_eq!(r["structuredContent"]["item"]["key"], "R-N-8", "{r}");
+    std::fs::write(d.path().join("tyr-model.yaml"), &model).unwrap();
     // set takes fields as an object too.
     let r = c.call("tyr_set", json!({"item": "R-1", "fields": {"why": "x=y"}}));
     assert_eq!(r["isError"], false, "{r}");

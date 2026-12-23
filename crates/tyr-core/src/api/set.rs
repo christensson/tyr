@@ -17,7 +17,7 @@ pub struct SetArgs {
     /// The item, or a document's path for its own fields.
     pub item: String,
     /// `name=value` or `{name: value}`; empty removes; `name+=v` / `name-=v` for a multiple
-    /// field.
+    /// field; `key: PREFIX-#` takes the next free number.
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
@@ -510,7 +510,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     // Check every value before writing any.
     let mut plan: Vec<(String, Option<String>, bool)> = Vec::new();
     for pair in &args.fields {
-        let (name, op, value) = split_field_op(def, pair)?;
+        let (name, op, mut value) = split_field_op(def, pair)?;
         if plan.iter().any(|(n, _, _)| *n == name) {
             bail!(
                 InvalidInput,
@@ -530,6 +530,13 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             );
         };
         crate::derive::refuse_write(fd)?;
+        // `PREFIX#`: the next free number after PREFIX, as `create` gives it. Only in a
+        // unique field: elsewhere a value may end in `#` (`language=C#`).
+        if fd.unique
+            && let Some(prefix) = value.trim().strip_suffix('#')
+        {
+            value = super::create::next_free(project, &name, prefix);
+        }
         let current = it
             .raw_fields
             .iter()
@@ -575,9 +582,12 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             if let Some(other) = project.items.iter().find(|o| {
                 o.id != it.id && o.fields.get(&name).map(value_text).as_deref() == Some(&text)
             }) {
+                let next = super::create::key::free_instead(project, &name, &text, &[])
+                    .map(|n| format!("; the next free is {n}"))
+                    .unwrap_or_default();
                 bail!(
                     InvalidInput,
-                    "field '{name}' must be unique, but '{text}' is used by {} at {}",
+                    "field '{name}' must be unique, but '{text}' is used by {} at {}{next}",
                     other.short_id(),
                     other.location()
                 );

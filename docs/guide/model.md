@@ -506,5 +506,18 @@ writes when no text is given (`When [trigger], …` above, with the item's field
 the highest in use with that prefix, over all items, keeping zero padding (`-f key=SW-ARCH-#`
 gives `SW-ARCH-8`; `REQ-007` is followed by `REQ-008`). A required unique field whose pattern
 is a fixed prefix and a number (`STK-\d+`) is filled this way when left out. tyr prints the
-values it chose. In the TUI, the key prompt of a new item is pre-filled the same way: after
-the focused item's prefix for a sibling, else after the prefix most items of the type use.
+values it chose. `tyr set ITEM key=SW-ARCH-#` gives an item that is there its next free key.
+
+A type's key is its field named `key`, else its first unique field; a derived field and one
+with a list of values never is. Both UIs ask for it whenever they make an item, filled in
+with the next free one, numbered like the nearest item of the type: the one it goes next to,
+else one in the same file. With `required: true` on the field a key must be given. Without
+it, emptying the question makes an item without a key, which is then named by its short id;
+`tyr create` writes none unless you give one, and says how to add it:
+
+```text
+created 1a2b3c4d-… under Limits, after PED-1, reqs/brakes.md:36
+  no key: `tyr set 1a2b3c4d key=PED-#` gives it the next free one
+```
+
+`tyr list -q '!has(fields.key)'` finds the items without one.

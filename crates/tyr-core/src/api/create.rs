@@ -15,7 +15,10 @@ use crate::model::{FieldKind, FileType, ItemType};
 use crate::scan::Project;
 use crate::template::{self, TemplateContext};
 
+pub mod key;
 pub mod prose;
+
+pub use key::KeyAt;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
@@ -108,6 +111,9 @@ pub struct CreateResult {
     /// Field values tyr chose: next free keys (`key=SW-ARCH-#`, or a missing required key).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub assigned: BTreeMap<String, String>,
+    /// Written without a key, which its type leaves optional: the command that adds one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_key: Option<Box<str>>,
 }
 
 /// A new item checked before anything is written: its type, place, fields and links.
@@ -126,13 +132,14 @@ pub(crate) struct Prepared<'w> {
 }
 
 impl<'w> Prepared<'w> {
-    /// The item's key: its field `key`, else its first unique field.
+    /// The item's key: its field `key`, else its first unique field given (a derived one
+    /// names it once it is written: [`settle`]).
     pub fn key(&self) -> Option<String> {
-        self.def
-            .fields
-            .iter()
-            .find(|f| f.unique)
-            .and_then(|f| self.fields.get(&f.name).cloned())
+        let unique = self.def.fields.iter().filter(|f| f.unique);
+        self.fields
+            .get("key")
+            .or_else(|| unique.into_iter().find_map(|f| self.fields.get(&f.name)))
+            .cloned()
     }
 
     /// The fields set once the item is written (several lines, ADR 0027), and the item
@@ -269,6 +276,7 @@ fn run_in_list(
                 place: None,
                 text: Some(text),
                 assigned,
+                no_key: None,
             })
         }
         Some(pl) => {
@@ -329,6 +337,7 @@ fn run_in_list(
                 place: place.map(Box::new),
                 text: None,
                 assigned,
+                no_key: None,
             })
         }
     }
@@ -430,9 +439,13 @@ fn given_field(
             .iter()
             .find(|it| it.fields.get(&k).map(value_text).as_deref() == Some(text.as_str()))
         {
+            let next = key::free_instead(ws.project(), &k, &text, taken)
+                .map(|n| format!("; the next free is {n}"))
+                .unwrap_or_default();
             bail!(
                 Conflict,
-                "field '{k}' must be unique, but '{text}' is already used by {} at {}",
+                "{}already used by {} at {}{next}",
+                key::must_be_unique(&k, &text),
                 other.short_id(),
                 other.location()
             );
@@ -440,7 +453,8 @@ fn given_field(
         if taken.iter().any(|(f, v)| *f == k && *v == text) {
             bail!(
                 Conflict,
-                "field '{k}' must be unique, but '{text}' is given to another item of this call"
+                "{}given to another item of this call",
+                key::must_be_unique(&k, &text)
             );
         }
     }
@@ -457,6 +471,13 @@ pub fn check_field(ws: &Workspace, item_type: &str, field: &str) -> Result<()> {
     let model = &ws.project().model;
     let def = (model.item_type(item_type))
         .ok_or_else(|| err!(InvalidInput, "unknown item type '{item_type}'"))?;
+    // Said before what an empty value breaks (a pattern, a number).
+    if let Ok((k, _, v)) = super::split_field_op(def, field)
+        && v.trim().is_empty()
+        && def.field(&k).is_some_and(|f| f.required)
+    {
+        bail!(InvalidInput, "field '{k}' is required: give it a value");
+    }
     let given = given_field(ws, def, field, &[])?;
     if given.value.is_none() && def.field(&given.name).is_some_and(|f| f.required) {
         bail!(
@@ -796,6 +817,8 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
         r.line = Some(ws.item(i).line);
         r.end_line = Some(ws.item(i).end_line);
     }
+    r.key = crate::graph::item_key(ws.project(), ws.item(i));
+    r.no_key = key::how_to_key(ws, i).map(Into::into);
     Ok(())
 }
 
@@ -978,30 +1001,13 @@ pub fn next_free_past(
     prefix: &str,
     taken: &[(String, String)],
 ) -> String {
-    let mut best: Option<(u64, usize)> = None;
-    let values = (project.items.iter())
+    let values: Vec<String> = (project.items.iter())
         .filter_map(|it| it.fields.get(field).map(value_text))
-        .chain(
-            taken
-                .iter()
-                .filter(|(f, _)| f == field)
-                .map(|(_, v)| v.clone()),
-        );
-    for v in values {
-        let Some(rest) = v.strip_prefix(prefix) else {
-            continue;
-        };
-        if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        if let Ok(n) = rest.parse::<u64>()
-            && best.is_none_or(|(b, _)| n > b)
-        {
-            best = Some((n, rest.len()));
-        }
-    }
-    let (n, width) = best.map_or((1, 1), |(n, w)| (n + 1, w));
-    format!("{prefix}{n:0width$}")
+        .collect();
+    let taken = (taken.iter())
+        .filter(|(f, _)| f == field)
+        .map(|(_, v)| v.as_str());
+    key::free_after(values.iter().map(String::as_str).chain(taken), prefix)
 }
 
 /// The literal prefix of a pattern field of the form `PREFIX\d+` (e.g. `STK-\d+`), whose
@@ -1010,7 +1016,11 @@ pub fn fixed_prefix(kind: &FieldKind) -> Option<String> {
     let FieldKind::Pattern(re) = kind else {
         return None;
     };
-    let src = re.as_str().strip_prefix("^(?:")?.strip_suffix(")$")?;
+    pattern_prefix(re.as_str().strip_prefix("^(?:")?.strip_suffix(")$")?)
+}
+
+/// [`fixed_prefix`] of a pattern as the model writes it.
+pub fn pattern_prefix(src: &str) -> Option<String> {
     let prefix = src
         .strip_suffix("\\d+")
         .or_else(|| src.strip_suffix("[0-9]+"))?;

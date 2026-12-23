@@ -615,6 +615,27 @@ impl ItemType {
         self.fields.iter().find(|f| f.name == name)
     }
 
+    /// The field that holds the type's key, for every front end that asks for one or
+    /// writes one: the field named `key`, else the first unique field, leaving out those
+    /// nobody types ([`key_of`]).
+    pub fn key_field(&self) -> Option<&FieldDef> {
+        let typed = |f: &FieldDef| {
+            f.unique
+                && f.derive.is_none()
+                && !matches!(f.kind, FieldKind::Enum(_) | FieldKind::Bool)
+        };
+        key_of(self.fields.iter().map(|f| (f.name.as_str(), typed(f)))).map(|i| &self.fields[i])
+    }
+
+    /// The fields a front end asks for when it makes an item, in the model's order: the
+    /// required ones, and the key even where it is optional.
+    pub fn asked_fields(&self) -> Vec<&FieldDef> {
+        let key = self.key_field().map(|f| &f.name);
+        (self.fields.iter())
+            .filter(|f| f.required || Some(&f.name) == key)
+            .collect()
+    }
+
     pub fn allows_file_type(&self, file_type: &str) -> bool {
         self.files.is_empty() || self.files.iter().any(|f| f == file_type)
     }
@@ -623,6 +644,18 @@ impl ItemType {
     pub fn allows_path(&self, rel: &str) -> bool {
         self.path_set.as_ref().is_none_or(|set| set.is_match(rel))
     }
+}
+
+/// Which of a type's fields, given by name and whether it can hold a typed key (unique, not
+/// derived, no list of values), is its key: the one named `key`, else the first.
+pub fn key_of<'f>(fields: impl Iterator<Item = (&'f str, bool)>) -> Option<usize> {
+    let can: Vec<(usize, &str)> = (fields.enumerate())
+        .filter(|(_, (_, typed))| *typed)
+        .map(|(i, (name, _))| (i, name))
+        .collect();
+    (can.iter().find(|(_, n)| *n == "key"))
+        .or(can.first())
+        .map(|(i, _)| *i)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

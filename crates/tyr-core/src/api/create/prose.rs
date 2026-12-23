@@ -249,6 +249,7 @@ pub(super) fn run(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput>
             place: None,
             text: None,
             assigned: assigned[k].clone(),
+            no_key: None,
         })
         .collect();
     for c in created.iter_mut() {

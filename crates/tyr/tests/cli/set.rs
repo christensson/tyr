@@ -930,3 +930,40 @@ fn fields_of_several_lines_are_written() {
         .collect();
     assert!(other.is_empty(), "{}", r.stdout);
 }
+
+/// <tyr-item id="f7638362-4cdc-46ad-bbf9-9a7373913dd5" type="integrationtest">
+/// `tyr set ITEM key=PREFIX-#` gives the next free number, padded as in use, as `create`
+/// does, and completion offers the prefixes; a taken key names the next free one, and a
+/// value ending in `#` of a field that is not unique is written as it is.
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn set_the_next_free_key() {
+    let d = example();
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml");
+    let with = "      - {name: status, type: status";
+    assert!(model.contains(with), "{model}");
+    let model = model.replace(
+        with,
+        &format!("      - {{name: language, type: string}}\n{with}"),
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let r = tyr(p, &["set", "SW-BRK-1", "key=SW-BRK-#", "language=C#"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("key: SW-BRK-1 → SW-BRK-3") && r.stdout.contains("language: + C#"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["set", "SW-BRK-2", "key=SW-PED-009"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["set", "SW-BRK-3", "-f", "key=SW-PED-#"]);
+    assert!(r.stdout.contains("→ SW-PED-010"), "{}", r.stdout);
+    let r = tyr(p, &["set", "SW-PED-010", "key=SW-PED-009"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("next free is SW-PED-011"), "{}", r.stderr);
+    let c = complete(p, &["tyr", "set", "SW-PED-010", "key="]);
+    assert!(c.contains(&"key=SW-PED-#".to_string()), "{c:?}");
+}

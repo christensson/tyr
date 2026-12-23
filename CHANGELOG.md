@@ -105,6 +105,10 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr set ITEM key=PREFIX-#` (MCP `tyr_set`) gives an item its next free key, as `tyr create`
+  does; in a field that is not unique a `#` is written as it is.
+- An item `tyr create` writes without a key, where its type leaves it optional, says so with
+  the `tyr set` that adds one (`no_key` in JSON). A refused key names the next free one.
 - `--under HEADING` for `tyr create` and `tyr move` (MCP `under`): an item goes under a
   heading of a document, also one with nothing below it; `--first` right below the heading,
   `--line N` for one of several equal headings. The answer says where the item went

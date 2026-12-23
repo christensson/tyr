@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use clap_complete::engine::CompletionCandidate;
 
-use tyr_core::api::{Access, Workspace};
+use tyr_core::api::{Access, Workspace, create};
 use tyr_core::graph::ItemRef;
 use tyr_core::model::{FieldKind, Model};
 
@@ -205,7 +205,8 @@ pub fn fields_for_set(current: &OsStr) -> Vec<CompletionCandidate> {
         );
     }
     let defs: Vec<_> = def.fields.iter().collect();
-    let out = complete_field(current, &defs, "+-");
+    let mut out = complete_field(current, &defs, "+-");
+    out.extend(filter(current, next_free(current, &defs)));
     // `NAME+=`: only the values the item does not have.
     match cur.split_once("+=").and_then(|(left, _)| def.field(left)) {
         Some(d) if d.multiple => {
@@ -242,27 +243,35 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
         None => m.items.iter().flat_map(|i| i.fields.iter()).collect(),
     };
     let mut out = complete_field(current, &defs, "+");
-    // Unique keys: `key=PREFIX#` for each prefix in use, which takes the next free number.
-    let cur = current.to_string_lossy();
-    if let Some((name, _)) = cur.split_once('=')
-        && defs.iter().any(|d| d.name == name && d.unique)
-        && let Some(s) = ws()
-    {
-        let mut prefixes = std::collections::BTreeSet::new();
-        for it in &s.project().items {
-            if let Some(v) = it.fields.get(name).map(tyr_core::graph::value_text) {
-                let p = v.trim_end_matches(|c: char| c.is_ascii_digit());
-                if p.len() < v.len() {
-                    prefixes.insert(p.to_string());
-                }
-            }
-        }
-        for p in prefixes {
-            let next = tyr_core::api::create::next_free(s.project(), name, &p);
-            out.push(cand(format!("{name}={p}#"), format!("next free: {next}")));
-        }
-    }
+    out.extend(next_free(current, &defs));
     filter(current, out)
+}
+
+/// Unique keys: `key=PREFIX#` for each prefix in use, which takes the next free number.
+fn next_free(current: &OsStr, defs: &[&tyr_core::model::FieldDef]) -> Vec<CompletionCandidate> {
+    let cur = current.to_string_lossy();
+    let Some((name, _)) = cur.split_once('=') else {
+        return Vec::new();
+    };
+    if !defs
+        .iter()
+        .any(|d| d.name == name && d.unique && d.derive.is_none())
+    {
+        return Vec::new();
+    }
+    let Some(s) = ws() else { return Vec::new() };
+    let values: Vec<String> = (s.project().items.iter())
+        .filter_map(|it| it.fields.get(name).map(tyr_core::graph::value_text))
+        .collect();
+    let prefixes: std::collections::BTreeSet<&str> = (values.iter())
+        .filter_map(|v| create::key::number_prefix(v))
+        .collect();
+    (prefixes.into_iter())
+        .map(|p| {
+            let next = create::next_free(s.project(), name, p);
+            cand(format!("{name}={p}#"), format!("next free: {next}"))
+        })
+        .collect()
 }
 
 /// `NAME=` and the values after it; `ops` names the operators (`+`, `-`) a multiple field

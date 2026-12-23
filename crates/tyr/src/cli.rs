@@ -1204,7 +1204,8 @@ pub struct SetCli {
     /// own fields (those `documents:` declares, written in its `<tyr-doc>` tag).
     #[arg(add = ArgValueCompleter::new(complete::items))]
     pub item: String,
-    /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. A multiple
+    /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. In a unique
+    /// field a value ending in `#` takes the next free number (`key=SW-ARCH-#`). A multiple
     /// field takes NAME=A,B for all its values, NAME+=C to add values and NAME-=A to
     /// remove them.
     #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from", "field"])]

@@ -56,7 +56,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
   Write `key=SW-BRK-#` and tyr takes the next free number after that prefix; a key with a
   fixed prefix (`STK-\d+`) may be left out altogether. The name `key` makes it the item's
   name everywhere (references, tables, `select: ["key"]`); an item without one goes by its
-  short id.
+  short id. Give the field `required: true` unless items may go without; where they may,
+  `tyr_create` writes a key only when you give one, and `no_key` in its answer says how to
+  add it (`tyr_set {item, fields: {key: "SW-BRK-#"}}`).
 - **Rationale and source** as fields, not prose, when you will want to list them. A
   rationale of several lines, with a list or emphasis, is a `type: markdown` field (`text`
   for plain lines): give it with line breaks (`\n`) in `tyr_set {fields: […]}`, and no

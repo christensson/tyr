@@ -10,7 +10,10 @@ impl Text for CreateResult {
                     .iter()
                     .map(|(k, v)| format!("  {k}={v}"))
                     .collect();
-                let findings = findings_text(s, &self.findings);
+                let mut findings = findings_text(s, &self.findings);
+                if let Some(how) = &self.no_key {
+                    findings.push_str(&format!("  {}\n", s.cmd(how)));
+                }
                 // In a document: where it stands, in the words every front end uses.
                 if let Some(place) = &self.place {
                     let assigned: String = (self.assigned.iter())

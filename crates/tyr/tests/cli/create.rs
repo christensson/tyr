@@ -229,6 +229,65 @@ fn create_with_text() {
     assert!(!s.contains("TODO"), "{s}");
 }
 
+/// <tyr-item id="d5d62805-e5f1-400a-a77d-6854917b6a88" type="integrationtest">
+/// An item written without a key where its type leaves it optional says so, in text and
+/// JSON, with the `tyr set` that gives it one: the prefix of the nearest item above, the
+/// field whatever its name, never a derived one; that command then gives the next free
+/// number. With a key, or only printed, nothing is said; a taken key names the next free.
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_without_a_key_says_how_to_add_one() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n",
+            "  - name: req\n    files: [markdown]\n    fields:\n",
+            "      - {name: full, type: string, unique: true, derive: '{ref}/{part}'}\n",
+            "      - {name: ref, type: {type: pattern, regex: '[A-Z]+-\\d+'}, unique: true}\n",
+            "      - {name: part, type: string}\n",
+            "  - name: note\n    files: [markdown]\n    fields:\n",
+            "      - {name: part, type: string}\n",
+        ),
+    )
+    .unwrap();
+    let new = |file: &str, more: &[&str]| {
+        let r = tyr(
+            p,
+            &[&["create", "req", file, "--title", "T"], more].concat(),
+        );
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r
+    };
+    // No req has a key yet, and the pattern gives no prefix.
+    let r = new("a.md", &[]);
+    assert!(r.stdout.contains(" ref=PREFIX-#` gives it"), "{}", r.stdout);
+    assert!(!new("a.md", &["-f", "ref=PED-1"]).stdout.contains("no key"));
+    new("b.md", &["-f", "ref=LMP-7"]);
+    new("b.md", &["-f", "ref=LMP-8"]);
+
+    let r = new("a.md", &[]);
+    let id = r.stdout.split_whitespace().nth(1).unwrap()[..8].to_string();
+    let how = format!("no key: `tyr set {id} ref=PED-#` gives it the next free one");
+    assert!(r.stdout.ends_with(&format!("\n  {how}\n")), "{}", r.stdout);
+    let r = tyr(p, &["set", &id, "ref=PED-#"]);
+    assert!(r.stdout.contains("ref: + PED-2"), "{}", r.stdout);
+    let j = new("b.md", &["--format", "json"]).json();
+    assert!(j["no_key"].as_str().unwrap().contains(" ref=LMP-#`"), "{j}");
+
+    let r = tyr(p, &["create", "note", "a.md", "--title", "N"]);
+    assert!(!r.stdout.contains("no key"), "{}", r.stdout);
+    assert!(!tyr(p, &["create", "req"]).stdout.contains("no key"));
+    let r = tyr(p, &["create", "req", "a.md", "-f", "ref=PED-1"]);
+    assert!(
+        r.stderr.contains("'PED-1' is already used by") && r.stderr.contains("next free is PED-3"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="e0f4d47e-69b3-469b-9e9e-7752af83be92" type="integrationtest">
 /// `PREFIX#` takes the next free number (past gaps, keeping zero padding), a missing
 /// required key with a fixed prefix is filled, the result reports both, and completion
