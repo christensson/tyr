@@ -531,7 +531,8 @@ mod tests {
     fn examples() -> (tempfile::TempDir, Vec<(Model, PathBuf)>) {
         let d = tempfile::tempdir().unwrap();
         let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-        let mut out = Vec::new();
+        // All of them before any is read: one's model may take definitions from another.
+        let mut copies = Vec::new();
         for e in std::fs::read_dir(&from).unwrap().flatten() {
             let to = d.path().join(e.file_name());
             let mut dirs = vec![(e.path(), to.clone())];
@@ -545,6 +546,10 @@ mod tests {
                     }
                 }
             }
+            copies.push(to);
+        }
+        let mut out = Vec::new();
+        for to in copies {
             let model = crate::scan::Project::load(&to).unwrap().model;
             let mut files = vec![to];
             while let Some(p) = files.pop() {
