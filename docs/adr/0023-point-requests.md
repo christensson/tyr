@@ -21,11 +21,12 @@ held up by that, and should not be left guessing whether the person saw the requ
   `item`, `file` + `line` and `perspective` make one place, as before.
 - **The kinds of places are one list in the core** (`tyr_core::api::point::KINDS` and the
   `Place` enum): item, document, perspective, link, change, problems. From it come the
-  MCP schema (one object whose `kind` says which fields it takes), `tyr point --help`, the server's checks and the label
-  every UI shows. **Adding a kind** means: a variant and a `KINDS` entry (additive, never a
-  changed meaning), the server's check of it, its label, and a `match` arm in each UI,
-  which the compiler demands. A window older than the kind reads it as `Unknown` (serde's
-  `other`) and says it cannot show that place, instead of dropping the request.
+  MCP schema (one object whose `kind` says which fields it takes), `tyr point --help`,
+  the server's checks and the label every UI shows. **Adding a kind** means: a variant and a
+  `KINDS` entry (additive, never a changed meaning), the server's check of it, its label,
+  and a `match` arm in each UI, which the compiler demands. A window older than the kind
+  reads it as `Unknown` (serde's `other`) and says it cannot show that place, instead of
+  dropping the request.
 - **The server checks before anyone sees it.** Items exist and are written back by key, a
   link exists on its item, a file exists, a change needs `vcs:`. The command line checks
   the shape first, so that the refusals are the same without a running UI.

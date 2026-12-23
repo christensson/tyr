@@ -33,7 +33,7 @@ pub struct CheckArgs {
     /// Counts per code with three examples each, instead of the full list.
     #[serde(default)]
     pub summary: bool,
-    /// Add the tyr, model and commit used.
+    /// Add the versions of tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
 }

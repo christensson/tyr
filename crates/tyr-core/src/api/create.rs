@@ -42,8 +42,8 @@ pub struct CreateArgs {
     /// Before this item (in a source file: in its comment).
     #[serde(default)]
     pub before: Option<String>,
-    /// Under this heading of Markdown `file` (its text or line): after its text, before its
-    /// first subheading.
+    /// Under this heading of Markdown `file` (its text, or whole line with #s): after its
+    /// text, before its first subheading.
     #[serde(default)]
     pub under: Option<String>,
     /// With `under`: right below the heading, above its text and items.
@@ -63,7 +63,7 @@ pub struct CreateArgs {
     /// A section heading to write before the item (Markdown).
     #[serde(default)]
     pub heading: Option<String>,
-    /// A new document's title.
+    /// A new document's title, without the `#`.
     #[serde(default)]
     pub doc_title: Option<String>,
     /// A new document's introduction.

@@ -540,7 +540,8 @@ fn compact(v: Value) -> Value {
 /// `schema` with every argument type written where it is used, and no `$defs`: shorter,
 /// as each is used once or twice in a tool, and read by the clients that do not follow a
 /// `$ref`. A type's own doc is left out: the property using it describes it. The
-/// arguments themselves (`$ref: "#"`, a batch's items) stay a reference.
+/// arguments themselves (`$ref: "#"`, a batch's items) stay a reference. No type may
+/// contain itself (it would not end), nor be only a `$ref` to another (left as it is).
 fn inline_types(mut schema: Value) -> Value {
     fn inline(v: &mut Value, defs: &JsonObject) {
         if let Some(m) = v.as_object_mut()

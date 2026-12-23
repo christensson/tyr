@@ -1877,11 +1877,6 @@ fn tool_list_kept_small() {
     // shorten texts then, or ask the maintainer before using the reserve.
     const CAP: usize = 36_000;
     const RESERVE: usize = 1_000;
-    assert!(
-        size <= CAP - RESERVE,
-        "tools/list is {size} bytes: {} into the reserve of {RESERVE} under the cap of {CAP}. Shorten the texts of the largest tools (`tyr schema TOOL`); using the reserve is the maintainer's decision",
-        size - (CAP - RESERVE)
-    );
     /// Every argument of a schema, those of nested objects too.
     fn arguments(v: &Value) -> usize {
         match v {
@@ -1893,6 +1888,20 @@ fn tool_list_kept_small() {
             _ => 0,
         }
     }
+    let budget = |t: &Value| 450 + 115 * arguments(&t["inputSchema"]);
+    let bytes = |t: &Value| t.to_string().len();
+    const WHERE: &str = "tool descriptions are in api/ops.rs, argument texts in the comments of the *Args types, tyr_point's in mcp.rs and api/point.rs";
+    let mut largest: Vec<&Value> = list["tools"].as_array().unwrap().iter().collect();
+    largest.sort_by_key(|t| std::cmp::Reverse(bytes(t)));
+    let largest: Vec<String> = (largest.iter().take(6))
+        .map(|t| format!("{} {} of {}", t["name"], bytes(t), budget(t)))
+        .collect();
+    assert!(
+        size <= CAP - RESERVE,
+        "tools/list is {size} bytes: {} into the reserve of {RESERVE} under the cap of {CAP}. Shorten the longest texts ({WHERE}); using the reserve is the maintainer's decision. The largest tools, bytes of budget: {}",
+        size - (CAP - RESERVE),
+        largest.join(", ")
+    );
     fn args(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
@@ -1919,12 +1928,13 @@ fn tool_list_kept_small() {
         for word in [r#""$defs""#, r##""#/$defs"##, r#""oneOf""#] {
             assert!(!schema.to_string().contains(word), "{}: {word}", t["name"]);
         }
-        let (bytes, n) = (t.to_string().len(), arguments(schema));
-        let budget = 450 + 115 * n;
         assert!(
-            bytes <= budget,
-            "{} takes {bytes} bytes, over its budget of {budget} (450 and 115 for each of its {n} arguments): shorten its texts",
-            t["name"]
+            bytes(t) <= budget(t),
+            "{} takes {} bytes, over its budget of {} (450 and 115 for each of its {} arguments): shorten its texts ({WHERE})",
+            t["name"],
+            bytes(t),
+            budget(t),
+            arguments(schema)
         );
         let mut docs = Vec::new();
         args(&schema["properties"], &mut docs);

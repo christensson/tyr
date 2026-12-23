@@ -46,10 +46,11 @@ pub struct RefArgs {
     /// A new table's columns (implies `table`), as `list` `select` names them.
     #[serde(default)]
     pub columns: Vec<String>,
-    /// In a document: before this item or heading (default: at the end).
+    /// A new list or table in a document: before this item or heading (default: at the end).
     #[serde(default)]
     pub before: Option<String>,
-    /// In a document: after this item, or at the end of this heading's section.
+    /// A new list or table in a document: after this item, or at the end of this heading's
+    /// section.
     #[serde(default)]
     pub after: Option<String>,
     /// Remove instead: references to `to` in `from` (with `line`: only in that list or

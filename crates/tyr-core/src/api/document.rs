@@ -1175,14 +1175,15 @@ pub struct EditDocArgs {
     /// `before`/`after`.
     #[serde(default)]
     pub add: Option<String>,
-    /// Add or move before this item, or this heading of `file` (its text or line).
+    /// Add or move before this item, or this heading of `file` (its text, or whole line with
+    /// #s).
     #[serde(default)]
     pub before: Option<String>,
     /// Add or move after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Move this heading's section of `file` (its text or line) `before`/`after`, or into
-    /// `to`.
+    /// Move this heading's section of `file` (its text, or whole line with #s)
+    /// `before`/`after`, or into `to`.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
     /// With `move`: the file it goes to (created if missing), at its end unless

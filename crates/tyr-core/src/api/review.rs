@@ -34,7 +34,7 @@ pub struct ReviewArgs {
     /// False: no `reviewed_version`, no history read.
     #[serde(default = "yes")]
     pub reviewed_version: bool,
-    /// With a list: add the tyr, model and commit used.
+    /// With a list: add the versions of tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
 }
