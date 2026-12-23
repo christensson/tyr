@@ -120,7 +120,8 @@ items:
 
 /// <tyr-item id="cf2f01e6-d125-4125-95bd-e860c4f83a2c" type="unittest">
 /// The key whose type an entry may give is the field `key`, else the first unique field
-/// that is neither derived nor of fixed values.
+/// that is neither derived nor of fixed values. No field added takes its place, and its new
+/// type is given once and is one a key can have.
 /// <tyr-link type="verifies" target="6b46c0ce-eacf-441a-bfe6-7d6df74043f7"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -164,6 +165,38 @@ items:
             e.contains("only the key can be given another type ('no')"),
             "{field}: {e}"
         );
+    }
+    // Nor can a field added take its place, or the type given be one no key has.
+    let entry = |fields: &str| {
+        refused(taker(
+            top,
+            "controller",
+            "",
+            &format!(
+                "field_types:\n  - {{name: side, type: enum, values: [l, r]}}\nitems:\n  - {{name: part, from: acme/pump, fields: [{fields}]}}\n"
+            ),
+        ))
+    };
+    for (fields, want) in [
+        (
+            "{name: key, type: string, unique: true}",
+            "field 'key': it would be the item's key in place of acme/pump's 'no'; give it another name",
+        ),
+        (
+            "{name: no, type: side}",
+            "field 'no': an enum or a bool cannot be a key",
+        ),
+        (
+            "{name: no, type: bool}",
+            "field 'no': an enum or a bool cannot be a key",
+        ),
+        (
+            "{name: no, type: string}, {name: no, type: int}",
+            "field 'no' is defined twice",
+        ),
+    ] {
+        let e = entry(fields);
+        assert!(e.contains(want), "{want}\n{e}");
     }
 }
 

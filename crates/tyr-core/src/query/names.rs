@@ -40,6 +40,8 @@ pub struct Reads {
     in_doc_fields: BTreeSet<String>,
     /// The strings it compares `type` with.
     pub types: BTreeSet<String>,
+    /// The link types it asks for: `links_to("…")`, `linked_from("…")`.
+    pub links: BTreeSet<String>,
 }
 
 /// Names CEL itself defines: its types, as in `type(x) == string`, and `optional.of(x)`.
@@ -603,6 +605,10 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
                         }
                     }
                 }
+            }
+            if ["links_to", "linked_from"].contains(&c.func_name.as_str()) {
+                let names = c.args.iter().flat_map(texts);
+                out.links.extend(names.map(str::to_string));
             }
             for x in c.target.iter().map(|t| &**t).chain(&c.args) {
                 walk(x, bound, out);

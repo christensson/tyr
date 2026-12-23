@@ -71,6 +71,9 @@ its versions identified.
   report another project's part as `no link`. A rule into types of both projects becomes two.
   An event type whose target type is taken judges this project's items, through this
   project's links, which it must then take too; the other project's as long as it is not.
+  A link type that meets a required link (`any_of`), or that an exception asks for, must be
+  the source's too: one of this model's own of that name would meet or excuse the
+  requirement without a word.
   A definition taken through a third project reads as that project has it: a type that
   project takes, and this one does not, is that project's.
 - **Not yet.** Taking every definition of a kind.

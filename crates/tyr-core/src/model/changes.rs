@@ -92,8 +92,8 @@ pub(super) fn walk(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
 
 /// The changes between the entries of one name, such as the rules of a link type: each is
 /// compared with its own earlier version. Entries that are the same in both are left out
-/// first, so that one added or removed before others does not shift them; the rest are
-/// compared in order. `at` writes the path of one: with its place among them where there
+/// first, so that one added or removed before others does not shift them; then those between
+/// the same types are compared, and the rest in order. `at` writes the path of one: with its place among them where there
 /// are several, in the new version unless it was removed.
 pub(super) fn entries(
     at: impl Fn(Option<usize>) -> String,
@@ -113,10 +113,29 @@ pub(super) fn entries(
             None => old.push(i),
         }
     }
+    // Then those between the same types: a change of what such a rule requires.
+    let ends = |v: &Value| (v["from"].clone(), v["to"].clone());
+    let mut rest: Vec<usize> = Vec::new();
+    for i in old {
+        match new.iter().position(|&j| ends(&y[j]) == ends(&x[i])) {
+            Some(k) => {
+                let j = new.remove(k);
+                walk(&at(j), &x[i], &y[j], out);
+            }
+            None => rest.push(i),
+        }
+    }
+    let old = rest;
     for k in 0..old.len().max(new.len()) {
         match (old.get(k), new.get(k)) {
             (Some(&i), Some(&j)) => walk(&at(j), &x[i], &y[j], out),
-            (Some(&i), None) => out.push(format!("{}: removed", at(i))),
+            (Some(&i), None) => {
+                let before = match several && !y.is_empty() {
+                    true => " (its number before)",
+                    false => "",
+                };
+                out.push(format!("{}: removed{before}", at(i)));
+            }
             (None, Some(&j)) => out.push(format!("{}: added", at(j))),
             (None, None) => {}
         }
@@ -226,7 +245,18 @@ mod tests {
             ["links[verifies#2].require_incoming: (none) → true"]
         );
         assert_eq!(changes(&[a], &[a, b]), ["links[verifies#2]: added"]);
-        assert_eq!(changes(&[a, b], &[b]), ["links[verifies#1]: removed"]);
+        assert_eq!(
+            changes(&[a, b], &[b]),
+            ["links[verifies#1]: removed (its number before)"]
+        );
+        // One removed and the other changed: the change is of the one with its types.
+        assert_eq!(
+            changes(&[a, b], &["from: test, to: b, require_incoming: warn"]),
+            [
+                "links[verifies#1].require_incoming: (none) → warn",
+                "links[verifies#1]: removed (its number before)"
+            ]
+        );
         assert_eq!(changes(&[a, b], &[b, a]), Vec::<String>::new());
         assert_eq!(
             changes(&[a, b], &["from: test, to: c", "from: rig, to: b"]),

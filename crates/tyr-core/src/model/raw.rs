@@ -673,6 +673,9 @@ pub(super) struct RawException {
     pub(super) items: String,
     /// Why these items do not need the link, in one line; shown wherever they are counted.
     pub(super) reason: Option<String>,
+    /// Of a taken rule: the link types the query asks for, as `shared/refs.rs` marks them.
+    #[serde(skip)]
+    pub(super) links: Vec<String>,
 }
 
 /// `severity`'s word; an unquoted `off` is `false` in YAML 1.1.

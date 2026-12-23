@@ -9,6 +9,7 @@
 use super::super::raw::{OneOrMany, RawEvent, RawException, RawLink, RawRequire, RawRequirement};
 use super::super::{qualified, split_qualified};
 use super::{Entry, Kind, Resolver};
+use crate::query::Query;
 
 /// Starts a marked name: no name in a model holds it.
 const MARK: char = '\u{1}';
@@ -31,24 +32,45 @@ fn plain(t: &str, own: &str) -> String {
     }
 }
 
-/// Each name of an item type, or of a link type events are judged through, in `e`, to be changed in place.
+/// The requirements of a rule, each with its key.
+fn requires(r: &mut RawLink) -> impl Iterator<Item = (&'static str, &mut RawRequirement)> {
+    let both = [
+        ("require_incoming", &mut r.require_incoming),
+        ("require_outgoing", &mut r.require_outgoing),
+    ];
+    both.into_iter().filter_map(|(key, x)| match x {
+        RawRequire::Object(o) => Some((key, o)),
+        _ => None,
+    })
+}
+
+/// Each name in `e` of an item type, or of a link type that events are judged through, that
+/// meets a requirement too or that an exception's query asks for, to be changed in place.
 fn each(e: &mut Entry, f: &mut dyn FnMut(Kind, &mut String)) {
-    let mut list = |kind: Kind, l: &mut OneOrMany| {
+    fn list(f: &mut dyn FnMut(Kind, &mut String), kind: Kind, l: &mut OneOrMany) {
         let mut v = std::mem::take(l).into_vec();
         v.iter_mut().for_each(|t| f(kind, t));
         *l = OneOrMany::Many(v);
-    };
+    }
     match e {
         Entry::Links(rules) => {
             for r in rules {
-                list(Kind::Item, &mut r.from);
-                list(Kind::Item, &mut r.to);
+                list(f, Kind::Item, &mut r.from);
+                list(f, Kind::Item, &mut r.to);
+                for (_, o) in requires(r) {
+                    for l in o.any_of.iter_mut().flatten() {
+                        f(Kind::Link, l);
+                    }
+                    for x in o.except.iter_mut().flatten() {
+                        x.links.iter_mut().for_each(|l| f(Kind::Link, l));
+                    }
+                }
             }
         }
         Entry::Event(ev) => {
-            list(Kind::Item, &mut ev.targets);
+            list(f, Kind::Item, &mut ev.targets);
             if let Some(o) = &mut ev.outcome {
-                list(Kind::Link, &mut o.through);
+                list(f, Kind::Link, &mut o.through);
             }
         }
         Entry::FieldType(_) | Entry::Item(_) | Entry::EventSource(_) => {}
@@ -57,6 +79,16 @@ fn each(e: &mut Entry, f: &mut dyn FnMut(Kind, &mut String)) {
 
 /// Mark the names `e`, defined in `home`, writes without a project as `home`'s.
 pub(super) fn mark(e: &mut Entry, home: &str) {
+    if let Entry::Links(rules) = e {
+        for (_, o) in rules.iter_mut().flat_map(requires) {
+            for x in o.except.iter_mut().flatten() {
+                // A query that cannot be read is told where the model is checked.
+                if let Ok(q) = Query::compile(x.items.trim()) {
+                    x.links = q.reads_of().links.into_iter().collect();
+                }
+            }
+        }
+    }
     each(e, &mut |_, t| {
         if !t.contains(':') {
             *t = mark_as(home, t.trim());
@@ -102,25 +134,33 @@ impl Resolver<'_> {
 /// The rules of a taken link type as the opened project reads them ([`links`]).
 pub(super) struct Links {
     pub(super) rules: Vec<RawLink>,
-    /// What does not hold here: `hw_test → hw_req (hw_test is not taken)`.
+    /// What does not hold here: `hw_test → hw_req (it is not taken)`.
     pub(super) left_out: Vec<String>,
     /// The types rules start at that are not taken, with their projects.
     pub(super) missing: Vec<(String, String)>,
+    /// The link types a requirement of this project's items means and that this project does
+    /// not take: where it is named, its project and its name.
+    pub(super) other: Vec<(String, String, String)>,
 }
 
-/// The link rules `rules` as the project `own` reads them; `has`: it has an item type of its
-/// own of that name.
+/// The link rules `rules` as the project `own` reads them; `whose`: where its item type of
+/// that name is from (`this model's own`, `taken from acme/rig`), `None` without one.
 ///
 /// A rule starts at the types taken too, the others left out: this project writes no items
 /// of them. Its targets are this project's own where taken, else the other project's. That
 /// each of the other project's items has such a link is not asked for here, which is that
 /// project's duty, but said to be excepted, so that `tyr events` does not miss it either;
 /// that each of this project's items has one to them is asked for.
-pub(super) fn links(rules: Vec<RawLink>, own: &str, has: &dyn Fn(&str) -> bool) -> Links {
+pub(super) fn links(
+    rules: Vec<RawLink>,
+    own: &str,
+    whose: &dyn Fn(&str) -> Option<String>,
+) -> Links {
     let mut out = Links {
         rules: Vec::new(),
         left_out: Vec::new(),
         missing: Vec::new(),
+        other: Vec::new(),
     };
     for mut r in rules {
         let from = std::mem::take(&mut r.from).into_vec();
@@ -135,10 +175,18 @@ pub(super) fn links(rules: Vec<RawLink>, own: &str, has: &dyn Fn(&str) -> bool) 
                 true => "any type".to_string(),
                 false => to.iter().map(name).collect::<Vec<_>>().join(", "),
             };
-            let why = match names.iter().any(|n| has(n)) {
-                true => "the types here of that name are this model's own",
-                false if names.len() > 1 => "not taken",
-                false => "it is not taken",
+            let here: Vec<Option<String>> = names.iter().map(|n| whose(n)).collect();
+            let why = match here.as_slice() {
+                [None] => "it is not taken".to_string(),
+                [Some(w)] => format!("the item type here of that name is {w}"),
+                all if all.iter().all(Option::is_none) => "not taken".to_string(),
+                all => (names.iter().zip(all))
+                    .map(|(n, w)| match w {
+                        None => format!("{n} is not taken"),
+                        Some(w) => format!("{n} here is {w}"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
             };
             let line = format!("{} → {ends} ({why})", names.join(", "));
             if !out.left_out.contains(&line) {
@@ -176,6 +224,25 @@ pub(super) fn links(rules: Vec<RawLink>, own: &str, has: &dyn Fn(&str) -> bool) 
             out.rules.push(r);
         }
         out.rules.push(into);
+    }
+    for (key, o) in out.rules.iter_mut().flat_map(requires) {
+        let mut read = |l: &mut String, how: String| {
+            let Some((p, n)) = marked(l) else { return };
+            let x = (how, p.to_string(), n.to_string());
+            *l = x.2.clone();
+            if x.1 != own && !out.other.contains(&x) {
+                out.other.push(x);
+            }
+        };
+        for l in o.any_of.iter_mut().flatten() {
+            read(l, format!("{key} is also met by"));
+        }
+        for (k, x) in o.except.iter_mut().flatten().enumerate() {
+            let letter = crate::api::events::letter(k);
+            for l in &mut x.links {
+                read(l, format!("{key}: except ({letter}) asks for"));
+            }
+        }
     }
     out
 }
@@ -239,6 +306,7 @@ fn theirs_to_ask(types: &[String]) -> RawRequire {
         except: Some(vec![RawException {
             items: "true".into(),
             reason: Some(reason),
+            links: Vec::new(),
         }]),
         severity: Some("off".into()),
     })

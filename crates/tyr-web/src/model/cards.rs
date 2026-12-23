@@ -235,8 +235,13 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
             (true, false) => ("↓ down", "the target is downstream"),
         };
         o.push_str(&format!(
-            " <span class=\"muted mt-dir\" title=\"{tip}\">{dir}</span></th><td>"
+            " <span class=\"muted mt-dir\" title=\"{tip}\">{dir}</span>"
         ));
+        if !l.taken.is_empty() {
+            o.push(' ');
+            pill(o, "taken", "dim", &format!("taken from {}", l.taken));
+        }
+        o.push_str("</th><td>");
         type_list(o, &l.from);
         o.push_str("</td><td>");
         type_list(o, &l.to);
@@ -255,9 +260,6 @@ fn link_types(o: &mut String, m: &Value, info: Option<&Value>) {
                 "rev",
                 "a change to the target makes the link suspect",
             );
-        }
-        if !l.taken.is_empty() {
-            pill(o, "taken", "dim", &format!("taken from {}", l.taken));
         }
         o.push_str("</td><td class=\"num mt-num\">");
         if l.first

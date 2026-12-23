@@ -221,7 +221,9 @@ For the link types:
   too, it is judged on yours, through your links. `tyr model` shows the targets, and a result
   for the other project's test is then an error, not left out.
 - An exception (`except`) whose query names a type you don't take is refused: take the type
-  too, or write the rule yourself.
+  too, or write the rule yourself. So is a link type that another one's rule names, under
+  `any_of` or in an exception (`linked_from("analyses")`), and that you don't take, also when
+  you have one of your own of that name.
 
 The pump's own coverage doesn't count links written in the projects that use it. To see there
 which product requirements no project satisfies, list those projects under its `externals` and

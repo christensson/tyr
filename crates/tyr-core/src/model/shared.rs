@@ -20,7 +20,7 @@ use serde_json::Value;
 use super::ExternalDecl;
 use super::raw::{
     OneOrMany, RawEvent, RawEventSource, RawExternal, RawField, RawFieldType, RawItem, RawLink,
-    RawModel, RawRequire, RawTypeRef,
+    RawModel, RawTypeRef,
 };
 use crate::{Error, err};
 
@@ -586,6 +586,18 @@ impl Resolver<'_> {
         let mut added: Vec<RawField> = Vec::new();
         for f in &add.fields {
             let Some(k) = item.fields.iter().position(|x| x.name == f.name) else {
+                if let Some(k) = key
+                    && f.name == "key"
+                    && f.unique
+                    && f.derive.is_none()
+                {
+                    self.problems.push(err!(
+                        Model,
+                        "{what} field 'key': it would be the item's key in place of {from}'s '{}'; give it another name",
+                        item.fields[k].name
+                    ));
+                    continue;
+                }
                 own.fields_added.push(f.name.clone());
                 added.push(f.clone());
                 continue;
@@ -610,6 +622,34 @@ impl Resolver<'_> {
                 self.problems.push(err!(
                     Model,
                     "{what} field '{}': give only name and type; the rest of the key (required, unique, show, label, …) is {from}'s",
+                    f.name
+                ));
+                continue;
+            }
+            if own.key_type_here.is_some() {
+                self.problems
+                    .push(err!(Model, "{what}: field '{}' is defined twice", f.name));
+                continue;
+            }
+            // A named type is this project's: read as it writes it.
+            let mut types = Vec::new();
+            if let Some(RawTypeRef::Name(n)) = &f.kind
+                && (self.projects.get(at)).is_some_and(|p| {
+                    p.as_ref()
+                        .is_ok_and(|p| p.next(Kind::FieldType, n).is_some())
+                })
+            {
+                let t = self.resolve(at, Kind::FieldType, n, way)?;
+                types.push((n.clone(), t));
+            }
+            let retyped = RawField {
+                kind: f.kind.clone(),
+                ..item.fields[k].clone()
+            };
+            if raw_key(&[retyped], &types).is_none() {
+                self.problems.push(err!(
+                    Model,
+                    "{what} field '{}': an enum or a bool cannot be a key; give a string, a pattern or an int",
                     f.name
                 ));
                 continue;
@@ -745,31 +785,60 @@ impl Took {
 }
 
 /// The error of a taken link type none of whose rules starts at an item type of this model;
-/// `missing`: the types they start at, with their projects.
+/// `missing`: the types they start at, with their projects; `whose` as for [`refs::links`].
 fn starts_nowhere(
     name: &str,
     from: &str,
     missing: &[(String, String)],
-    has: &dyn Fn(&str) -> bool,
+    whose: &dyn Fn(&str) -> Option<String>,
 ) -> Error {
     let types: Vec<&str> = missing.iter().map(|(_, t)| t.as_str()).collect();
     let types = types.join(", ");
-    let own: Vec<&str> = (missing.iter())
-        .map(|(_, t)| t.as_str())
-        .filter(|t| has(t))
-        .collect();
-    if !own.is_empty() {
+    if let Some((p, t, w)) = (missing.iter()).find_map(|(p, t)| Some((p, t, whose(t)?))) {
+        let what = match w.starts_with("taken") {
+            true => w,
+            false => format!("{w} item type"),
+        };
         return err!(
             Model,
-            "link type '{name}' taken from {from}: its rules start at {types}, and '{}' here is this model's own item type; take {from}'s instead, or write the rule here",
-            own.join("', '")
+            "link type '{name}' taken from {from}: its rules start at {types}, and '{t}' here is {what}; take {p}'s instead, or write the rule here"
         );
     }
-    let project = missing.first().map_or(from, |(p, _)| p);
+    let mut takes: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (p, t) in missing {
+        match takes.iter_mut().find(|(q, _)| q == p) {
+            Some((_, l)) => l.push(t),
+            None => takes.push((p, vec![t])),
+        }
+    }
+    let takes: Vec<String> = (takes.iter())
+        .map(|(p, l)| {
+            format!(
+                "`uses: {{items: [{}]}}` under externals '{p}'",
+                l.join(", ")
+            )
+        })
+        .collect();
     err!(
         Model,
-        "link type '{name}' taken from {from}: its rules start at {types}, which this model does not take; take one too (`uses: {{items: [{types}]}}` under externals '{project}')"
+        "link type '{name}' taken from {from}: its rules start at {types}, which this model does not take; take one too ({})",
+        takes.join(", or ")
     )
+}
+
+/// The error of a definition that names the link type `l` of project `p`, which the model does
+/// not take; `what` says where, and `take` how to take it.
+fn not_taken(raw: &RawModel, what: &str, p: &str, l: &str, take: &str) -> Error {
+    match raw.links.iter().any(|x| x.name == l) {
+        true => err!(
+            Model,
+            "{what}, and '{l}' here is this model's own link type; take {p}'s {take}: rules written here under its name add to it"
+        ),
+        false => err!(
+            Model,
+            "{what}, which this model does not have; take it too {take}"
+        ),
+    }
 }
 
 /// Put the definitions `raw` takes from other projects into it, read through `sources`
@@ -1056,17 +1125,34 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             r.rename(&own, &mut entry);
             let mut left_out = Vec::new();
             if let Entry::Links(rules) = &mut entry {
-                let has = |n: &str| raw.items.iter().any(|i| i.name == n && i.from.is_none());
-                let read = refs::links(std::mem::take(rules), &own, &has);
+                // Item types are read before link types.
+                let whose = |n: &str| {
+                    let written = |i: &RawItem| i.name == n && i.from.is_none();
+                    if raw.items.iter().any(written) {
+                        return Some("this model's own".to_string());
+                    }
+                    (out.iter())
+                        .find(|(t, _)| t.kind == Kind::Item && t.name == n)
+                        .map(|(t, _)| format!("taken from {}", t.from))
+                };
+                let read = refs::links(std::mem::take(rules), &own, &whose);
                 if read.rules.is_empty() {
                     // Where the type itself could not be taken, that is the error.
                     if !(read.missing.iter())
                         .any(|(_, t)| failed.contains(&(Kind::Item, t.clone())))
                     {
-                        errors.push(starts_nowhere(&name, &by, &read.missing, &has));
+                        errors.push(starts_nowhere(&name, &by, &read.missing, &whose));
                     }
                     failed.push((Kind::Link, name.clone()));
                     continue;
+                }
+                for (how, p, l) in read.other {
+                    if failed.contains(&(Kind::Link, l.clone())) {
+                        continue;
+                    }
+                    let what = format!("link type '{name}' taken from {by}: {how} '{l}'");
+                    let take = format!("(`uses: {{links: [{l}]}}` under externals '{p}')");
+                    errors.push(not_taken(raw, &what, &p, &l, &take));
                 }
                 *rules = read.rules;
                 left_out = read.left_out;
@@ -1076,18 +1162,11 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                     if failed.contains(&(Kind::Link, l.clone())) {
                         continue;
                     }
-                    let what = format!("event type '{name}' taken from {by}");
+                    let what = format!(
+                        "event type '{name}' taken from {by} judges this project's items through '{l}'"
+                    );
                     let take = format!("(`uses: {{links: [{l}]}}` under externals '{p}')");
-                    errors.push(match raw.links.iter().any(|x| x.name == l) {
-                        true => err!(
-                            Model,
-                            "{what} judges this project's items through '{l}', and '{l}' here is this model's own link type; take {p}'s {take}: rules written here under its name add to it"
-                        ),
-                        false => err!(
-                            Model,
-                            "{what} judges this project's items through '{l}', which this model does not have; take it too {take}"
-                        ),
-                    });
+                    errors.push(not_taken(raw, &what, &p, &l, &take));
                 }
             }
             // Of an entry of a project on the way, only what the opened one's says is own.
@@ -1184,8 +1263,7 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
             || match kind {
                 Kind::EventSource => raw.event_sources.iter().any(|x| x.name == n),
                 Kind::Event => raw.events.iter().any(|x| x.name == n),
-                Kind::Link => raw.links.iter().any(|x| x.name == n),
-                Kind::FieldType | Kind::Item => true,
+                Kind::FieldType | Kind::Item | Kind::Link => true,
             }
     };
     for (t, e) in &out {
@@ -1235,23 +1313,6 @@ fn take_all(raw: &mut RawModel, root: &Path, sources: &dyn Sources) -> Result<To
                                 Model,
                                 "{what} names {q}, of project '{p}', which this model does not list; add it under externals (`externals: [{{id: {p}, path: …}}]`)"
                             ));
-                        }
-                    }
-                    for (key, require) in [
-                        ("require_incoming", &l.require_incoming),
-                        ("require_outgoing", &l.require_outgoing),
-                    ] {
-                        let RawRequire::Object(o) = require else {
-                            continue;
-                        };
-                        for n in o.any_of.iter().flatten() {
-                            if !has(Kind::Link, n) && !failed.contains(&(Kind::Link, n.clone())) {
-                                errors.push(err!(
-                                    Model,
-                                    "{what}: {key} is also met by '{n}', which this model does not have; take it too (`uses: {{links: [{n}]}}` under externals '{}')",
-                                    t.from
-                                ));
-                            }
                         }
                     }
                 }

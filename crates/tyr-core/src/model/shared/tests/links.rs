@@ -307,3 +307,146 @@ fn changes_of_a_taken_link_type() {
         ]
     );
 }
+
+/// <tyr-item id="f4f43519-796b-4283-bbb4-77586465ca86" type="unittest">
+/// A link type that meets a taken requirement, or that its exception asks for, is the
+/// source's: with one of this model's own of that name the link type is refused, so that no
+/// other link meets or excuses the requirement; taken too, also through another project, it
+/// reads.
+/// <tyr-link type="verifies" target="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_requirement_is_met_by_the_link_types_it_means() {
+    let d = tempfile::tempdir().unwrap();
+    let pump = |require: &str| {
+        format!(
+            "id: acme/pump
+items:
+  - name: sw_req
+  - name: test
+links:
+  - {{name: verifies, from: test, to: sw_req, require_incoming: {{{require}}}}}
+  - {{name: analyses, from: test, to: sw_req}}
+"
+        )
+    };
+    let own = "items:\n  - name: note\nlinks:\n  - {name: analyses, from: note}\n";
+    let uses = "items: [sw_req, test], links: [verifies]";
+    let both = "items: [sw_req, test], links: [verifies, analyses]";
+    for (require, how) in [
+        ("any_of: [analyses]", "is also met by 'analyses'"),
+        (
+            "except: [{items: 'linked_from(\"analyses\")', reason: Analysed.}]",
+            "except (a) asks for 'analyses'",
+        ),
+    ] {
+        let pump = pump(require);
+        let e = |rest: &str| take(d.path(), &pump, uses, rest).unwrap_err().message;
+        let start = format!("link type 'verifies' taken from acme/pump: require_incoming {how}")
+            .replace("incoming except", "incoming: except");
+        let to_take = "(`uses: {links: [analyses]}` under externals 'acme/pump')";
+        for (e, why) in [
+            (
+                e(own),
+                "'analyses' here is this model's own link type; take acme/pump's",
+            ),
+            (e(""), "which this model does not have; take it too"),
+        ] {
+            assert!(
+                e.contains(&start) && e.contains(why) && e.contains(to_take),
+                "{start} {why}\n{e}"
+            );
+        }
+        let m = take(d.path(), &pump, both, own).unwrap();
+        assert_eq!(rules(&m, "analyses").len(), 2);
+
+        // Through a project that takes both, they are that project's.
+        project(
+            &d.path().join("rig"),
+            "id: acme/rig
+externals:
+  - {id: acme/pump, path: ../pump, uses: {items: [sw_req, test], links: [verifies, analyses]}}
+",
+        );
+        let a = d.path().join("display");
+        let through = |links: &str| {
+            project(
+                &a,
+                &format!(
+                    "id: acme/display
+externals:
+  - {{id: acme/rig, path: ../rig, uses: {{items: [sw_req, test], links: [{links}]}}}}
+"
+                ),
+            );
+            load(&a)
+        };
+        through("verifies, analyses").unwrap();
+        let e = through("verifies").unwrap_err().message;
+        assert!(e.contains("under externals 'acme/rig'"), "{e}");
+    }
+}
+
+/// <tyr-item id="bdbf29b8-bde3-4678-8416-f40f67cb7924" type="unittest">
+/// The error of a link type none of whose rules starts here names each item type under the
+/// project to take it from, or the project the item type of that name here is taken from;
+/// what is left out says why of each type.
+/// <tyr-link type="verifies" target="3ded0bac-136f-4d69-b8f0-4ad8ec3aee38"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_type_not_taken_is_named_with_its_project() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path();
+    let rig = |uses: &str| {
+        format!(
+            "id: acme/rig
+externals:
+  - {{id: acme/pump, path: ../pump, uses: {{{uses}}}}}
+items:
+  - name: bench
+"
+        )
+    };
+    project(&top.join("pump"), PUMP);
+    project(
+        &top.join("rig"),
+        &rig("items: [sw_req, test], links: [verifies]"),
+    );
+    let a = top.join("display");
+    let display = |more: &str| {
+        project(&a, &format!("id: acme/display\nexternals:\n{more}"));
+        load(&a)
+    };
+    let e =
+        display("  - {id: acme/rig, path: ../rig, uses: {items: [sw_req], links: [verifies]}}\n")
+            .unwrap_err()
+            .message;
+    assert!(
+        e.contains("take one too (`uses: {items: [test]}` under externals 'acme/rig', or `uses: {items: [hw_test]}` under externals 'acme/pump')"),
+        "{e}"
+    );
+
+    project(&top.join("rig"), "id: acme/rig\nitems:\n  - name: test\n");
+    let from_rig = "  - {id: acme/rig, path: ../rig, uses: {items: [test]}}\n";
+    let pump =
+        |uses: &str| format!("{from_rig}  - {{id: acme/pump, path: ../pump, uses: {{{uses}}}}}\n");
+    let e = display(&pump("items: [sw_req], links: [verifies]"))
+        .unwrap_err()
+        .message;
+    assert!(
+        e.contains("'test' here is taken from acme/rig; take acme/pump's instead"),
+        "{e}"
+    );
+    let mixed = PUMP.replace(
+        "  - {name: relates,",
+        "  - {name: checks, from: [sw_req, test, hw_test], to: hw_req}\n  - {name: relates,",
+    );
+    project(&top.join("pump"), &mixed);
+    let m = display(&pump("items: [sw_req], links: [checks]")).unwrap();
+    assert_eq!(
+        m.left_out("acme/pump"),
+        [
+            "left out of checks: test, hw_test → hw_req (test here is taken from acme/rig; hw_test is not taken)"
+        ]
+    );
+}
