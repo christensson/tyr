@@ -160,6 +160,33 @@ impl App {
         ))
     }
 
+    /// Open Impact since `base` with the focused item's row selected; what to say when it
+    /// could not, or when no row is about the item and the first one is selected instead.
+    pub(super) fn open_impact_at(&mut self, base: Option<String>) -> Option<String> {
+        let pointed = self.focus;
+        self.open_impact(base);
+        if self.perspective != Perspective::Impact {
+            return Some(std::mem::take(&mut self.status));
+        }
+        let (f, r) = (pointed?, self.impact.as_mut()?);
+        if r.select(&self.ws.item_ref(f).id) {
+            // Also an external project's item, whose row focuses nothing.
+            self.focus_only(f, false);
+            return None;
+        }
+        let since = r.base.as_deref().unwrap_or("the last commit");
+        let w = self.ws.snapshot().world();
+        let name = w.member(f.project).map_or_else(String::new, |m| {
+            tyr_core::refs::name(m.project, &m.project.items[f.item])
+        });
+        Some(match r.current() {
+            Some(_) => {
+                format!("{name} is not among the changes since {since}: the first one is shown")
+            }
+            None => format!("{name} is not among the changes since {since}: there are none"),
+        })
+    }
+
     /// Focus the item of the selected Impact row, when the project has it.
     pub(super) fn follow_impact(&mut self) {
         if let Some((_, Some(i))) = self.impact.as_ref().and_then(|r| r.current())

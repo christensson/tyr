@@ -1332,6 +1332,40 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="17572dfa-6df7-4691-9ff8-3d6c682a1d74" type="unittest">
+    /// An item an agent pointed at waits while the list asked for or the project's items
+    /// are read; in neither row of that list, it is missed, the first row is chosen and
+    /// takes the focus, and a note says so; in the list, or with none pointed at, nothing
+    /// is missed.
+    /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_item_pointed_at_that_is_not_in_the_list() {
+        let two = "bbbbbbbb-0000-4000-8000-000000000002";
+        let ids = [ID1, ID3];
+        assert!(!impact_missed(&ids, Some(two), &id(two), false));
+        assert!(!impact_missed(
+            &ids,
+            Some("SW-2"),
+            &Focus::Pending("SW-2".into()),
+            true
+        ));
+        assert_eq!(impact_row(&ids, Some(two), &id(two)), None, "waits");
+        assert!(impact_missed(&ids, Some(two), &id(two), true));
+        assert!(impact_missed(&[], Some(two), &id(two), true));
+        assert_eq!(impact_row(&ids, None, &id(two)), Some((0, true)));
+        assert!(!impact_missed(&ids, Some(ID3), &id(ID3), true));
+        assert!(!impact_missed(&ids, None, &id(two), true));
+        assert_eq!(
+            impact_missed_note("SW-2", "main", true),
+            "SW-2 is not among the changes since main: the first one is shown"
+        );
+        assert_eq!(
+            impact_missed_note("SW-2", "", false),
+            "SW-2 is not among the changes since the last commit: there are none"
+        );
+    }
+
     /// The focus on item `f`, the project's items read.
     fn id(f: &str) -> Focus {
         Focus::Id(f.into())

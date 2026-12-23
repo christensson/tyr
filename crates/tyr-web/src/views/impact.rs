@@ -56,6 +56,29 @@ pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<
     row_for(ids, at, focus, None)
 }
 
+/// Whether the item an agent pointed at (`pick`, by id) is in none of the rows (`ids`) of
+/// the list it waits for: the list is the one asked for last (`settled`), and the project's
+/// items are read (the focus no longer pending), so that a row's id can be told.
+pub fn impact_missed(ids: &[&str], pick: Option<&str>, focus: &Focus, settled: bool) -> bool {
+    settled && !matches!(focus, Focus::Pending(_)) && pick.is_some_and(|p| !ids.contains(&p))
+}
+
+/// What Impact says of the item `name` an agent pointed at that is not in its list
+/// (`any`: whether the list holds another).
+pub fn impact_missed_note(name: &str, base: &str, any: bool) -> String {
+    let since = if base.is_empty() {
+        "the last commit"
+    } else {
+        base
+    };
+    let then = if any {
+        "the first one is shown"
+    } else {
+        "there are none"
+    };
+    format!("{name} is not among the changes since {since}: {then}")
+}
+
 pub(super) fn impact() -> AnyView {
     let s = store();
     let base = RwSignal::new(String::new());
@@ -63,26 +86,39 @@ pub(super) fn impact() -> AnyView {
     let res = crate::effects::resource(move || {
         let p = s.route.with(|r| r.project.clone());
         let b = base.get();
-        let _ = (s.rev.get(), s.vcs_rev.get());
+        let asked = (b.clone(), s.rev.get(), s.vcs_rev.get());
         async move {
             let args = if b.is_empty() {
                 json!({})
             } else {
                 json!({"base": b})
             };
-            // With its project: the answer kept while another is read may be another's.
+            // With its project and what it was asked for: the answer kept while another is
+            // read may be another's.
             let r = api::read(&p, "impact", args).await;
-            (p, r)
+            (p, asked, r)
         }
     });
     // The answer for the project shown.
     let shown = crate::effects::memo(move || s.route.with(|r| r.project.clone()));
     let here = move || {
         (res.get())
-            .filter(|(p, _)| shown.with(|s| s == p))
-            .map(|(_, r)| r)
+            .filter(|(p, _, _)| shown.with(|s| s == p))
+            .map(|(_, _, r)| r)
     };
     let chosen = RwSignal::new(None::<String>);
+    // The item an agent pointed at, until its list is read; and what to say when that
+    // list does not hold it, until the user chooses.
+    let pick = RwSignal::new(None::<String>);
+    let missed = RwSignal::new(None::<String>);
+    let by_user = move || {
+        pick.set(None);
+        missed.set(None);
+    };
+    crate::effects::effect(move || {
+        shown.track();
+        missed.set(None);
+    });
     // An item's changes an agent pointed at: that item, since that base.
     crate::effects::effect(move || {
         if let Some(Pick::Change { item, base: b }) = s.pick.get() {
@@ -93,6 +129,8 @@ pub(super) fn impact() -> AnyView {
             s.focus_row(&item);
             // Rows are chosen by id.
             chosen.set(Some(id_here(&item)));
+            missed.set(None);
+            pick.set(Some(item));
         }
     });
     // The changed item focused, else the first, chosen (`row_for`).
@@ -112,6 +150,26 @@ pub(super) fn impact() -> AnyView {
         // The row chosen, by id: an agent may have pointed at an item by its name before
         // the project's items were read.
         let pointed = chosen.with_untracked(|c| c.as_deref().map(id_here));
+        let waits = pick.get().map(|p| id_here(&p));
+        let now = (
+            base.get_untracked(),
+            s.rev.get_untracked(),
+            s.vcs_rev.get_untracked(),
+        );
+        let settled = res.with_untracked(|r| r.as_ref().is_some_and(|(_, asked, _)| *asked == now));
+        let gone = impact_missed(&ids, waits.as_deref(), &focus, settled);
+        if let Some(id) = waits.filter(|_| gone) {
+            let name = s
+                .index
+                .with_untracked(|i| i.find(&id).map_or_else(|| id.clone(), |r| r.name()));
+            missed.set(Some(impact_missed_note(&name, &now.0, !ids.is_empty())));
+            chosen.set(None);
+        }
+        if settled && !matches!(focus, Focus::Pending(_)) && pick.with_untracked(Option::is_some) {
+            pick.set(None);
+        }
+        // Not in the list: nothing to wait for, so the first row.
+        let pointed = pointed.filter(|_| !gone);
         if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus) {
             if chosen.with_untracked(|c| c.as_deref() != Some(ids[k])) {
                 chosen.set(Some(ids[k].to_string()));
@@ -126,7 +184,7 @@ pub(super) fn impact() -> AnyView {
     steps_list(Persp::Impact, move |down| {
         let ids: Vec<String> = res
             .try_with_untracked(|r| match r {
-                Some((p, Ok(v))) if shown.with_untracked(|s| s == p) => {
+                Some((p, _, Ok(v))) if shown.with_untracked(|s| s == p) => {
                     impact_order(v["changed"].as_array().map_or(&[][..], Vec::as_slice))
                 }
                 _ => Vec::new(),
@@ -143,6 +201,7 @@ pub(super) fn impact() -> AnyView {
         };
         s.focus_row(&ids[k]);
         chosen.set(Some(ids[k].clone()));
+        by_user();
         scroll_active("impact-list");
         true
     });
@@ -163,7 +222,7 @@ pub(super) fn impact() -> AnyView {
     view! {
         <div class="split" style=crate::panes::Share::Impact.style()>
             <div class="pad list-pane" id="impact-list" tabindex="0" role="region" aria-label="Changes">
-                <form class="base" on:submit=move |ev| { ev.prevent_default(); base.set(typed.get_untracked().trim().to_string()); }>
+                <form class="base" on:submit=move |ev| { ev.prevent_default(); by_user(); base.set(typed.get_untracked().trim().to_string()); }>
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
                 </form>
@@ -176,6 +235,7 @@ pub(super) fn impact() -> AnyView {
                         let notes = v["notes"].as_array().cloned().unwrap_or_default();
                         view! {
                             <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
+                            {move || missed.get().map(|m| view! { <p class="muted" role="status">{m}</p> })}
                             {changed.is_empty().then(|| view! { <p class="muted">"No item changed."</p> })}
                             {impact_groups(&changed).into_iter().map(|(title, list)| {
                                 (!list.is_empty()).then(|| view! {
@@ -183,7 +243,7 @@ pub(super) fn impact() -> AnyView {
                                     <ul class="queue">{list.into_iter().map(|c| {
                                         let id = c["item"]["id"].as_str().unwrap_or("").to_string();
                                         let id2 = id.clone();
-                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); }>
+                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); by_user(); }>
                                             {item_chip(name_of(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                                             {super::diff::prose_words(&c, false).map(|p| view! { <span class="muted">{p}</span> })}

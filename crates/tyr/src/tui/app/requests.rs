@@ -320,7 +320,9 @@ impl App {
             Place::Change { item, base } => {
                 if focus(self, item, &mut notes) {
                     if self.has_vcs() {
-                        self.open_impact(base.clone());
+                        if let Some(n) = self.open_impact_at(base.clone()) {
+                            notes.push(n);
+                        }
                     } else {
                         notes.push(NO_VCS.into());
                     }

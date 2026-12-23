@@ -113,6 +113,16 @@ impl Impact {
         r
     }
 
+    /// Select the first row of the item `id`; false when no row is about it.
+    pub fn select(&mut self, id: &str) -> bool {
+        let at =
+            (self.rows.iter()).position(|r| matches!(r, Row::Item { item, .. } if item.id == id));
+        if let Some(k) = at {
+            self.selected = k;
+        }
+        at.is_some()
+    }
+
     fn first_item(&self) -> Option<usize> {
         self.rows.iter().position(|r| matches!(r, Row::Item { .. }))
     }

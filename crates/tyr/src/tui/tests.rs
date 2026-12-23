@@ -4046,6 +4046,49 @@ fn impact_shows_what_is_left_out() {
     assert!(s.contains("it is not available ("), "{s}");
 }
 
+/// <tyr-item id="16635ef9-53e4-4f1b-beb7-2cbb8abbb933" type="unittest">
+/// Going to an item's changes an agent points at selects that item's row in Impact, not
+/// the first; for an item Impact does not list, the first row is selected and the status
+/// line says so; a base that cannot be read is named there.
+/// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_agents_change_selects_its_row() {
+    use super::app::Perspective;
+    let Some((_d, mut app)) = with_history() else {
+        return;
+    };
+    let mut go = |item: &str, base: Option<&str>| {
+        press(&mut app, KeyCode::Char('1'));
+        let id = format!("{item} {base:?}");
+        let place = Place::Change {
+            item: item.into(),
+            base: base.map(Into::into),
+        };
+        app.incoming(Incoming::Point(request(&id, 100, vec![place])));
+        press(&mut app, KeyCode::Char('!'));
+        press(&mut app, KeyCode::Enter);
+        app.requests.clear();
+        let on = app.focus.map(|f| app.ws.item_ref(f).id.clone());
+        let row = (app.impact.as_ref().unwrap().current()).map(|(i, _)| i.name());
+        (app.perspective, on, row, app.status.clone())
+    };
+    let (p, on, row, status) = go("SW-BRK-1", None);
+    assert_eq!(p, Perspective::Impact);
+    assert_eq!(row.as_deref(), Some("SW-BRK-1"));
+    assert!(on.unwrap().starts_with("8b8e724f"));
+    assert!(!status.contains("not among"), "{status}");
+    let (_, _, row, status) = go("SYS-BRK-2", Some("HEAD~1"));
+    assert_eq!(row.as_deref(), Some("SYS-BRK-1"));
+    assert!(
+        status.contains("SYS-BRK-2 is not among the changes since HEAD~1: the first one is shown"),
+        "{status}"
+    );
+    let (p, _, _, status) = go("SYS-BRK-2", Some("nope"));
+    assert_eq!(p, Perspective::Browse);
+    assert!(status.contains("unknown revision"), "{status}");
+}
+
 /// <tyr-item id="18e80b7f-a5fc-4f62-b6f3-c31be122ec78" type="unittest">
 /// Quick filters: f offers a query, types and statuses with counts, items with a
 /// problem and items changed; each filters the tree, which says by what; the filter is
