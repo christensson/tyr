@@ -267,6 +267,12 @@ pub struct CoverageVerdict {
     /// Rules with no items yet.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub no_items: usize,
+    /// Rules whose items are all excepted: neither met nor failed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub none_needed: usize,
+    /// Items that need no link by an exception (ADR 0049), over all rules.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub excepted: usize,
     /// Rules nothing of which could be checked (their projects are not available).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_checked: usize,
@@ -377,10 +383,26 @@ pub struct RuleTrace {
     /// Items whose link goes into a project that is not available.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub unchecked: Rows<Named>,
+    /// The items that do not need the link, by the rule's exceptions (ADR 0049); not in
+    /// `total`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_needed: Vec<NotNeededItems>,
     /// Each covered item with the items whose links cover it.
     pub subjects: Rows<TraceRow>,
     /// Each item at the other end with the items it covers.
     pub others: Rows<TraceRow>,
+}
+
+/// An exception of a coverage rule with the items it excuses.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct NotNeededItems {
+    /// The query of the items.
+    pub items: String,
+    pub reason: String,
+    pub excepted: Rows<Named>,
+    /// Those that have the link all the same.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub linked: Rows<Named>,
 }
 
 impl<T> Rows<T> {
@@ -541,6 +563,10 @@ pub struct GapChange {
     pub introduced: Rows<Named>,
     /// Items uncovered at the base and not at the head.
     pub closed: Rows<Named>,
+    /// Items that needed the link at the base, covered or not, and are excepted at the head
+    /// (ADR 0049); not among `closed`.
+    #[serde(skip_serializing_if = "Rows::is_empty")]
+    pub now_excepted: Rows<Named>,
 }
 
 /// A link whose review was written by the change.
@@ -818,6 +844,8 @@ fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
             .count(),
         gaps: rules.iter().map(|r| r.total - r.covered).sum(),
         no_items: rules.iter().filter(|r| r.no_items()).count(),
+        none_needed: rules.iter().filter(|r| r.none_needed()).count(),
+        excepted: rules.iter().map(RuleCoverage::excepted).sum(),
         not_checked: rules.iter().filter(|r| r.not_checked()).count(),
     }
 }
@@ -1213,6 +1241,19 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                     ),
                     size,
                 ),
+                not_needed: (raw.not_needed.iter())
+                    .map(|n| {
+                        let rows = |v: &[ItemRef]| {
+                            Rows::new(sorted(v.iter().map(|&r| named(ws, r)).collect()), size)
+                        };
+                        NotNeededItems {
+                            items: n.exception.items.clone(),
+                            reason: n.exception.reason.clone(),
+                            excepted: rows(&n.subjects),
+                            linked: rows(&n.linked),
+                        }
+                    })
+                    .collect(),
                 subjects: Rows::new(subjects, size),
                 others: Rows::new(others, size),
             }
@@ -1285,6 +1326,19 @@ fn weakened(old: &crate::model::Model, new: &crate::model::Model) -> Vec<String>
                     "links[{}].{what} is also met by {}",
                     o.name,
                     more.join(", ")
+                ));
+            }
+        }
+        // More items excepted: the rule asks for less, and `tyr events` too, also where
+        // the link is not required (`severity: off`).
+        for (what, incoming) in [("require_incoming", true), ("require_outgoing", false)] {
+            let (a, b) = (o.exceptions(incoming), n.exceptions(incoming));
+            for x in b.iter().filter(|x| !a.iter().any(|y| y.items == x.items)) {
+                out.push(format!(
+                    "links[{}].{what} no longer asks for the link where `{}`: {}",
+                    o.name,
+                    x.items.replace('`', "'"),
+                    x.reason
                 ));
             }
         }
@@ -1434,5 +1488,36 @@ mod tests {
         assert!(has("files[cpp] no longer reads .h"), "{w:?}");
         assert_eq!(w.len(), 5, "{w:?}");
         assert!(super::weakened(&new, &old).is_empty());
+    }
+
+    /// <tyr-item id="7d6e578a-a42f-44bb-b5d4-316ebd688bc0" type="unittest">
+    /// An exception added, one whose query changed and a requirement turned off are
+    /// weakenings; an exception removed is none.
+    /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_exception_weakens() {
+        let model = |require: &str| {
+            model(&format!(
+                "items:\n  - name: req\n    fields: [{{name: by, type: string}}]\n  - name: test\nlinks:\n  - {{name: verifies, from: test, to: req, require_incoming: {require}}}\n"
+            ))
+        };
+        let with = |query: &str, severity: &str| {
+            model(&format!(
+                "{{except: [{{items: '{query}', reason: Why.}}], severity: {severity}}}"
+            ))
+        };
+        let says = |w: &[String], s: &str| w.iter().any(|l| l.contains(s));
+        let (none, one) = (model("true"), with("by == \"a\"", "error"));
+        let w = super::weakened(&none, &one);
+        assert!(
+            w.len() == 1 && says(&w, "no longer asks for the link where `by == \"a\"`"),
+            "{w:?}"
+        );
+        assert!(super::weakened(&one, &none).is_empty());
+        let w = super::weakened(&one, &with("by == \"b\"", "error"));
+        assert!(w.len() == 1 && says(&w, "`by == \"b\"`"), "{w:?}");
+        let w = super::weakened(&with("by == \"a\"", "warn"), &with("by == \"a\"", "off"));
+        assert!(w.len() == 1 && says(&w, "require_incoming"), "{w:?}");
     }
 }

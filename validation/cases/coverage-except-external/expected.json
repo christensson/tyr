@@ -155,6 +155,22 @@
             }
           ]
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "product:PRD-2",
+                  "title": "Verified by a review: needs no test here."
+                }
+              ]
+            },
+            "items": "verified_by == \"review\"",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
         "others": {
           "count": 1,
           "rows": [
@@ -197,6 +213,7 @@
         "warnings": 0
       },
       "coverage": {
+        "excepted": 1,
         "gaps": 1,
         "met": 0,
         "ok": false,

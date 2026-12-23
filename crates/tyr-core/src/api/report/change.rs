@@ -315,9 +315,16 @@ pub(super) fn change(
         (Some(b), Some(bw)) => findings_delta(&head_ws, &head.findings, bw, &b.findings),
         _ => (Vec::new(), Vec::new(), 0),
     };
-    let (gaps, needed) = match &base {
-        Some(b) => gap_changes(&b.rules, &head.rules, size),
-        None => (Vec::new(), HashMap::new()),
+    let excepts = head.rules.iter().any(|r| !r.not_needed.is_empty());
+    let (gaps, needed) = match (&base, &base_ws) {
+        (Some(b), Some(bw)) => {
+            let (then, now) = match excepts {
+                true => (asked(bw, &args.paths)?, asked(&head_ws, &args.paths)?),
+                false => (Vec::new(), Vec::new()),
+            };
+            gap_changes(&b.rules, &head.rules, (&then, &now), size)
+        }
+        _ => (Vec::new(), HashMap::new()),
     };
     let gaps_count = |f: fn(&GapChange) -> usize| gaps.iter().map(f).sum::<usize>();
 
@@ -392,12 +399,49 @@ pub(super) fn change(
     Ok(())
 }
 
+/// Whom a coverage rule asks for its link, each as `PROJECT:ID`.
+struct Asked {
+    needing: BTreeSet<String>,
+    /// The items its exceptions excuse.
+    excepted: BTreeMap<String, Named>,
+}
+
+/// [`Asked`] for each coverage rule, in the order of the state's `rules`.
+fn asked(ws: &Workspace, paths: &[String]) -> Result<Vec<Asked>> {
+    let scope = Scope::resolve(ws, paths)?;
+    let p = ws.project();
+    let keep = |i: usize| scope.contains(&p.items[i].file);
+    let world = ws.snapshot().world();
+    let key = |r: ItemRef| {
+        let s = ws.summary_ref(r);
+        format!("{}:{}", s.project.as_deref().unwrap_or(""), s.id)
+    };
+    Ok(
+        (crate::check::coverage_with(&world, &keep, scope.is_all(), true).iter())
+            .map(|c| Asked {
+                needing: (c.missing.iter().chain(&c.unchecked))
+                    .map(|&i| ItemRef::local(i))
+                    .chain(c.missing_external.iter().copied())
+                    .chain(c.covering.iter().map(|(r, _)| *r))
+                    .map(key)
+                    .collect(),
+                excepted: (c.not_needed.iter())
+                    .flat_map(|n| n.subjects.iter())
+                    .map(|&r| (key(r), named(ws, r)))
+                    .collect(),
+            })
+            .collect(),
+    )
+}
+
 /// Per rule (matched by its words), the items uncovered at the head and not at the base,
-/// and the reverse; only rules whose numbers or items changed. Also, by item id, the
+/// and the reverse, and those the head excepts from it (`asked`: at the base and at the
+/// head, empty when the head has no exceptions); only rules whose numbers or items changed. Also, by item id, the
 /// sentences of the rules each item introduced is uncovered by.
 fn gap_changes(
     base: &[RuleCoverage],
     head: &[RuleCoverage],
+    asked: (&[Asked], &[Asked]),
     size: Size,
 ) -> (Vec<GapChange>, HashMap<String, Vec<String>>) {
     let ids = |c: &RuleCoverage| -> BTreeMap<String, Named> {
@@ -436,13 +480,25 @@ fn gap_changes(
             .filter(|(k, _)| !bi.contains_key(*k))
             .map(|(_, n)| n.clone())
             .collect();
+        // Items the head no longer asks for the link: not a gap closed by one.
+        let at =
+            |list: &[RuleCoverage], r: &RuleCoverage| list.iter().position(|x| std::ptr::eq(x, r));
+        let excused = at(head, h).and_then(|k| asked.1.get(k));
+        let before_that = b.and_then(|b| at(base, b)).and_then(|k| asked.0.get(k));
+        let now_excepted: BTreeMap<&String, &Named> = match (excused, before_that) {
+            (Some(now), Some(then)) => (now.excepted.iter())
+                .filter(|(k, _)| then.needing.contains(*k))
+                .collect(),
+            _ => BTreeMap::new(),
+        };
         let closed: Vec<Named> = (bi.iter())
-            .filter(|(k, _)| !hi.contains_key(*k))
+            .filter(|(k, _)| !hi.contains_key(*k) && !now_excepted.contains_key(*k))
             .map(|(_, n)| n.clone())
             .collect();
         let before = b.map(|b| [b.covered, b.total]);
         let after = Some([h.covered, h.total]);
-        if introduced.is_empty() && closed.is_empty() && before == after {
+        if introduced.is_empty() && closed.is_empty() && now_excepted.is_empty() && before == after
+        {
             continue;
         }
         for n in &introduced {
@@ -458,6 +514,7 @@ fn gap_changes(
             after,
             introduced: Rows::new(sorted(introduced), size),
             closed: Rows::new(sorted(closed), size),
+            now_excepted: Rows::new(sorted(now_excepted.into_values().cloned().collect()), size),
         });
     }
     for b in base.iter().filter(|b| !seen.contains(&b.rule)) {
@@ -469,6 +526,7 @@ fn gap_changes(
             after: None,
             introduced: Rows::new(Vec::new(), size),
             closed: Rows::new(sorted(closed), size),
+            now_excepted: Rows::new(Vec::new(), size),
         });
     }
     (out, needed)
@@ -778,6 +836,74 @@ mod tests {
         assert!(
             !new.iter().chain(&fixed).any(|i| i.ends_with("0001")),
             "{new:?} {fixed:?}"
+        );
+    }
+
+    /// <tyr-item id="699bfca8-53e9-4d65-ad30-c7877e5bc844" type="unittest">
+    /// An item that needed its link at the base and is excepted at the head is listed as
+    /// excepted, not as a gap closed; one that got its link is closed.
+    /// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_item_excepted_is_no_gap_closed() {
+        if crate::vcs::command_outside_repository("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        let model = |except: &str| {
+            let text = format!(
+                "vcs: git\nitems:\n  - name: req\n    fields: [{{name: by, type: string}}]\n  - name: test\nlinks:\n  - name: verifies\n    from: test\n    to: req\n    require_incoming: {except}\n"
+            );
+            std::fs::write(p.join("tyr-model.yaml"), text).unwrap();
+        };
+        model("true");
+        let id = |n: u8| format!("0000000{n}-0000-4000-8000-000000000000");
+        let req = |n: u8, by: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"req\" by=\"{by}\">\nText.\n</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        let reqs = [req(1, "review"), req(2, "test"), req(3, "test")].concat();
+        std::fs::write(p.join("r.md"), &reqs).unwrap();
+        git(p, &["init", "-q"]);
+        git(p, &["add", "-A"]);
+        git(p, &["commit", "-qm", "First"]);
+        // The first is excepted, the second gets its test.
+        model("{except: [{items: 'by == \"review\"', reason: Reviewed.}]}");
+        let test = format!(
+            "<tyr-item id=\"{}\" type=\"test\">\nText.\n<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n",
+            id(9),
+            id(2)
+        );
+        std::fs::write(p.join("r.md"), reqs + &test).unwrap();
+        let ws = Workspace::open(p, Access::ReadOnly).unwrap();
+        let args = ReportArgs {
+            base: Some("HEAD".into()),
+            ..ReportArgs::default()
+        };
+        let v = serde_json::to_value(report(&ws, &args).unwrap()).unwrap();
+        let g = &v["gaps"][0];
+        let rows = |k: &str| g[k]["rows"].as_array().cloned().unwrap_or_default();
+        assert_eq!(
+            (rows("closed").len(), rows("introduced").len()),
+            (1, 0),
+            "{v:#}"
+        );
+        assert!(rows("closed")[0].to_string().contains(&id(2)), "{g}");
+        assert_eq!(rows("now_excepted").len(), 1, "{g}");
+        assert!(rows("now_excepted")[0].to_string().contains(&id(1)), "{g}");
+        assert!(
+            v["model"]["weakened"]
+                .to_string()
+                .contains("no longer asks"),
+            "{v}"
         );
     }
 }

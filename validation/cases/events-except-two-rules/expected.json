@@ -494,6 +494,36 @@
         "gaps": {
           "count": 0
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Verified by a review: needs no test."
+                }
+              ]
+            },
+            "items": "verified_by == \"review\"",
+            "reason": "Verified by a review, not by a test."
+          },
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Not applicable, with its rationale: needs no test."
+                }
+              ]
+            },
+            "items": "verified_by == \"none\" && size(rationale) > 0",
+            "reason": "Not applicable; the requirement's rationale says why."
+          }
+        ],
         "others": {
           "count": 1,
           "rows": [
@@ -541,6 +571,22 @@
             }
           ]
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Not applicable, with its rationale: needs no test."
+                }
+              ]
+            },
+            "items": "verified_by == \"none\"",
+            "reason": "Not applicable on the bench."
+          }
+        ],
         "others": {
           "count": 1,
           "rows": [
@@ -584,6 +630,7 @@
         "warnings": 1
       },
       "coverage": {
+        "excepted": 3,
         "gaps": 1,
         "met": 1,
         "ok": true,

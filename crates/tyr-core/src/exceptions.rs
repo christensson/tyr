@@ -245,3 +245,163 @@ pub fn uncovered_query(model: &Model, o: &Obligation) -> Option<String> {
     }
     Some(q)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::api::coverage::{CoverageArgs, run as coverage};
+    use crate::api::list::{ListArgs, list};
+    use crate::api::{Access, Workspace};
+
+    fn id(n: usize) -> String {
+        format!("{n:08x}-0000-4000-8000-000000000000")
+    }
+
+    /// Requirements of every kind of value (their attributes), none linked but the first.
+    const REQS: [&str; 9] = [
+        "verified_by=\"test\"",
+        "verified_by=\"test\"",
+        "verified_by=\"review\"",
+        "verified_by=\"none\" rationale=\"A heading.\"",
+        "verified_by=\"none\"",
+        "",
+        "kinds=\"review\"",
+        "kinds=\"review, test\"",
+        "verified_by=\"review\" obsolete=\"true\"",
+    ];
+
+    fn project(severity: &str) -> (tempfile::TempDir, Workspace) {
+        let d = tempfile::tempdir().unwrap();
+        let model = concat!(
+            "files:\n",
+            "  - {name: markdown, tags: hidden}\n",
+            "items:\n",
+            "  - name: req\n",
+            "    fields:\n",
+            "      - {name: verified_by, type: {type: enum, values: [test, review, none]}}\n",
+            "      - {name: rationale, type: string}\n",
+            "      - {name: kinds, type: {type: enum, values: [test, review]}, multiple: true}\n",
+            "  - name: test\n",
+            "links:\n",
+            "  - name: verifies\n",
+            "    from: test\n",
+            "    to: req\n",
+            "    require_incoming:\n",
+            "      severity: SEVERITY\n",
+            "      except:\n",
+            "        - {items: 'verified_by == \"review\"', reason: Reviewed.}\n",
+            "        - {items: 'verified_by == \"none\" && size(rationale) > 0', reason: Not applicable.}\n",
+            "        - {items: '!(\"test\" in kinds)', reason: No test among its kinds.}\n",
+            "event_sources:\n",
+            "  - {name: run, default_event: result}\n",
+            "events:\n",
+            "  - name: result\n",
+            "    targets: test\n",
+            "    fields: [{name: status, type: {type: enum, values: [passed, failed]}}]\n",
+            "    outcome: {field: status, pass: [passed], fail: [failed], through: verifies}\n",
+        )
+        .replace("SEVERITY", severity);
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        let mut text = String::new();
+        for (n, attributes) in REQS.iter().enumerate() {
+            text.push_str(&format!(
+                "<tyr-item id=\"{}\" type=\"req\" {attributes}>\nText.\n</tyr-item>\n\n",
+                id(n + 1)
+            ));
+        }
+        text.push_str(&format!(
+            "<tyr-item id=\"{}\" type=\"test\">\nText.\n<tyr-link type=\"verifies\" target=\"{}\"/>\n</tyr-item>\n",
+            id(99),
+            id(1)
+        ));
+        std::fs::write(d.path().join("r.md"), text).unwrap();
+        let log = format!(
+            "<tyr-event-source type=\"run\"/>\n<tyr-event target=\"{}\" status=\"passed\"/>\n",
+            id(99)
+        );
+        std::fs::write(d.path().join("run.log"), log).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        (d, ws)
+    }
+
+    /// The items `tyr events` gives `status` through the link.
+    fn in_run(ws: &Workspace, status: &str) -> Vec<String> {
+        let args = serde_json::json!({"paths": ["run.log"]});
+        let r = crate::api::events::run(ws, &serde_json::from_value(args).unwrap()).unwrap();
+        let v = serde_json::to_value(r).unwrap();
+        let mut out: Vec<String> = (v["types"][0]["through"][0]["items"].as_array().unwrap())
+            .iter()
+            .filter(|i| i["status"] == status)
+            .map(|i| i["item"]["id"].as_str().unwrap().to_string())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// <tyr-item id="8bacae06-a205-4885-a1a2-4c7d2549990d" type="unittest">
+    /// Over requirements with every kind of value, those `check` reports, the gaps of
+    /// `coverage` and of `report`, `no link` in `events` and what the rule's query lists
+    /// are the same items; an item without a value, or with a list that is not set, is one
+    /// of them.
+    /// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
+    /// <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_reader_agrees() {
+        let (_d, mut ws) = project("warn");
+        // To be tested, not applicable without a rationale, nothing said, both kinds.
+        let want = [2, 5, 6, 8].map(id);
+        let check = crate::api::check::run(&mut ws, &Default::default()).unwrap();
+        let mut found: Vec<String> = (check.diagnostics.iter().flatten())
+            .filter(|d| d.code.as_str() == "missing-incoming-link")
+            .filter_map(|d| d.item.clone())
+            .collect();
+        found.sort();
+        let full = |short: &String| want.iter().any(|w| w.starts_with(short.as_str()));
+        assert!(
+            found.len() == want.len() && found.iter().all(full),
+            "{found:?}"
+        );
+        let cov = coverage(&ws, &CoverageArgs::default()).unwrap();
+        let rule = &cov.rules[0];
+        let mut gaps: Vec<String> = rule.uncovered.iter().map(|i| i.id.clone()).collect();
+        gaps.sort();
+        assert_eq!(gaps, want);
+        assert_eq!((rule.covered, rule.total, rule.excepted()), (1, 5, 3));
+        assert_eq!(in_run(&ws, "no_link"), want);
+        assert_eq!(in_run(&ws, "no_link_needed"), [3, 4, 7].map(id));
+        let report = crate::api::report::report(&ws, &Default::default()).unwrap();
+        let v = serde_json::to_value(report).unwrap();
+        assert_eq!(v["verdict"]["coverage"]["gaps"], 4);
+        assert_eq!(v["verdict"]["coverage"]["excepted"], 3);
+
+        // The rule's query finds the same, also the items without a value.
+        let found = list(
+            &ws,
+            &ListArgs {
+                query: rule.uncovered_query.clone(),
+                ..ListArgs::default()
+            },
+        )
+        .unwrap();
+        let mut ids: Vec<String> = (found.items.iter()).map(|i| i.summary.id.clone()).collect();
+        ids.sort();
+        assert_eq!(ids, want);
+    }
+
+    /// <tyr-item id="2546cf75-4cbd-4083-a01c-a632e78c6054" type="unittest">
+    /// With `severity: off` no link is missing and no rule is measured, and `events` gives
+    /// the same items `no link` and `no link needed`.
+    /// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
+    /// <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_not_required_keeps_its_exceptions() {
+        let (_d, mut ws) = project("off");
+        let check = crate::api::check::run(&mut ws, &Default::default()).unwrap();
+        let none = check.diagnostics.iter().flatten().next().is_none();
+        assert!(none, "{:?}", check.diagnostics);
+        assert!((coverage(&ws, &CoverageArgs::default()).unwrap().rules).is_empty());
+        assert_eq!(in_run(&ws, "no_link"), [2, 5, 6, 8].map(id));
+        assert_eq!(in_run(&ws, "no_link_needed"), [3, 4, 7].map(id));
+    }
+}

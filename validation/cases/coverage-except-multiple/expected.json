@@ -185,6 +185,22 @@
             }
           ]
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "name": "R-1",
+                  "title": "Verified by a review only: needs no test."
+                }
+              ]
+            },
+            "items": "!(\"test\" in kinds)",
+            "reason": "No test among the ways it is verified."
+          }
+        ],
         "others": {
           "count": 0
         },
@@ -203,6 +219,7 @@
         "warnings": 0
       },
       "coverage": {
+        "excepted": 1,
         "gaps": 2,
         "met": 0,
         "ok": false,

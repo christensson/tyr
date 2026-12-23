@@ -231,6 +231,22 @@
             }
           ]
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "name": "R-3",
+                  "title": "Internal: needs neither link."
+                }
+              ]
+            },
+            "items": "origin == \"internal\"",
+            "reason": "A design choice of our own, from no need."
+          }
+        ],
         "others": {
           "count": 2,
           "rows": [
@@ -294,6 +310,7 @@
         "warnings": 2
       },
       "coverage": {
+        "excepted": 1,
         "gaps": 2,
         "met": 0,
         "ok": true,

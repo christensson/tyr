@@ -137,6 +137,37 @@
         "gaps": {
           "count": 0
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 2,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Verified by a review, with a test all the same: counted apart."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Verified by a review, without a test."
+                }
+              ]
+            },
+            "items": "verified_by == \"review\"",
+            "linked": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Verified by a review, with a test all the same: counted apart."
+                }
+              ]
+            },
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
         "others": {
           "count": 1,
           "rows": [
@@ -179,6 +210,7 @@
         "warnings": 0
       },
       "coverage": {
+        "excepted": 2,
         "gaps": 0,
         "met": 1,
         "ok": true,

@@ -551,3 +551,79 @@ fn stamp_names_tyr_model_and_commit() {
         r.stderr
     );
 }
+
+/// <tyr-item id="164e2d70-072e-4153-9e3d-1400d1664d26" type="integrationtest">
+/// `coverage`, `info`, `model`, `events` and `report` show the exceptions of a link rule
+/// with their counts and reasons; with `severity: off` only `model` and `events` do.
+/// <tyr-link type="verifies" target="2ac2b45d-aa32-49db-bff9-50c90feca33b"></tyr-link>
+/// <tyr-link type="verifies" target="0c8b0838-a380-405e-8246-924c98c1b538"></tyr-link>
+/// <tyr-link type="verifies" target="5d967953-a031-400b-a490-1960e7a52997"></tyr-link>
+/// <tyr-link type="verifies" target="c45c2b5b-ca82-4af9-b793-141727e33326"></tyr-link>
+/// </tyr-item>
+#[test]
+fn exceptions_on_the_command_line() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../validation/cases/events-except"),
+        p,
+    );
+    let out = tyr(p, &["coverage"]).stdout;
+    assert!(
+        out.contains(concat!(
+            "  Every req needs a verifies link from test, with 1 exception: 1/2 (50%) (wanted)\n",
+            "    not needed by 3 items:\n",
+            "      (a) 3 items `verified_by == \"review\"`: Verified by a review, not by a test.\n",
+            "      2 of them have the link all the same: R-4, R-5\n",
+            "    missing: R-6 ",
+        )),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("gaps: 1 rule, 0 met; 1 missing link; 3 items need none\n"),
+        "{out}"
+    );
+    let out = tyr(p, &["info"]).stdout;
+    assert!(out.contains("    not needed by 3 items\n"), "{out}");
+    let out = tyr(p, &["model"]).stdout;
+    assert!(
+        out.contains(concat!(
+            "  Every req needs a verifies link from test, with 1 exception (wanted)\n",
+            "    (a) not needed by `verified_by == \"review\"`: Verified by a review, not by a test.\n",
+        )),
+        "{out}"
+    );
+    let out = tyr(p, &["events", "run.log"]).stdout;
+    for want in [
+        "    no link needed:\n      (a) 1 item `verified_by == \"review\"`: Verified by a review, not by a test.\n",
+        "    fail  R-4 ",
+        "    no link  R-6 ",
+        "    no link needed (a)  R-3 ",
+        "1 no link, 1 no link needed, 1 pass\n",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    let out = tyr(p, &["events", "run.log", "--summary"]).stdout;
+    assert!(!out.contains("R-3") && out.contains("R-6"), "{out}");
+    let out = tyr(p, &["report"]).stdout;
+    assert!(
+        out.contains("**Not needed (a) by 3 items**, items `verified_by == \"review\"`"),
+        "{out}"
+    );
+
+    // Not required: nothing to cover, the exceptions still said.
+    let model = p.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, text.replace("severity: warn", "severity: off")).unwrap();
+    let out = tyr(p, &["coverage"]).stdout;
+    assert!(out.starts_with("No coverage rule applies"), "{out}");
+    let out = tyr(p, &["model"]).stdout;
+    assert!(
+        out.contains("incoming not required (off)")
+            && out.contains("  req: verifies link from test\n    (a) not needed by"),
+        "{out}"
+    );
+    let out = tyr(p, &["events", "run.log"]).stdout;
+    assert!(out.contains("    no link needed (a)  R-3 "), "{out}");
+}

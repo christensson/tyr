@@ -23,7 +23,7 @@ The evidence of a baseline and of a change in one report, `tyr report` (STK-48).
 
 ### Trace matrices
 
-For each coverage rule, in the model's order, the report shall give the items the rule applies to with the items whose links cover them, and the items at the other end with the items they cover, both sorted by name, and list the rule's uncovered items and those whose link goes into a project that is not available before them.
+For each coverage rule, in the model's order, the report shall give the items the rule applies to with the items whose links cover them, and the items at the other end with the items they cover, both sorted by name, and list the rule's uncovered items and those whose link goes into a project that is not available before them, and then, under each exception of the rule with its query and reason, every item that needs no link (SW-CHECK-28) and those of them that have it all the same.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-2</tyr-field>
@@ -65,7 +65,7 @@ With `--base REV` (the version compared with, as in `impact`) and the working tr
 
 ### Findings and gaps a change opens and closes
 
-With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after; a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are. When the base's model does not load, the report shall say that findings and gaps were not compared.
+With `--base REV`, the report shall run `check` and `coverage` on the base version too, read as the base wrote its files and model (the files that differ read from version control over the head's, or with a changed ignore file the version written out whole and scanned), and list the findings and uncovered items introduced and closed, with each rule's numbers before and after, the items that needed the link at the base and are excepted at the head listed as such and not as closed; a finding shall be the same in both when its code, its item (else its file) and its message without places (`FILE:LINE`, `line N`) are. When the base's model does not load, the report shall say that findings and gaps were not compared.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-5</tyr-field>
@@ -79,7 +79,7 @@ With `--base REV`, the report shall run `check` and `coverage` on the base versi
 
 ### Model and input changes
 
-With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the weakenings tyr detects (not every one possible: a required link no longer required or set to warn, a rule met by more link names or over fewer types, a review turned off, a required field no longer required or removed, a unique field no longer unique, a field whose change no longer makes links suspect, an item or link type removed with its rules, a file type or extension no longer read), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.
+With `--base REV`, the report shall flag a changed model for the tool owner with its changes, naming the weakenings tyr detects (not every one possible: a required link no longer required or set to warn, a rule met by more link names or over fewer types, an exception added or its query changed, also where the link is not required, a review turned off, a required field no longer required or removed, a unique field no longer unique, a field whose change no longer makes links suspect, an item or link type removed with its rules, a file type or extension no longer read), and for each external project whose version differs (its commit at the base as the base records it, for a nested repository), its items added, changed, retired and removed, with what here must answer each: a required link it now needs, links to it made suspect.
 
 ```xml tyr
 <tyr-field name="key">SW-REP-6</tyr-field>

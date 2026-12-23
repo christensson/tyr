@@ -208,6 +208,15 @@
             }
           ]
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 0
+            },
+            "items": "verified_by == \"reveiw\"",
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
         "others": {
           "count": 1,
           "rows": [

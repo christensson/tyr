@@ -643,6 +643,47 @@
             }
           ]
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 3,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "name": "R-3",
+                  "title": "Verified by a review: needs no test."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Verified by a review, with a test that failed: a failure stands."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "name": "R-5",
+                  "title": "Verified by a review, with a test that has no event."
+                }
+              ]
+            },
+            "items": "verified_by == \"review\"",
+            "linked": {
+              "count": 2,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000004",
+                  "name": "R-4",
+                  "title": "Verified by a review, with a test that failed: a failure stands."
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000005",
+                  "name": "R-5",
+                  "title": "Verified by a review, with a test that has no event."
+                }
+              ]
+            },
+            "reason": "Verified by a review, not by a test."
+          }
+        ],
         "others": {
           "count": 1,
           "rows": [
@@ -686,6 +727,7 @@
         "warnings": 1
       },
       "coverage": {
+        "excepted": 3,
         "gaps": 1,
         "met": 0,
         "ok": true,

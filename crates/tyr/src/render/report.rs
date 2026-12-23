@@ -459,6 +459,18 @@ impl Text for ReportResult {
                     count(v.coverage.no_items, "rule")
                 ));
             }
+            if v.coverage.none_needed > 0 {
+                out.push_str(&format!(
+                    ", {} no item needs",
+                    count(v.coverage.none_needed, "rule")
+                ));
+            }
+            if v.coverage.excepted > 0 {
+                out.push_str(&format!(
+                    ", {} excepted",
+                    count(v.coverage.excepted, "item")
+                ));
+            }
             if v.coverage.not_checked > 0 {
                 out.push_str(&format!(
                     ", {} not checked",
@@ -677,6 +689,29 @@ impl Text for ReportResult {
                         names(&r.unchecked.rows)
                     ));
                 }
+                for (k, x) in r.not_needed.iter().enumerate() {
+                    let listed = |rows: &Rows<Named>| match rows.rows.is_empty() {
+                        true => rows.count.to_string(),
+                        false => format!("{}{}", names(&rows.rows), more_inline(rows)),
+                    };
+                    t.push_str(&format!(
+                        "**Not needed ({}) by {}**, items {}: {}",
+                        tyr_core::api::events::letter(k),
+                        count(x.excepted.count, "item"),
+                        code(&x.items),
+                        cell(&x.reason),
+                    ));
+                    if !x.excepted.rows.is_empty() {
+                        t.push_str(&format!("\\\n{}", listed(&x.excepted)));
+                    }
+                    if x.linked.count > 0 {
+                        t.push_str(&format!(
+                            "\\\nWith the link all the same: {}",
+                            listed(&x.linked)
+                        ));
+                    }
+                    t.push_str("\n\n");
+                }
                 // An outgoing rule's subjects link to the items that cover them.
                 let outgoing = r.rule.contains('→');
                 let (subjects, others) = match outgoing {
@@ -838,6 +873,12 @@ impl Text for ReportResult {
                 }
                 if r.closed.count > 0 {
                     t.push_str(&format!("; covered now: {}", listed(&r.closed)));
+                }
+                if r.now_excepted.count > 0 {
+                    t.push_str(&format!(
+                        "; excepted now (the link is no longer needed): {}",
+                        listed(&r.now_excepted)
+                    ));
                 }
                 t.push('\n');
             }
@@ -1027,10 +1068,20 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
             b.push('\n');
         }
         for x in &t.through {
-            b.push_str(&format!(
-                "Through {}:\n\n| Item | Status | Targets |\n|---|---|---|\n",
-                code(&x.link)
-            ));
+            b.push_str(&format!("Through {}:\n\n", code(&x.link)));
+            for (k, e) in x.exceptions.iter().enumerate() {
+                b.push_str(&format!(
+                    "- No link needed ({}) by {}, items {}: {}\n",
+                    tyr_core::api::events::letter(k),
+                    count(e.count, "item"),
+                    code(&e.items),
+                    cell(&e.reason)
+                ));
+            }
+            if !x.exceptions.is_empty() {
+                b.push('\n');
+            }
+            b.push_str("| Item | Status | Targets |\n|---|---|---|\n");
             for i in &x.items {
                 let letter = tyr_core::api::events::letter;
                 let from: Vec<String> = (i.targets.iter())
@@ -1039,11 +1090,9 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                         None => format!("{} {}", cell(&l.name), l.outcome.word()),
                     })
                     .collect();
-                let status = match i.out_of_scope {
-                    Some(r) if i.status == tyr_core::api::events::Status::OutOfScope => {
-                        format!("{} ({})", i.status.word(), letter(r))
-                    }
-                    _ => i.status.word().to_string(),
+                let status = match i.excused_by() {
+                    Some(r) => format!("{} ({})", i.status.word(), letter(r)),
+                    None => i.status.word().to_string(),
                 };
                 b.push_str(&format!(
                     "| **{}** {} | {} | {} |\n",

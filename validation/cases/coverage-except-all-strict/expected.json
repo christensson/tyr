@@ -108,6 +108,22 @@
         "gaps": {
           "count": 0
         },
+        "not_needed": [
+          {
+            "excepted": {
+              "count": 1,
+              "rows": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "name": "R-2",
+                  "title": "Verified by a test, without one: a gap."
+                }
+              ]
+            },
+            "items": "true",
+            "reason": "Too broad, it excepts every requirement."
+          }
+        ],
         "others": {
           "count": 0
         },
@@ -127,8 +143,10 @@
         "warnings": 0
       },
       "coverage": {
+        "excepted": 1,
         "gaps": 0,
         "met": 0,
+        "none_needed": 1,
         "ok": true,
         "rules": 1
       }
