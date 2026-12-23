@@ -163,13 +163,40 @@ ticked in a checklist for a multiple field; a field of [several lines](model.md#
 in your editor, in a file of its own, `.md` for Markdown, which an emptied file removes; a
 [derived field](model.md#derived-fields) is not set, and choosing one says what to set
 instead), read its fields of several lines whole (`space` `v`),
-add or remove a link, new child or sibling, mark obsolete or bring back, move it before or
-after another item (as `tyr move` does), refer to an item
+add or remove a link, new child or sibling, mark obsolete or bring back, move it under a
+heading or before or after another item (below), refer to an item
 its text mentions, list one in it, list the items a query finds or add a table of them (as
 `tyr ref` does), in Document take an item out of the list or table that names it, or,
 after asking, remove the list or table whose query finds it (`space` `d`, as
 `tyr ref --remove` does), review its links
 (see [Reviewed links](review-and-history.md#reviewed-links)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
+
+**`n`** puts a new item where the cursor is. On an item it goes right after it. In Document,
+select a heading in the outline (`Tab`), or choose one with `V`, and it goes under that
+heading, also in a chapter with nothing in it yet; on a document's row, there or in the tree
+by files, and in a document without items (`/` opens it), it goes at the end. In the document
+itself `↑` `↓` stop at items only, so use the outline or `V` for an empty chapter. Each
+question says where the item will stand:
+
+```text
+╭ New sw_req: title ─────────────────────╮
+│under Limits, after SW-PED-1            │
+│Pedal travel█                           │
+│enter: ok  ctrl+t: first  esc: cancel   │
+╰────────────────────────────────────────╯
+```
+
+`Ctrl+T` changes to right below the heading, above its text and items, and back; the chapter's
+introduction then follows the item, and in a plain Markdown viewer it reads as part of it
+([Where a new item goes](items.md#where-a-new-item-goes)). A required choice has nothing chosen
+until you choose, and so has a required link when no item of the same type stands in the
+document; `no link yet` leaves it for later. The new item is then the one selected: `n` again makes
+the next one after it, and `e` writes its text.
+
+**`space` `m`** moves the item as `tyr move` does. Its list has the headings of the item's own document, then
+the items there, then the other documents. Type a few words of a heading (`limits`, or
+`diag tests` for one of two called Tests), or a key: a heading takes the item at once, an item
+asks before or after.
 
 The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key, filled in
 with the [next free one](model.md#templates); where it says "empty: no key", you may clear it.
@@ -238,8 +265,9 @@ window manager takes for itself.
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | go to an item: fuzzy search over keys, titles and text, and documents by path (opened in Document; also every other Markdown file of the project), your pinned items first while nothing is typed; from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
-| `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links, right after the item; the questions for a new item say where it goes. On a heading, a file or a folder, nothing is written: the status says to choose an item, and that `tyr create TYPE FILE` makes one at the file's end |
-| `e` / `u` | open the item in your editor at its line (see [Your configuration](configuration.md#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser (a url field, or an [autolink](model.md#autolinks) in its text), or go to a [reference](items.md#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item, and the links of the document's text ("In the text": a Markdown file of the project opens in Document at the heading its `#anchor` names, `Esc` comes back; a link leaving the project says why) (several: pick one); a click on a link or a `ref` line does the same |
+| `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links, right after the item, or on a heading a new item under it and on a document's row one at its end; the questions for a new item say where it goes |
+| `Ctrl+T` | in the questions for a new item under a heading: right below the heading, above its text and items, or last again (in Search: words or query) |
+| `e` / `u` | open the item, or the heading selected, in your editor at its line (see [Your configuration](configuration.md#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser (a url field, or an [autolink](model.md#autolinks) in its text), or go to a [reference](items.md#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item, and the links of the document's text ("In the text": a Markdown file of the project opens in Document at the heading its `#anchor` names, `Esc` comes back; a link leaving the project says why) (several: pick one); a click on a link or a `ref` line does the same |
 | `y` / `Y` | copy the focused item's key / its id |
 | `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain (rendered, also [field names and values](model.md#names-in-plain-words) as the model shows them) |
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |

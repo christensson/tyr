@@ -116,6 +116,9 @@ pre-release and builds from source.
 - **New item** in the web UI's Document: beside every heading, also one with nothing below
   it, and in the document's bar. The form opens where the item will be and says where; what
   is typed is kept when the file changes, when the write is refused and on the first Escape.
+- Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
+  document's row or in a document without items at its end, each question saying where; Move
+  (`space` `m`) lists the headings too. `e` on a heading opens its line.
 - `tyr events --group-by FIELD`, and the same for `tyr report --events` (MCP `group_by`): how
   many requirements pass, fail, … per safety level or any other field (ADR 0050).
 - `tyr list --group-by` counts an item once per value: one that repeats a value, or a field
@@ -229,8 +232,8 @@ pre-release and builds from source.
   that hold only references or lists too.
 - `n` in the terminal UI, with a heading, a file or a folder selected or a document without items
   open, wrote the new item after the item focused before, in another chapter or file. It now
-  writes nothing and says what to do instead, as `space`, `a` and `c` do on such a row, and
-  the questions for a new item say where it goes.
+  goes where the row is (Added, above); on a folder or a project nothing is written, and the
+  status says what to do instead, as `a` and `c` do on every such row.
 - An error threw away every answer given for a new item in the terminal UI. A key that is
   taken, or a value the model refuses, is now refused at its own question, and any other
   error reopens the last question with the reason, where `Enter` tries again.

@@ -171,6 +171,9 @@ created SW-PED-3 first under Limits, above its text, reqs/brakes.md:8
 created SW-PED-4 under Tests (in Limits), reqs/brakes.md:52
 ```
 
+In the terminal UI, `n` on a heading makes the item under it, and `space` `m` moves one there
+([The terminal UI](terminal-ui.md)).
+
 In a document, a new item's title is a heading one level below the one it goes under, or at
 the level of the item it goes next to; a level the text gives (`--text "#### Title"`) is
 kept. Many documents hold `###` items right under their `#` title: there a new item under the
