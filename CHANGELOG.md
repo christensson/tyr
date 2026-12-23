@@ -237,6 +237,9 @@ pre-release and builds from source.
 - `tyr move` within a Markdown document keeps the blank line between the text above and the
   text below the item it takes out (the two could become one underlined heading), and a
   byte order mark at the start of the file.
+- `tyr move` takes an item out of a tag block it shares with another: each gets blocks of its
+  own (it was refused with "would change it unexpectedly"). Tags that share a line are refused
+  with what to do.
 - A heading in an HTML comment no longer ends a section that `tyr doc --move` moves, or takes
   what goes next to a heading.
 - The copy of a duplicate id was also reported as missing its links, and counted by

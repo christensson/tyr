@@ -465,6 +465,133 @@ fn move_items() {
     assert!(!p.join("src/x.rs").exists());
 }
 
+/// <tyr-item id="6d76ff95-9897-4d13-adc6-699163fc6398" type="integrationtest">
+/// Items that share a tag block (one closed and the next opened in it, or both whole in
+/// it) move one by one: each gets blocks of its own, every other byte is kept, also of
+/// the item moved next to, below a heading further down, with CRLF, a longer fence and the
+/// document's tag in the block. Tags sharing a line are refused, saying what to do.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn moves_items_out_of_a_shared_tag_block() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/shared.md";
+    let open = |n: usize| {
+        format!(
+            "<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-SHR-{n}\" asil=\"B\">"
+        )
+    };
+    let block = |tags: &str| format!("```xml tyr\n{tags}\n```\n");
+    let part = |n: usize| {
+        format!(
+            "{}\n### Item {n}\n\nText {n}.\n\n{}",
+            block(&open(n)),
+            block("</tyr-item>")
+        )
+    };
+    let end = "</tyr-item>";
+    // One, two and three share the blocks between them.
+    let shared = format!(
+        "# Doc\n\n{}\n### Item 1\n\nText 1.\n\n{}\n### Item 2\n\nText 2.\n\n{}\n### Item 3\n\nText 3.\n\n{}\n## Last\n\nThe end.\n",
+        block(&open(1)),
+        block(&format!("{end}\n{}", open(2))),
+        block(&format!("{end}\n\n{}", open(3))),
+        block(end)
+    );
+    let (one, two, three) = (part(1), part(2), part(3));
+    let last = "## Last\n\nThe end.\n";
+    let two_three = format!(
+        "{}\n### Item 2\n\nText 2.\n\n{}\n### Item 3\n\nText 3.\n\n{}",
+        block(&open(2)),
+        block(&format!("{end}\n\n{}", open(3))),
+        block(end)
+    );
+    let one_two = format!(
+        "{}\n### Item 1\n\nText 1.\n\n{}\n### Item 2\n\nText 2.\n\n{}",
+        block(&open(1)),
+        block(&format!("{end}\n{}", open(2))),
+        block(end)
+    );
+    for (args, want) in [
+        (
+            &["SW-SHR-2", "--under", "Last"][..],
+            format!("# Doc\n\n{one}\n{three}\n{last}\n{two}"),
+        ),
+        (
+            &["SW-SHR-1", "--under", "Last", "--first"],
+            format!("# Doc\n\n{two_three}\n## Last\n\n{one}\nThe end.\n"),
+        ),
+        (
+            &["SW-SHR-3", "--before", "SW-SHR-2"],
+            format!("# Doc\n\n{one}\n{three}\n{two}\n{last}"),
+        ),
+        (
+            &["SW-SHR-3", "--after", "SW-SHR-1"],
+            format!("# Doc\n\n{one}\n{three}\n{two}\n{last}"),
+        ),
+        (
+            &["SW-SHR-3", "--to", f],
+            format!("# Doc\n\n{one_two}\n{last}\n{three}"),
+        ),
+    ] {
+        for crlf in [false, true] {
+            let nl = |t: &str| match crlf {
+                true => t.replace('\n', "\r\n"),
+                false => t.to_string(),
+            };
+            std::fs::write(p.join(f), nl(&shared)).unwrap();
+            let r = tyr(p, &[&["move"], args].concat());
+            assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+            assert_eq!(read(p, f), nl(&want), "{args:?} crlf {crlf}");
+        }
+    }
+
+    // Whole in one block, with the document's tag, in a longer fence.
+    let whole = |n: usize| format!("{}\n{end}", open(n));
+    let text = format!(
+        "# Doc\n\n````xml tyr\n<tyr-doc/>\n{}\n{}\n````\n",
+        whole(1),
+        whole(2)
+    );
+    std::fs::write(p.join(f), &text).unwrap();
+    let r = tyr(
+        p,
+        &["move", "SW-SHR-1", "--to", "requirements/software/more.md"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        read(p, f),
+        format!(
+            "# Doc\n\n````xml tyr\n<tyr-doc/>\n````\n\n````xml tyr\n{}\n````\n",
+            whole(2)
+        )
+    );
+    assert_eq!(
+        read(p, "requirements/software/more.md"),
+        format!("````xml tyr\n{}\n````\n", whole(1))
+    );
+
+    // Tags on one line, without blocks.
+    let text = format!(
+        "{}\nOne.\n{end}{}\nTwo.\n{end}\n\n## Last\n",
+        open(1),
+        open(2)
+    );
+    std::fs::write(p.join(f), &text).unwrap();
+    std::fs::remove_file(p.join("requirements/software/more.md")).unwrap();
+    let r = tyr(p, &["move", "SW-SHR-2", "--under", "Last"]);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains(
+            "the tags of item SW-SHR-2 share a line with other tags in requirements/software/shared.md; put them on lines of their own in the file, then move it"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, f), text);
+}
+
 /// <tyr-item id="3cd7383c-ec36-4897-a1df-75f4def07fb6" type="integrationtest">
 /// A line `# …` in a code block of an item is no heading, whether `~~~` or a longer fence
 /// opens the block: `tyr doc --move` takes the chapter's items along and

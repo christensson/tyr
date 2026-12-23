@@ -165,13 +165,116 @@ fn as_new_item(raw: &RawItem) -> NewItem<'_> {
     }
 }
 
+/// `doc` with the Markdown item `id` in tag blocks of its own, where it shares one with
+/// other tags (another item's, the document's): the fence is closed and opened again
+/// between them, and nothing else changes. With it, per cut, the 1-based line it follows
+/// and how many lines it adds and takes out. `None` when the item shares no block.
+#[allow(clippy::type_complexity)]
+fn in_own_blocks(
+    model: &Model,
+    doc: &Doc,
+    id: &str,
+) -> Result<Option<(Doc, Vec<(usize, usize, usize)>)>> {
+    let raw = doc.item(id)?;
+    let (true, Some(close)) = (doc.layout.markdown, &raw.close) else {
+        return Ok(None);
+    };
+    // What to replace by the fences: the blank between two tags, the later one first.
+    let mut cuts: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    if let Some(b) = doc.block_at(close.start) {
+        let after = &doc.text[close.end..b.end];
+        if !after.trim().is_empty() {
+            let next = b.end - after.trim_start().len();
+            cuts.push((close.end..next, b));
+        }
+    }
+    if let Some(b) = doc.block_at(raw.open.start) {
+        let before = &doc.text[b.start..raw.open.start];
+        if !before.trim().is_empty() {
+            cuts.push((b.start + before.trim_end().len()..raw.open.start, b));
+        }
+    }
+    if cuts.is_empty() {
+        return Ok(None);
+    }
+    let nl = doc.nl;
+    let mut out = doc.text.clone();
+    let mut lines = Vec::new();
+    for (blank, block) in cuts {
+        let open = doc.text[doc.fence_open_start(block.start)..block.start].trim_end();
+        let indent = &open[..open.len() - open.trim_start().len()];
+        let mark = open.trim_start().chars().next().unwrap_or('`');
+        let ticks: String = (open.trim_start().chars())
+            .take_while(|&c| c == mark)
+            .collect();
+        let was = &doc.text[blank.clone()];
+        let own = was.rfind('\n').map_or(indent, |p| &was[p + 1..]);
+        let fences = format!("{nl}{indent}{ticks}{nl}{nl}{open}{nl}{own}");
+        lines.push((
+            doc.text[..blank.start].matches('\n').count() + 1,
+            fences.matches('\n').count(),
+            was.matches('\n').count(),
+        ));
+        out.replace_range(blank, &fences);
+    }
+    let mut apart = Doc::from_text(model, &doc.path, out)?;
+    apart.nl = nl;
+    if contents(&apart, None) != contents(doc, None) || parse_problems(&apart) > parse_problems(doc)
+    {
+        return Err(shares_lines(model, doc, id));
+    }
+    Ok(Some((apart, lines)))
+}
+
+/// Why an item whose tags share a line, or a block that cannot be taken apart, stays.
+fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
+    let name = (doc.parsed.items.iter())
+        .find(|it| it.id == canonical_id(id))
+        .and_then(|it| crate::graph::key_in(model, it))
+        .unwrap_or_else(|| crate::scan::short_id(id).to_string());
+    err!(
+        NotAllowed,
+        "the tags of item {name} share a line with other tags in {}; put them on lines of their own in the file, then move it",
+        model.rel_path(&doc.path)
+    )
+}
+
+/// What each item of `d` but `without` holds: id, text, and how many fields and links.
+fn contents(d: &Doc, without: Option<&str>) -> Vec<(Option<String>, String, usize, usize)> {
+    let without = without.map(canonical_id);
+    (d.parsed.items.iter())
+        .filter(|it| without.is_none() || it.raw_id.as_deref().map(canonical_id) != without)
+        .map(|it| {
+            (
+                it.raw_id.clone(),
+                it.data.clone(),
+                it.raw_fields.len(),
+                it.links.len(),
+            )
+        })
+        .collect()
+}
+
 /// Move item `id` from the file at `from` to `to` (the same file, another, or a new one),
 /// next to an item there or at its end. Between Markdown files the item's bytes move as
 /// they are; into or out of a source file it is written again in the destination's
-/// style from what the item holds. Before a write each file is parsed again and the move
+/// style from what the item holds. An item that shares a tag block with another, or goes
+/// next to one that does, gets blocks of its own first. Before a write each file is parsed again and the move
 /// refused if anything but the item would change; the caller compares the item itself.
 pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo) -> Result<()> {
-    let src = Doc::load(model, from)?;
+    let mut src = Doc::load(model, from)?;
+    let mut place = place.clone();
+    if let Some((apart, cuts)) = in_own_blocks(model, &src, id)? {
+        src = apart;
+        if let MoveTo::Under { line, .. } = &mut place
+            && from == to
+        {
+            // The heading's line below the fences added.
+            let was = *line;
+            *line = (cuts.iter().filter(|(at, ..)| *at < was))
+                .fold(was, |l, (_, added, gone)| l + added - gone);
+        }
+    }
     let raw = src.item(id)?.clone();
     let short = crate::scan::short_id(id);
     if raw.close.is_none() || raw.close.as_ref().is_some_and(|c| c.start == c.end) {
@@ -188,25 +291,22 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
         )
     })?;
     let to_markdown = to_ft.layout().markdown;
+    let own = src.item_span(&raw);
+    if src.layout.markdown
+        && (src.parsed.raw.iter())
+            .filter(|r| r.open != raw.open)
+            .map(|r| src.item_span(r))
+            .any(|r| r.start < own.end && own.start < r.end)
+    {
+        return Err(shares_lines(model, &src, id));
+    }
     let span = removal_span(model, &src, &raw)?;
     let mut rest = src.text.clone();
     rest.replace_range(span.clone(), "");
     if rest.trim_start_matches('\u{feff}').trim().is_empty() && from != to {
         rest.clear();
     }
-    let others = |d: &Doc| -> Vec<(Option<String>, String, usize, usize)> {
-        (d.parsed.items.iter())
-            .filter(|it| it.raw_id.as_deref().map(canonical_id) != Some(canonical_id(id)))
-            .map(|it| {
-                (
-                    it.raw_id.clone(),
-                    it.data.clone(),
-                    it.raw_fields.len(),
-                    it.links.len(),
-                )
-            })
-            .collect()
-    };
+    let others = |d: &Doc| contents(d, Some(id));
     // The source without the item: nothing else changes.
     let mut left = Doc::from_text(model, from, rest.clone())?;
     // The file's line ends, though what is left may hold none.
@@ -242,8 +342,15 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
             let others = others(&d);
             (d, Some(others), Some(left))
         };
+        // The item it goes next to, in blocks of its own.
+        let dest = match &place {
+            MoveTo::Before(a) | MoveTo::After(a) => {
+                in_own_blocks(model, &dest, a)?.map_or(dest, |(apart, _)| apart)
+            }
+            _ => dest,
+        };
         // In one file, the heading's line once the item is out of the text above it.
-        let place = match place {
+        let place = match &place {
             MoveTo::Under { line, first } if from == to => {
                 let above = src.text[..span.start].matches('\n').count() < *line;
                 let gone = src.text[span.clone()].matches('\n').count();
@@ -278,7 +385,7 @@ pub fn move_item(model: &Model, from: &Path, id: &str, to: &Path, place: &MoveTo
     }
     // Written again in the destination's style.
     let item = as_new_item(&raw);
-    let placement = match place {
+    let placement = match &place {
         MoveTo::End => Placement::Append(to.to_path_buf()),
         MoveTo::After(a) => Placement::After {
             path: to.to_path_buf(),
