@@ -159,7 +159,17 @@ pub(super) fn change(
         Some(h) => {
             let commit = vcs.show(h)?.commit.id;
             let at = version::at(ws, &*vcs, h)?;
-            r.notes.extend(at.notes.iter().cloned());
+            for n in &at.notes {
+                // What the base's notes say too is said once, of both.
+                let of = n.strip_suffix(h.as_str());
+                let same =
+                    (r.notes.iter_mut()).find(|m| of.is_some() && m.strip_suffix(base_rev) == of);
+                match same {
+                    Some(m) if h != base_rev => m.push_str(&format!(" and {h}")),
+                    Some(_) => {}
+                    None => r.notes.push(n.clone()),
+                }
+            }
             r.head = Some(version_info(h, Some(commit), &at));
             let Some(snap) = at.snapshot else {
                 bail!(

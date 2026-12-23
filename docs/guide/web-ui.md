@@ -214,7 +214,8 @@ A click anywhere on a row or card of an item selects it: in the tree, the docume
 inspector's links, the check and the activity. Items are marked with an icon for an error,
 a warning, or a change by an agent or on disk since you looked (the help lists them). The
 item pane always shows the focused item: choosing a row in Review, Impact or Check focuses
-its item, and Review and Impact open on the focused item's row, else on their first row;
+its item, and Review and Impact open on the focused item's row, else on their first row
+(Impact says so when an agent pointed at an item that did not change since that base);
 after **Mark reviewed** Review goes on to the next link, as the TUI does. Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
 work, and a link to an item shows where it goes. A link to an item of an external project

@@ -4087,6 +4087,17 @@ fn an_agents_change_selects_its_row() {
     let (p, _, _, status) = go("SYS-BRK-2", Some("nope"));
     assert_eq!(p, Perspective::Browse);
     assert!(status.contains("unknown revision"), "{status}");
+    // With Impact open already, its list stays and is not called the unread base's.
+    press(&mut app, KeyCode::Char('6'));
+    let place = Place::Change {
+        item: "SYS-BRK-2".into(),
+        base: Some("nope".into()),
+    };
+    app.incoming(Incoming::Point(request("open", 100, vec![place])));
+    press(&mut app, KeyCode::Char('!'));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.contains("unknown revision"), "{}", app.status);
+    assert!(!app.status.contains("not among"), "{}", app.status);
 }
 
 /// <tyr-item id="18e80b7f-a5fc-4f62-b6f3-c31be122ec78" type="unittest">
@@ -6760,7 +6771,8 @@ fn query_rows_in_documents() {
 /// <tyr-item id="5e1d9c47-3a2b-4c8d-9e6f-0a1b2c3d4e5f" type="unittest">
 /// A document's table is drawn as a table, heading, rule and a row per item, whose
 /// rows the arrow keys reach like items, the focused one highlighted; a row too wide
-/// is cut with `…`; a query of it that fails says why below it.
+/// is cut with `…`; a query of it that fails says why below it, wrapped, or in its place
+/// when it has no rows.
 /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -6792,6 +6804,19 @@ fn tables_in_documents() {
     assert_eq!(focus_key(&app), "SYS-BRK-1");
     let s = screen(&app, 30, 40);
     assert!(s.contains("…"), "{s}");
+
+    std::fs::write(
+        d.path().join("requirements/table.md"),
+        "# Table\n\n<tyr-table columns=\"key\">\n<tyr-query q='type =='/>\n</tyr-table>\n",
+    )
+    .unwrap();
+    app.reload().unwrap();
+    assert!(app.open_doc(0, "requirements/table.md"));
+    let s = screen(&app, 160, 40);
+    assert!(s.contains("╎ the query fails:"), "{s}");
+    assert!(!s.contains("no item matches the table"), "{s}");
+    // To its end, over several rows.
+    assert!(s.contains("IDENTIFIER}"), "{s}");
 }
 
 /// <tyr-item id="fc4ef89e-4518-4549-be67-9f25209e50c7" type="unittest">

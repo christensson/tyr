@@ -290,8 +290,8 @@ fn report_names_model_and_input_changes() {
 /// <tyr-item id="c74a7c47-f32b-474a-9c72-0d64d5cc4987" type="integrationtest">
 /// With an external project in a git repository of its own beside this project's, also
 /// with this project below the top of its repository, `report --base` leaves the external
-/// out of the comparison, though it changed, and says so once in the notes, in Markdown
-/// and JSON, with the command that compares it in its own repository; the change here is
+/// out of the comparison, though it changed, and says so once in the notes, also with
+/// `--head` (one note naming both versions), in Markdown and JSON, with the command that compares it in its own repository; the change here is
 /// reported.
 /// <tyr-link type="verifies" target="41d164e3-aa3d-4a5c-bd36-920a6cae2de0"></tyr-link>
 /// </tyr-item>
@@ -343,6 +343,12 @@ fn report_leaves_out_an_external_of_another_repository() {
         let md = tyr(&home, &["report", "--base", "HEAD"]);
         assert_eq!(md.stdout.matches("t/up': ").count(), 1, "{}", md.stdout);
         assert!(md.stdout.contains(note), "{rel}: {}", md.stdout);
+        // Between two versions, both of which leave it out: still one note.
+        assert!(git(&home, &["commit", "-qam", "Second"]));
+        let two = ["report", "--base", "HEAD~1", "--head", "HEAD"];
+        let v = tyr(&home, &[&two[..], &["--format", "json"]].concat()).json();
+        let both = note.replace("at HEAD", "at HEAD~1 and HEAD");
+        assert_eq!(v["notes"], serde_json::json!([both]), "{rel}: {v}");
         let own = tyr(&home, &["report", "--base", "HEAD~1", "--project", "t/up"]);
         assert_eq!(own.code, 0, "{}", own.stderr);
         assert!(own.stdout.contains("Changed items (1)"), "{}", own.stdout);

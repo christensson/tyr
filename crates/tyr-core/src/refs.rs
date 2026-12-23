@@ -1817,9 +1817,30 @@ fn display_tables<'a>(
     })
 }
 
-/// Why a query shown in text lists nothing, as a reader sees it.
+/// Why a query shown in text lists nothing, as a reader sees it: the reason without the
+/// lines that point into the query, its characters no Markdown.
 fn query_failed(e: &QueryError) -> String {
-    escape_label(&format!("(query: {})", e.message()))
+    let why = e.message();
+    let why = why.lines().next().unwrap_or_default().trim_end();
+    let mut out = String::from("(query: ");
+    let mut before = ' ';
+    let mut rest = why.chars().peekable();
+    while let Some(c) = rest.next() {
+        // An `_` within a word is no emphasis, and a tag must not start here.
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
+        let plain = c == '_' && word(Some(before)) && word(rest.peek().copied());
+        match c {
+            '<' if rest.clone().take(4).eq("tyr-".chars()) => out.push_str("&lt;"),
+            '\\' | '[' | ']' | '*' | '_' | '`' | '~' | '$' | '<' if !plain => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+        before = c;
+    }
+    out.push(')');
+    out
 }
 
 /// `text` with each `<tyr-query>` (tags and the text tyr wrote) made the items it finds
@@ -2432,6 +2453,13 @@ mod tests {
         assert_eq!(table(unknown).trim(), why);
         let s = table(&format!("{unknown}\n<tyr-query q='type =='/>"));
         assert_eq!(s.matches("(query: ").count(), 2, "{s}");
+        // The reason's first line, as plain text: no emphasis, entity or lost character.
+        assert!(s.contains("\\<input>:1:8") && !s.contains("| type"), "{s}");
+        let e = QueryError::Invalid("a *b* _c_ d_e `f` <tyr-ref/>\n | g".into());
+        assert_eq!(
+            query_failed(&e),
+            "(query: a \\*b\\* \\_c\\_ d_e \\`f\\` &lt;tyr-ref/>)"
+        );
         assert_eq!(
             table("<tyr-query q='type == \"x\"'/>").trim(),
             "*No item matches the table.*"

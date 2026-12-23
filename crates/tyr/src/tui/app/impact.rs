@@ -164,10 +164,11 @@ impl App {
     /// could not, or when no row is about the item and the first one is selected instead.
     pub(super) fn open_impact_at(&mut self, base: Option<String>) -> Option<String> {
         let pointed = self.focus;
-        self.open_impact(base);
-        if self.perspective != Perspective::Impact {
-            return Some(std::mem::take(&mut self.status));
+        // Impact may be open already, and stays as it was when the base cannot be read.
+        if let Err(e) = self.set_impact_base(base) {
+            return Some(e.to_string());
         }
+        self.set_perspective(Perspective::Impact);
         let (f, r) = (pointed?, self.impact.as_mut()?);
         if r.select(&self.ws.item_ref(f).id) {
             // Also an external project's item, whose row focuses nothing.

@@ -735,6 +735,11 @@ mod tests {
             "{html}"
         );
         let none = table_html(&json!({"columns": ["key"], "rows": []}), &d);
+        // Where a query of it fails, the note after it says why.
+        assert_eq!(
+            table_html(&json!({"columns": ["key"], "rows": [], "fails": true}), &d),
+            ""
+        );
         assert!(none.contains("No item matches the table"));
         assert!(
             table_html(&json!({"columns": [], "rows": []}), &d).contains("without valid columns")
@@ -744,7 +749,7 @@ mod tests {
     /// <tyr-item id="0f4bec86-6521-481c-8868-a8bb03060e6a" type="unittest">
     /// The Document view takes an item's id from `doc`'s answer, not from the index that
     /// may not have come yet, and none for an item of another project, which it does not
-    /// edit.
+    /// edit; nor does it offer to edit what `doc` says of a query, which is no prose.
     /// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -754,6 +759,11 @@ mod tests {
         let other = json!({"item": "CUS-1", "id": id, "project": "customer"});
         assert_eq!(doc_item_id(&other), "");
         assert_eq!(doc_item_id(&json!({"item": "SW-1"})), "");
+        assert!(is_note(
+            &json!({"line": 5, "text": "the query fails: x", "listed": true})
+        ));
+        assert!(!is_note(&json!({"line": 1, "text": "# Prose"})));
+        assert!(!is_note(&json!({"line": 9, "listed": true, "item": {}})));
     }
 
     /// <tyr-item id="6168aeae-c294-4570-aeb2-55a20ff10511" type="unittest">
@@ -1253,7 +1263,7 @@ mod tests {
                 true => idx.find(c).map_or_else(|| c.to_string(), |r| r.id.clone()),
                 false => c.to_string(),
             });
-            if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus) {
+            if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus, false) {
                 self.chosen = Some(ids[k].to_string());
                 if take {
                     // As `focus_route` writes it: by key where the items are read.
@@ -1335,8 +1345,8 @@ mod tests {
     /// <tyr-item id="17572dfa-6df7-4691-9ff8-3d6c682a1d74" type="unittest">
     /// An item an agent pointed at waits while the list asked for or the project's items
     /// are read; in neither row of that list, it is missed, the first row is chosen and
-    /// takes the focus, and a note says so; in the list, or with none pointed at, nothing
-    /// is missed.
+    /// takes the focus, and a note says so until the user goes on or the list holds it; in
+    /// the list, or with none pointed at, nothing is missed or waited for.
     /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1350,10 +1360,25 @@ mod tests {
             &Focus::Pending("SW-2".into()),
             true
         ));
-        assert_eq!(impact_row(&ids, Some(two), &id(two)), None, "waits");
+        assert_eq!(impact_row(&ids, Some(two), &id(two), true), None, "waits");
+        assert_eq!(
+            impact_row(&ids, Some(ID3), &id(ID3), true),
+            Some((1, false))
+        );
+        // None pointed at any more: the row chosen left the list (another base).
+        assert_eq!(
+            impact_row(&ids, Some(two), &id(two), false),
+            Some((0, true))
+        );
         assert!(impact_missed(&ids, Some(two), &id(two), true));
         assert!(impact_missed(&[], Some(two), &id(two), true));
-        assert_eq!(impact_row(&ids, None, &id(two)), Some((0, true)));
+        assert_eq!(impact_row(&ids, None, &id(two), false), Some((0, true)));
+        // The note stays while the first row is shown for it, and goes when the user
+        // focuses another item or the list holds the one pointed at.
+        assert!(!missed_stale(&ids, two, Some(ID1), &id(two)));
+        assert!(!missed_stale(&ids, two, Some(ID1), &id(ID1)));
+        assert!(missed_stale(&ids, two, Some(ID1), &id(ID3)));
+        assert!(missed_stale(&[ID1, two], two, Some(ID1), &id(ID1)));
         assert!(!impact_missed(&ids, Some(ID3), &id(ID3), true));
         assert!(!impact_missed(&ids, None, &id(two), true));
         assert_eq!(

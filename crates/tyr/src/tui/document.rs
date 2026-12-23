@@ -365,7 +365,7 @@ fn named_all(vs: &[(String, serde_json::Value)], name: &dyn Fn(&str) -> String) 
 
 /// Lines of `text` as written, wrapped at spaces to `width` columns (a word longer than
 /// that is cut).
-fn plain_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
+pub(super) fn plain_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
     let width = width.max(1);
     let mut out = Vec::new();
     for l in text.lines() {
@@ -405,7 +405,8 @@ pub(super) fn table_items(rows: &[Row]) -> impl Iterator<Item = ItemRef> + '_ {
 
 /// Draw table `li`: a heading row, a rule and a row per item (each selectable), as the
 /// table's columns give them, behind the dashed bar of items held elsewhere. Rows too wide
-/// for the view are cut with `…`.
+/// for the view are cut with `…`. Without rows as its queries fail (`fails`), nothing is
+/// drawn: the notes that follow say why.
 #[allow(clippy::too_many_arguments)]
 fn lay_table(
     out: &mut Laid,
@@ -414,6 +415,7 @@ fn lay_table(
     project: &tyr_core::scan::Project,
     li: usize,
     rows: &[Row],
+    fails: bool,
     margin: usize,
     width: usize,
 ) {
@@ -426,6 +428,10 @@ fn lay_table(
         .filter(|r| !matches!(r, Row::Item(t) if (s.hidden)(*t)))
         .cloned()
         .collect();
+    if fails && !columns.is_empty() && rows.is_empty() {
+        // Why it has no rows follows (`Part::QueryNote`).
+        return;
+    }
     if columns.is_empty() || rows.is_empty() {
         let note = if columns.is_empty() {
             "a table without valid columns (see `tyr check`)"
@@ -807,23 +813,24 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
             Part::QueryNote { text, .. } => {
                 // A query that lists nothing says why, where its items would stand.
                 flush_hidden(&mut hidden_run, &mut out);
-                out.lines.push(Line::from(vec![
-                    Span::raw(" ".repeat(margin + 1)),
-                    Span::styled("╎ ", dim),
-                    Span::styled(
-                        text.clone(),
-                        if text.starts_with("no item") {
-                            dim
-                        } else {
-                            Style::new().fg(Color::Red)
-                        },
-                    ),
-                ]));
+                let style = match text.starts_with("no item") {
+                    true => dim,
+                    false => Style::new().fg(Color::Red),
+                };
+                // Without the lines that point into the query, which wrapping would move.
+                let why = text.lines().next().unwrap_or_default();
+                let room = width.saturating_sub(margin + 3).max(10);
+                for l in plain_lines(why, room, style) {
+                    let mut row = vec![Span::raw(" ".repeat(margin + 1)), Span::styled("╎ ", dim)];
+                    row.push(Span::styled(l.to_string(), style));
+                    out.lines.push(Line::from(row));
+                }
                 out.lines.push(Line::default());
             }
             Part::Table { li, rows } => {
                 flush_hidden(&mut hidden_run, &mut out);
-                lay_table(&mut out, &w, s, project, *li, rows, margin, width);
+                let fails = tyr_core::api::document::table_fails(project, &v.doc.parts, *li);
+                lay_table(&mut out, &w, s, project, *li, rows, fails, margin, width);
             }
             Part::Item { .. } | Part::Listed { .. } | Part::Found { .. } => {
                 let (r, from) = match p {

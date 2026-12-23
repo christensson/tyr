@@ -859,6 +859,10 @@ fn doc_body(
     // The headings a new list or table may end the section of.
     let headings: Vec<String> = outline.iter().map(|e| e.text.clone()).collect();
     let written = written_by_line(&parts);
+    let tables: std::collections::HashSet<u64> = (parts.iter())
+        .filter(|p| p.get("table").is_some())
+        .filter_map(|p| p["line"].as_u64())
+        .collect();
     // Its prose, block by block, for choosing text to make items of (ADR 0039).
     crate::itemize::drawing(&file, &parts);
     crate::effects::effect(move || {
@@ -963,6 +967,14 @@ fn doc_body(
                     {parts.into_iter().map(|p| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
+                            if is_note(&p) {
+                                // The reason's first line: the next ones point into the query.
+                                // Shown with Items only, as in the TUI; no address of its own
+                                // where its table has that line's.
+                                let why = t.lines().next().unwrap_or("").to_string();
+                                let id = (!tables.contains(&line)).then(|| format!("l{line}"));
+                                return view! { <div class="prose md" id=id><p class="muted">{why}</p></div> }.into_any();
+                            }
                             if !editable {
                                 let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { prose_read(t) };
                                 return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
@@ -1150,6 +1162,12 @@ fn remove_entry(file: String, line: u64, id: String, name: String) -> AnyView {
     .into_any()
 }
 
+/// Whether a text part of `doc`'s answer is what tyr says of a list or a table there (a
+/// query that fails or finds nothing, a reference to none), not prose of the file to edit.
+pub(super) fn is_note(part: &Value) -> bool {
+    part["listed"] == true && part["text"].is_string()
+}
+
 /// The id of an item of `doc`'s answer (`item_text` gives it), or empty for an item of
 /// another project: this project's operations do not write it.
 pub(super) fn doc_item_id(it: &Value) -> String {
@@ -1174,6 +1192,10 @@ pub(super) fn table_html(t: &Value, display: &tyr_core::display::ModelDisplay) -
     let note = |n: &str| format!("<p class=\"muted\">{}</p>", escape(n));
     if columns.is_empty() {
         return note("A table without valid columns (see tyr check)");
+    }
+    if rows.is_empty() && t["fails"] == true {
+        // The note after it says why.
+        return String::new();
     }
     if rows.is_empty() {
         return note("No item matches the table");

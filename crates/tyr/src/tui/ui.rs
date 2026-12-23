@@ -811,7 +811,7 @@ fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
     let inner = b.inner(area);
     f.render_widget(b, area);
     // Below the rows, what the comparison leaves out.
-    let area = below_rows(f, r.notes.clone(), inner);
+    let area = below_rows(f, r.notes.clone(), r.rows.len().max(2), inner);
     if r.rows.is_empty() {
         let p = Paragraph::new(vec![
             Line::styled(format!(" No item changed since {base}."), faint),
@@ -2040,23 +2040,32 @@ fn review_empty(r: &ReviewView) -> Vec<Line<'static>> {
     out
 }
 
-/// Draw `lines`, wrapped, at the foot of a list's `area`, at most half of it; the area
-/// left for the rows.
-fn below_rows(f: &mut Frame, lines: Vec<String>, area: Rect) -> Rect {
+/// Draw `lines`, wrapped, at the foot of a list's `area`, at most half of it or what its
+/// `rows` leave, cut with `…`; the area left for the rows.
+fn below_rows(f: &mut Frame, lines: Vec<String>, rows: usize, area: Rect) -> Rect {
     if lines.is_empty() {
         return area;
     }
-    let h = (lines.iter())
-        .map(|l| wrapped_rows(l, area.width as usize))
-        .sum::<usize>();
-    let h = (h as u16).min(area.height / 2);
-    let [list, foot] = Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(area);
-    let lines: Vec<Line> = lines.into_iter().map(Line::from).collect();
     let dim = Style::new().fg(Color::DarkGray);
-    f.render_widget(
-        Paragraph::new(lines).style(dim).wrap(Wrap { trim: false }),
-        foot,
-    );
+    let width = area.width as usize;
+    let mut lines: Vec<Line> = (lines.iter())
+        .flat_map(|l| super::document::plain_lines(l, width, dim))
+        .collect();
+    let height = area.height as usize;
+    let room = (height / 2).max(height.saturating_sub(rows));
+    if lines.len() > room {
+        lines.truncate(room);
+        if let Some(last) = lines.last_mut() {
+            let mut text: String = last.to_string();
+            if text.chars().count() >= width {
+                text = text.chars().take(width.saturating_sub(1)).collect();
+            }
+            *last = Line::styled(text + "…", dim);
+        }
+    }
+    let h = lines.len() as u16;
+    let [list, foot] = Layout::vertical([Constraint::Min(0), Constraint::Length(h)]).areas(area);
+    f.render_widget(Paragraph::new(lines), foot);
     list
 }
 
@@ -2085,7 +2094,7 @@ fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
     // rows keep most of the pane.
     let inner = b.inner(area);
     f.render_widget(b, area);
-    let area = below_rows(f, r.elsewhere_lines(), inner);
+    let area = below_rows(f, r.elsewhere_lines(), r.rows.len(), inner);
     let width = area.width.saturating_sub(2) as usize;
     let rows: Vec<ListItem> = r
         .rows

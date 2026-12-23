@@ -468,6 +468,11 @@ fn list_parts(w: &World, k: usize, li: usize) -> Vec<Part> {
     parts
 }
 
+/// Whether a query of table `li` fails, as the notes among `parts` say.
+pub fn table_fails(project: &Project, parts: &[Part], li: usize) -> bool {
+    (parts.iter()).any(|p| matches!(p, Part::QueryNote { q, .. } if project.queries[*q].list == li))
+}
+
 /// The items query `x` of a list or table of project `k` finds, or why it fails, in words.
 fn query_found(
     w: &World,
@@ -857,6 +862,9 @@ pub struct DocTable {
     /// The `<tyr-ref>` written in the table, which removing it takes along.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub written: usize,
+    /// A query of the table fails: the text parts after it say why.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fails: bool,
 }
 
 /// A row of a table: the item (or, for a reference to none, its target as `text`) and the
@@ -985,6 +993,12 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
         args.item_text
             .then(|| (model, listed_layout(model, list, &doc.layout)))
     };
+    let failing: std::collections::HashSet<usize> = (doc.parts.iter())
+        .filter_map(|p| match p {
+            Part::QueryNote { q, .. } => Some(project.queries[*q].list),
+            _ => None,
+        })
+        .collect();
     let parts = doc
         .parts
         .into_iter()
@@ -1125,6 +1139,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         columns,
                         rows,
                         written: crate::refs::written_in(project, li),
+                        fails: failing.contains(&li),
                     }),
                     hash: None,
                 }

@@ -43,14 +43,16 @@ pub(super) fn id_here(name: &str) -> String {
 }
 
 /// The row Impact chooses, given each row's item (`ids`), the item of the row chosen
-/// (`pointed`, by id where the items are read) and the focus: none while an item an
-/// agent pointed at, focused, waits for its list (another base), else `row_for`.
-pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<(usize, bool)> {
+/// (`pointed`, by id where the items are read) and the focus: none while that item, one an
+/// agent pointed at, waits for its list (`waits`: another base is read), else `row_for`.
+pub fn impact_row(
+    ids: &[&str],
+    pointed: Option<&str>,
+    focus: &Focus,
+    waits: bool,
+) -> Option<(usize, bool)> {
     let at = pointed.and_then(|c| ids.iter().position(|i| *i == c));
-    if at.is_none()
-        && let Focus::Id(f) | Focus::Pending(f) = focus
-        && pointed == Some(f.as_str())
-    {
+    if at.is_none() && waits {
         return None;
     }
     row_for(ids, at, focus, None)
@@ -61,6 +63,13 @@ pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<
 /// items are read (the focus no longer pending), so that a row's id can be told.
 pub fn impact_missed(ids: &[&str], pick: Option<&str>, focus: &Focus, settled: bool) -> bool {
     settled && !matches!(focus, Focus::Pending(_)) && pick.is_some_and(|p| !ids.contains(&p))
+}
+
+/// Whether the note about the item `missed` is over: the list (`ids`) holds it now, or the
+/// focus went on to another item than the row chosen for it.
+pub fn missed_stale(ids: &[&str], missed: &str, chosen: Option<&str>, focus: &Focus) -> bool {
+    ids.contains(&missed)
+        || matches!(focus, Focus::Id(f) if f != missed && chosen != Some(f.as_str()))
 }
 
 /// What Impact says of the item `name` an agent pointed at that is not in its list
@@ -107,10 +116,10 @@ pub(super) fn impact() -> AnyView {
             .map(|(_, _, r)| r)
     };
     let chosen = RwSignal::new(None::<String>);
-    // The item an agent pointed at, until its list is read; and what to say when that
-    // list does not hold it, until the user chooses.
-    let pick = RwSignal::new(None::<String>);
-    let missed = RwSignal::new(None::<String>);
+    // The item an agent pointed at, with its project, until its list is read; and, when
+    // that list does not hold it, its id and what to say, until the user chooses.
+    let pick = RwSignal::new(None::<(String, String)>);
+    let missed = RwSignal::new(None::<(String, String)>);
     let by_user = move || {
         pick.set(None);
         missed.set(None);
@@ -130,7 +139,7 @@ pub(super) fn impact() -> AnyView {
             // Rows are chosen by id.
             chosen.set(Some(id_here(&item)));
             missed.set(None);
-            pick.set(Some(item));
+            pick.set(Some((s.route.with_untracked(|r| r.project.clone()), item)));
         }
     });
     // The changed item focused, else the first, chosen (`row_for`).
@@ -150,7 +159,9 @@ pub(super) fn impact() -> AnyView {
         // The row chosen, by id: an agent may have pointed at an item by its name before
         // the project's items were read.
         let pointed = chosen.with_untracked(|c| c.as_deref().map(id_here));
-        let waits = pick.get().map(|p| id_here(&p));
+        let waits = (pick.get())
+            .filter(|(p, _)| shown.with_untracked(|s| s == p))
+            .map(|(_, item)| id_here(&item));
         let now = (
             base.get_untracked(),
             s.rev.get_untracked(),
@@ -158,19 +169,27 @@ pub(super) fn impact() -> AnyView {
         );
         let settled = res.with_untracked(|r| r.as_ref().is_some_and(|(_, asked, _)| *asked == now));
         let gone = impact_missed(&ids, waits.as_deref(), &focus, settled);
+        let mut waiting = waits.is_some();
+        if let Some((id, _)) = missed.get_untracked()
+            && missed_stale(&ids, &id, chosen.get_untracked().as_deref(), &focus)
+        {
+            missed.set(None);
+        }
         if let Some(id) = waits.filter(|_| gone) {
             let name = s
                 .index
                 .with_untracked(|i| i.find(&id).map_or_else(|| id.clone(), |r| r.name()));
-            missed.set(Some(impact_missed_note(&name, &now.0, !ids.is_empty())));
+            let note = impact_missed_note(&name, &now.0, !ids.is_empty());
+            missed.set(Some((id, note)));
             chosen.set(None);
         }
         if settled && !matches!(focus, Focus::Pending(_)) && pick.with_untracked(Option::is_some) {
             pick.set(None);
+            waiting = false;
         }
         // Not in the list: nothing to wait for, so the first row.
         let pointed = pointed.filter(|_| !gone);
-        if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus) {
+        if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus, waiting) {
             if chosen.with_untracked(|c| c.as_deref() != Some(ids[k])) {
                 chosen.set(Some(ids[k].to_string()));
             }
@@ -235,7 +254,7 @@ pub(super) fn impact() -> AnyView {
                         let notes = v["notes"].as_array().cloned().unwrap_or_default();
                         view! {
                             <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
-                            {move || missed.get().map(|m| view! { <p class="muted" role="status">{m}</p> })}
+                            {move || missed.get().map(|(_, m)| view! { <p class="muted" role="status">{m}</p> })}
                             {changed.is_empty().then(|| view! { <p class="muted">"No item changed."</p> })}
                             {impact_groups(&changed).into_iter().map(|(title, list)| {
                                 (!list.is_empty()).then(|| view! {
