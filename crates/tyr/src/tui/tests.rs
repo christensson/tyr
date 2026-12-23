@@ -3613,7 +3613,7 @@ fn a_write_sees_a_file_tagged_in_place() {
         typed(&mut app, "B");
         press(&mut app, KeyCode::Enter); // asil (picker)
         assert!(
-            app.status.starts_with("created SW-BRK-4 in "),
+            app.status.starts_with("created SW-BRK-4 after SW-BRK-2, "),
             "same stamp: {same_stamp}: {}",
             app.status
         );
@@ -4961,7 +4961,7 @@ fn add_link_and_create_child() {
     typed(&mut app, "B");
     app.handle_key(key(KeyCode::Enter)); // asil (picker)
     assert!(
-        app.status.starts_with("created SW-BRK-3 in "),
+        app.status.starts_with("created SW-BRK-3 after SW-BRK-2, "),
         "{}",
         app.status
     );
@@ -8991,7 +8991,10 @@ fn items_of_a_documents_text() {
     assert!(!prompt(&app).1);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
+    // No sw_req has the link in this document: nothing is chosen for it either.
     assert!(prompt(&app).0.starts_with("refines"), "{:?}", prompt(&app));
+    assert!(prompt(&app).1);
+    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     let (title, _, opts) = prompt(&app);
     assert_eq!(title, "Make 2 items?");
@@ -9501,10 +9504,10 @@ fn outline_row(app: &mut App, is: impl Fn(&super::document::OutlineRow) -> bool)
 }
 
 /// <tyr-item id="7b18a099-c05c-4f00-bf19-0a52445e0668" type="unittest">
-/// With a heading or a file selected in Document's outline, a file or project selected in
-/// Browse's tree, text chosen with `V`, or a document without items open, `n` starts nothing and
-/// the status says what to do instead; `space`, `a` and `c` ask to choose an item on a
-/// heading. With an item selected `n` asks for the title and says after which item.
+/// No key changes an item that is not the row selected: on a heading `a` and `c` start
+/// nothing and the status says what to do instead, on a project or folder of Browse's tree
+/// `n` and `space` too, and with text chosen by `V` `n` does not. With an item selected `n`
+/// asks for the title and says after which item, whole at 70 columns.
 /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
 /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
 /// </tyr-item>
@@ -9514,13 +9517,7 @@ fn n_writes_nothing_away_from_the_selected_row() {
     let (d, mut app) = example();
     let sw = "requirements/software/brake-sw.md";
     let text = std::fs::read_to_string(d.path().join(sw)).unwrap();
-    std::fs::write(d.path().join(sw), format!("{text}\n## Empty chapter\n")).unwrap();
-    let legacy = "requirements/software/legacy.md";
-    std::fs::write(d.path().join(legacy), "# Legacy\n\nNo items yet.\n").unwrap();
-    app.reload().unwrap();
-    press(&mut app, KeyCode::Char('/'));
-    typed(&mut app, "SW-BRK-1");
-    press(&mut app, KeyCode::Enter);
+    app.focus_key_for_test("SW-BRK-1");
     press(&mut app, KeyCode::Char('2'));
     screen(&app, 160, 40);
     let refused = |app: &mut App, c: char, why: &str| {
@@ -9528,26 +9525,16 @@ fn n_writes_nothing_away_from_the_selected_row() {
         assert!(matches!(app.mode, Mode::Browse), "{c}: {why}");
         assert!(app.status.starts_with(why), "{c}: {}", app.status);
     };
-
-    outline_row(
-        &mut app,
-        |r| matches!(r, OutlineRow::Heading { text, .. } if text == "Empty chapter"),
-    );
-    for c in ['n', 'c'] {
-        refused(
-            &mut app,
-            c,
-            "a heading is selected: n adds after an item, `tyr create TYPE FILE`",
-        );
-    }
-    for c in [' ', 'a'] {
-        refused(&mut app, c, "a heading is selected: choose an item first");
-    }
-    outline_row(&mut app, |r| matches!(r, OutlineRow::File { .. }));
+    outline_row(&mut app, |r| matches!(r, OutlineRow::Heading { .. }));
     refused(
         &mut app,
-        'n',
-        "a document is selected: n adds after an item",
+        'c',
+        "a heading is selected: n makes an item under it; c needs an item",
+    );
+    refused(
+        &mut app,
+        'a',
+        "a heading is selected: choose an item to add a link",
     );
 
     // On an item: after it, said in a line of its own, whole at 70 columns.
@@ -9566,39 +9553,468 @@ fn n_writes_nothing_away_from_the_selected_row() {
     );
     press(&mut app, KeyCode::Esc);
 
-    // Text chosen, and a document without items, whatever pane is active.
-    app.pane = Pane::Doc;
-    press(&mut app, KeyCode::Char('V'));
-    refused(&mut app, 'n', "text is chosen: c makes items of it");
-    press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Char('/'));
-    typed(&mut app, "legacy.md");
-    press(&mut app, KeyCode::Enter);
-    screen(&app, 160, 40);
-    refused(
-        &mut app,
-        'n',
-        "no items here yet: V makes items of its text; `tyr create TYPE FILE`",
-    );
-
-    // A file row of Browse's tree.
     press(&mut app, KeyCode::Char('1'));
     view(&mut app, 'm');
     app.pane = Pane::Tree;
     press(&mut app, KeyCode::Home);
-    refused(&mut app, 'n', "a project is selected: n adds after an item");
-    refused(&mut app, ' ', "a project is selected: choose an item first");
-    while app.tree_doc().is_none() {
-        press(&mut app, KeyCode::Down);
-    }
     refused(
         &mut app,
         'n',
-        "a document is selected: n adds after an item",
+        "a project is selected: choose a document, a heading or an item first",
+    );
+    refused(&mut app, ' ', "a project is selected: choose an item first");
+    assert_eq!(std::fs::read_to_string(d.path().join(sw)).unwrap(), text);
+
+    // Text other than one heading chosen.
+    let (_d, mut app) = chapters();
+    app.open_document("reqs/plain.md");
+    screen(&app, 160, 40);
+    press(&mut app, KeyCode::Char('V'));
+    refused(&mut app, 'n', "text is chosen: c makes items of it");
+}
+
+/// An invented project: `reqs/pedal.md` with a chapter with text and an item, an empty one,
+/// one with only text, two equal headings and a long one; `reqs/system.md` with `###` items
+/// under its `#` title; `reqs/plain.md` without headings; SW-PED-1 focused.
+fn chapters() -> (tempfile::TempDir, App) {
+    let d = tempfile::tempdir().unwrap();
+    let write = |f: &str, t: &str| {
+        let p = d.path().join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, t).unwrap();
+    };
+    write(
+        "tyr-model.yaml",
+        concat!(
+            "items:\n",
+            "  - name: sys_req\n    paths: ['reqs/system*.md']\n    fields:\n",
+            "      - {name: key, type: string, unique: true, required: true}\n",
+            "  - name: sw_req\n    paths: ['reqs/*.md']\n    fields:\n",
+            "      - {name: key, type: string, unique: true, required: true}\n",
+            "      - {name: asil, type: {type: enum, values: [QM, A, B]}, required: true}\n",
+            "links:\n",
+            "  - {name: refines, from: [sw_req], to: [sys_req], require_outgoing: warn}\n",
+        ),
+    );
+    let item = |n: u32, ty: &str, key: &str, rest: &str| {
+        format!(
+            "<tyr-item id=\"{n}aaaaaaa-0000-4000-8000-000000000000\" type=\"{ty}\" key=\"{key}\"{rest}\n\n### Item {n}\n\nIt holds.\n\n</tyr-item>\n\n"
+        )
+    };
+    let up = |n: u32| {
+        format!(
+            " asil=\"B\">\n<tyr-link type=\"refines\" target=\"{n}aaaaaaa-0000-4000-8000-000000000000\"/>"
+        )
+    };
+    write(
+        "reqs/system.md",
+        &format!(
+            "# System\n\n{}{}",
+            item(1, "sys_req", "SYS-1", ">"),
+            item(2, "sys_req", "SYS-2", ">")
+        ),
+    );
+    write(
+        "reqs/pedal.md",
+        &format!(
+            concat!(
+                "# Pedal\n\n## Limits\n\nHow far it moves.\n\n{}### Tests\n\n",
+                "## Empty chapter\n\n## Prose chapter\n\nOnly words.\n\n",
+                "## Diagnostics\n\n{}### Tests\n\n",
+                "## What the pedal does while the cart rolls backwards in the rain\n"
+            ),
+            item(3, "sw_req", "SW-PED-1", &up(1)),
+            item(4, "sw_req", "SW-PED-2", &up(2)),
+        ),
+    );
+    write("reqs/plain.md", "The lamp glows.\n\nThe lamp dims.\n");
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let mut app = App::new(ws, Some("SW-PED-1")).unwrap();
+    app.fit(160);
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 40);
+    (d, app)
+}
+
+/// Select the `nth` heading reading `text` in the outline.
+fn select_heading(app: &mut App, want: &str, nth: usize) {
+    use super::document::OutlineRow;
+    let line = (app.outline().iter())
+        .filter_map(|r| match r {
+            OutlineRow::Heading { text, line, .. } if text == want => Some(*line),
+            _ => None,
+        })
+        .nth(nth)
+        .expect("the heading");
+    outline_row(
+        app,
+        |r| matches!(r, OutlineRow::Heading { line: l, .. } if *l == line),
+    );
+}
+
+/// The last line of the screen, the footer or the status.
+fn last_line(app: &App, w: u16) -> String {
+    let s = screen(app, w, 40);
+    s.lines().last().unwrap_or_default().to_string()
+}
+
+/// <tyr-item id="64be6961-ccdf-4587-babc-81b17e464d8e" type="unittest">
+/// `n` on a heading of the outline makes an item under it: the footer says so at 160, 100
+/// and 70 columns, each question names the place on a line of its own, and Ctrl+T there,
+/// also in a list, changes to right below the heading and back, only where the two
+/// differ. A required choice has nothing chosen; the link starts on the target of the
+/// nearest item of the type. The item is written there with a title one level below the
+/// heading, focused, and the status says where it stands, with the title's level where
+/// the item beside it has another.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn n_makes_an_item_under_a_heading() {
+    let (d, mut app) = chapters();
+    let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+    select_heading(&mut app, "Limits", 0);
+    for w in [160, 100, 70] {
+        let foot = last_line(&app, w);
+        assert!(foot.starts_with(" n new item under it  enter "), "{foot}");
+        assert!(foot.trim_end().ends_with("? help"), "{foot}");
+    }
+    let ctrl_t = |app: &mut App| {
+        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        screen(app, 70, 30)
+    };
+    press(&mut app, KeyCode::Char('n'));
+    typed(&mut app, "Travel");
+    let last = ["│under Limits, after SW-PED-1 ", "ctrl+t: first  esc"];
+    let first = ["│first under Limits, above its text ", "ctrl+t: last  esc"];
+    let says = |s: &str, want: [&str; 2]| assert!(want.iter().all(|w| s.contains(w)), "{s}");
+    says(&screen(&app, 70, 30), last);
+    says(&ctrl_t(&mut app), first);
+    says(&ctrl_t(&mut app), last);
+    press(&mut app, KeyCode::Enter);
+    let key = "New sw_req: Key".to_string();
+    assert_eq!(question(&app), (key, "SW-PED-3".into(), None));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(question(&app).1, "", "nothing chosen");
+    says(&ctrl_t(&mut app), first);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "choose one first: ↑ ↓ or type");
+    typed(&mut app, "QM");
+    press(&mut app, KeyCode::Enter);
+    let (title, value, _) = question(&app);
+    assert_eq!(title, "New sw_req: refines link");
+    assert!(value.starts_with("1aaaaaaa"), "{value}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.status,
+        "created SW-PED-3 first under Limits, above its text, reqs/pedal.md:6 · e writes its text"
+    );
+    assert_eq!(focused_key(&app), "SW-PED-3");
+    let text = read("reqs/pedal.md");
+    let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}: {text}"));
+    assert!(at("## Limits") < at("### Travel") && at("### Travel") < at("How far it moves"));
+    assert_eq!(text.matches("target=\"1aaaaaaa").count(), 2, "{text}");
+
+    // Nothing under it: one place, and no key for another; the second of two equal ones.
+    let make = |app: &mut App, title: &str| {
+        press(app, KeyCode::Char('n'));
+        if question(app).0 == "New item of type" {
+            press(app, KeyCode::Enter);
+        }
+        answer(app, title);
+        press(app, KeyCode::Enter);
+        if matches!(app.mode, Mode::Wizard(_)) {
+            answer(app, "QM");
+            press(app, KeyCode::Enter);
+        }
+        app.status.clone()
+    };
+    select_heading(&mut app, "Tests", 1);
+    press(&mut app, KeyCode::Char('n'));
+    let s = ctrl_t(&mut app);
+    assert!(s.contains("│under Tests (in Diagnostics) "), "{s}");
+    assert!(!s.contains("ctrl+t"), "{s}");
+    press(&mut app, KeyCode::Esc);
+    let said = make(&mut app, "Light test");
+    assert!(
+        said.starts_with("created SW-PED-4 under Tests (in Diagnostics), reqs/pedal.md:"),
+        "{said}"
+    );
+    let text = read("reqs/pedal.md");
+    let at = |s: &str| text.find(s).unwrap();
+    assert!(at("#### Light test") > at("SW-PED-2") && at("#### Light test") < at("## What"));
+
+    // A `###` item under a `#` title: the new one is `##`, and it says so.
+    app.open_document("reqs/system.md");
+    screen(&app, 160, 40);
+    select_heading(&mut app, "System", 0);
+    let said = make(&mut app, "Turn the cart");
+    assert!(
+        said.contains("under System, after SYS-2")
+            && said.contains("its title is level 2; SYS-2 beside it is level 3"),
+        "{said}"
+    );
+}
+
+/// <tyr-item id="8278f340-e444-498e-8835-4ce54be0c88e" type="unittest">
+/// A long heading is cut in its middle in the place line at 70 columns, the words around
+/// it kept; at 160 it is whole.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_long_heading_is_cut_in_its_middle() {
+    let (_d, mut app) = chapters();
+    let long = "What the pedal does while the cart rolls backwards in the rain";
+    select_heading(&mut app, long, 0);
+    press(&mut app, KeyCode::Char('n'));
+    let s = screen(&app, 160, 30);
+    assert!(s.contains(&format!("│under {long} ")), "{s}");
+    let s = screen(&app, 70, 30);
+    let line = s.lines().find(|l| l.contains("│under What the")).unwrap();
+    assert!(line.contains("…") && line.contains(" in the rain│"), "{s}");
+}
+
+/// <tyr-item id="ff3c051d-561b-4937-a4b0-636a6ab8dde2" type="unittest">
+/// `n` puts an item at the end of a document: on its row in the outline and in Browse's
+/// tree by files, and in an open document without items or headings, the footer saying so.
+/// There the required link has nothing chosen, no item of the type being near, and may be
+/// left for later. A document no item type may be in, one of another project and a
+/// read-only session refuse with the reason, and the footer then offers no `n`.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn n_makes_an_item_at_a_documents_end() {
+    use super::document::OutlineRow;
+    let (d, mut app) = chapters();
+    outline_row(&mut app, |r| matches!(r, OutlineRow::File { .. }));
+    let foot = last_line(&app, 70);
+    assert!(
+        foot.starts_with(" n new item at its end  enter open"),
+        "{foot}"
+    );
+    press(&mut app, KeyCode::Char('n'));
+    let s = screen(&app, 160, 30);
+    assert!(
+        s.contains("│at the end of pedal.md, under What the pedal does"),
+        "{s}"
+    );
+    press(&mut app, KeyCode::Esc);
+
+    app.open_document("reqs/plain.md");
+    app.pane = Pane::Doc;
+    app.status.clear();
+    let foot = last_line(&app, 70);
+    assert!(foot.contains("n new item at its end"), "{foot}");
+    press(&mut app, KeyCode::Char('n'));
+    assert!(screen(&app, 70, 30).contains("│at the end of plain.md "));
+    answer(&mut app, "Lamp glow");
+    answer(&mut app, "SW-LMP-1");
+    answer(&mut app, "A");
+    assert_eq!(question(&app).1, "", "no link chosen unseen");
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(app.mode, Mode::Wizard(_)), "{}", app.status);
+    answer(&mut app, "no link yet");
+    assert!(
+        (app.status).starts_with("created SW-LMP-1 at the end of plain.md, reqs/plain.md:6"),
+        "{}",
+        app.status
+    );
+    let text = std::fs::read_to_string(d.path().join("reqs/plain.md")).unwrap();
+    assert!(text.starts_with("The lamp glows.\n\nThe lamp dims.\n\n"));
+    assert!(!text.contains("<tyr-link"), "{text}");
+
+    press(&mut app, KeyCode::Char('1'));
+    view(&mut app, 'm');
+    app.pane = Pane::Tree;
+    press(&mut app, KeyCode::Home);
+    while app.tree_doc().is_none() {
+        press(&mut app, KeyCode::Down);
+    }
+    assert!(last_line(&app, 70).starts_with(" n new item at its end"));
+    press(&mut app, KeyCode::Char('n'));
+    assert!(screen(&app, 160, 30).contains("│at the end of pedal.md, under"));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char(' '));
+    assert!(
+        menu(&app)
+            .items
+            .iter()
+            .any(|i| i.key == 'n' && i.blocked.is_none())
+    );
+    press(&mut app, KeyCode::Esc);
+
+    std::fs::write(d.path().join("NOTES.md"), "# Notes\n").unwrap();
+    app.open_document("NOTES.md");
+    screen(&app, 160, 30);
+    press(&mut app, KeyCode::Char('n'));
+    assert!(
+        app.status.starts_with("no item type may be in NOTES.md"),
+        "{}",
+        app.status
+    );
+    app.status.clear();
+    assert!(!last_line(&app, 160).contains("new item"));
+
+    let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+    let mut app = App::new(ws, Some("SW-PED-1")).unwrap();
+    app.fit(160);
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 40);
+    select_heading(&mut app, "Limits", 0);
+    assert!(!last_line(&app, 160).contains("new item"));
+    press(&mut app, KeyCode::Char('n'));
+    assert!(app.status.starts_with("read-only"), "{}", app.status);
+
+    let (_e, mut app) = example();
+    app.show_document(1, "requirements/customer.md");
+    press(&mut app, KeyCode::Char('2'));
+    screen(&app, 160, 40);
+    assert_eq!(app.doc.as_ref().map(|d| d.project), Some(1));
+    outline_row(&mut app, |r| matches!(r, OutlineRow::Heading { .. }));
+    press(&mut app, KeyCode::Char('n'));
+    assert!(app.status.contains("belongs to project"), "{}", app.status);
+}
+
+/// <tyr-item id="b236fdd9-c0aa-431f-aa4e-f9b574f5c4ae" type="unittest">
+/// One heading chosen with `V` takes an item under it with `n`, which the footer says, and
+/// `c` refuses it, naming `n`. On a heading `space` offers the new item and your editor,
+/// and `e` opens the heading's line there.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_heading_chosen_takes_an_item() {
+    let (d, mut app) = chapters();
+    app.pane = Pane::Doc;
+    press(&mut app, KeyCode::Char('V'));
+    press(&mut app, KeyCode::Char('g'));
+    while !matches!(app.chosen_heading(), Some(app::NonItem::Heading { ref text, .. }) if text == "Empty chapter")
+    {
+        press(&mut app, KeyCode::Down);
+    }
+    for w in [160, 100, 70] {
+        let foot = last_line(&app, w);
+        assert!(
+            foot.starts_with(" 1 heading chosen · n new item under it  ↑↓ block"),
+            "{foot}"
+        );
+    }
+    press(&mut app, KeyCode::Char('c'));
+    assert!(
+        (app.status).starts_with("a heading alone is no item: n makes a new item under it"),
+        "{}",
+        app.status
+    );
+    press(&mut app, KeyCode::Char('n'));
+    assert!(screen(&app, 70, 30).contains("│under Empty chapter "));
+    answer(&mut app, "Travel");
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "A");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status
+            .starts_with("created SW-PED-3 under Empty chapter, "),
+        "{}",
+        app.status
+    );
+    assert!(app.choice.is_none());
+
+    select_heading(&mut app, "Prose chapter", 0);
+    press(&mut app, KeyCode::Char(' '));
+    let m = menu(&app);
+    assert_eq!(m.title, "Actions for the heading Prose chapter");
+    let keys: String = m.items.iter().map(|i| i.key).collect();
+    assert_eq!(keys, "ne");
+    let text = std::fs::read_to_string(d.path().join("reqs/pedal.md")).unwrap();
+    let line = 1 + text.lines().position(|l| l == "## Prose chapter").unwrap();
+    let path = d.path().join("reqs/pedal.md");
+    let edit = app::Action::Edit(path, line, 1);
+    assert_eq!(app.handle_key(key(KeyCode::Char('e'))), edit);
+    assert_eq!(app.handle_key(key(KeyCode::Char('e'))), edit);
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('n'));
+    assert!(screen(&app, 70, 30).contains("│under Prose chapter, after its text "));
+}
+
+/// <tyr-item id="2ae23d42-a7c8-4a3a-bcf8-0422248e7925" type="unittest">
+/// The heading is found again when the document changed on disk while the questions were
+/// open: moved to another line, the item still goes under it, also under the second of two
+/// equal ones; gone, the last question stays open with the reason and nothing is written.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_heading_is_found_again_after_a_change() {
+    let (d, mut app) = chapters();
+    let file = d.path().join("reqs/pedal.md");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let ask = |app: &mut App, nth: usize| {
+        select_heading(app, "Tests", nth);
+        press(app, KeyCode::Char('n'));
+        answer(app, "Moved");
+        press(app, KeyCode::Enter);
+        answer(app, "A");
+    };
+    ask(&mut app, 1);
+    std::fs::write(&file, read().replacen("How far it moves.\n\n", "", 1)).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status
+            .starts_with("created SW-PED-3 under Tests (in Diagnostics), "),
+        "{}",
+        app.status
     );
 
-    let now = std::fs::read_to_string(d.path().join(sw)).unwrap();
-    assert_eq!(now, format!("{text}\n## Empty chapter\n"));
+    ask(&mut app, 0);
+    let without = read().replacen("### Tests\n\n## Empty", "## Empty", 1);
+    std::fs::write(&file, without.replace("### Tests", "### Trials")).unwrap();
+    let before = read();
+    press(&mut app, KeyCode::Enter);
+    let (title, _, error) = question(&app);
+    assert_eq!(title, "New sw_req: refines link");
+    assert!(
+        error
+            .as_ref()
+            .is_some_and(|e| e.contains("no heading '### Tests'")),
+        "{error:?}"
+    );
+    assert_eq!(read(), before);
+}
+
+/// <tyr-item id="96ccb9aa-ee8b-46bf-88d5-a87b81108170" type="unittest">
+/// A project without items says how to make the first: `/` opens a Markdown document an
+/// item may be in and `n` makes the item there, which an empty file says in its place;
+/// without such a document, `c`.
+/// <tyr-link type="verifies" target="ad6cdab1-3459-410e-bba5-a0258e586809"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_first_item_of_a_project() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let open = || {
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        App::new(ws, None).unwrap()
+    };
+    assert_eq!(open().status, "no items yet: press c to create one");
+    std::fs::write(d.path().join("blank.md"), "").unwrap();
+    std::fs::write(d.path().join("horn.md"), "# Horn\n").unwrap();
+    let mut app = open();
+    assert_eq!(
+        app.status,
+        "no items yet: / opens a document, n makes an item in it"
+    );
+    app.open_document("blank.md");
+    assert!(screen(&app, 70, 30).contains("Nothing here yet: n makes an item"));
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "horn");
+    press(&mut app, KeyCode::Enter);
+    screen(&app, 120, 30);
+    press(&mut app, KeyCode::Char('n'));
+    assert!(screen(&app, 70, 30).contains("│at the end of horn.md, under Horn "));
+    answer(&mut app, "Sound");
+    assert!(
+        (app.status).starts_with("created ") && app.status.contains("at the end of horn.md"),
+        "{}",
+        app.status
+    );
+    assert!(app.focus.is_some());
 }
 
 /// The open question of a wizard: its title, what is typed or chosen, and its error.
@@ -9677,7 +10093,7 @@ fn an_error_keeps_the_answers_for_a_new_item() {
     drop(held);
     press(&mut app, KeyCode::Enter);
     assert!(
-        app.status.starts_with("created SW-BRK-7 in "),
+        app.status.starts_with("created SW-BRK-7 after SW-BRK-1, "),
         "{}",
         app.status
     );
@@ -9971,7 +10387,8 @@ fn a_new_childs_file_is_checked_at_its_question() {
     typed(&mut app, "B");
     press(&mut app, KeyCode::Enter);
     assert!(
-        app.status.starts_with("created SW-BRK-9 in "),
+        app.status
+            .starts_with("created SW-BRK-9 at the end of new.md, "),
         "{}",
         app.status
     );

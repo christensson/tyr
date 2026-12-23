@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-pub use crate::edit::places::{At, Chapter, Heading, Outline, Part, Place, told_apart};
+pub use crate::edit::places::{
+    At, Chapter, Heading, Outline, Part, Place, PlaceArgs, told_apart,
+};
 
 use super::Workspace;
 use crate::{Error, ErrorKind, Result, bail};

@@ -8,7 +8,7 @@ use ratatui::widgets::{
     Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
 
-use super::app::{App, Entry, Hits, Mode, Pane, Perspective, Picker, Prompt, Side, Split};
+use super::app::{App, Entry, Hits, Mode, NonItem, Pane, Perspective, Picker, Prompt, Side, Split};
 use super::check;
 use super::diff::{self, DiffView, Versions};
 use super::log::{History, Pane as LogPane, Subject};
@@ -16,6 +16,7 @@ use super::review::{self, Pane as RevPane, ReviewView};
 use super::tree::{Row, RowKind};
 use super::view;
 use tyr_core::api::diff::{ItemChange, ItemDiff};
+use tyr_core::api::place::{At, Place};
 use tyr_core::graph::{item_key, value_text};
 
 pub(super) const ACCENT: Color = Color::Cyan;
@@ -121,14 +122,8 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
-            Prompt::Pick(p) => {
-                let place = app.wizard_place(w);
-                draw_picker_at(f, area, p, place.as_deref(), w.error.as_deref())
-            }
-            Prompt::Input(i) => {
-                let place = app.wizard_place(w);
-                draw_input_at(f, area, i, place.as_deref(), w.error.as_deref())
-            }
+            Prompt::Pick(p) => draw_picker_at(f, area, p, &Asked::of(w)),
+            Prompt::Input(i) => draw_input_at(f, area, i, &Asked::of(w)),
         },
         Mode::Filter(fp) => draw_input(
             f,
@@ -1655,8 +1650,7 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
     let active = app.pane == Pane::Doc && matches!(app.mode, Mode::Browse);
     let Some(d) = &app.doc else {
         f.render_widget(
-            Paragraph::new(" No document: no item to open one with.")
-                .block(block(" Document ", active)),
+            Paragraph::new(" No document is open: / opens one.").block(block(" Document ", active)),
             area,
         );
         return;
@@ -1758,6 +1752,11 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
                 *l = line;
             }
         }
+    }
+    // An empty file: what makes something in it, where an item may be.
+    if d.doc.parts.is_empty() && app.new_item_hint().is_some() {
+        let hint = " Nothing here yet: n makes an item";
+        laid.lines = vec![Line::styled(hint, faint)];
     }
     f.render_widget(
         Paragraph::new(laid.lines).scroll((top as u16, 0)).block(b),
@@ -2548,9 +2547,14 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             .map(|d| d.blocks(c.part))
             .unwrap_or_default();
         let words = tyr_core::api::create::prose::chosen_words(&blocks[c.range()]);
+        // One heading alone is a place for an item, not the text of one.
+        let make = match app.chosen_heading() {
+            Some(_) => app.new_item_hint().map_or(("", ""), |n| ("n", n)),
+            None => ("c", "make items"),
+        };
         let mut l = key_hints(
             &[
-                ("c", "make items"),
+                make,
                 ("↑↓", "block"),
                 ("shift+↑↓", "more"),
                 ("esc", "let go"),
@@ -2709,10 +2713,15 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         }
     } else if app.perspective == Perspective::Document && app.pane == Pane::Tree && app.tree.visible
     {
+        // On a heading or a document: what makes an item there, first.
+        let new = app.new_item_hint().map_or(("", ""), |n| ("n", n));
+        let heading = matches!(app.selected_row(), Some(NonItem::Heading { .. }));
         key_hints(
             &[
-                ("↑↓", "move"),
-                ("enter", "open"),
+                new,
+                ("↑↓", if new.0.is_empty() { "move" } else { "" }),
+                ("enter", if heading { "document" } else { "open" }),
+                ("space", "actions"),
                 ("tab", "document"),
                 ("z", "view"),
                 ("1", "browse"),
@@ -2734,6 +2743,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             app,
             &[
                 back.as_deref().map_or(("", ""), |b| ("L", b)),
+                // A document without items.
+                app.new_item_hint().map_or(("", ""), |n| ("n", n)),
                 ("↑↓", "item"),
                 ("pgup pgdn", "scroll"),
                 u.map_or(("", ""), |w| ("u", w)),
@@ -2777,6 +2788,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     } else if app.pane == Pane::Tree && app.tree.visible {
         key_hints(
             &[
+                app.new_item_hint().map_or(("", ""), |n| ("n", n)),
                 ("↑↓", "move"),
                 ("←→", "fold"),
                 ("space", "actions"),
@@ -2928,7 +2940,7 @@ fn key_hints(keys: &[(&str, &str)], width: usize) -> Line<'static> {
     let mut room = width.saturating_sub(1 + help);
     let mut shown: Vec<(&str, &str)> = Vec::new();
     // An empty key is a hint left out here.
-    for &(k, d) in keys.iter().filter(|(k, _)| !k.is_empty()) {
+    for &(k, d) in (keys.iter()).filter(|(k, d)| !k.is_empty() && !d.is_empty()) {
         let n = len(k, d);
         if n > room {
             break;
@@ -2963,26 +2975,31 @@ pub(super) fn popup(area: Rect, w: u16, h: u16) -> Rect {
 }
 
 pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
-    draw_picker_at(f, area, p, None, None);
+    draw_picker_at(f, area, p, &Asked::default());
 }
 
 /// [`draw_picker`] with, above what is typed, where the new item goes and why the last
 /// answer was refused.
-fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, place: Option<&str>, error: Option<&str>) {
+fn draw_picker_at(f: &mut Frame, area: Rect, p: &Picker, asked: &Asked) {
     let r = popup(
         area,
         (area.width * 4 / 5).max(40),
         (area.height * 3 / 4).max(8),
     );
     f.render_widget(Clear, r);
-    let outer = block(
+    let mut outer = block(
         format!(" {} ({}/{}) ", p.title, p.filtered.len(), p.options.len()),
         true,
     );
+    if let Some(other) = asked.other {
+        let keys = format!(" enter: ok  {other}  esc: cancel ");
+        let faint = Style::new().fg(Color::DarkGray);
+        outer = outer.title_bottom(Line::styled(keys, faint).right_aligned());
+    }
     let inner = outer.inner(r);
     f.render_widget(outer, r);
-    let mut head = place_lines(place, inner.width);
-    head.extend(error_lines(error, inner.width));
+    let mut head = place_lines(asked.place, inner.width);
+    head.extend(error_lines(asked.error, inner.width));
     let [above, input, list] = Layout::vertical([
         Constraint::Length(head.len() as u16),
         Constraint::Length(1),
@@ -3219,15 +3236,66 @@ pub(super) fn draw_input(
         hint: hint.into(),
         value: value.into(),
     };
-    draw_input_at(f, area, &i, None, error);
+    let asked = Asked {
+        error,
+        ..Default::default()
+    };
+    draw_input_at(f, area, &i, &asked);
 }
 
-/// Where the new item of a wizard goes, wrapped to `width`.
-fn place_lines(place: Option<&str>, width: u16) -> Vec<Line<'static>> {
-    let faint = Style::new().fg(Color::Gray);
+/// What a question of a wizard says besides what it asks.
+#[derive(Default)]
+struct Asked<'a> {
+    /// Where the new item goes.
+    place: Option<&'a Place>,
+    /// Why the last answer was refused.
+    error: Option<&'a str>,
+    /// The key for the other place under the same heading, where there is one.
+    other: Option<&'static str>,
+}
+
+impl<'a> Asked<'a> {
+    fn of(w: &'a super::app::Wizard) -> Asked<'a> {
+        let other = w.spot.as_ref().and_then(|s| s.other());
+        Asked {
+            place: w.place.as_deref(),
+            error: w.error.as_deref(),
+            other: other.map(|at| match at {
+                At::Under { first: true, .. } => "ctrl+t: first",
+                _ => "ctrl+t: last",
+            }),
+        }
+    }
+}
+
+/// Where the new item of a wizard goes, on one line of `width`: a long heading is cut in
+/// its middle, never the words before and after it; wrapped where that is not enough.
+fn place_lines(place: Option<&Place>, width: u16) -> Vec<Line<'static>> {
+    let style = Style::new().fg(Color::Gray);
     place.map_or(Vec::new(), |p| {
-        super::document::plain_lines(p, width as usize, faint)
+        let text = place_text(p, width as usize);
+        super::document::plain_lines(&text, width as usize, style)
     })
+}
+
+/// The words of `place` in `width` columns, its heading cut in the middle for them, but
+/// not below 12 characters.
+fn place_text(place: &Place, width: usize) -> String {
+    let over = place.text.chars().count().saturating_sub(width);
+    let Some(h) = place.under.as_ref().filter(|_| over > 0) else {
+        return place.text.clone();
+    };
+    let chars: Vec<char> = h.chars().collect();
+    let keep = chars.len().saturating_sub(over + 1).max(11);
+    if keep + 1 >= chars.len() {
+        return place.text.clone();
+    }
+    let (head, tail) = (keep.div_ceil(2), keep / 2);
+    let cut: String = (chars[..head].iter())
+        .chain(&['…'])
+        .chain(&chars[chars.len() - tail..])
+        .collect();
+    (place.text).replacen(&format!("under {h}"), &format!("under {cut}"), 1)
 }
 
 /// Why an answer was refused, in red, wrapped to `width`.
@@ -3240,16 +3308,10 @@ fn error_lines(error: Option<&str>, width: u16) -> Vec<Line<'static>> {
 
 /// The popup of one typed answer: where the new item goes, what is typed, why it was
 /// refused, and the keys, each over as many lines as it needs.
-fn draw_input_at(
-    f: &mut Frame,
-    area: Rect,
-    i: &super::app::Input,
-    place: Option<&str>,
-    error: Option<&str>,
-) {
+fn draw_input_at(f: &mut Frame, area: Rect, i: &super::app::Input, asked: &Asked) {
     let width = popup(area, (area.width * 3 / 5).max(40), 3).width;
     let inner = width.saturating_sub(2).max(1);
-    let mut lines = place_lines(place, inner);
+    let mut lines = place_lines(asked.place, inner);
     let placed = lines.len();
     let mut row = String::new();
     let mut used = 0;
@@ -3270,9 +3332,12 @@ fn draw_input_at(
     if let Some(last) = lines.last_mut() {
         last.push_span(Span::styled("█", Style::new().fg(ACCENT)));
     }
-    lines.extend(error_lines(error, inner));
+    lines.extend(error_lines(asked.error, inner));
     let faint = Style::new().fg(Color::DarkGray);
-    let keys = "enter: ok  esc: cancel";
+    let keys = match asked.other {
+        Some(other) => format!("enter: ok  {other}  esc: cancel"),
+        None => "enter: ok  esc: cancel".to_string(),
+    };
     let hints = if i.hint.is_empty() {
         vec![keys.to_string()]
     } else if i.hint.chars().count() + 3 + keys.len() <= inner as usize {

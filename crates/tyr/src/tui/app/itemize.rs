@@ -1,6 +1,7 @@
 //! Items made of a document's text (ADR 0039): choose mode (`V`) in Document, the
 //! wizard that makes the items, and turning an item back into text (`space b`).
 
+use super::place::NonItem;
 use super::wizard::Stop;
 use super::*;
 use tyr_core::api::create::prose::{self as itemize, Split};
@@ -63,6 +64,22 @@ struct Made {
     make: bool,
 }
 
+/// What [`App::link_prompt`] knows of the new item: its type, and the document's items, the
+/// nearest to its place first. `may_wait`: the link may be left for later.
+pub(super) struct Links<'a> {
+    pub item_type: &'a str,
+    pub near: &'a [usize],
+    pub may_wait: bool,
+}
+
+/// The item types `types`, `first` before the others.
+pub(super) fn first_type(mut types: Vec<String>, first: Option<String>) -> Vec<String> {
+    if let Some(k) = first.and_then(|f| types.iter().position(|t| *t == f)) {
+        types[..=k].rotate_right(1);
+    }
+    types
+}
+
 /// The next question, or what the answers make.
 enum Walk {
     Ask(Prompt),
@@ -76,6 +93,22 @@ impl App {
         let d = self.doc.as_ref()?;
         let n = d.blocks(c.part).len();
         (d.doc.file == c.file && c.anchor < n && c.head < n).then_some(c)
+    }
+
+    /// The heading chosen, when the choice is one heading alone: a place, not an item.
+    pub(in crate::tui) fn chosen_heading(&self) -> Option<NonItem> {
+        let c = self.choice().filter(|c| c.anchor == c.head)?;
+        let d = self.doc.as_ref()?;
+        let Some(Part::Text { line, text }) = d.doc.parts.get(c.part) else {
+            return None;
+        };
+        let at = d.blocks(c.part)[c.head].lines.start;
+        (tyr_core::markdown::headings(text).into_iter())
+            .find(|(k, _, _)| *k == at)
+            .map(|(k, _, text)| NonItem::Heading {
+                text,
+                line: line + k,
+            })
     }
 
     /// Why the open document's text cannot be made items of here, if it cannot.
@@ -286,18 +319,13 @@ impl App {
             self.status = why;
             return;
         }
-        let w = Wizard {
-            kind: WizardKind::FromText,
-            origin: String::new(),
-            answers: Vec::new(),
-            later: Vec::new(),
-            error: None,
-            prompt: Prompt::Input(Input {
-                title: String::new(),
-                hint: String::new(),
-                value: String::new(),
-            }),
-        };
+        if self.chosen_heading().is_some() {
+            self.status =
+                "a heading alone is no item: n makes a new item under it, shift+↓ chooses its text too"
+                    .into();
+            return;
+        }
+        let w = Wizard::new(WizardKind::FromText, String::new());
         self.advance(w);
     }
 
@@ -306,7 +334,7 @@ impl App {
     /// model's order.
     fn types_for_text(&self, ch: &Chosen) -> Vec<String> {
         let p = self.ws.project();
-        let mut types = itemize::types_for(&p.model, &ch.file);
+        let types = itemize::types_for(&p.model, &ch.file);
         let above = self
             .item_above(ch.part, |_| true)
             .map(|i| p.items[i].item_type.clone());
@@ -321,13 +349,7 @@ impl App {
             .iter()
             .max_by_key(|(_, n)| *n)
             .map(|(t, _)| t.clone());
-        if let Some(first) = above.or(most)
-            && let Some(k) = types.iter().position(|t| *t == first)
-        {
-            let t = types.remove(k);
-            types.insert(0, t);
-        }
-        types
+        first_type(types, above.or(most))
     }
 
     /// The nearest item of the open document above part `part` that `like` accepts, by
@@ -346,6 +368,64 @@ impl App {
                 Part::Item { index } if like(&items[*index]) => Some(*index),
                 _ => None,
             })
+    }
+
+    /// The items of the open document by index, the nearest to part `part` first: those
+    /// above it, upwards, then those below.
+    fn items_near(&self, part: usize) -> Vec<usize> {
+        let Some(d) = &self.doc else {
+            return Vec::new();
+        };
+        let (above, below) = d.doc.parts.split_at(part.min(d.doc.parts.len()));
+        let index = |p: &Part| match p {
+            Part::Item { index } => Some(*index),
+            _ => None,
+        };
+        (above.iter().rev().filter_map(index))
+            .chain(below.iter().filter_map(index))
+            .collect()
+    }
+
+    /// The question for a link of `rule` a new item must have: the target that the nearest
+    /// item of its type has, chosen; else nothing chosen, so that no link is written
+    /// unseen, the nearest item it may link to first. None when no item can be its target.
+    pub(super) fn link_prompt(
+        &self,
+        rule: &tyr_core::model::LinkRule,
+        of: &Links,
+    ) -> Option<Picker> {
+        let p = self.ws.project();
+        let mut order: Vec<ItemRef> = (0..p.items.len())
+            .filter(|&t| rule.allows_to(&p.items[t].item_type))
+            .filter(|&t| self.tree.show_obsolete || !p.items[t].obsolete)
+            .map(ItemRef::local)
+            .collect();
+        order.extend(self.external_items(|r| {
+            let snap = self.ws.snapshot();
+            rule.allows_to(&snap.world().type_name(r, 0))
+        }));
+        if order.is_empty() {
+            return None;
+        }
+        let beside = (of.near.iter())
+            .find(|&&k| p.items[k].item_type == of.item_type)
+            .and_then(|&k| (p.items[k].links.iter()).find(|l| l.link_type == rule.name))
+            .and_then(|l| self.by_id(&l.target))
+            .filter(|t| order.contains(t));
+        let first = beside.or_else(|| {
+            let may = |&&k: &&usize| rule.allows_to(&p.items[k].item_type);
+            of.near.iter().find(may).map(|&k| ItemRef::local(k))
+        });
+        if let Some(k) = first.and_then(|t| order.iter().position(|x| *x == t)) {
+            order[..=k].rotate_right(1);
+        }
+        let mut opts: Vec<Opt> = order.into_iter().map(|t| self.item_opt(t)).collect();
+        if of.may_wait {
+            opts.push(Opt::new("no link yet: tyr check reports it", ""));
+        }
+        let mut picker = Picker::new(format!("{} (each item links to)", rule.name), opts);
+        picker.unchosen = beside.is_none();
+        Some(picker)
     }
 
     /// The wizard's next question, or what its answers make (`WizardKind::FromText`).
@@ -447,7 +527,6 @@ impl App {
         // unique key once, `#` counting up; any other value per item.
         let mut fields = Vec::new();
         let mut per_item: Vec<Vec<String>> = vec![Vec::new(); n];
-        let like = self.item_above(ch.part, |it| it.item_type == item_type);
         for f in def.asked_fields() {
             let name = self.name_shown(f);
             match &f.kind {
@@ -546,46 +625,27 @@ impl App {
                 }
             }
         }
-        // 5. Each link the type must have: the one the nearest item of the type above
-        // has, else the nearest item above it may link to, first.
+        // 5. Each link the type must have: the one the nearest item of the type has is
+        // chosen; without one nothing is, the nearest item it may link to first.
         let mut links = Vec::new();
+        let near = self.items_near(ch.part);
+        let asked = Links {
+            item_type: &item_type,
+            near: &near,
+            may_wait: false,
+        };
         for rule in (model.links.iter())
             .filter(|l| l.require_outgoing.is_some() && l.allows_from(&item_type))
         {
             if a.len() == i {
-                let targets: Vec<usize> = (0..p.items.len())
-                    .filter(|&t| rule.allows_to(&p.items[t].item_type))
-                    .collect();
-                if targets.is_empty() {
+                let Some(p) = self.link_prompt(rule, &asked) else {
                     return Err(Stop(format!(
                         "a {item_type} needs a {} link, and no item can be its target",
                         rule.name
                     ))
                     .into());
-                }
-                let neighbour = like
-                    .and_then(|k| (p.items[k].links.iter()).find(|l| l.link_type == rule.name))
-                    .and_then(|l| self.ws.graph().by_id.get(&l.target).copied())
-                    .or_else(|| self.item_above(ch.part, |it| rule.allows_to(&it.item_type)));
-                let mut order = targets.clone();
-                if let Some(t) = neighbour
-                    && let Some(k) = order.iter().position(|x| *x == t)
-                {
-                    order.remove(k);
-                    order.insert(0, t);
-                }
-                let opts = (order.iter())
-                    .map(|&t| {
-                        self.item_opt(ItemRef {
-                            project: 0,
-                            item: t,
-                        })
-                    })
-                    .collect();
-                return Ok(Walk::Ask(Prompt::Pick(Picker::new(
-                    format!("{} (each item links to)", rule.name),
-                    opts,
-                ))));
+                };
+                return Ok(Walk::Ask(Prompt::Pick(p)));
             }
             links.push(format!("{}={}", rule.name, a[i]));
             i += 1;

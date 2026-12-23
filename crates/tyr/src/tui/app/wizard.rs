@@ -1,4 +1,6 @@
+use super::place::{Spot, Step};
 use super::*;
+use tyr_core::api::place::{self, At, Place};
 
 impl App {
     // -----------------------------------------------------------------------------------------
@@ -8,6 +10,11 @@ impl App {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
             self.status = self.read_only();
             return;
+        }
+        if kind == WizardKind::Sibling
+            && let Some(row) = self.new_item_at()
+        {
+            return self.start_under(row);
         }
         if let Some(why) = self.no_item_selected(&kind) {
             self.status = why;
@@ -33,104 +40,47 @@ impl App {
             self.status = "no item in focus".into();
             return;
         }
-        let w = Wizard {
-            kind,
-            origin,
-            answers: Vec::new(),
-            later: Vec::new(),
-            error: None,
-            prompt: Prompt::Input(Input {
-                title: String::new(),
-                hint: String::new(),
-                value: String::new(),
-            }),
-        };
+        let w = Wizard::new(kind, origin);
         self.advance(w);
     }
 
-    /// Why wizard `kind` does not start: the row selected is no item (a heading or a file),
-    /// or the document shown does not hold the item in focus, so that the wizard would act
-    /// on an item the user is not looking at.
+    /// Why wizard `kind` does not start: the row selected is no item (a heading, a file, a
+    /// folder), or the document shown does not hold the item in focus, so that the wizard
+    /// would act on an item the user is not looking at.
     fn no_item_selected(&self, kind: &WizardKind) -> Option<String> {
         // Without any item, `c` makes the first.
         let focus = self.focus?;
-        let new = matches!(kind, WizardKind::Child | WizardKind::Sibling);
-        let row = (self.selected_non_item())
+        let row = (self.selected_row())
             // A document's fields are set from its file row.
             .filter(|_| *kind != WizardKind::SetField || self.tree_doc().is_none());
-        let doc = (self.doc.as_ref()).filter(|_| self.perspective == Perspective::Document);
-        if new
-            && doc.is_some_and(|d| d.items().is_empty())
-            && (row.is_some() || *kind == WizardKind::Sibling)
-        {
-            return Some(
-                "no items here yet: V makes items of its text; `tyr create TYPE FILE` adds one at its end"
-                    .into(),
-            );
+        if let Some(row) = row {
+            return Some(row.refusal(kind));
         }
-        if let Some(what) = row {
-            return Some(not_an_item(what, new));
+        if *kind != WizardKind::Sibling || self.perspective != Perspective::Document {
+            return None;
         }
-        let doc = doc.filter(|_| *kind == WizardKind::Sibling)?;
         if self.choice().is_some() {
             return Some("text is chosen: c makes items of it, esc lets it go".into());
         }
-        (!doc.items().contains(&focus))
-            .then(|| "the item in focus is not in this document: choose one first".into())
+        let held = self.doc.as_ref()?.items().contains(&focus);
+        (!held).then(|| "the item in focus is not in this document: choose one first".into())
     }
 
-    /// What the selected row of Document's outline or Browse's tree is, while that pane has
-    /// the keys and the row is no item: a heading, a document, a folder …
-    pub(super) fn selected_non_item(&self) -> Option<&'static str> {
-        if self.pane != Pane::Tree || !self.tree.visible {
-            return None;
-        }
-        match self.perspective {
-            Perspective::Document => {
-                let rows = self.outline();
-                let sel = self.doc.as_ref()?.outline_sel;
-                match rows.get(sel.min(rows.len().checked_sub(1)?))? {
-                    OutlineRow::Heading { .. } => Some("a heading"),
-                    OutlineRow::File { .. } => Some("a document"),
-                    OutlineRow::Item(_) | OutlineRow::Listed(_) => None,
-                }
-            }
-            Perspective::Browse => match &self.tree.selected()?.kind {
-                super::super::tree::RowKind::Item { .. } => None,
-                super::super::tree::RowKind::Project { .. } => Some("a project"),
-                super::super::tree::RowKind::Dir(_) => Some("a folder"),
-                super::super::tree::RowKind::File { .. } => Some("a document"),
-                super::super::tree::RowKind::More { .. } | crate::tui::tree::RowKind::Note(_) => {
-                    Some("no item")
-                }
-            },
-            _ => None,
-        }
-    }
-
-    /// Where the new item of wizard `w` goes, as its questions say it: `after SW-BRK-1`, or
-    /// `at the end of FILE`. None before that is known, and for the other wizards.
-    pub fn wizard_place(&self, w: &Wizard) -> Option<String> {
-        let after = |i: usize| {
-            let it = self.ws.item(i);
-            let name = self.ws.summary_ref(ItemRef::local(i)).name();
-            // An item the open document only lists is held in another file.
-            let elsewhere = self.perspective == Perspective::Document
-                && self.doc.as_ref().is_some_and(|d| d.doc.file != it.file);
-            match elsewhere {
-                true => format!("after {name} in {}", it.file),
-                false => format!("after {name}"),
-            }
-        };
+    /// Where the new item of wizard `w` goes, as its questions say it, in the core's words:
+    /// `under Limits, after SW-PED-1`, `after SW-BRK-1`, `at the end of brakes.md, under
+    /// Lamp`. None before that is known, and for the other wizards.
+    pub(super) fn wizard_place(&self, w: &Wizard) -> Option<Place> {
         match w.kind {
-            WizardKind::Sibling => self.origin(w).map(after),
+            WizardKind::Under => Some(w.spot.as_ref()?.place()),
+            WizardKind::Sibling => self.origin(w).map(|i| self.place_after(i)),
             WizardKind::Child => {
                 let ty = w.answers.first()?.split('\t').next()?;
                 let file = w.answers.get(1)?;
                 Some(match self.child_place(ty, file).ok()? {
-                    (_, Some(i)) => after(i),
+                    (_, Some(i)) => self.place_after(i),
                     (path, None) => {
-                        format!("at the end of {}", self.ws.project().model.rel_path(&path))
+                        let rel = self.ws.project().model.rel_path(&path);
+                        Spot::end(&self.ws, rel).place()
                     }
                 })
             }
@@ -138,7 +88,29 @@ impl App {
         }
     }
 
-    fn name_of(&self, i: usize) -> String {
+    /// The place right after item `i`, with its file when the open document only lists it.
+    fn place_after(&self, i: usize) -> Place {
+        let it = self.ws.item(i);
+        let said = (place::outline(&self.ws, &it.file).ok())
+            .and_then(|o| o.place(&At::After(it.id.clone())))
+            .unwrap_or_default();
+        let elsewhere = self.perspective == Perspective::Document
+            && self.doc.as_ref().is_some_and(|d| d.doc.file != it.file);
+        let text = match said.text.is_empty() {
+            // In a source file, which has no such places.
+            true => format!("after {}", self.name_of(i)),
+            false => said.text.clone(),
+        };
+        Place {
+            text: match elsewhere {
+                true => format!("{text} in {}", it.file),
+                false => text,
+            },
+            ..said
+        }
+    }
+
+    pub(super) fn name_of(&self, i: usize) -> String {
         self.ws.summary_ref(ItemRef::local(i)).name()
     }
 
@@ -196,6 +168,7 @@ impl App {
             Ok(Some(p)) => {
                 w.prompt = p;
                 w.error = None;
+                w.place = self.wizard_place(&w).map(Box::new);
                 self.mode = Mode::Wizard(w);
                 return;
             }
@@ -223,6 +196,11 @@ impl App {
             Err(e) => e,
         };
         if w.kind.creates() && !e.is::<Stop>() && self.ask_again(&mut w, &e, given_again) {
+            // Read again: the write may have found the document changed.
+            if let Some(s) = &mut w.spot {
+                s.read_again(&self.ws);
+            }
+            w.place = self.wizard_place(&w).map(Box::new);
             self.mode = Mode::Wizard(w);
             self.status = self.said.take().unwrap_or_default();
         } else {
@@ -675,6 +653,10 @@ impl App {
                 Ok(None)
             }
             WizardKind::FromText => self.text_items_prompt(w),
+            WizardKind::Under => Ok(match self.under_step(w)? {
+                Step::Ask(p) => Some(p),
+                Step::Make(_) => None,
+            }),
             WizardKind::RemoveList => {
                 if !a.is_empty() {
                     return Ok(None);
@@ -748,51 +730,53 @@ impl App {
                     self.check_answer(&def.name, f, &a[a.len() - 1])?;
                 }
                 if let Some(f) = asked.get(k) {
-                    let title = format!("New {}: {}", def.name, self.name_shown(f));
-                    return Ok(Some(match &f.kind {
-                        FieldKind::Enum(values) if f.multiple => Prompt::Pick(Picker::checklist(
-                            format!("{title}  (space ticks, enter sets)"),
-                            values.iter().map(|v| self.value_opt(f, v, "")).collect(),
-                            &[],
-                        )),
-                        FieldKind::Enum(values) => Prompt::Pick(Picker::new(
-                            title,
-                            values.iter().map(|v| self.value_opt(f, v, "")).collect(),
-                        )),
-                        FieldKind::Bool => Prompt::Pick(Picker::new(
-                            title,
-                            ["true", "false"]
-                                .iter()
-                                .map(|v| self.value_opt(f, v, ""))
-                                .collect(),
-                        )),
-                        _ => Prompt::Input(Input {
-                            title,
-                            hint: Self::key_hint(f),
-                            value: if f.unique {
-                                let at = match w.kind {
-                                    WizardKind::Sibling => KeyAt {
-                                        beside: self.origin(w),
-                                        ..Default::default()
-                                    },
-                                    _ => KeyAt {
-                                        upstream: self.origin(w),
-                                        file: Some(
-                                            model.rel_path(&self.child_place(&def.name, &a[1])?.0),
-                                        ),
-                                        ..Default::default()
-                                    },
-                                };
-                                create::suggest_key(&self.ws, &def.name, &f.name, &at)
-                                    .unwrap_or_default()
-                            } else {
-                                String::new()
-                            },
-                        }),
-                    }));
+                    let at = match w.kind {
+                        WizardKind::Sibling => KeyAt {
+                            beside: self.origin(w),
+                            ..Default::default()
+                        },
+                        _ => KeyAt {
+                            upstream: self.origin(w),
+                            file: Some(model.rel_path(&self.child_place(&def.name, &a[1])?.0)),
+                            ..Default::default()
+                        },
+                    };
+                    return Ok(Some(self.field_prompt(&def.name, f, &at)));
                 }
                 Ok(None)
             }
+        }
+    }
+
+    /// The question for field `f` of a new item of type `ty` that goes `at`: a list of its
+    /// values, or what is typed, a unique one filled in with the next free value.
+    pub(super) fn field_prompt(
+        &self,
+        ty: &str,
+        f: &tyr_core::model::FieldDef,
+        at: &KeyAt,
+    ) -> Prompt {
+        let title = format!("New {ty}: {}", self.name_shown(f));
+        let opts = |values: &[String]| values.iter().map(|v| self.value_opt(f, v, "")).collect();
+        match &f.kind {
+            FieldKind::Enum(values) if f.multiple => Prompt::Pick(Picker::checklist(
+                format!("{title}  (space ticks, enter sets)"),
+                opts(values),
+                &[],
+            )),
+            FieldKind::Enum(values) => Prompt::Pick(Picker::new(title, opts(values))),
+            FieldKind::Bool => Prompt::Pick(Picker::new(
+                title,
+                opts(&["true".to_string(), "false".to_string()]),
+            )),
+            _ => Prompt::Input(Input {
+                title,
+                hint: Self::key_hint(f),
+                value: match f.unique {
+                    true => create::suggest_key(&self.ws, ty, &f.name, at).unwrap_or_default(),
+                    false => String::new(),
+                },
+            }),
         }
     }
 
@@ -987,6 +971,7 @@ impl App {
             }
             WizardKind::RemoveList => return self.remove_shown(),
             WizardKind::FromText => return self.make_from_text(w),
+            WizardKind::Under => return self.make_under(w),
             WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
                 return self.set_impact_base(base);
@@ -1090,6 +1075,7 @@ impl App {
             | WizardKind::RefTable
             | WizardKind::Move
             | WizardKind::RemoveList
+            | WizardKind::Under
             | WizardKind::FromText => {
                 unreachable!("handled above")
             }
@@ -1149,18 +1135,10 @@ impl App {
                     }
                 }
                 let r = create::run(&self.ws, &args)?;
-                let created = format!(
-                    "created {} in {}:{}",
-                    (r.key.clone()).unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string()),
-                    r.file.clone().unwrap_or_default(),
-                    r.line.unwrap_or(0)
-                );
                 // The item is written: an error from here on is said beside it, not asked
                 // about, since answering again would write it twice.
-                Ok(match self.after_create(w, &r, link_down) {
-                    Ok(findings) => with_findings(created, &findings),
-                    Err(e) => format!("{created} · error: {e:#}"),
-                })
+                let read = self.after_create(w, &r, link_down);
+                Ok(created(&r, read))
             }
         }
     }
@@ -1275,13 +1253,24 @@ impl std::fmt::Display for Taken {
 
 impl std::error::Error for Taken {}
 
-/// Why nothing is made or changed with a row selected that is no item but `what`; `new`: a
-/// new item was asked for.
-pub(super) fn not_an_item(what: &str, new: bool) -> String {
-    match new {
-        true => format!(
-            "{what} is selected: n adds after an item, `tyr create TYPE FILE` at the file's end"
-        ),
-        false => format!("{what} is selected: choose an item first"),
+/// The status line of a new item, in the words of `tyr create`: where it stands, what
+/// `check` now says of it (`read`, or why that failed), and how to go on.
+pub(super) fn created(r: &create::CreateResult, read: Result<Vec<String>>) -> String {
+    let name = (r.key.clone()).unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string());
+    let at = format!(
+        "{}:{}",
+        r.file.as_deref().unwrap_or_default(),
+        r.line.unwrap_or(0)
+    );
+    let mut said = match &r.place {
+        Some(p) => format!("created {name} {}, {at}", p.text),
+        None => format!("created {name} in {at}"),
+    };
+    if let Some(n) = r.place.as_ref().and_then(|p| p.note.as_ref()) {
+        said.push_str(&format!(" · {n}"));
+    }
+    match read {
+        Ok(findings) => with_findings(format!("{said} · e writes its text"), &findings),
+        Err(e) => format!("{said} · error: {e:#}"),
     }
 }

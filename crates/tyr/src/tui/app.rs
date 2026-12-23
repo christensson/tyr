@@ -36,9 +36,11 @@ mod actions;
 mod fields;
 mod itemize;
 mod mouse;
+mod place;
 mod requests;
 mod view_menu;
 mod wizard;
+pub(in crate::tui) use place::NonItem;
 // Named `app_*`, not `log`, `tree` …: the parts call the views `super::log` and the like,
 // through the imports above, with which a `mod log` here would clash.
 #[path = "app/check.rs"]
@@ -363,6 +365,8 @@ pub enum WizardKind {
     Child,
     /// New item of the same type after the focused item.
     Sibling,
+    /// New item under the heading selected, or at the end of the document selected.
+    Under,
     /// Set or remove a field of the focused item.
     SetField,
     /// Remove one of the focused item's own links.
@@ -379,7 +383,7 @@ pub enum WizardKind {
     RefQuery,
     /// Add a `<tyr-table>` of the items a query finds to the focused item's text.
     RefTable,
-    /// Move the focused item before or after another item.
+    /// Move the focused item under a heading, or before or after another item.
     Move,
     /// Remove the list or table whose query shows the focused item, in Document.
     RemoveList,
@@ -392,7 +396,7 @@ impl WizardKind {
     pub(super) fn creates(&self) -> bool {
         matches!(
             self,
-            WizardKind::Child | WizardKind::Sibling | WizardKind::FromText
+            WizardKind::Child | WizardKind::Sibling | WizardKind::Under | WizardKind::FromText
         )
     }
 }
@@ -454,6 +458,29 @@ pub struct Wizard {
     pub prompt: Prompt,
     /// Why the last answer, or the write after it, was refused; the prompt stays open.
     pub error: Option<String>,
+    /// The heading or document a new item goes to ([`WizardKind::Under`]).
+    pub spot: Option<place::Spot>,
+    /// Where the new item goes, once it is known: a line of each question.
+    pub place: Option<Box<tyr_core::api::place::Place>>,
+}
+
+impl Wizard {
+    pub fn new(kind: WizardKind, origin: String) -> Wizard {
+        Wizard {
+            kind,
+            origin,
+            answers: Vec::new(),
+            later: Vec::new(),
+            error: None,
+            spot: None,
+            place: None,
+            prompt: Prompt::Input(Input {
+                title: String::new(),
+                hint: String::new(),
+                value: String::new(),
+            }),
+        }
+    }
 }
 
 /// The prompt for the tree filter: a CEL query, as in `tyr list`.
@@ -948,7 +975,7 @@ impl App {
             app.set_focus_ref(f, false);
         }
         if app.focus.is_none() {
-            app.status = "no items yet: press c to create one".into();
+            app.status = app.no_items_yet();
         } else if start.is_none() {
             app.status = "press / to search, ? for help".into();
         }
@@ -1555,6 +1582,10 @@ impl App {
                             }
                         }
                     }
+                    KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        self.other_place(&mut w);
+                        self.mode = Mode::Wizard(w);
+                    }
                     _ => {
                         w.error = None;
                         match &mut w.prompt {
@@ -1792,12 +1823,7 @@ impl App {
                 }
                 Err(e) => self.status = format!("rescan failed: {e:#}"),
             },
-            KeyCode::Char('e') => {
-                if let Some(f) = self.focus {
-                    let it = self.ws.item_ref(f);
-                    return Action::Edit(it.path.clone(), it.line, it.col);
-                }
-            }
+            KeyCode::Char('e') => return self.edit_selected(),
             KeyCode::Char('a') => self.start(WizardKind::Link),
             KeyCode::Char('c') => self.start(WizardKind::Child),
             KeyCode::Char('n') => self.start(WizardKind::Sibling),

@@ -1,3 +1,4 @@
+use super::place::NonItem;
 use super::*;
 
 impl App {
@@ -6,14 +7,18 @@ impl App {
         if let Some((k, path)) = self.tree_doc() {
             return self.open_doc_actions(k, &path);
         }
+        match self.selected_row() {
+            Some(row @ NonItem::Other(_)) => {
+                self.status = row.refusal(&WizardKind::SetField);
+                return;
+            }
+            Some(row) => return self.open_row_actions(&row),
+            None => {}
+        }
         let Some(f) = self.focus else {
             self.status = "no item in focus: press c to create one".into();
             return;
         };
-        if let Some(what) = self.selected_non_item() {
-            self.status = super::wizard::not_an_item(what, false);
-            return;
-        }
         let it = self.ws.item_ref(f);
         let sum = self.ws.summary_ref(f);
         let name = sum.key.clone().unwrap_or(sum.short_id.clone());
@@ -220,6 +225,45 @@ impl App {
         });
     }
 
+    /// `n` in the menu of a heading or a document: a new item there, or why not.
+    fn new_item_action(&self, row: &NonItem) -> MenuItem {
+        let place = match row {
+            NonItem::Heading { .. } => "under it",
+            _ => "at its end",
+        };
+        MenuItem {
+            on: None,
+            key: 'n',
+            label: format!("new item {place}"),
+            blocked: self.spot_at(row).err(),
+        }
+    }
+
+    /// The actions for a heading, or a document, selected in Document.
+    fn open_row_actions(&mut self, row: &NonItem) {
+        let mut items = vec![self.new_item_action(row)];
+        let title = match row {
+            NonItem::Heading { text, .. } => {
+                items.push(MenuItem {
+                    on: None,
+                    key: 'e',
+                    label: "open in your editor".into(),
+                    blocked: None,
+                });
+                let short: String = text.chars().take(40).collect();
+                let cut = if short.len() < text.len() { "…" } else { "" };
+                format!("Actions for the heading {short}{cut}")
+            }
+            NonItem::Document(_, path) => format!("Actions for {path}"),
+            NonItem::Other(_) => return,
+        };
+        self.mode = Mode::Actions(ActionsMenu {
+            title,
+            items,
+            selected: 0,
+        });
+    }
+
     /// The actions for the document of a file row: setting its fields.
     fn open_doc_actions(&mut self, k: usize, path: &str) {
         // The document's own project's model.
@@ -254,6 +298,7 @@ impl App {
                     label: format!("set a field{field_list}"),
                     blocked,
                 },
+                self.new_item_action(&NonItem::Document(k, path.to_string())),
                 MenuItem {
                     on: None,
                     key: 'p',
@@ -311,12 +356,7 @@ impl App {
             'b' => self.turn_back(),
             'r' => self.review_links(),
             'd' => self.remove_from_doc(),
-            'e' => {
-                if let Some(f) = self.focus {
-                    let it = self.ws.item_ref(f);
-                    return Action::Edit(it.path.clone(), it.line, it.col);
-                }
-            }
+            'e' => return self.edit_selected(),
             'y' => return self.copy_focused(false),
             'Y' => return self.copy_focused(true),
             'p' => self.toggle_pin(),
