@@ -93,6 +93,9 @@ pub const DOC_VARIABLES: [&str; 9] = [
     "id", "type", "file", "line", "title", "key", "name", "dir", "fields",
 ];
 
+/// What `doc` holds for an item beside the document's fields.
+const DOC_KEYS: [&str; 7] = ["id", "type", "key", "name", "dir", "title", "fields"];
+
 /// A document's fields as CEL values; an unset multiple field of `def` is `[]`, as for
 /// items. Without `def` one without values is missing.
 fn doc_fields(doc: &crate::scan::Document, def: Option<&ItemType>) -> HashMap<Key, Value> {
@@ -121,7 +124,7 @@ fn doc_map(doc: &crate::scan::Document, def: Option<&ItemType>) -> Value {
     for (k, v) in &fields {
         m.insert(k.clone(), v.clone());
     }
-    for name in ["id", "type", "key", "name", "dir", "title"] {
+    for name in DOC_KEYS.into_iter().filter(|n| *n != "fields") {
         if let Some(v) = doc.value(name) {
             m.insert(Key::String(Arc::new(name.into())), json_to_cel(&v));
         }

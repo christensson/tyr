@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use cel::IdedExpr;
 use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
 
-use super::{DOC_VARIABLES, Query, VARIABLES, unknown_variable};
+use super::{DOC_KEYS, DOC_VARIABLES, Query, VARIABLES, unknown_variable};
 use crate::diagnostic::suggestion;
 use crate::graph::World;
 use crate::model::{DOC_TYPE, FieldKind, ItemType, Model};
@@ -36,9 +36,26 @@ pub struct Reads {
     /// asks whether there is a value. Lists added up (`needs + doc.needs`) are compared as
     /// one: a value of any of them will do.
     pub compared: BTreeSet<(Vec<Place>, String)>,
+    /// Those of `doc` it reads in `doc.fields`, which holds the declared fields only.
+    in_doc_fields: BTreeSet<String>,
     /// The strings it compares `type` with.
     pub types: BTreeSet<String>,
 }
+
+/// Names CEL itself defines: its types, as in `type(x) == string`, and `optional.of(x)`.
+const CEL_NAMES: [&str; 11] = [
+    "bool",
+    "bytes",
+    "double",
+    "int",
+    "list",
+    "map",
+    "null_type",
+    "optional",
+    "string",
+    "type",
+    "uint",
+];
 
 /// What a query asks for that nothing can have.
 enum Mistake {
@@ -61,6 +78,8 @@ enum Mistake {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     pub message: String,
+    /// Documents were asked for.
+    docs: bool,
     /// What there is instead, too long to come first; may be empty.
     detail: String,
     /// The other loaded projects that have the field or item type the project lacks.
@@ -70,7 +89,11 @@ pub struct Refusal {
 impl Refusal {
     /// The message of `tyr list`, with the command that asks the project that has the name.
     pub fn for_list(&self) -> String {
-        self.with(|p| format!("`tyr list --project {p}`"))
+        let documents = match self.docs {
+            true => format!(" --type {DOC_TYPE}"),
+            false => String::new(),
+        };
+        self.with(|p| format!("`tyr list --project {p}{documents}`"))
     }
 
     /// The message of `tyr check` on a `<tyr-query>`, with the attribute to add.
@@ -159,29 +182,36 @@ pub fn field_refusal(
         .collect();
     if !known.contains(&name) {
         // A property every document has.
-        if docs {
+        if docs && (name == "file" || name != "fields" && DOC_KEYS.contains(&name)) {
             return None;
         }
+        let whose = if docs { "documents" } else { "the model" };
         return Some(Refusal {
             message: format!(
-                "'{name}' is not a field of the model{}",
+                "'{name}' is not a field of {whose}{}",
                 suggestion(name, &known)
             ),
+            docs,
             detail: String::new(),
-            elsewhere: elsewhere(w, k, |m| m.items.iter().any(|t| t.field(name).is_some())),
+            elsewhere: elsewhere(w, k, |m| match docs {
+                true => m.documents.field(name).is_some(),
+                false => m.items.iter().any(|t| t.field(name).is_some()),
+            }),
         });
     }
     let value = value?;
     let several = (types.iter()).any(|t| t.field(name).is_some_and(|f| f.multiple));
     let parts: Vec<&str> = match several {
-        true => value.split(',').collect(),
+        true => value.split(',').map(str::trim).collect(),
+        // Compared as given.
         false => vec![value],
     };
-    (parts.into_iter().map(str::trim))
-        .filter(|v| !v.is_empty())
+    (parts.into_iter())
+        .filter(|v| !v.trim().is_empty())
         .find_map(|v| wrong_value(name, v, &types))
         .map(|(message, _)| Refusal {
             message,
+            docs,
             detail: String::new(),
             elsewhere: Vec::new(),
         })
@@ -240,7 +270,7 @@ impl Query {
             }) => {
                 let has = |m: &Model| match reads.doc.contains(&name) {
                     true => m.documents.field(&name).is_some(),
-                    false if docs => false,
+                    false if docs => m.documents.field(&name).is_some(),
                     false => m.items.iter().any(|t| t.field(&name).is_some()),
                 };
                 let (message, detail) = match variable {
@@ -249,6 +279,7 @@ impl Query {
                 };
                 return Some(Refusal {
                     message,
+                    docs,
                     detail,
                     elsewhere: elsewhere(w, k, has),
                 });
@@ -269,6 +300,7 @@ impl Query {
                 };
                 return Some(Refusal {
                     message,
+                    docs,
                     detail: String::new(),
                     elsewhere: Vec::new(),
                 });
@@ -292,6 +324,7 @@ impl Query {
         };
         Some(Refusal {
             message,
+            docs,
             detail: String::new(),
             elsewhere: elsewhere(w, k, |m| !docs && m.item_type(t).is_some()),
         })
@@ -334,7 +367,8 @@ impl Query {
                 .join(" or "),
         };
         for n in &reads.names {
-            if !variables.contains(&n.as_str()) && !own.contains(n) {
+            let known = variables.contains(&n.as_str()) || CEL_NAMES.contains(&n.as_str());
+            if !known && !own.contains(n) {
                 return Some(unknown(n, &own, &whose, variables, true));
             }
         }
@@ -342,8 +376,9 @@ impl Query {
             return Some(unknown(n, &own, &whose, &[], false));
         }
         for n in &reads.doc {
-            if !DOC_VARIABLES.contains(&n.as_str()) && !own_doc.contains(n) {
-                return Some(unknown(n, &own_doc, "documents", &DOC_VARIABLES, false));
+            let known = DOC_KEYS.contains(&n.as_str()) && !reads.in_doc_fields.contains(n);
+            if !known && !own_doc.contains(n) {
+                return Some(unknown(n, &own_doc, "documents", &DOC_KEYS, false));
             }
         }
         for (places, value) in &reads.compared {
@@ -369,11 +404,19 @@ impl Query {
     }
 }
 
-/// The fields whose values `e` is or holds: one, or those of the lists it adds up; none
+/// The fields whose values `e` is: the field it reads, or those a macro's variable goes
+/// over.
+fn one_place(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
+    match &e.expr {
+        Expr::Ident(n) if let Some((_, p)) = bound.iter().rev().find(|(b, _)| b == n) => p.clone(),
+        _ => place(e, bound).into_iter().collect(),
+    }
+}
+
+/// The fields whose values the list `e` holds: one, or those of the lists it adds up; none
 /// when it holds anything else too.
 fn places(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
     match &e.expr {
-        Expr::Ident(n) if let Some((_, p)) = bound.iter().rev().find(|(b, _)| b == n) => p.clone(),
         Expr::Call(c) if c.func_name == operators::ADD => {
             let mut out = Vec::new();
             for x in &c.args {
@@ -385,7 +428,7 @@ fn places(e: &IdedExpr, bound: &Bound) -> Vec<Place> {
             }
             out
         }
-        _ => place(e, bound).into_iter().collect(),
+        _ => one_place(e, bound),
     }
 }
 
@@ -415,6 +458,16 @@ fn place(e: &IdedExpr, bound: &Bound) -> Option<Place> {
     }
 }
 
+/// Whether `e`, which reads a document's value, reads it in `doc.fields`.
+fn in_fields_of_doc(e: &IdedExpr) -> bool {
+    let operand = match &e.expr {
+        Expr::Select(s) => Some(&*s.operand),
+        Expr::Call(c) => c.args.first(),
+        _ => None,
+    };
+    operand.is_some_and(|o| matches!(&o.expr, Expr::Select(_)))
+}
+
 /// A string written in the query.
 fn text(e: &IdedExpr) -> Option<&str> {
     match &e.expr {
@@ -442,6 +495,9 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
                 out.in_fields.insert(n);
             }
             Some(Place::Doc(n)) if n != "fields" => {
+                if in_fields_of_doc(e) {
+                    out.in_doc_fields.insert(n.clone());
+                }
                 out.doc.insert(n);
             }
             _ => {}
@@ -457,14 +513,20 @@ fn walk<'a>(e: &'a IdedExpr, bound: &mut Bound<'a>, out: &mut Reads) {
                 && [operators::EQUALS, operators::NOT_EQUALS, operators::IN]
                     .contains(&c.func_name.as_str())
             {
-                for (field, value) in [(a, b), (b, a)] {
+                // Lists added up are looked in; what `==` compares, or `in` looks for, may
+                // be strings joined.
+                let is_in = c.func_name == operators::IN;
+                for (field, value, looked_in) in [(a, b, false), (b, a, is_in)] {
                     if matches!(&field.expr, Expr::Ident(n) if n == "type")
                         && !bound.iter().any(|(b, _)| *b == "type")
                     {
                         let values = texts(value).into_iter().filter(|v| !v.trim().is_empty());
                         out.types.extend(values.map(str::to_string));
                     }
-                    let p = places(field, bound);
+                    let p = match looked_in {
+                        true => places(field, bound),
+                        false => one_place(field, bound),
+                    };
                     if !p.is_empty() {
                         for v in texts(value).into_iter().filter(|v| !v.trim().is_empty()) {
                             out.compared.insert((p.clone(), v.to_string()));
@@ -589,7 +651,7 @@ mod tests {
 
     /// <tyr-item id="01836ec0-9dfd-44b3-b4b9-e745a8d88d89" type="unittest">
     /// Lists added up are compared as one: a value of any of them will do, one of none is
-    /// a mistake; a label names its value, `_`, `-` and case aside only where the text is
+    /// a mistake, and strings joined are not looked at; CEL's own names are none; a label names its value, `_`, `-` and case aside only where the text is
     /// how a value is shown, and near misses are only suggested.
     /// <tyr-link type="verifies" target="16ddf475-ce61-4183-b342-3f1a4a5dfb4d"></tyr-link>
     /// </tyr-item>
@@ -613,6 +675,14 @@ mod tests {
         for q in [
             "(needs + doc.needs).all(f, f in [\"heat\", \"wash\"])",
             "\"heat\" in needs + doc.needs",
+            // Strings joined are no value of either.
+            "level + level == \"lowlow\"",
+            "level + level in [\"lowlow\"]",
+            "needs.exists(n, n + level == \"rainlow\")",
+            // CEL's own names.
+            "type(level) == string",
+            "optional.of(level).hasValue()",
+            "doc.title == \"T\"",
             "(needs + [\"other\"]).exists(f, f == \"other\")",
         ] {
             assert_eq!(of(q), None, "{q}");
@@ -621,6 +691,11 @@ mod tests {
             (
                 "(needs + doc.needs).all(f, f in [\"heta\"])",
                 "'heta' is no value of needs",
+            ),
+            ("doc.file == \"r.md\"", "'file' is no field of documents"),
+            (
+                "doc.fields.title == \"T\"",
+                "'title' is no field of documents",
             ),
             ("level == \"High B\"", "use 'high_b' (shown as High B)"),
             ("level == \"HIGH-B\"", "use 'high_b' (shown as High B)"),

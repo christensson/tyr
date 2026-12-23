@@ -753,11 +753,6 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         ),
     )?;
     let fields = field_args(args);
-    for (name, _) in &fields {
-        if !known(name) {
-            bail!(InvalidInput, "'{name}' is not a field of documents");
-        }
-    }
     refuse_fields(w, k, true, &fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());

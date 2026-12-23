@@ -751,10 +751,12 @@ fn impossible_queries_are_refused() {
         ["-q", r#"type == "prd_req""#],
         ["-q", r#""asil_b" in safety"#],
         ["-f", "safety"],
+        ["--type=tyr-doc", "-fneeds=rain"],
+        ["--type=tyr-doc", r#"-q"rain" in needs"#],
     ] {
         let r = tyr(&vehicle, &["list", args[0], args[1]]);
         assert_eq!(r.code, 2, "{args:?}");
-        let want = "another project has it: `tyr list --project tyr/wiper-platform`";
+        let want = "another project has it: `tyr list --project tyr/wiper-platform";
         assert!(r.stderr.contains(want), "{args:?}: {}", r.stderr);
     }
 }
