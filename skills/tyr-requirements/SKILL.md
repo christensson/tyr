@@ -89,6 +89,12 @@ One MCP server serves a project and the projects it links into: tools take `proj
   will do, list them: `require_outgoing: {any_of: [satisfies, complies_with], severity:
   warn}`. On a library's type (`to: 'regs:obligation'`, `require_incoming: warn`), an
   obligation added to the library and taken on by nothing is reported by `check`.
+  Items that need no such link, such as requirements verified by a review, are named with a
+  reason: `require_incoming: {severity: warn, except: [{items: 'verified_by == "review"',
+  reason: Verified by a review.}]}`. Name the values that need none (`==`, not `!=`), so
+  that a missing or new value stays a gap. `coverage` counts them apart (`not_needed`).
+  `severity: off` with `except` requires nothing and only `tyr_events` reads it. Ask the
+  user before excepting anything: it is their claim.
 - **A separate project** for what has its own owner and life: regulations, standards, a
   customer's specification, a platform shared by products. Give it an `id`, list it under
   `externals` with a `path`, and link to it as `<id>:<type>` in a rule's `to`.
@@ -227,7 +233,7 @@ The tool descriptions are short; what they leave out is here.
 - **`tyr_events {paths}`** reads a run's files (never scanned) and gives, per event type,
   each target's outcome and each item's status through the outcome's links: `pass` only
   when every target linking to it passed; `partly`, `none`, `not_concluded`, `fail` and
-  `no_link` otherwise, or `out_of_scope` where a model rule excuses a missing result
+  `no_link` otherwise, `no_link_needed` where the link's rules except the item, or `out_of_scope` where a model rule excuses a missing result
   (each rule shown with its reason). A requirement whose test has no event is not passed;
   `summary` lists only what does not pass. `tyr_report {events}` adds them to a baseline.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is

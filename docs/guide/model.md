@@ -164,6 +164,7 @@ links:
     require_incoming: true # every sw_req and sys_req needs at least one incoming verifies link
                            # `warn`: a warning instead of an error, while a level is written
                            # {any_of: [verifies, inspects], severity: warn}: either link will do
+                           # except: which items need none, and why (see "Coverage")
   - name: relates          # no from/to: allowed between any two items
     direction: down
 
@@ -185,6 +186,48 @@ link of its name under any of them; it applies to the items of its own rule (`to
 `require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
 count too (ADR 0012). An item type may not be called `any`: coverage says `any` for a
 rule over every type.
+
+**Items that need no such link** are named with `except`, a list of queries, each with a
+reason of one line ([ADR 0049](../adr/0049-exceptions-to-a-required-link.md)). Requirements
+often say in a field how they are verified, and one verified by a review never gets a
+link from a test:
+
+```yaml
+  - name: verifies
+    from: test
+    to: sw_req
+    require_incoming:
+      severity: warn         # error (when left out), warn or off
+      except:
+        - items: 'verified_by == "review"'   # a query, as `tyr list --query`
+          reason: Verified by a review, not by a test.
+        - items: 'verified_by == "none" && size(rationale) > 0'
+          reason: Not applicable; the requirement's rationale says why.
+```
+
+- `tyr check` does not report an excepted item. `tyr coverage`, `tyr info` and `tyr report`
+  leave it out of a rule's numbers and count it beside them, under its exception and
+  reason, so 100 % is of the items that need the link. `coverage` also names the excepted
+  items that have the link all the same. In `tyr events` an excepted item without a test
+  reads `no link needed` instead of `no link` ([Events](events.md)).
+- **Name what needs no link; everything else still does.** An item whose field has no value,
+  or a value added to the enum later, stays a gap until somebody decides on it. So prefer
+  `verified_by == "review"` to `verified_by != "test"`, which also excepts every value added
+  later. In an exception a field of several values that is not set has no value, where
+  `tyr list --query` reads an empty list: `!("test" in kinds)` excepts no requirement
+  without `kinds`.
+- A field or enum value that does not exist is an error when the model is read (for an
+  external project's items, in `tyr check`).
+- A review and "not applicable" are different claims. The first needs evidence of its own:
+  a second rule can ask for it, such as `reviews`, from a `review_record`, with `except` for
+  every other way of verifying. The second needs a rationale, which the query can ask for.
+- A rule that excepts every item is not met, and `--strict` fails: an exception that is too
+  broad does not pass a gate. `tyr report --base` lists an exception that was added or
+  changed among the weakened rules.
+- **`severity: off`** requires the link of nothing: `check`, `coverage`, `info` and `report`
+  do not measure the rule, and only `tyr events` reads its exceptions. Use it while tests
+  are not linked yet, and change it to `warn` when they are. Without `except` write
+  `require_incoming: false`.
 
 ## Several values
 

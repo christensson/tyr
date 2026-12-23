@@ -201,12 +201,13 @@ type does not list; a malformed tag in its file); a failure in it still stands.
 out): `fail` when one failed, else `not concluded` when one is not concluded, `partly`
 when some passed and the others have no event, `none` when none has an event, `pass`
 only when every one passed, and `no link` when no target links to it (the coverage gap
-of that rule); `out of scope` where a model rule says the run is not meant to judge it
+of that rule), or `no link needed` when no target links to it and
+the link's own rules [except it](model.md#coverage); `out of scope` where a model rule says the run is not meant to judge it
 ([below](#out-of-scope-of-a-run)). It goes one step: a
 system requirement that software requirements refine gets no status from their tests.
 
 **Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a
-warning, an outcome or status that is not `pass` (or `out of scope`), or no events at
+warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or no events at
 all; else 0.
 
 **`--summary`** keeps the sources, the rules and the counts of everything but lists only
@@ -291,6 +292,15 @@ Here the light test on the rig wrote a `skipped` event, so it is judged (not con
 although the rule names it: a runner that knows a test does not apply writes no event
 for it. Coverage is not affected: an item out of scope with no link is still a coverage
 gap.
+
+**`out_of_scope` or `except`?** `out_of_scope` says what this run is not meant to judge:
+another run, rig or variant does, and the link is still required. An
+[exception of the link rule](model.md#coverage) says that the item needs no such link in any
+run, such as a requirement verified by a review; `check` and `coverage` read it too. Both
+excuse only what is missing: a failing test linked to the item is still a `fail`. Where both
+apply, `no link needed` is shown. The exceptions are those of the project the link is of,
+also for an event type taken from another project, and where several rules ask for the same
+link, all of them must except the item.
 
 ## In a baseline report
 
