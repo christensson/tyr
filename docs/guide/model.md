@@ -535,7 +535,7 @@ These stay as written:
 - one that names an item tyr knows (a key or another unique field's value, an id or a short
   id, also an external project's), or lies inside such a name, in its run of letters,
   digits, `-` and `_` (`REF-24` in `SW-REF-24`). A longer match that holds a key as a part
-  (`157-TC-12`) is still a link.
+  (`42-AB-12`) is still a link.
 
 An item type or a `text` or `markdown` field picks rules with `autolinks: [tracker, wiki]`
 (in order of precedence where two match at the same place) or none with `[]`; without a list

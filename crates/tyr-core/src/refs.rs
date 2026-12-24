@@ -2516,7 +2516,7 @@ mod tests {
             home.join("a.md"),
             concat!(
                 "<tyr-item id=\"3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70\" type=\"r\" key=\"SW-REF-24\" alias=\"OLD-7\">\nA.\n</tyr-item>\n\n",
-                "<tyr-item id=\"9b8c7d6e-0000-4000-8000-000000000002\" type=\"r\" key=\"TC-12\" alias=\"PR-#12\">\nB.\n</tyr-item>\n",
+                "<tyr-item id=\"9b8c7d6e-0000-4000-8000-000000000002\" type=\"r\" key=\"AB-12\" alias=\"PR-#12\">\nB.\n</tyr-item>\n",
             ),
         )
         .unwrap();
@@ -2536,11 +2536,11 @@ mod tests {
             display_in(
                 &w,
                 0,
-                "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5, PR-#12; 157-TC-12, BUG-1, 0badcafe, #12."
+                "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5, PR-#12; 42-AB-12, BUG-1, 0badcafe, #12."
             ),
             concat!(
                 "SW-REF-24, [REF-24](https://issues.example.com/browse/REF-24), OLD-7, REG-5, ",
-                "3f2a9c1d, e5e5e5e5, PR-#12; [157-TC-12](https://wiki.example.com/id/157-TC-12), ",
+                "3f2a9c1d, e5e5e5e5, PR-#12; [42-AB-12](https://wiki.example.com/id/42-AB-12), ",
                 "[BUG-1](https://issues.example.com/browse/BUG-1), ",
                 "[0badcafe](https://wiki.example.com/c/0badcafe), ",
                 "[#12](https://issues.example.com/pull/%2312)."

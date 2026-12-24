@@ -1730,7 +1730,7 @@ mod tests {
         assert_eq!(rows[0].names, ["OLD-7"]);
         rows.push(Row::test(
             "9b8c7d6e-0000-4000-8000-000000000002",
-            "TC-12",
+            "AB-12",
             "a.md",
             9,
             &[],
@@ -1745,7 +1745,7 @@ mod tests {
         );
         let others = [Names::of_rows("other", 1, &[ext])];
         let html = render_read(
-            "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5; 157-TC-12, BUG-1.",
+            "SW-REF-24, REF-24, OLD-7, REG-5, 3f2a9c1d, e5e5e5e5; 42-AB-12, BUG-1.",
             &Keys,
             false,
             Some((&rules, Which::All)),
@@ -1758,7 +1758,7 @@ mod tests {
             links,
             [
                 "https://issues.example.com/browse/REF-24",
-                "https://wiki.example.com/id/157-TC-12",
+                "https://wiki.example.com/id/42-AB-12",
                 "https://issues.example.com/browse/BUG-1",
             ],
             "{html}"

@@ -1173,7 +1173,7 @@ mod tests {
     /// A match that names an item is left as written: a key or another unique value, an
     /// id, a short id of 8 hex digits or more that only one id starts with, and a match
     /// inside such a name (`REF-24` in `SW-REF-24`, `#12` in `PR-#12`). A longer match
-    /// that only holds a key as a part (`157-TC-12`) is a link; so is a prefix two ids
+    /// that only holds a key as a part (`42-AB-12`) is a link; so is a prefix two ids
     /// share, or one shorter than 8.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
@@ -1184,7 +1184,7 @@ mod tests {
             "77aa0000-0000-4000-8000-000000000001",
             "77aa0000-0000-4000-8000-000000000002",
         ]);
-        let values = ["SW-REF-24", "OLD-7", "TC-12", "PR-#12"];
+        let values = ["SW-REF-24", "OLD-7", "AB-12", "PR-#12"];
         let known = |s: &str| names_an_item(s, |v| values.contains(&v), [&ids]);
         let a = Autolinks::compile(vec![
             spec(
@@ -1214,10 +1214,10 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            shown("SW-REF-24, OLD-7 and TC-12, PR-#12"),
+            shown("SW-REF-24, OLD-7 and AB-12, PR-#12"),
             Vec::<String>::new()
         );
-        assert_eq!(shown("157-TC-12 and BUG-1"), ["157-TC-12", "BUG-1"]);
+        assert_eq!(shown("42-AB-12 and BUG-1"), ["42-AB-12", "BUG-1"]);
         assert_eq!(
             shown("3f2a9c1d, 3F2A9C1D5B7E, 3f2a9c1d-5b7e-4c0a-9d1e-2b3c4d5e6f70"),
             Vec::<String>::new()

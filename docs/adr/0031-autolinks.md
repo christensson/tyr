@@ -47,8 +47,8 @@ compute.
   letters, digits, `-` and `_` around it (`REF-24` in the key `SW-REF-24`). One function,
   `autolink::names_an_item`, says it for every front end; the web UI feeds it its index
   (keys, the rows' other unique values, ids) and the other served projects' names, read
-  once per revision of each. A longer match that holds a key as a part (`157-TC-12`
-  where `TC-12` is a key) is another tool's id and is linked. Of overlapping matches the
+  once per revision of each. A longer match that holds a key as a part (`42-AB-12`
+  where `AB-12` is a key) is another tool's id and is linked. Of overlapping matches the
   leftmost wins, at the same place the rule listed first; a rule for the longer id
   (`\d+-BUG-\d+`) links it whole.
 - **Safe addresses.** The url must start, written out, with `http://` or `https://` and a
