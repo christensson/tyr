@@ -131,6 +131,10 @@ several match.
 
 ## Where a new item goes
 
+The files and keys here are examples: the model says where a type may be written and which
+fields it requires (in `examples/brake`, a `sw_req` in `requirements/software/` with
+`-f asil=B`).
+
 ```sh
 tyr create sw_req reqs/brakes.md --title "Pedal travel" -f key=SW-PED-#    # at the end of the file
 tyr create sw_req --after SW-BRK-1 --title "Pedal travel" -f key=SW-PED-#  # next to an item
@@ -175,6 +179,17 @@ level, and the answer says when the item beside it has another.
 
 An item that shares a tag block with another, one closed and the next opened in it, gets
 blocks of its own when it moves, and when it is deleted the other keeps its tags.
+
+## Linking a test to a requirement
+
+```sh
+tyr create test tests/test_brake.py -l SW-BRK-1 --title "Measures the pedal latency."   # a new test item, linked
+tyr create test tests/test_brake.py --line 12 -l SW-BRK-1 --title "Measures the pedal latency."   # above the test at line 12
+tyr link 1cb97a70 verifies SW-BRK-1                                                     # items that are there
+```
+
+The link is written into the test's item: the requirement's file does not change. `tyr check`
+then no longer reports the requirement's missing link, and `tyr coverage` counts it.
 
 ## Changing a key
 

@@ -36,8 +36,13 @@ Test results (testrun, 5 events)
     pass  SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency  ← 1cb97a70 pass
     …
   3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
-ok: 5 events in 2 files; 0 errors, 0 warnings
+test-results/hil.xml:3:1: warning[events-other-commit]: field 'commit' names commit '3f9a1c2e', …
+test-results/run.log:1:1: warning[events-other-commit]: field 'commit' names commit '3f9a1c2e', …
+ok: 5 events in 2 files; 0 errors, 2 warnings
 ```
+
+The warnings say that the runs were made on another commit than the project's last one (a
+copy of the example outside a git repository has none).
 
 [The tags](#the-tags) are what a run writes, [Reading a run](#reading-a-run) says what the
 words mean, and [The model](#the-model) what a project declares first.
@@ -239,7 +244,7 @@ An event type with an `outcome` may list **`out_of_scope` rules**: which items a
 not meant to judge, in which runs, and why. They are project content, reviewed and
 versioned with the model, and every result shows them with their reasons; there is no
 command-line argument for them ([ADR 0046](../adr/0046-out-of-scope-of-a-run.md));
-`--query` above only chooses what to show.
+`--query` ([Looking at part of a run](#looking-at-part-of-a-run)) only chooses what to show.
 
 ```yaml
 events:

@@ -97,7 +97,7 @@ may come next. The terminal UI's status line shows the first of them.
 directory (`tyr list .` lists what is below it), or globs such as `'reqs/**/*.md'`, which
 tyr matches itself (Windows shells do not expand them). The whole project is always read,
 so links to items elsewhere resolve and count. Without PATH, a command covers the whole
-project. `events` takes the run's files instead, which the scan does not read.
+project. `events` takes the run's files (or globs) instead, which the scan does not read.
 
 **Refusing a change made meanwhile.** Commands that change an item, a document or the model
 take `--expected HASH`: the change is refused when it changed since you read it (see
@@ -313,7 +313,8 @@ What it holds:
 Around it: `--heading` writes a new section heading before the item; for a new FILE,
 `--doc-title` and `--intro` start the document; `--edit` then opens the item in your editor.
 `--from` creates several items from a JSON list (`-`: standard input), each with its own
-title, text, fields and links; later ones may link to earlier ones.
+`title`, `text`, `fields` and `link` (`tyr schema create` lists the keys); later ones may
+link to earlier ones.
 
 ### `tyr set`
 
@@ -355,9 +356,9 @@ file: then its text outside items. A reference is not a link: it counts for no c
 Markdown items only: an item in a source file is deleted by editing its comment. Several go
 all or nothing, in any order. It is refused:
 
-- while other items link in, naming them;
+- while other items link in, naming them, also with `--force`: unlink those first;
 - while a reference, list or table names one, naming the places (`--force` deletes anyway,
-  in both cases, leaving those dangling);
+  leaving those dangling);
 - while its tags share a line with other tags or text.
 
 `--keep-text` keeps each item's text in its place as the document's prose: only its tags,
@@ -484,6 +485,8 @@ without writing). `--tui` opens the terminal UI's Model perspective.
 | `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type |
 | `selected("TYPE")` | in the selection of an item of TYPE, an item type marked `selection: true`: the items the lists and tables written in it name, of any loaded project ([selections](items.md#selections)) |
 | `s.contains(x)`, `startsWith`, `endsWith`, `s.matches(re)` | string tests; `matches` takes a regular expression, `(?i)` ignores case |
+
+The fields and types below are examples; `tyr model` lists yours.
 
 ```sh
 tyr list -q 'type == "sw_req" && asil in ["C", "D"]'

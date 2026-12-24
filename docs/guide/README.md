@@ -11,7 +11,7 @@ working day, from writing items to reviewing and sharing them.
 | start a project whose check passes | `tyr init`, `tyr create` | [Quick start](../../README.md#quick-start) |
 | say which items, fields and links there may be | `tyr model` | [The model](model.md) |
 | add a requirement | `tyr create` | [Where a new item goes](items.md#where-a-new-item-goes) |
-| link a test to a requirement | `tyr create test FILE -l REQ`, `tyr link TEST REQ` | [Items](items.md) |
+| link a test to a requirement | `tyr create test FILE -l REQ`, `tyr link TEST REQ` | [Linking a test](items.md#linking-a-test-to-a-requirement) |
 | make items of a document that exists | `tyr create --prose` | [Items of an existing document](items.md#items-of-an-existing-document) |
 | find items | `tyr list` | [Queries](commands.md#queries) |
 | change an item's key | `tyr set ITEM key=NEW` | [Changing a key](items.md#changing-a-key) |

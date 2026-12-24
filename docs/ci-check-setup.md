@@ -2,7 +2,9 @@
 
 Pipelines to adapt for the checks of the [compliance guide](compliance-guide.md#ci-checks).
 What each check shows, and why, is in the guide; this page is the setup. No release is
-published yet ([Releases](validation.md#releases)): the download below fails until then.
+published yet ([Releases](validation.md#releases)): the download below fails until then. Until
+then, build tyr in the job (`cargo install --path crates/tyr` in a checkout of tyr) in place of
+the download and the self-test's comparison, and keep the two gates.
 
 Both pipelines:
 
@@ -21,9 +23,10 @@ Neither pipeline runs your tests, so neither gates on their results. Where your 
 events ([Events](guide/events.md)), add to the job that has their files:
 
 - `tyr events --strict RESULTS…` as a gate on every pipeline that runs the tests;
-- `--events RESULTS…` to both `tyr report --since` lines (the baseline's), and
-  `and .verdict.events.ok` to its `jq` expression. That says the events are readable and of
-  this commit; that the tests passed is what `tyr events --strict` gates on.
+- `--events 'RESULTS/*.log'` (quoted; repeat it for more paths) to both `tyr report --since`
+  lines (the baseline's), and `and .verdict.events.ok` to its `jq` expression. As those lines
+  have `--strict`, it is the verdict of `tyr events --strict`: the events are readable and of
+  this commit, and every outcome and status passes or is excused.
 
 Before you rely on one:
 

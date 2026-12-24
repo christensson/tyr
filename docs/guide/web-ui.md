@@ -31,8 +31,8 @@ and at its right end what the check found, the agents' requests, the activity, t
 the help. The tree is at the left, the focused item with its fields and links in the item
 pane at the right.
 
-A click anywhere on a row or card of an item selects it: in the tree, the document, the
-inspector's links, the check and the activity.
+A click anywhere on a row or card of an item selects it: in the tree, the document, the item
+pane's links, the check and the activity.
 
 Items are marked with an icon:
 
@@ -488,9 +488,10 @@ and an answer in either counts in both.
 | Alt+← →, Esc | Back and forward (the browser's); close what is open (find, the palette, help, activity, a drawer) |
 | `?` | Keys and help |
 
-Most keys are the terminal UI's. Three differ: `a` opens the activity (there it adds a
-link), `e` edits in place (there in your editor), and new items, links and Move… are buttons
-here (there `n`, `c`, `a` and `space` `m`).
+Most keys are the terminal UI's. These differ: `a` opens the activity (there it adds a
+link), `e` edits in place (there in your editor), Space chooses a row or folds it (there it
+opens the actions), `i` and `o` open and close panes (there they do nothing), and new items,
+links and Move… are buttons here (there `n`, `c`, `a` and `space` `m`).
 
 ## Serving it
 

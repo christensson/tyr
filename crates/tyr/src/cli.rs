@@ -584,7 +584,7 @@ pub enum Command {
 
     /// Serve tyr's commands as MCP tools on stdin/stdout.
     ///
-    /// For AI assistants. With --readonly only the read tools are offered. With --port, MCP
+    /// For AI assistants. With --readonly only the tools that change no project file are offered. With --port, MCP
     /// over HTTP (Streamable HTTP) at http://127.0.0.1:N/mcp, behind a bearer token; it
     /// prints the address and a ready `claude mcp add` line.
     Mcp(McpCli),
@@ -1422,7 +1422,7 @@ pub struct TuiCli {
     /// `P` shows the address and the token.
     #[arg(long)]
     pub mcp: bool,
-    /// The MCP endpoint offers only the read tools, while you edit in the terminal UI.
+    /// The MCP endpoint offers only the tools that change no project file, while you edit in the terminal UI.
     #[arg(long, requires = "mcp")]
     pub mcp_readonly: bool,
     /// The MCP endpoint in file mode (see `tyr mcp --files`).
@@ -1569,7 +1569,7 @@ pub struct WebuiCli {
     /// Also serve MCP over HTTP at /mcp, with a token of its own.
     #[arg(long)]
     pub mcp: bool,
-    /// The MCP endpoint offers only the read tools, while you edit in the browser.
+    /// The MCP endpoint offers only the tools that change no project file, while you edit in the browser.
     #[arg(long, requires = "mcp")]
     pub mcp_readonly: bool,
     /// The MCP endpoint in file mode (see `tyr mcp --files`).

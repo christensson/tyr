@@ -110,7 +110,7 @@ is written:
 ```sh
 tyr list --project wiper-platform -q 'selected("platform_scope")'                     # the vehicle's part
 tyr list --project wiper-platform -q 'type == "prd_req" && !selected("platform_scope")' # what it leaves out
-tyr list --project wiper-platform -q 'linked_from("allocates") && !selected("platform_scope")'
+tyr list --project wiper-platform -q 'linked_from("allocates") && !selected("platform_scope")' # allocated to, but not selected
 ```
 
 A type that is no selection type is refused, so a typo never selects everything.
@@ -160,7 +160,7 @@ To see only some of the product's requirements, such as those of one safety leve
 or `selected(…)` ([Looking at part of a run](events.md#looking-at-part-of-a-run)):
 
 ```sh
-tyr events ../wiper-platform/test-results/rig-base.log -q '"rain" in (needs + doc.needs)'
+tyr events ../wiper-platform/test-results/rig-base.log -q '"heated_nozzle" in (needs + doc.needs)'
 ```
 
 ## Requirements and tests of the project's own

@@ -49,53 +49,55 @@ procedure describes what a change must contain and how it is checked, whoever wr
   add an operation, a front end or a file format.
 - Architecture decision records in [docs/adr/](adr/), each with its context, decision,
   rejected alternatives and consequences; a principle is changed only through its ADR.
-- One core library without user-interface dependencies (`crates/tyr-core`, a rule CI
-  checks with `cargo tree`), and one registry of operations that every front end uses
-  (ADR 0003), so that a decision is made in one place.
+- One core library without user-interface dependencies (`crates/tyr-core`, a rule CI checks
+  with `cargo tree`), and one registry of operations that every front end uses ([ADR
+  0003](adr/0003-operations-registry.md)), so that a decision is made in one place.
 - Few, widely used dependencies (own Markdown renderer, the `git` program, no git library),
   pinned in `Cargo.lock` and built with `--locked`.
 
 ## Verification
 
-- **On every push to main and every pull request** (`.github/workflows/ci.yml`), on Linux, macOS
-  (on Intel) and Windows: clippy with warnings as errors and every test of the workspace,
-  with `--locked`, on Rust 1.93.1 (pinned: the oldest supported); on Linux also
+- **On every push to main and every pull request** (`.github/workflows/ci.yml`), on Linux,
+  macOS (on Intel) and Windows: clippy with warnings as errors and every test of the
+  workspace, with `--locked`, on Rust 1.93.1 (pinned: the oldest supported); on Linux also
   `cargo fmt --check`, the tests without the optional front ends, the feature matrix, the
-  core built for wasm32, the core's dependency rule and the repository's own requirements. A job
-  builds the web app, checks its lints and its size budget; a non-blocking job runs clippy
-  and the tests on the latest stable Rust, to warn early.
+  core built for wasm32, the core's dependency rule and the repository's own requirements. A
+  job builds the web app, checks its lints and its size budget; a non-blocking job runs
+  clippy and the tests on the latest stable Rust, to warn early.
 - **Dependencies audited:** `cargo deny` in CI (`deny.toml`) checks the licences, sources
   and bans of every dependency of tyr and of the browser app it embeds, and reports known
   vulnerabilities and yanked versions (without blocking: a new advisory appears without a
   change to tyr).
-- **Before every merge:** `cargo xtask verify` (`xtask/src/verify.rs`) runs CI's checks for
-  the machine it is on in one command (not `cargo deny`), and with `--full` also clippy on
-  the pinned Rust for Windows and macOS; its step "test events" judges the results of the tests it ran as CI's gate does
-  (below), strictly with `--web`, when every lane ran.
-- **tyr's own results** (ADR 0045): each lane of tests in CI (default features on
-  Linux, macOS and Windows; without the optional front ends, the build tasks and the web
-  app on Linux) runs through `cargo xtask test-events run`, which keeps its output after a `test-run` source
-  (the commit, uncommitted changes, the lane, the system and Rust). A job after all of
-  them, the gate, writes an event per test item from those outputs (the `fn` below the
-  item, by its test binary and module path) and per case from `tyr self-test --events`,
-  fails on a test without an item, an item whose test reported in no lane or a binary that
-  stopped early (`cargo xtask test-events --check`), and runs `tyr events --strict` over
-  all of them, so that every software requirement passes only when every test and case
-  verifying it passed; then per system over its own files, with the model's
-  `out_of_scope` rules saying what a system's lanes are not meant to judge (ADR 0046), so
-  that a test cut out on one system by mistake fails the gate. The macOS lane runs on an
-  Intel machine; the arm64 half of the macOS binary is checked by `tyr self-test`, on an
-  arm64 machine, before a release. The files and the judgement are kept 90 days (the
-  artifact `tyr-events` of the CI run); a release publishes those of its commit
-  (`tyr-test-events-VERSION.tar.gz`) with its targets' self-test events, judged
-  (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
-- **Decision tables:** `validation/cases/` holds a small project per diagnostic code
-  (but `events-other-commit`, pinned by a unit test) and coverage rule shape, with a near
-  miss beside the fault, and the whole expected JSON of `check`, `coverage`, `info`,
-  `report`, the review list and, for a run's files, `events`. tyr's tests run every case
-  in-process (`crates/tyr-core/src/api/cases.rs`), some through the binary
+- **Before every merge:** `cargo xtask verify` (`xtask/src/verify.rs`) runs most of CI's
+  checks for the machine it is on in one command: `--web` adds the browser app, `--full` the
+  feature matrix, the core for wasm32 and clippy on the pinned Rust, also for Windows and
+  macOS (`cargo deny` runs in CI alone). Its step "test events" judges the results of the
+  tests it ran as CI's gate does (below), strictly with `--web`, when every lane ran.
+- **tyr's own results** ([ADR 0045](adr/0045-own-tests-as-events.md)): each lane of tests in
+  CI (default features on Linux, macOS and Windows; without the optional front ends, the
+  build tasks and the web app on Linux) runs through `cargo xtask test-events run`, which
+  keeps its output after a `test-run` source (the commit, uncommitted changes, the lane, the
+  system and Rust). A job after all of them, the gate, writes an event per test item from
+  those outputs (the `fn` below the item, by its test binary and module path) and per case
+  from `tyr self-test --events`, fails on a test without an item, an item whose test
+  reported in no lane or a binary that stopped early (`cargo xtask test-events --check`),
+  and runs `tyr events --strict` over all of them, so that every software requirement passes
+  only when every test and case verifying it passed; then per system over its own files,
+  with the model's `out_of_scope` rules saying what a system's lanes are not meant to judge
+  ([ADR 0046](adr/0046-out-of-scope-of-a-run.md)), so that a test cut out on one system by
+  mistake fails the gate. The macOS lane runs on an Intel machine; the arm64 half of the
+  macOS binary is checked by `tyr self-test`, on an arm64 machine, before a release. The
+  files and the judgement are kept 90 days (the artifact `tyr-events` of the CI run); a
+  release publishes those of its commit (`tyr-test-events-VERSION.tar.gz`) with its targets'
+  self-test events, judged (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
+- **Decision tables:** `validation/cases/` holds a small project per diagnostic code (but
+  `events-other-commit`, pinned by a unit test) and coverage rule shape, with a near miss
+  beside the fault, and the whole expected JSON of `check`, `coverage`, `info`, `report`,
+  the review list and, for a run's files, `events`. tyr's tests run every case in-process
+  (`crates/tyr-core/src/api/cases.rs`), some through the binary
   (`validation_cases_through_the_binary`), and `tyr self-test` runs them all through the
-  binary, twice, after a control case it must find wrong (ADR 0040).
+  binary, twice, after a control case it must find wrong ([ADR
+  0040](adr/0040-a-self-test-in-the-binary.md)).
 - **Determinism:** the same files give the same reports on every run and system (SW-SCAN-4),
   shown by the cases running on three systems against one `expected.json` and by the
   self-test's two runs.
@@ -138,10 +140,10 @@ procedure describes what a change must contain and how it is checked, whoever wr
 
 Problems are reported in the [issue tracker](https://github.com/christensson/tyr/issues).
 One that is confirmed to affect a classified use is labelled `malfunction` and with the use
-(`use: U2` … `use: U5`, `use: U7`), and becomes a `known-issue` item in the commit that confirms it,
-with its `issue`; the commit that fixes it sets `fixed_in` and names it in the changelog's
-"Classified uses". Problems are handled on a best-effort basis: no response time is
-promised.
+(`use: U2` … `use: U5`, `use: U7`), and becomes a `known-issue` item in the commit that
+confirms it, with its `issue`; the commit that fixes it sets `fixed_in` and names it in the
+changelog's "Classified uses". Problems are handled on a best-effort basis: no response time
+is promised.
 
 ## What is missing
 

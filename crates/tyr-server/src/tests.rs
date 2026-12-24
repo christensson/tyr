@@ -864,6 +864,14 @@ async fn a_write_is_not_read_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_is_checked_once() {
     let (_d, root) = example();
+    let file = root.join("requirements/software/brake-sw.md");
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str(concat!(
+        "\n```xml tyr\n<tyr-item id=\"0b9b3ad2-6c1f-4a52-9f0e-3d1c5a7e8f10\" type=\"sw_req\" ",
+        "asil=\"B\" key=\"SW-BRK-70\">\n```\n\n### Pump\n\nThe software shall run the pump.\n\n",
+        "```xml tyr\n</tyr-item>\n```\n"
+    ));
+    std::fs::write(&file, text).unwrap();
     // Aged: a model copied a moment ago is racy, and a write would scan everything again.
     fn age(dir: &Path, t: std::time::SystemTime) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -909,9 +917,12 @@ async fn a_write_is_checked_once() {
         let mut ws =
             tyr_core::api::Workspace::open(&root, tyr_core::api::Access::ReadOnly).unwrap();
         let fresh = tyr_core::api::check::run(&mut ws, &Default::default()).unwrap();
+        // The two links the new item lacks are errors of the check and gaps of the event.
+        assert_eq!(check.gaps, 2, "{title}");
         assert_eq!(
-            (check.errors, check.warnings),
-            (fresh.errors, fresh.warnings)
+            (check.errors + check.gaps, check.warnings),
+            (fresh.errors, fresh.warnings),
+            "{title}"
         );
     }
 }

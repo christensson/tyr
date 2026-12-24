@@ -18,9 +18,9 @@ screen the most useful ones; `q` quits. The [Keys](#keys) are below.
 Other commands open their own view with `--tui` and the same arguments:
 
 - `tyr doc --tui --containing ITEM` starts on the item in the Document perspective;
-- `tyr list -t sw-req --tui` opens the tree filtered;
+- `tyr list -t sw_req --tui` opens the tree filtered;
 - `tyr trace ITEM --down --tui` starts on the item, its downstream list selected;
-- `tyr check reqs/sw --tui` and `tyr coverage --tui` open Check;
+- `tyr check requirements/software --tui` and `tyr coverage --tui` open Check;
 - `tyr review --tui` opens Review, `tyr impact --base main --tui` Impact;
 - `tyr log --tui` and `tyr diff --tui` open the Log, and `tyr model --tui` the Model.
 
@@ -291,11 +291,12 @@ What cannot be done says why. `tyr tui --readonly` changes no file.
 ### Add an item
 
 `n` puts a new item where the cursor is. On an item it goes right after it. In Document,
-select a heading in the outline (`Shift+Tab` from the document), or choose one with `V`, and
-it goes under that heading, also in a chapter with nothing in it yet; on a document's row,
-there or in the tree by files, and in a document without items (`/` opens it), it goes at
-the end. In the document itself `↑` `↓` stop at items only, so use the outline or `V` for an
-empty chapter. Each question says where the item will stand:
+select a heading in the outline (`Shift+Tab` from the document, then `↓` to it: the outline
+may stand on another file), or choose one with `V`, and it goes under that heading, also in
+a chapter with nothing in it yet; on a document's row, there or in the tree by files, and in
+a document without items (`/` opens it), it goes at the end. In the document itself `↑` `↓`
+stop at items only, so use the outline or `V` for an empty chapter. Each question says where
+the item will stand:
 
 ```text
 ╭ New sw_req: title ─────────────────────╮
@@ -373,8 +374,8 @@ The actions under `space`:
 ### Make items of existing text
 
 In Document, `V` chooses a block of the text and `J` `K` more; `c` makes [items of
-it](items.md#items-of-an-existing-document), asking for their type and key. `space` `b`
-turns an item back into text.
+it](items.md#items-of-an-existing-document), asking for their type, key and what else the
+type requires. `space` `b` turns an item back into text.
 
 ### Review changed links
 

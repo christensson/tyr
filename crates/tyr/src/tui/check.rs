@@ -12,7 +12,7 @@ use tyr_core::graph::ItemRef;
 /// How bad the worst problem of an item is, for the mark beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mark {
-    /// A warning, or a link a rule requires and the item lacks.
+    /// A warning, or a link a rule requires or wants and the item lacks.
     Gap,
     Error,
 }
@@ -21,7 +21,7 @@ pub enum Mark {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Error,
-    /// A link a rule requires and the item lacks.
+    /// A link a rule requires or wants and the item lacks.
     Gap,
     Warning,
 }
@@ -72,7 +72,7 @@ pub struct Options {
     pub types: Vec<String>,
 }
 
-/// A link a rule requires and an item lacks, and on which side of the item it belongs.
+/// A link a rule requires or wants and an item lacks, and on which side of the item it belongs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Missing {
     /// `verifies from unittest`, `refines to stakeholder-req`.

@@ -73,7 +73,8 @@ It is opt-in per link type:
 ## Version control
 
 tyr reads and writes plain files and works without version control. Set `vcs: git` in the
-model (`tyr init` does when it finds a git repository) for the history commands:
+model (`tyr init` does when it finds a git repository) for the history commands (here in a
+checkout of tyr, which keeps its own requirements in `reqs/`):
 
 ```sh
 tyr impact                   # what my uncommitted changes touch, and what depends on it

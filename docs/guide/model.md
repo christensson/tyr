@@ -73,7 +73,8 @@ items:
                                           # give only what is your own (several-projects.md)
     files: [markdown]                     # file types it may live in (default: any)
     paths: [requirements/software/**]     # optional globs, relative to the model file
-    template: templates/sw_req.md.j2      # optional, relative to the model file
+    template: templates/sw_req.md.j2      # optional, relative to the model file; the file must exist
+
     title: {regex: '^Summary:\s*(.+)$'}   # optional: where titles come from (see below)
     required_words: [shall, should, must] # optional: `tyr check --strict` wants one in the text
     forbidden_words: [easily, quickly, as appropriate] # optional: --strict refuses them
@@ -170,7 +171,8 @@ The web UI edits the file too, in [Model](web-ui.md#model).
 tyr has no command that renames a name of the model everywhere. Change the model first, then
 the files, and let `tyr check` name what is left:
 
-1. **The model**, every place of the name in one step. A field's name may also stand in
+1. **The model**, every place of the name in one step. The commands here rename a
+   field of `examples/brake`. A field's name may also stand in
    layouts, derived fields, exceptions and queries, a type's in the link rules; the model is
    refused while one of them has the old name. Change the type's template too, a file of its
    own:
@@ -180,8 +182,9 @@ the files, and let `tyr check` name what is left:
           {"replace": "[asil, latency_ms]", "with": "[asil, max_latency]"}]' | tyr model --from -
    ```
 
-2. **The items.** For a value: `tyr set ITEM status=in_review`. For a field or a type, replace
-   it in the files with your editor: `latency_ms="` by `max_latency="`, `type="sw_req"` by
+2. **The items.** For a value: `tyr set ITEM status=in_review`. For a field or a type,
+   replace it in the files with your editor: `latency_ms="` by `max_latency="` (and
+   `<tyr-field name="latency_ms"` where it is written so), `type="sw_req"` by
    `type="software_req"`.
 3. **`tyr check`** names each item with the old name (`unknown-field`,
    `invalid-field-value`, `unknown-item-type`) and each list whose query uses it
@@ -226,8 +229,10 @@ the item's fields).
 ## Keys
 
 A **key** is the name people use for an item, such as `SW-BRK-1`; its id stays the same when
-the key changes ([Changing a key](items.md#changing-a-key)). A type's key is its field named
-`key`, else its first unique field; a derived field and one with a list of values never is.
+the key changes ([Changing a key](items.md#changing-a-key)). The key you give an item is its
+type's field named `key`, else the first unique field you can type: not a derived field, an
+enum or a bool. A type whose only unique field is [derived](#derived-fields) goes by that
+field's value.
 
 **Next free key.** A field value ending in `#` becomes the prefix plus the next number after
 the highest in use with that prefix, over all items, keeping zero padding (`-f key=SW-ARCH-#`
@@ -309,7 +314,7 @@ alone:
 
 Only `http://` and `https://` addresses are accepted. `tyr show` prints `title <address>`,
 `--format json` gives `{"title": …, "url": …}`, and queries reach both parts
-(`standard.url.contains("iso")`). The terminal UI shows only the underlined title (the
+(`standard.url.contains("ISO")`). The terminal UI shows only the underlined title (the
 address when there is no title) and opens the address in your browser with `u` or a click:
 `$TYR_BROWSER` or `$BROWSER` when set, else `xdg-open` (Linux), `open` (macOS) or the
 system's URL handler (Windows).

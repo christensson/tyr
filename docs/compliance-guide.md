@@ -293,7 +293,7 @@ GitLab and GitHub are in [CI checks for tyr](ci-check-setup.md).
 | `tyr events --strict RESULTS…` | every pipeline that runs the tests, on their result files | Each requirement's status from this run's results. Fails unless every test with a result passed and every requirement passed, on this commit; a requirement without a test fails too. Only the model's own rules excuse one, with their reason: `out of scope` and `no link needed` |
 | `tyr coverage --strict` | every pipeline | Each rule as a sentence with its numbers, for the record. Fails unless every rule is met in full: it has items, none is missing a link, no input is unavailable. The check above already fails on a missing link; this adds that no rule is over zero items |
 | `tyr report --base MERGE_BASE` | change review | The change: word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews done, model and input changes. Posted as a comment, replaced on every push |
-| `tyr report --since PREVIOUS_TAG --events RESULTS…` | baseline tag | The baseline: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since, and the test results with each result file's SHA-256 |
+| `tyr report --since PREVIOUS_TAG --events 'RESULTS/*.log'` | baseline tag | The baseline: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since, and the test results with each result file's SHA-256 |
 
 - `tyr coverage` and `tyr review --list` exit 1 with `--strict` when something is
   incomplete, and 0 without it. `tyr report` exits 0 whatever it finds (2 when it cannot be

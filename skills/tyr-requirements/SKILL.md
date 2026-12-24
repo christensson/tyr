@@ -54,8 +54,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   queries it is a list: `"uk" in market`, never `market == "uk"`. A query naming a field,
   enum value or item type the project lacks is refused: use the value, not its label.
 - **Keys**: a unique `pattern` field named `key`, such as `STK-\d+` or `SW-[A-Z]+-\d+`.
-  Write `key=SW-BRK-#` and tyr takes the next free number after that prefix; a
-  required key with a fixed prefix (`STK-\d+`) may be left out. The name `key` makes it the item's
+  Write `key=SW-BRK-#` and tyr takes the next free number; a required
+  key with a fixed prefix (`STK-\d+`) may be left out. The name `key` makes it the item's
   name everywhere (references, tables, `select: ["key"]`); an item without one goes by its
   short id. Give the field `required: true` unless items may go without; where they may,
   `tyr_create` writes a key only when you give one, and `no_key` in its answer says how to
@@ -214,9 +214,8 @@ The tool descriptions are short; what they leave out is here.
   `laid` (the values the document's layout places) and field names.
 - **Fields** in `tyr_create` and `tyr_set`: an object or `name=value` strings; a multiple
   field takes a list or `name=a,b`, and in `set` `name+=c` / `name-=a`. A value ending in
-  `#` (`key: SW-BRK-#`) takes the next free number; a required key
-  with a fixed prefix may be left out. An
-  empty value removes a field (not a required one). `id`, `type` and `obsolete` are not
+  `#` (`key: SW-BRK-#`) takes the next free number; a required key with a fixed prefix
+  may be left out. An empty value removes a field (not a required one). `id`, `type` and `obsolete` are not
   fields. `tyr_set {item: PATH, fields}` sets a document's own fields (`documents:` in the
   model). Values are checked before anything is written.
 - **Text**: `tyr_set {replace, with}` needs a piece that occurs once in the item; in a

@@ -256,7 +256,7 @@ The TUI shall offer perspectives that change only what its left pane shows, keep
 
 ### Check and problem marks
 
-The Check perspective shall list what `tyr check` finds in groups, each with a heading and its count: errors, then each kind of gap (a link a rule requires that an item lacks), then warnings by kind. Moving through it shall pass over the headings and focus each problem's item, and a key shall go on to that item's links. With nothing found it shall say so. Wherever items are listed, an item with an error or a missing link the model requires shall be marked ✗ and one with a warning or a missing link it only wants !; the focused item's problems shall be listed under its fields, and a required link it lacks shall be named in the pane of the side it belongs on. The header shall count errors, gaps and warnings, or say that there are none. All of it shall be computed again after every rescan.
+The Check perspective shall list what `tyr check` finds in groups, each with a heading and its count: errors, then each kind of gap (a link a rule requires or wants that an item lacks), then warnings by kind. Moving through it shall pass over the headings and focus each problem's item, and a key shall go on to that item's links. With nothing found it shall say so. Wherever items are listed, an item with an error or a missing link the model requires shall be marked ✗ and one with a warning or a missing link it only wants !; the focused item's problems shall be listed under its fields, and a required link it lacks shall be named in the pane of the side it belongs on. The header shall count errors, gaps and warnings, or say that there are none. All of it shall be computed again after every rescan.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-16</tyr-field>
