@@ -202,14 +202,25 @@ those it has.
 ## Quick start
 
 ```sh
-tyr init                     # writes a commented tyr-model.yaml; edit it
-                             # (tyr init --index reqs: the project in reqs/, opened from here)
-tyr create sys_req requirements/system.md --title "Brake on pedal press" -f key=REQ-SYS-1
-tyr create sw_req requirements/software.md --title "Pedal latency" -f key=REQ-SW-1 -l REQ-SYS-1
-tyr check                    # reports that REQ-SW-1 has no test verifying it yet
-tyr coverage                 # each coverage rule and the items that miss it
+tyr init                     # writes a commented tyr-model.yaml
+tyr create sys_req requirements/system.md -f key=REQ-SYS-1 --title "Brake on pedal press" \
+  --text "The vehicle shall brake when the driver presses the pedal."
+tyr create sw_req requirements/software.md -f key=REQ-SW-1 -l REQ-SYS-1 --title "Pedal latency" \
+  --text "The software shall command the brakes within 10 ms of a pedal press."
+tyr check                    # fails: REQ-SW-1 has no test yet
+tyr create test tests/test_brake.py -l REQ-SW-1 \
+  --title "Measures the time from a pedal press to the brake command."
+tyr check --strict           # ok
+tyr coverage                 # each coverage rule, and the items that miss it
+tyr trace REQ-SYS-1 --down   # the requirement, what refines it, and its test
 tyr tui                      # or tyr webui, in your browser
 ```
+
+A `\` at the end of a line continues the command; in a Windows shell, write the command on
+one line. The test is an item in a comment of `tests/test_brake.py`: write the test's code
+below it. Then change `tyr-model.yaml` to your own item types, fields and links
+([The model](docs/guide/model.md)). To keep the project in a directory below, such as
+`reqs/`, and still start tyr at the top, begin with `tyr init --index reqs`.
 
 `examples/brake` is a small complete project to try the commands on, and
 `examples/markdown` a specification of how tyr shows Markdown, each requirement written in

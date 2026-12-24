@@ -150,8 +150,8 @@ events:
   you don't take are the defining project's, so list that project under `externals` too; take the
   event sources that make it as well (the error names what to add).
 - A project the model takes definitions from must be found: otherwise no command reads
-  the model, and the error names the project and where tyr looked. `tyr projects add ID
-  PATH` works then. An external the model takes nothing from is only a warning, as above.
+  the model, and the error names the project and where tyr looked. `tyr projects add --local
+  ID PATH` works then: it comes before a `path:` in the model. An external the model takes nothing from is only a warning, as above.
 - `tyr model` lists what each external gives (`takes field types verdict; event sources
   rig-run; event types testrun`), and each taken event source and event type says `taken
   from …`.

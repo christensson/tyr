@@ -297,3 +297,26 @@ fn adr_index_lists_every_adr() {
          TYR_BLESS=1 cargo test -p tyr --test cli adr_index writes the list again"
     );
 }
+
+/// <tyr-item id="26ab379c-8b1e-40a4-a0d6-1a7802607cdd" type="integrationtest">
+/// The whole-model example of `docs/guide/model.md`, its first YAML block that starts with
+/// `name:`, is a valid model: `tyr model` reads it, with the template it names beside it.
+/// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn guide_model_loads() {
+    let guide = std::fs::read_to_string(repo().join("docs/guide/model.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let model = (guide.split("\n```yaml\n").skip(1))
+        .filter_map(|b| b.split("\n```").next())
+        .find(|b| b.starts_with("name:"))
+        .expect("a whole model in the guide");
+    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::real_path(dir.path());
+    std::fs::write(dir.join("tyr-model.yaml"), format!("{model}\n")).unwrap();
+    std::fs::create_dir(dir.join("templates")).unwrap();
+    std::fs::write(dir.join("templates/sw_req.md.j2"), "### {{ title }}\n").unwrap();
+    let out = crate::common::tyr(&dir, &["model"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+}

@@ -21,7 +21,7 @@ The repository shall ship examples that check clean with `tyr check --strict`, e
 
 ### The guide names the help's flags and keys
 
-The row for each command in `docs/guide/commands.md` shall name every flag the command has, apart from flags listed with a reason, and its synopsis no flag the command lacks; the keys tables of `docs/guide/terminal-ui.md` and `docs/guide/web-ui.md` shall name the keys of each UI's help, and each table no key its UI's help lacks, apart from keys listed with a reason.
+The row for each command in `docs/guide/commands.md` shall name every flag the command has, apart from flags listed with a reason, and its synopsis no flag the command lacks; the keys tables of `docs/guide/terminal-ui.md` and `docs/guide/web-ui.md` shall name the keys of each UI's help, and each table no key its UI's help lacks, apart from keys listed with a reason. The whole-model example of `docs/guide/model.md` shall load, and each perspective's section of the terminal UI's help shall name the number key that opens it.
 
 ```xml tyr
 <tyr-field name="key">SW-DOC-2</tyr-field>

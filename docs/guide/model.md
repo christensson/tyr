@@ -145,6 +145,8 @@ items:
         autolinks: [tracker]              # optional: the autolinks shown here ([] for none)
       - name: sequence
         type: int
+      - name: priority
+        type: priority
       - name: ref                         # computed, never written (see "Derived fields")
         derive: 'BRK-{doc.domain}-{pad(sequence, 3)}'
         unique: true
@@ -179,7 +181,35 @@ layouts:                   # optional: how the Document perspective (2) shows it
         right: [status]    # right edge, first line
         before: []         # a line above the item's text
         after: [priority]  # a line below it
+
+documents:                 # optional: fields of the documents themselves (see "Documents")
+  fields:
+    - {name: domain, type: string}   # read by the derived field `ref` above
 ```
+
+## Renaming a type, a field or a value
+
+tyr has no command that renames a name of the model everywhere. Change the model first, then
+the files, and let `tyr check` name what is left:
+
+1. **The model**, every place of the name in one step. A field's name may also stand in
+   layouts, derived fields, exceptions and queries, a type's in the link rules; the model is
+   refused while one of them has the old name. Change the type's template too, a file of its
+   own:
+
+   ```sh
+   echo '[{"replace": "name: latency_ms", "with": "name: max_latency"},
+          {"replace": "[asil, latency_ms]", "with": "[asil, max_latency]"}]' | tyr model --from -
+   ```
+
+2. **The items.** For a value: `tyr set ITEM status=in_review`. For a field or a type, replace
+   it in the files with your editor: `latency_ms="` by `max_latency="`, `type="sw_req"` by
+   `type="software_req"`.
+3. **`tyr check`** names each item with the old name (`unknown-field`,
+   `invalid-field-value`, `unknown-item-type`) and each list whose query uses it
+   (`invalid-query`). Run `tyr check --fix` only when none is left.
+4. With `review: true`, the links to the changed items are suspect, unless the field has
+   `suspect: false`. Look at the diff, then confirm them with `tyr review .`.
 
 ## Coverage
 

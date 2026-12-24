@@ -117,7 +117,7 @@ One MCP server serves a project and the projects it links into: tools take `proj
   this project's own, another one the other project's; more rules are written here under the
   same name, never with `from: ID`. A taken event type judges this project's tests when
   their type is taken too, else the other project's. They are read from its model each time; it must
-  then be found (`tyr projects add ID PATH`).
+  then be found (`tyr projects add --local ID PATH`).
 - **Results of a run** (test results, review decisions, analysis findings) are events,
   not items: `event_sources:` types the run (commit with `role: commit`, environment),
   `events:` the results (`targets` the item types, `fields`, and an `outcome` with the

@@ -145,13 +145,15 @@ text.
 ## Where a new item goes
 
 ```sh
-tyr create sw_req reqs/brakes.md --title "Pedal travel"                    # at the end of the file
-tyr create sw_req --after SW-BRK-1 --title "Pedal travel"                  # next to an item
-tyr create sw_req reqs/brakes.md --under "Limits" --title "Pedal travel"   # under a heading
-tyr create sw_req reqs/brakes.md --under "Limits" --first --title "Pedal travel"
+tyr create sw_req reqs/brakes.md --title "Pedal travel" -f key=SW-PED-#    # at the end of the file
+tyr create sw_req --after SW-BRK-1 --title "Pedal travel" -f key=SW-PED-#  # next to an item
+tyr create sw_req reqs/brakes.md --under "Limits" --title "Pedal travel" -f key=SW-PED-#
+tyr create sw_req reqs/brakes.md --under "Limits" --first --title "Pedal travel" -f key=SW-PED-#
 tyr move SW-BRK-4 --under "Limits"                                         # in its own document
 tyr move SW-BRK-4 SW-BRK-5 --to reqs/lamps.md --under "Rear lamp"
 ```
+
+`key=SW-PED-#` takes the next free number ([Next free key](model.md#templates)).
 
 `--under HEADING` puts the item last in the heading's own text: after what stands under it,
 before its first subheading, also under a heading with nothing below it yet. Two uses are
@@ -182,6 +184,23 @@ put it `--after` one of the items to get their level. `tyr move` never changes a
 so a moved title keeps its level, and the answer says when the item beside it has another.
 An item that shares a tag block with another, one closed and the next opened in it, gets
 blocks of its own when it moves, and when it is deleted the other keeps its tags.
+
+## Changing a key
+
+An item's id never changes, so its key may: links name the id, and stay. From giving
+`SW-BRK-1` the key `SW-BRK-9`:
+
+```sh
+tyr set SW-BRK-1 key=SW-BRK-9    # or key=SW-BRK-#, the next free number
+tyr check --fix                  # writes the new key in references, lists and tables
+tyr list -s SW-BRK-1             # the items whose text still has the old key as plain words
+tyr review .                     # with `review: true`: the links to the item are suspect now
+```
+
+`tyr review .` confirms every link that waits for review, so run it only when nothing else
+does; `tyr review ITEM --to SW-BRK-9` confirms one. Keys written in other places (test
+reports, the issue tracker, documents tyr does not read) stay as they are: for an item that
+was released, keep the key.
 
 ## Items of an existing document
 

@@ -4,6 +4,27 @@ The manual of tyr. Start with the [Quick start](../../README.md#quick-start) in 
 which also says what tyr is and how to install it; the chapters follow the order of a
 working day, from writing items to reviewing and sharing them.
 
+## Everyday tasks
+
+| To… | Command | Read |
+|---|---|---|
+| start a project whose check passes | `tyr init`, `tyr create` | [Quick start](../../README.md#quick-start) |
+| say which items, fields and links there may be | `tyr model` | [The model](model.md) |
+| add a requirement | `tyr create` | [Where a new item goes](items.md#where-a-new-item-goes) |
+| link a test to a requirement | `tyr create test FILE -l REQ`, `tyr link TEST REQ` | [Items](items.md) |
+| make items of a document that exists | `tyr create --prose` | [Items of an existing document](items.md#items-of-an-existing-document) |
+| find items | `tyr list` | [Queries](commands.md#queries) |
+| change an item's key | `tyr set ITEM key=NEW` | [Changing a key](items.md#changing-a-key) |
+| rename an item type, a field or a value | `tyr model --from` | [Renaming](model.md#renaming-a-type-a-field-or-a-value) |
+| review a link whose target changed | `tyr review` | [Reviewed links](review-and-history.md#reviewed-links) |
+| see what a change reaches | `tyr impact` | [Version control](review-and-history.md#version-control) |
+| see test results per requirement | `tyr events` | [Events](events.md) |
+| stop a merge that breaks the rules | `tyr check --strict` | [CI checks](../ci-check-setup.md) |
+| use another project's requirements | `tyr projects` | [Several projects](several-projects.md) |
+| let an assistant work with tyr | `tyr mcp` | [MCP server](mcp-server.md) |
+
+## Chapters
+
 1. [Items](items.md): requirements and tests as items in Markdown and source comments, an
    existing document turned into items, references, lists, queries and tables.
 2. [The model: `tyr-model.yaml`](model.md): item types, fields, links, coverage rules,
