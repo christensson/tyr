@@ -31,7 +31,7 @@ impl Text for InitResult {
             (None, None) => String::new(),
         };
         if self.vcs.is_some() {
-            msg.push_str("found a git repository: `vcs: git` is set, for impact, log and diff\n");
+            msg.push_str("found a git repository: `vcs: git` is set, for impact, log, diff and report --base\n");
         }
         if let Some(p) = &self.split_from {
             msg.push_str(&format!(
@@ -40,7 +40,7 @@ impl Text for InitResult {
         }
         if self.path.is_some() {
             msg.push_str(
-                "next: edit the model (the model schema describes every key), then create items and check\n",
+                "next: edit the model (`tyr model --schema` describes every key), then create items and check\n",
             );
         } else {
             msg.push_str("next: `tyr check` here checks that project\n");

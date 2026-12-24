@@ -428,7 +428,8 @@ fn fresh_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
         .then(|| Span::styled("●", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)))
 }
 
-/// The mark beside an item with a problem: ✗ for an error, ! for a gap or warning.
+/// The mark beside an item with a problem: ✗ for an error, a missing required link
+/// included, ! for a warning, a missing link the model only wants included.
 fn mark_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
     if !r.is_local() {
         return None;
@@ -3586,9 +3587,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  the Review, the Log and the Model have panes of their own and a few keys more.\n",
             "  Search, Check and Impact select the focused item's row when it has\n",
             "  one; else the row selected there last stays, and its item is focused.\n",
-            "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
-            "  since Impact's base, ● one changed by an agent or on disk since you looked\n",
-            "  at it (A lists the changes).",
+            "  ✗ marks an item with an error or without a link the model requires, ! one\n",
+            "  with a warning or without a link the model only wants, ~ one changed since\n",
+            "  Impact's base, ● one changed by an agent or on disk since you looked at it\n",
+            "  (A lists the changes).",
         ),
     ),
     (
@@ -3731,7 +3733,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Review (needs review: true on a link type)",
         concat!(
-            "  4             the links to review: left, grouped by the target that\n",
+            "  5             the links to review: left, grouped by the target that\n",
             "                changed (unreviewed links last); top right, the item the\n",
             "                selected link is written in; below, what changed in the target\n",
             "                since the link was reviewed (with vcs: in the model); links\n",
@@ -3757,7 +3759,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Log (needs vcs: in the model)",
         concat!(
-            "  6             the log of the focused item, or of all items when none is\n",
+            "  7             the log of the focused item, or of all items when none is\n",
             "                focused: commits left, the one selected top right, what\n",
             "                changed below it\n",
             "  d             the focused item's uncommitted changes, else the last commit\n",

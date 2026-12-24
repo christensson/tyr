@@ -55,7 +55,7 @@ pub enum Row {
 /// that it opened with.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// Show the coverage of each rule instead of the problems (`tyr coverage --tui`, `C`).
+    /// Show the coverage of each rule instead of the problems (`tyr coverage --tui`, `z c`).
     pub coverage: bool,
     /// `tyr check --strict`.
     pub strict: bool,

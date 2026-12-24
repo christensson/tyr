@@ -507,7 +507,8 @@ pub enum Command {
     /// Delete items that nothing else links to.
     ///
     /// For samples or drafts that were never released: their tags and text are removed from
-    /// their Markdown files, all or nothing. Links and references between the items deleted
+    /// their Markdown files, all or nothing. An item in a source file is deleted by editing
+    /// its comment. Links and references between the items deleted
     /// together do not count. An item that a reference, list or table names is refused,
     /// saying where, unless --force; one whose tags share a line with other tags or text
     /// always. With --keep-text only the tags, fields and links go and
@@ -792,8 +793,8 @@ pub struct CoverageCli {
     #[arg(long, conflicts_with = "tui")]
     pub stamp: bool,
     /// Open the terminal UI in its Check perspective showing the coverage of each rule,
-    /// with the paths, --rule and --type given (not with --summary); C there switches to
-    /// the problems.
+    /// with the paths, --rule and --type given (not with --summary); `z c` there switches
+    /// to the problems.
     #[arg(long, conflicts_with = "summary")]
     pub tui: bool,
     /// With --tui: browse without changing any file.
@@ -1439,8 +1440,8 @@ pub struct TuiCli {
 
 #[derive(Args, Debug)]
 pub struct McpCli {
-    /// Only expose read tools (model, check, info, coverage, events, projects, list, show,
-    /// doc, trace, impact, log, diff); without a project it does not start.
+    /// Only expose the tools that change no project file (reads, `tyr_guide`, `tyr_pins`,
+    /// `tyr_point`); without a project it does not start.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,
     /// Let tools with `project` change the external projects too, each checked against
@@ -1619,9 +1620,11 @@ const SELF_TEST_HELP: &str = concat!(
     "                                    write expected.json of your new cases\n",
     "\n",
     "A case of yours is a directory holding a project (its tyr-model.yaml and files) and\n",
-    "expected.json: `args` (written by hand: --strict, --unscanned, --require-externals\n",
-    "for check, --type T and --rule R for coverage, and paths), `codes` (optional: the\n",
-    "diagnostic codes its check must give) and the reports, which --bless writes.\n",
+    "expected.json: `args` (written by hand: --strict; --unscanned, --require-externals\n",
+    "for check; --type T, --rule R for coverage; --events PATH for events and report,\n",
+    "--query Q for events, --group-by F for both; and paths), `codes` (optional: the\n",
+    "diagnostic codes its check or events must give) and the reports, which --bless\n",
+    "writes.\n",
 );
 
 #[derive(Args, Debug)]
@@ -1688,7 +1691,8 @@ Without FILE, --after or --before, the item is printed instead of written, for p
 A test above its function: write the function, then
 tyr create unittest tests/cli.rs --line 120 -l verifies=SW-12 --title \"Show and trace agree\"
 puts the item above line 120 (and its #[test]); the answer names the code below it.
-Under a heading: tyr create sw_req reqs/brakes.md --under \"Limits\" --title \"Pedal travel\"
+Under a heading, with the next free key:
+tyr create sw_req reqs/brakes.md --under \"Limits\" --title \"Pedal travel\" -f key=SW-PED-#
 Several at once: tyr create stk_req reqs/stk.md --from items.json, where items.json is
 [{\"title\": \"Start in the cold\", \"fields\": {\"priority\": \"must\"}}, {\"title\": …}]
 Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
@@ -1851,8 +1855,8 @@ pub struct ListCli {
     pub obsolete: bool,
     /// Only these properties of each item (comma-separated): key, id, short_id, type,
     /// title, file, line, end_line, text, obsolete, hash, links (outgoing, as `type KEY`),
-    /// link_ids (outgoing, as `type ID`), linked_from (incoming, as `KEY type`), or field
-    /// names.
+    /// link_ids (outgoing, as `type ID`), linked_from (incoming, as `KEY type`), laid (the
+    /// values its document's layout places), or field names.
     #[arg(
         long,
         value_delimiter = ',',

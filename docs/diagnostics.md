@@ -1,15 +1,15 @@
 # Diagnostic codes
 
-Every problem `tyr check` reports has one of these codes, shown as `severity[code]` in text and as `code` in JSON. Codes are stable: scripts and CI may match on them.
+Every problem `tyr check` reports has one of these codes, and so has every problem `tyr events` finds in a run's events (`event-…`, `events-other-commit`, `stale-selection`). They are shown as `severity[code]` in text and as `code` in JSON. Codes are stable: scripts and CI may match on them.
 
 This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference`.
 
 | Code | Meaning |
 |---|---|
-| `not-utf8` | The file is not valid UTF-8 and was skipped: an error when it holds `&lt;tyr-` (also in UTF-16), whose items are then not read, else a warning. Reported at the first byte that is not UTF-8; save the file as UTF-8. |
+| `not-utf8` | The file is not valid UTF-8 and was skipped: an error when it holds `<tyr-` (also in UTF-16), whose items are then not read, else a warning. Reported at the first byte that is not UTF-8; save the file as UTF-8. |
 | `unreadable` | A file or directory could not be read: its items are not checked. A warning for a line of an ignore file that is not a pattern, which is not applied. |
-| `unscanned-tag` | A file the scan does not read holds `&lt;tyr-item`: the item in it is not read. The scan skips a file whose extension no item type's file type has, a symbolic link (to a file or directory outside the project), and a directory with its own model (here one that does not load). Reported only by `tyr check --unscanned`, which leaves out hidden and ignored paths, binary files and all after a file's first MiB. Add the extension to a file type, list the file type in an item type's `files`, or add the file to `.tyrignore`. |
-| `unclosed-code` | A code fence, or a string literal of several lines, is never closed and runs to the end of the file, hiding the `&lt;tyr-item` after it: those items are not read. Close the fence or the literal. |
+| `unscanned-tag` | A file the scan does not read holds `<tyr-item`: the item in it is not read. The scan skips a file whose extension no item type's file type has, a symbolic link (to a file or directory outside the project), and a directory with its own model (here one that does not load). Reported only by `tyr check --unscanned`, which leaves out hidden and ignored paths, binary files and all after a file's first MiB. Add the extension to a file type, list the file type in an item type's `files`, or add the file to `.tyrignore`. |
+| `unclosed-code` | A code fence, or a string literal of several lines, is never closed and runs to the end of the file, hiding the `<tyr-item` after it: those items are not read. Close the fence or the literal. |
 | `no-items` | The project, or the paths given, hold no item: the check passed over nothing. A warning, so that `tyr check --strict` fails; `tyr info` shows what was scanned. |
 | `malformed-tag` | A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute. |
 | `nested-item` | An item starts inside another item, usually because the earlier one lacks its closing tag. |
@@ -19,10 +19,10 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `unterminated-item` | An item has no closing tag. |
 | `text-in-tag-block` | An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block. |
 | `long-tag` | An opening tag has a line longer than its file type's `line_width`; `tyr check --fix` puts each attribute after id and type on a line of its own. |
-| `self-closing-tag` | A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `&lt;tyr-link …>&lt;/tyr-link>`. |
+| `self-closing-tag` | A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `<tyr-link …></tyr-link>`. |
 | `misplaced-doc-tag` | A &lt;tyr-doc> is inside an item, written twice in a document, or not self-closing. |
 | `unknown-layout` | A &lt;tyr-doc> names a layout that the model does not define under `layouts`. |
-| `tag-style` | An item in Markdown, or a document's `&lt;tyr-doc>`, is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |
+| `tag-style` | An item in Markdown, or a document's `<tyr-doc>`, is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |
 | `missing-id` | An item has no id; `tyr check --fix` assigns one. |
 | `invalid-id` | An item's id is not a UUID. |
 | `duplicate-id` | Two items have the same id. |
@@ -61,7 +61,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `stale-ref` | A &lt;tyr-ref>'s text is empty or no longer what tyr writes for its target (key, title, file, anchor or line changed), or it names its target by key or short id; `tyr check --fix` rewrites it. |
 | `ref-to-obsolete` | A &lt;tyr-ref> outside an obsolete item names an obsolete item. |
 | `misplaced-ref` | A &lt;tyr-ref>, &lt;tyr-list> or &lt;tyr-query> is where it does not render: in an `xml tyr` block, over several lines, inside a &lt;tyr-field> or &lt;tyr-link>, or a &lt;tyr-query> outside a list; or a &lt;tyr-list> holds an item or another list. |
-| `invalid-query` | A &lt;tyr-query>'s query does not compile or fails on an item, asks for what its project cannot have (a name that is no field, a value its enum lacks, an unknown item type), or names a project the model does not list under externals (errors); or a model rule's query over another project's items (`except`, `out_of_scope`) names a field or a value no type there has or an unknown item type, or treats a field of several values as one, and the rule excuses nothing (an error at the model file; for `out_of_scope` a warning while a project is not available); or it looks for `&lt;tyr-` in `text`, which holds the text without tyr's tags, where `data` is meant (a warning). |
+| `invalid-query` | A &lt;tyr-query>'s query does not compile or fails on an item, asks for what its project cannot have (a name that is no field, a value its enum lacks, an unknown item type), or names a project the model does not list under externals (errors); or a model rule's query over another project's items (`except`, `out_of_scope`) names a field or a value no type there has or an unknown item type, or treats a field of several values as one, and the rule excuses nothing (an error at the model file; for `out_of_scope` a warning while a project is not available); or it looks for `<tyr-` in `text`, which holds the text without tyr's tags, where `data` is meant (a warning). |
 | `stale-table` | A &lt;tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
 | `stale-query` | A &lt;tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
 | `plain-key` | With `plain_keys: warn` or `fix` in the model: a key of an item of this project is written as plain text in an item's text or a document's prose, where a &lt;tyr-ref> would keep it current; `tyr ref` writes one, and with `fix` `tyr check --fix` writes them all (ADR 0018). |
@@ -70,7 +70,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `event-no-type` | A &lt;tyr-event> names no type, and its source's type has no `default_event` in the model. |
 | `event-unknown-source` | A &lt;tyr-event-source>'s type is not under `event_sources` in the model; its events count as not concluded. |
 | `event-wrong-source` | A &lt;tyr-event>'s type does not list its source's type in `sources`; it counts as not concluded. |
-| `event-source-nested` | A &lt;tyr-event-source> is inside a wrapping one (`&lt;tyr-event-source …>…&lt;/tyr-event-source>`): a wrapping source holds events only. The events after it count as not concluded. |
+| `event-source-nested` | A &lt;tyr-event-source> is inside a wrapping one (`<tyr-event-source …>…</tyr-event-source>`): a wrapping source holds events only. The events after it count as not concluded. |
 | `event-source-unclosed` | A wrapping &lt;tyr-event-source …> has no closing tag: the file may be cut short, so its events count as not concluded. |
 | `event-target-missing` | A &lt;tyr-event>'s `target` is no item's full id: the item was deleted, the id is mistyped, or it is a short id or key (an event names its target by the full id, which stays the same). |
 | `event-target-type` | A &lt;tyr-event>'s target is of an item type that the event type does not list in `targets`; it counts as not concluded. |

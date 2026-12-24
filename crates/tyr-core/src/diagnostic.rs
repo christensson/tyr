@@ -203,15 +203,24 @@ pub fn suggestion(word: &str, candidates: &[&str]) -> String {
 pub fn reference_markdown() -> String {
     let mut s = String::from(
         "# Diagnostic codes\n\n\
-         Every problem `tyr check` reports has one of these codes, shown as `severity[code]` in \
-         text and as `code` in JSON. Codes are stable: scripts and CI may match on them.\n\n\
+         Every problem `tyr check` reports has one of these codes, and so has every problem \
+         `tyr events` finds in a run's events (`event-…`, `events-other-commit`, \
+         `stale-selection`). They are shown as `severity[code]` in text and as `code` in JSON. \
+         Codes are stable: scripts and CI may match on them.\n\n\
          This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run \
          `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference`.\n\n\
          | Code | Meaning |\n|---|---|\n",
     );
     for c in Code::ALL {
-        // Escape `<` so that tag names in explanations are not read as tyr tags.
-        let explain = c.explain().replace('<', "&lt;").replace('|', "\\|");
+        // Escape `<` outside code spans, where Markdown reads it as HTML; in a code span
+        // `&lt;` would show as written.
+        let explain: Vec<String> = (c.explain().split('`').enumerate())
+            .map(|(i, part)| match i % 2 {
+                0 => part.replace('<', "&lt;"),
+                _ => part.to_string(),
+            })
+            .collect();
+        let explain = explain.join("`").replace('|', "\\|");
         s.push_str(&format!("| `{}` | {explain} |\n", c.as_str()));
     }
     s

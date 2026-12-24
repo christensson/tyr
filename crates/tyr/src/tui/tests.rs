@@ -5225,6 +5225,58 @@ fn renders() {
     assert!(matches!(app.mode, Mode::Browse));
 }
 
+/// <tyr-item id="d9c1ea44-c532-41ca-86d1-4d67f77670b9" type="unittest">
+/// The help names each perspective by the number on its tab: in the list of perspectives,
+/// in the heading of its own section and at the key that opens it there.
+/// <tyr-link type="verifies" target="54d9e751-8e2c-467d-875b-e37699396cd2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn help_names_each_perspectives_key() {
+    let Some((_d, app)) = with_history() else {
+        return;
+    };
+    let tabs = screen(&app, 200, 40);
+    let (_, list) = (ui::HELP.iter())
+        .find(|(h, _)| *h == "Perspectives")
+        .expect("a section on the perspectives");
+    // The lines with a digit alone in the key column: the digit and the description.
+    let digits = |body: &'static str| {
+        body.lines().filter_map(|l| {
+            let (key, rest) = l.strip_prefix("  ")?.split_at_checked(1)?;
+            let n: usize = key.parse().ok()?;
+            rest.starts_with("   ").then(|| (n, rest.trim()))
+        })
+    };
+    let named: Vec<(usize, &str)> = digits(list)
+        .map(|(n, d)| (n, d.split([' ', ':']).next().unwrap()))
+        .collect();
+    assert_eq!(named.len(), 8, "{named:?}");
+    let mut opened = 0;
+    for (n, name) in named {
+        assert!(
+            tabs.contains(&format!("{n} {name}")),
+            "{n} {name}: no such tab"
+        );
+        for (heading, body) in ui::HELP {
+            if heading.split(' ').next() != Some(name) {
+                continue;
+            }
+            if let Some(d) = heading
+                .split(['(', ')'])
+                .nth(1)
+                .and_then(|d| d.parse::<usize>().ok())
+            {
+                assert_eq!(n, d, "{heading}");
+            }
+            for (key, _) in digits(body) {
+                assert_eq!(n, key, "{heading}: the key that opens it");
+                opened += 1;
+            }
+        }
+    }
+    assert!(opened >= 3, "Review, Log and Model name their key");
+}
+
 /// <tyr-item id="36ce50b1-dd39-4741-9316-bf2daaac7ea5" type="unittest">
 /// The keys table of the user guide's `docs/guide/terminal-ui.md` names every key of the
 /// help's key column (`z o` one key), and every key in the table's first cells is in that column or, if longer than

@@ -35,7 +35,8 @@ id: my-project
 #   - id: my-org/customer-reqs
 #     path: ../customer-reqs
 
-# Version control holding the project, used by `tyr impact` and `tyr log`: git or none.
+# Version control holding the project: git or none. `tyr log`, `diff`, `impact` and
+# `report` with --base or --since need git.
 # tyr itself only reads and writes files; it never commits.
 vcs: none
 
@@ -54,8 +55,8 @@ vcs: none
 #                            # and fit tables in comments (any file type; default: the
 #                            # model's line_width, else never wrap)
 
-# Reusable field types: string, int, float, bool, enum, pattern; text and markdown hold
-# several lines.
+# Reusable field types: string, int, float, bool, enum, pattern; url is a web address with
+# a title; text and markdown hold several lines.
 field_types:
   - name: status
     type: enum
@@ -102,7 +103,7 @@ items:
       - name: priority
         type: priority
       # - name: label        # computed from the item's other fields, never written; a
-      #   derive: '{key} P{priority}'  # document's fields are doc.NAME (see `tyr model`)
+      #   derive: '{key} P{priority}'  # document's fields are doc.NAME (see `tyr model --schema`)
   - name: test
     files: [cpp, py, js, ts, rust]
 
