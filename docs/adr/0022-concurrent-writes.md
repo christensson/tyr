@@ -91,7 +91,9 @@ UI's writes queued behind it.
   the lock within the process, and nothing said so: a second tyr could write at the same
   time. Only the `.holder` file may be missing, since it is information, not the lock.
   Reads take no lock and need no runtime directory, nor does a `tyr create` that only
-  prints its item. `tyr init` on the command line takes the lock as over MCP; it took none.
+  prints its item; a server needs it for its registration or the token it keeps, also
+  `--readonly`. `tyr init` on the command line takes the lock as over MCP, and so do
+  `tyr projects add` and `remove` with `--local`; they took none.
   Where no variable places the directory (`env -i`, a container), it is `tyr-USER` in the
   temporary directory, so that a plain write works there.
 - **Same runtime directory.** The lock is only shared by writers that use the same

@@ -99,6 +99,14 @@ fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
     })
 }
 
+/// What a write in `dir` that needs no project there (`init`, `projects add --local`)
+/// locks: the project `dir` is part of, else `dir` itself, as an operation over MCP does.
+fn lock_root(dir: &Path) -> PathBuf {
+    (Model::find_plain(dir).ok())
+        .and_then(|m| m.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| dir.to_path_buf())
+}
+
 /// Whether `p` is a Markdown file of the project that holds no items yet: any, read
 /// as a document whether or not an item type's paths allow it (ADR 0039).
 fn unitemized(ws: &Workspace, p: &str) -> bool {
@@ -386,11 +394,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Init(InitCli { force, id, index }) => {
             refuse(&read_only)?;
-            // As the operation does over MCP: the lock of the project the directory is
-            // part of until now, else its own.
-            let root = Model::find_plain(&dir).ok();
-            let root = root.as_deref().and_then(Path::parent).unwrap_or(&dir);
-            let _lock = write_lock(root)?;
+            let _lock = write_lock(&lock_root(&dir))?;
             init(&dir, f, force, id, index)
         }
         Command::Projects(ProjectsCli {
@@ -398,6 +402,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             ..
         }) => {
             let loc = config::locations();
+            // `--local` writes a file of the project; without it, one of the user's.
+            let _lock = match &action {
+                cli::ProjectsAction::Add { local: true, .. }
+                | cli::ProjectsAction::Remove { local: true, .. } => {
+                    Some(write_lock(&lock_root(&dir))?)
+                }
+                _ => None,
+            };
             let (r, verb) = match action {
                 cli::ProjectsAction::Add { args, local, force } => {
                     let (id, path) = match args.as_slice() {

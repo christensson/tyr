@@ -1622,9 +1622,10 @@ fn move_from_a_source_file_under_a_heading() {
 
 /// <tyr-item id="a1d23ede-ab76-4830-a66b-9663458cc49c" type="integrationtest">
 /// Where the runtime directory cannot be used (it cannot be created), every command that
-/// writes, `tyr init` and `tyr check --fix` too, is refused with exit status 2, naming the
+/// writes, `tyr init`, `tyr check --fix` and `tyr projects add --local` too, is refused with exit status 2, naming the
 /// path and `TYR_RUNTIME_DIR`, as `tyr pin` is, and changes no file. Commands that only
-/// read, and a `tyr create` that only prints its item, work.
+/// read, and a `tyr create` that only prints its item, work. `tyr projects add --local`
+/// also works in a directory of no project.
 /// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1657,7 +1658,14 @@ fn no_write_without_a_usable_runtime_directory() {
         &["set", "SW-BRK-1", "--title", "Unlocked"],
         &["create", "sw_req", sw, "-f", "key=SW-BRK-#", "-f", "asil=B"],
         &["link", "SW-BRK-1", "SYS-BRK-2"],
+        &["unlink", "SW-BRK-1", "SYS-BRK-1"],
+        &["ref", "SW-BRK-1", "SW-BRK-2"],
         &["delete", "SW-BRK-1", "--force"],
+        &["obsolete", "SW-BRK-1"],
+        &["review", "SW-BRK-1"],
+        &["move", "SW-BRK-1", "--after", "SW-BRK-2"],
+        &["doc", sw, "--replace", "a", "--with", "b"],
+        &["projects", "add", "--local", "."],
         &["check", "--fix"],
         &["model", "--content", &model],
     ];
@@ -1680,6 +1688,12 @@ fn no_write_without_a_usable_runtime_directory() {
     refused(&tyr_env(new.path(), &["init"], &env), "init");
     assert_eq!(std::fs::read_dir(new.path()).unwrap().count(), 0);
     assert_eq!(files.map(|f| read(p, f)), before);
+    let project = p.to_str().unwrap();
+    let add = ["projects", "add", "--local", project];
+    refused(&tyr_env(new.path(), &add, &env), "projects add");
+    let r = tyr(new.path(), &add);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(new.path().join("tyr-projects.yml").is_file());
     // The pins say the same of the directory.
     let r = tyr_env(p, &["pin", "SW-BRK-1"], &env);
     assert_eq!(r.code, 2, "{}", r.stderr);
@@ -1739,7 +1753,7 @@ fn a_shared_runtime_directory_is_refused_and_a_bare_environment_writes() {
     let rt = rt.display();
     let cause = format!(
         "{rt} is not a private directory (writable by others): `chmod 700 {rt}` makes it \
-         one, or set `TYR_RUNTIME_DIR` to a private directory\n"
+         one, or set `TYR_RUNTIME_DIR` to a private directory, the same for every tyr\n"
     );
     assert_eq!(
         r.stderr,

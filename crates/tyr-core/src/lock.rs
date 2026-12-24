@@ -170,6 +170,21 @@ fn private_dir(dir: &Path) -> Result<()> {
     private_dir_for(dir, "TYR_RUNTIME_DIR", false)
 }
 
+/// What to do about a runtime directory that cannot be used, where nothing better helps:
+/// one that only some of the tyrs use would give them a lock of their own.
+const OTHER_DIR: &str = "set `TYR_RUNTIME_DIR` to a private directory, the same for every tyr";
+
+/// `path` as one word for a shell: as it is, or in single quotes.
+#[cfg(unix)]
+fn shell_word(path: &Path) -> String {
+    let p = path.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,".contains(c);
+    match p.chars().all(plain) {
+        true => p,
+        false => format!("'{}'", p.replace('\'', "'\\''")),
+    }
+}
+
 /// [`private_dir`], whose errors name `var` as the setting that chooses another one.
 /// Directories above it are created as usual; only `dir` is made private. With
 /// `home` (the state directory), `dir` may be a link, and only a directory everyone may
@@ -177,7 +192,7 @@ fn private_dir(dir: &Path) -> Result<()> {
 fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
     let other = match home {
         true => format!("set `{var}` to a directory you can write"),
-        false => format!("set `{var}` to a private directory"),
+        false => OTHER_DIR.to_string(),
     };
     let cannot = |e: std::io::Error| err!(Io, "cannot create {}: {e}; {other}", dir.display());
     #[cfg(unix)]
@@ -211,10 +226,15 @@ fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
         }
         let others = if home { 0o002 } else { 0o022 };
         if meta.permissions().mode() & others != 0 {
+            // Never for a directory meant for everyone (the sticky bit, as on `/tmp`): made
+            // private, it would lock the others out.
+            let chmod = match meta.permissions().mode() & 0o1000 != 0 {
+                true => String::new(),
+                false => format!("`chmod 700 {}` makes it one, or ", shell_word(dir)),
+            };
             return Err(err!(
                 Io,
-                "{} is not a private directory (writable by others): `chmod 700 {}` makes it one, or {other}",
-                dir.display(),
+                "{} is not a private directory (writable by others): {chmod}{other}",
                 dir.display()
             ));
         }
@@ -652,7 +672,7 @@ fn no_lock(e: crate::Error) -> crate::Error {
 fn cannot_lock(path: &Path, e: &std::io::Error) -> crate::Error {
     err!(
         Io,
-        "cannot lock {}: {e}; set `TYR_RUNTIME_DIR` to a private directory on a local disk",
+        "cannot lock {}: {e}; {OTHER_DIR}, on a disk of this computer",
         path.display()
     )
 }
@@ -713,7 +733,7 @@ pub(crate) fn open_lock_file(path: &Path) -> Result<File> {
         };
         err!(
             Io,
-            "cannot {open} {}: {e}; {own}set `TYR_RUNTIME_DIR` to a private directory",
+            "cannot {open} {}: {e}; {own}{OTHER_DIR}",
             path.display()
         )
     })
@@ -827,7 +847,9 @@ mod tests {
 
     /// <tyr-item id="ef0976c8-8d0e-4cc3-b24f-8e8fcf149acc" type="unittest" runs_on="linux, macos">
     /// A runtime directory others can write is refused with the `chmod 700` command that
-    /// makes it private; a private one is taken.
+    /// makes it private, its path quoted for a shell where it needs it; one meant for
+    /// everyone (with the sticky bit, as `/tmp`) without that command. A private one is
+    /// taken.
     /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
     /// </tyr-item>
     #[cfg(unix)]
@@ -840,6 +862,10 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
         let e = private_dir(&dir).unwrap_err().to_string();
         assert!(e.contains(&format!("`chmod 700 {}`", dir.display())), "{e}");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        let e = private_dir(&dir).unwrap_err().to_string();
+        assert!(!e.contains("chmod") && e.contains(OTHER_DIR), "{e}");
+        assert_eq!(shell_word(Path::new("/a b/it's")), "'/a b/it'\\''s'");
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         private_dir(&dir).unwrap();
     }

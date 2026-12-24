@@ -130,14 +130,17 @@ lock and does not wait for the others. Keep it on a local disk: on a network dri
 two writers might write at once ([ADR 0022](../adr/0022-concurrent-writes.md)). Where the
 variable that places it is not set (`XDG_RUNTIME_DIR` on Linux, `HOME` on macOS,
 `LOCALAPPDATA` on Windows), as in many containers and CI jobs, it is `tyr-USER` in the
-temporary directory.
+temporary directory. So a tyr started without that variable (from cron, or by a program that
+passes on few variables) takes another lock than one started with it: set `TYR_RUNTIME_DIR`
+to the same absolute path for both.
 
 A write is never made without the lock. When the runtime directory cannot be used, every
 write is refused with the reason and nothing is changed: `error: nothing written, no write
 lock: /run/user/1000/tyr is not a private directory (writable by others): …`. Make the
 directory yours alone with the `chmod 700` command the error names, or set
 `TYR_RUNTIME_DIR` to a private directory, the same for every tyr that writes to the
-project. Commands that only read work without one.
+project. Commands that only read work without one; `tyr webui` needs it to start, and
+`tyr mcp --port` for the token it keeps.
 
 Known issue: `tyr edit`, `tyr create --edit` and `e` in the TUI open the whole file in your
 editor, and the editor's save replaces the file. A change written to that file meanwhile (by

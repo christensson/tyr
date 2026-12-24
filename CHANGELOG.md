@@ -268,7 +268,8 @@ pre-release and builds from source.
 - A write went on without the project's write lock, without a word, when tyr could not use
   its runtime directory (writable by others, not possible to create), so that two programs
   could write at once. Now it is refused, saying what is wrong with the directory and how
-  to make it right; commands that only read still work. `tyr init` takes the lock too.
+  to make it right; commands that only read still work. `tyr init`
+  and `tyr projects add|remove --local` take the lock too.
 - The copy of a duplicate id was also reported as missing its links, and counted by
   `coverage` (KI-8).
 - `tyr report --base` failed when an external project is in a git repository of its own;
