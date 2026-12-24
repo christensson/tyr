@@ -313,7 +313,7 @@ stands in the document; `no link yet` leaves it for later. The new item is then 
 selected: `n` again makes the next one after it, and `e` writes its text.
 
 The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key,
-filled in with the [next free one](model.md#templates); where it says "empty: no key", you
+filled in with the [next free one](model.md#keys); where it says "empty: no key", you
 may clear it. They keep your answers when something is refused: a key that is taken, or a
 value the model does not allow, at its own question (a taken key with the next free one
 filled in, and `Enter` goes on with the answers you gave after it), and any other error of

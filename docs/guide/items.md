@@ -5,6 +5,8 @@ and in source-code comments, made from a document that exists already, and refer
 from text as references, lists, queries and tables. The model that says which items,
 fields and links are allowed is in [The model](model.md).
 
+## An item
+
 ````markdown
 ```xml tyr
 <tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">
@@ -24,83 +26,56 @@ within 10 ms.
 
 - `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
 - `type` is an item type from the model.
-- `obsolete="true"` retires an item without deleting it (`tyr obsolete ITEM`, undone with
-  `--undo`). It keeps its id, key and links, so references and history stay valid and the
-  key is never handed out again. `list`, `trace`, `info`, `coverage`, both UIs and
-  completion leave obsolete items out. `list` and `trace` show them with `--obsolete`,
-  `list` also when its query uses `obsolete`, the terminal UI with `z o` and the web UI with
-  **Show obsolete**. `check` still validates them, but they neither need nor give coverage,
-  and a link to one from an active item is a `link-to-obsolete` warning.
 - **Fields** are any other attribute on the tag (`asil="D"`), or
   `<tyr-field name="…">value</tyr-field>` (or `<tyr-field name="…" value="…"/>`) inside the
   item. Use the node form for values that readers of the rendered Markdown should see.
 - **Links** are `<tyr-link type="…" target="ID"/>` inside the source item. A link may also
-  have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link. With
-  `link_text: true` in the model, the body is the target's key, written and kept current by
-  tyr (`stale-link-text`, fixed by `tyr check --fix`), so that raw files and diffs show what
-  each link points to; the id alone decides the target ([ADR
-  0016](../adr/0016-link-text.md)).
-- Writing a link by hand, `target` may name the target by key (`target="SYS-BRK-1"`), unique
-  field value or short id: `tyr check` reports it (`link-by-key`, an error: the link counts
-  for nothing yet) and `tyr check --fix` writes the id, with `project="…"` for an item of
-  another project.
-- The item's **text** is everything else inside it. Its **title** is its first Markdown
-  heading (`### …`, or a line underlined with `===`/`---`), else its first line; in a source
-  comment without a heading, its first sentence, which may run over several lines. A model
-  can take titles from elsewhere with `title:` ([Titles](model.md#titles)).
-- In Markdown, tags are written in **tag blocks**: fenced code blocks whose info string is
-  `xml tyr`. GitLab, GitHub and other renderers show them as highlighted XML, with all of an
-  item's fields and links together in one block; a plain tag would be dropped as unknown
-  HTML. tyr writes one block with the opening tag above the item's text and one with the
-  fields, links and closing tag below it. The fence lines are not part of the item's text,
-  and only tags belong inside a block (`text-in-tag-block` warns otherwise).
-- Any other fenced code block, and `inline code`, is an example, in Markdown files and in
-  source comments alike, so documentation can show tags without making items. An `xml tyr`
-  block only holds tags in Markdown files, not in source comments.
-- Tags written as `inline code` alone on their line, as tyr did before tag blocks, are still
-  read; `tyr check` reports them (`tag-style`) and `tyr check --fix` moves them into blocks.
+  have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link.
 
-## Long opening tags
+Writing a link by hand, `target` may name the target by key (`target="SYS-BRK-1"`), unique
+field value or short id: `tyr check` reports it (`link-by-key`, an error: the link counts
+for nothing yet) and `tyr check --fix` writes the id, with `project="…"` for an item of
+another project.
 
-An opening tag may span lines. With `line_width: N` on a file type (or at the top of the
-model, for every file type that sets none), tyr writes an opening
-tag that would be longer than N characters with id and type on the first line and every
-other attribute on a line of its own:
+With `link_text: true` in the model, the body is the target's key, written and kept current
+by tyr (`stale-link-text`, fixed by `tyr check --fix`), so that raw files and diffs show
+what each link points to; the id alone decides the target ([ADR
+0016](../adr/0016-link-text.md)).
 
-```xml
-<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req"
-  asil="D"
-  status="approved"
-  latency_ms="10">
-```
+The item's **text** is everything else inside it. Its **title** is its first Markdown
+heading (`### …`, or a line underlined with `===`/`---`), else its first line; in a source
+comment without a heading, its first sentence, which may run over several lines. A model
+can take titles from elsewhere with `title:` ([Titles](model.md#titles)).
 
-The width counts the whole line, comment marker included (a tab counts as one character).
-In source comments, each continuation line takes the comment's prefix: `//   asil="D"`
-for line comments (also after code on the tag's line), ` *   asil="D"` in a `/* */` or
-`/** */` comment, and the indentation alone in other block comments. In Markdown list
-items, the continuation lines keep the item's indentation. `tyr check` warns (`long-tag`)
-about existing tags with a longer line, and `tyr check --fix` wraps them, copying every
-attribute as written. Marking an item obsolete keeps the layout. A first line of about 60
-characters (the id and type) is unavoidable, so useful widths start at 80.
+**Retiring an item.** `tyr obsolete ITEM` writes `obsolete="true"` on the tag and keeps the
+item (`--undo` takes it back). It keeps its id, key and links, so references and history
+stay valid and the key is never handed out again.
 
-## Plain tags in Markdown
+`list`, `trace`, `info`, `coverage`, both UIs and completion leave obsolete items out.
+`list` and `trace` show them with `--obsolete`, `list` also when its query uses `obsolete`,
+the terminal UI with `z o` and the web UI with **Show obsolete**. `check` still validates
+them, but they neither need nor give coverage, and a link to one from an active item is a
+`link-to-obsolete` warning.
 
-Plain tags (`<tyr-item …>` without a tag block) are always read. To have tyr write them, and
-have the item tags hidden when the Markdown is rendered, set `tags: hidden` on the markdown
-file type:
+## In Markdown
 
-```yaml
-files:
-  - name: markdown
-    tags: hidden      # default: fenced
-```
+Tags are written in **tag blocks**: fenced code blocks whose info string is
+`xml tyr`. GitLab, GitHub and other renderers show them as highlighted XML, with all of an
+item's fields and links together in one block; a plain tag would be dropped as unknown
+HTML.
 
-`tyr check` warns (`tag-style`) about items not written in the model's style (the other
-style, code spans, or a mix), and about a document's `<tyr-doc>` likewise, and
-`tyr check --fix` rewrites them; ids, fields, links, text and any attributes tyr does not
-know stay as they are. In plain
-form, keep a blank line after the opening tag and before `</tyr-item>`, or the text inside
-will not render as Markdown.
+tyr writes one block with the opening tag above the item's text and one with the
+fields, links and closing tag below it. The fence lines are not part of the item's text,
+and only tags belong inside a block (`text-in-tag-block` warns otherwise).
+
+Any other fenced code block, and `inline code`, is an example, in Markdown files and in
+source comments alike, so documentation can show tags without making items. An `xml tyr`
+block only holds tags in Markdown files, not in source comments.
+
+Tags can also be written without blocks, so that a rendered document hides them, and over
+several lines: see [How tyr writes tags](#how-tyr-writes-tags).
+
+## In source files
 
 In source files, items are only recognised inside comments. Comment markers are stripped
 from the text:
@@ -133,6 +108,8 @@ comment marker inside a string does not start a comment. Any other comment-based
 is declared in the model with `comments:`. Files of other extensions are not read: add an
 extension to a file type in the model with `files:` (see [the model](model.md)).
 
+### Comment styles
+
 New items in source files are written in line comments (`// …` on each line) or in one
 block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with `comment:`
 (`//`, `///`, `/*`, `/**`, `#`, …). Otherwise tyr uses the style of the items already in
@@ -143,6 +120,14 @@ paired, `<tyr-link …></tyr-link>`: rustdoc warns about a self-closing tag it d
 (`invalid_html_tags`). `tyr check` warns about a self-closing tag there
 (`self-closing-tag`) and `tyr check --fix` writes it paired. Doxygen shows tyr's tags as
 text.
+
+## Referring to items
+
+Commands accept, in this order: a full id, the value of a **unique** field (a requirement
+key such as `SW-BRK-1`), or a unique id prefix (`8b8e724f`). Displayed short ids are the
+shortest unique prefix, at least 8 characters. An item of [another
+project](several-projects.md) is found the same way; `PROJECT:REF` names its project when
+several match.
 
 ## Where a new item goes
 
@@ -155,7 +140,7 @@ tyr move SW-BRK-4 --under "Limits"                                         # in 
 tyr move SW-BRK-4 SW-BRK-5 --to reqs/lamps.md --under "Rear lamp"
 ```
 
-`key=SW-PED-#` takes the next free number ([Next free key](model.md#templates)).
+`key=SW-PED-#` takes the next free number ([Next free key](model.md#keys)).
 
 `--under HEADING` puts the item last in the heading's own text: after what stands under it,
 before its first subheading, also under a heading with nothing below it yet. Two uses are
@@ -178,12 +163,16 @@ created SW-PED-4 under Tests (in Limits), reqs/brakes.md:52
 In the terminal UI, `n` on a heading makes the item under it, and `space` `m` moves one there
 ([The terminal UI](terminal-ui.md)).
 
+### The level of a title
+
 In a document, a new item's title is a heading one level below the one it goes under, or at
 the level of the item it goes next to; a level the text gives (`--text "#### Title"`) is
-kept. Many documents hold `###` items right under their `#` title: there a new item under the
-title is `##`, and the answer says so (`its title is level 2; SW-BRK-1 beside it is level 3`);
-put it `--after` one of the items to get their level. `tyr move` never changes an item's text,
-so a moved title keeps its level, and the answer says when the item beside it has another.
+kept. Many documents hold `###` items right under their `#` title: there a new item under
+the title is `##`, and the answer says so
+(`its title is level 2; SW-BRK-1 beside it is level 3`); put it `--after` one of the items
+to get their level. `tyr move` never changes an item's text, so a moved title keeps its
+level, and the answer says when the item beside it has another.
+
 An item that shares a tag block with another, one closed and the next opened in it, gets
 blocks of its own when it moves, and when it is deleted the other keeps its tags.
 
@@ -219,31 +208,15 @@ tyr create sys_req specs/legacy.md --prose "The brake shall engage within 100 ms
 tables, code, quotes), as `tyr doc FILE --outline` shows them: a text starting or ending
 inside a paragraph is refused, and so is a heading alone or one with a heading after its
 first line (headings stay the document's structure: make one item per section, its heading
-first). The item's text is that text byte for byte, without the type's template; the tags
-go around it, so a diff shows only added lines. A heading it starts with is the title,
-else its first line; `--title` adds a heading one level below the section's. `--line N`
-picks the place on or after line N where the text stands twice, `--expected HASH` refuses
-a text changed since it was read. `--from FILE` makes several items of one file's text in
-one write, all or nothing, keys counting up down the document.
-A file without items is not a document yet: `tyr doc --all` lists every Markdown file of the
-project ("no items yet" where an item type's paths allow one, "no items" where none may, as
-a README), and `tyr doc FILE` (`--tui` too) opens any Markdown file of the project:
-`tyr doc README.md` shows its text rendered on a terminal as `tyr show` renders text
-(`tyr doc README.md --rendered | less -R` pages it; `--plain` and a pipe give it as
-written), and a file whose real path leaves the project (a link) is refused. Both UIs
-follow a relative link of its text to another Markdown file of the project. Until its first
-item, the terminal UI sees a change to it while it shows it (within 2 s) and otherwise at
-its next walk of the files (15 s), and the web UI when the server's watch sees it (a
-hidden or ignored file, which no walk visits: after `r`).
-`tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
-its text stays byte for byte (a heading `--title` added stays, and the answer says so).
-`tyr diff`, `tyr log`, `tyr impact` and `tyr report --base` mark an item made from the
-text that stood in the same file in the version compared with ("made from the text,
-wording unchanged", or how many words changed, and "title added"; `prose` in JSON) and
-compare its text with that prose, so a reviewer sees only the words that changed; an item
-turned back into text likewise ("turned back into text"). A text counts when its words,
-whitespace aside, are the same, or keep two thirds of the words of both; items made from
-one paragraph split by hand count together. Both UIs say the same.
+first).
+
+The item's text is that text byte for byte, without the type's template; the tags go around
+it, so a diff shows only added lines. A heading it starts with is the title, else its first
+line; `--title` adds a heading one level below the section's.
+
+`--line N` picks the place on or after line N where the text stands twice, `--expected HASH`
+refuses a text changed since it was read. `--from FILE` makes several items of one file's
+text in one write, all or nothing, keys counting up down the document.
 
 In the terminal UI, `V` in Document chooses blocks of the text (`↑` `↓` move, `Shift+↑`
 `↓` extend, a click chooses, Shift+click extends) and `c` makes items of them: the type, one
@@ -251,6 +224,31 @@ item, one per section or one per paragraph (a paragraph without the type's
 `required_words` joins the requirement before it as its note), a title, the required fields
 (a choice has nothing chosen until you choose one), the links, then one write. `space` `b`
 turns an item back into text.
+
+`tyr delete ITEM --keep-text` turns an item back into text: its tags, fields and links go,
+its text stays byte for byte (a heading `--title` added stays, and the answer says so).
+
+`tyr diff`, `tyr log`, `tyr impact` and `tyr report --base` mark an item made from the text
+that stood in the same file in the version compared with ("made from the text, wording
+unchanged", or how many words changed, and "title added"; `prose` in JSON) and compare its
+text with that prose, so a reviewer sees only the words that changed; an item turned back
+into text likewise ("turned back into text"). A text counts when its words, whitespace
+aside, are the same, or keep two thirds of the words of both; items made from one paragraph
+split by hand count together. Both UIs say the same.
+
+### Files without items
+
+A file without items is not a document yet: `tyr doc --all` lists every Markdown file of the
+project ("no items yet" where an item type's paths allow one, "no items" where none may, as
+a README), and `tyr doc FILE` (`--tui` too) opens any Markdown file of the project:
+`tyr doc README.md` shows its text rendered on a terminal as `tyr show` renders text
+(`tyr doc README.md --rendered | less -R` pages it; `--plain` and a pipe give it as
+written), and a file whose real path leaves the project (a link) is refused. Both UIs follow
+a relative link of its text to another Markdown file of the project.
+
+Until its first item, the terminal UI sees a change to it while it shows it (within 2 s) and
+otherwise at its next walk of the files (15 s), and the web UI when the server's watch sees
+it (a hidden or ignored file, which no walk visits: after `r`).
 
 ## References in text
 
@@ -260,36 +258,54 @@ A `<tyr-ref>` names another item in an item's text, or in a document's text outs
 The pedal signal is filtered as <tyr-ref target="8454cb39-8c77-495a-a5b4-a4a71848f773" show="key-title">[SW-BRK-3: Debounce pedal input](../software/brake-sw.md#debounce-pedal-input)</tyr-ref> requires.
 ```
 
-`tyr ref ITEM SW-BRK-3` turns the item's mention of `SW-BRK-3` into such a reference, and
-`tyr ref FILE SW-BRK-1 SW-BRK-2 --list` lists items in a document; `--query` and
-`--columns` write the [queries and tables](#references-in-text) below; `--after HEADING`
-places a new list or table at the end of that heading's section. Elsewhere in a text, write
-a list or table as its tags (`tyr set ITEM --replace`, `tyr doc FILE --replace`) and
-`tyr check --fix` writes its content where it stands. `tyr ref FROM SW-BRK-3
---remove` takes the references to `SW-BRK-3` out again (a mention keeps its text, a list
-entry goes, a list left empty too; a target no item has is given by the id the reference
-writes; with `--line N` only from the list or table on line N,
-which `tyr doc FILE --outline` gives), and `tyr ref FILE --remove --line N` removes that
-list or table. Or write it with the
-target alone, by id, key or short id (`<tyr-ref target="SW-BRK-3"/>`):
-`tyr check --fix` writes the target's id and the text. The text is tyr's: the target's key
-(else its short id), with `show="key-title"` also its title. In a Markdown file it is a link
-to where the target is written, relative to the file: with the anchor of the target's first
-heading, or `#L12` (the line of its opening tag) for an item in a source file. Code hosts
-drop the unknown tag and keep the link, so keep a reference on one line, inside a
-paragraph. In a source comment the text is plain (`SW-BRK-3`). Add `project="…"` for an
-item of an [external project](several-projects.md); it is linked when the model gives the
-project's `path`. Anchors are named as GitHub names them; set `anchors: gitlab` on the
-markdown file type for GitLab's (runs of `-` made one).
+A reference is not a link: it counts for no coverage rule, and its text is left out of the
+item's fingerprint, so a reviewed link to the item does not become suspect when the
+reference's target changes. A file with references or lists is a document even without
+items: `tyr doc` lists it and `tyr check` checks it.
 
-Keys typed as plain text are not kept current. With `plain_keys: warn` in the model,
-`tyr check` warns (`plain-key`) about each key of this project's items written as a word of
-its own in an item's text or a document's prose (not in code, links, headings or tags, nor
-an item's own key, an obsolete item's key or a key in an obsolete item; nor a word in a
-path, address, HTML or front matter), naming the `tyr ref` that makes it a reference; with
-`plain_keys: fix`, `tyr check --fix` writes them all as references, and records again the
-fingerprint of each reviewed link to an item whose text it changed that was current before,
-also in files outside the PATHs given ([ADR 0018](../adr/0018-plain-keys.md)).
+### Write and remove references
+
+`tyr ref ITEM SW-BRK-3` turns the item's mention of `SW-BRK-3` into such a reference, and
+`tyr ref FILE SW-BRK-1 SW-BRK-2 --list` lists items in a document; `--query` and `--columns`
+write the [queries](#lists-from-a-query) and [tables](#tables) below; `--after HEADING`
+places a new list or table at the end of that heading's section.
+
+Elsewhere in a text, write a list or table as its tags (`tyr set ITEM --replace`,
+`tyr doc FILE --replace`) and `tyr check --fix` writes its content where it stands.
+
+`tyr ref FROM SW-BRK-3 --remove` takes the references to `SW-BRK-3` out again (a mention
+keeps its text, a list entry goes, a list left empty too; a target no item has is given by
+the id the reference writes; with `--line N` only from the list or table on line N, which
+`tyr doc FILE --outline` gives), and `tyr ref FILE --remove --line N` removes that list or
+table.
+
+You can also write a reference with the target alone, by id, key or short id
+(`<tyr-ref target="SW-BRK-3"/>`): `tyr check --fix` writes the target's id and the text.
+
+The text is tyr's: the target's key (else its short id), with `show="key-title"` also its
+title. In a Markdown file it is a link to where the target is written, relative to the file:
+with the anchor of the target's first heading, or `#L12` (the line of its opening tag) for
+an item in a source file. Code hosts drop the unknown tag and keep the link, so keep a
+reference on one line, inside a paragraph.
+
+In a source comment the text is plain (`SW-BRK-3`). Add `project="…"` for an item of an
+[external project](several-projects.md); it is linked when the model gives the project's
+`path`. Anchors are named as GitHub names them; set `anchors: gitlab` on the markdown file
+type for GitLab's (runs of `-` made one).
+
+### Keys as plain text
+
+Keys typed as plain text are not kept current. With `plain_keys: warn` in the model, `tyr
+check` warns (`plain-key`) about each key of this project's items written as a word of its
+own in an item's text or a document's prose, and names the `tyr ref` that makes it a
+reference. It leaves out keys in code, links, headings, tags, paths, addresses, HTML and
+front matter, an item's own key, an obsolete item's key and the keys in an obsolete item.
+
+With `plain_keys: fix`, `tyr check --fix` writes them all as references. A reviewed link to
+an item whose text it changed stays reviewed if it was current before, also in files outside
+the PATHs given ([ADR 0018](../adr/0018-plain-keys.md)).
+
+### Lists
 
 A `<tyr-list>` holds references whose items are shown as a list:
 
@@ -301,6 +317,8 @@ A `<tyr-list>` holds references whose items are shown as a list:
 
 </tyr-list>
 ```
+
+### Lists from a query
 
 A `<tyr-query>` in a list adds the items a [query](commands.md#queries) finds, after and
 among the list's references in file order: `q` is the query as `tyr list -q` takes it,
@@ -324,12 +342,15 @@ shows them and a change shows in the diff:
 ```
 
 In a source comment the items are plain lines (`- SYS-BRK-2`) with the comment's prefix.
-`tyr check` warns when the text is not what the query finds now (`stale-query`), and
-reports a query that fails, or that [can never match](commands.md#queries), as an error
-(`invalid-query`). With `write_results: false` in
-the model, or on the file type (which wins), the text stays empty and tyr shows the items
-only in its own views. The text is left out of the item's fingerprint; the query itself
-counts.
+`tyr check` warns when the text is not what the query finds now (`stale-query`), and reports
+a query that fails, or that [can never match](commands.md#queries), as an error
+(`invalid-query`).
+
+With `write_results: false` in the model, or on the file type (which wins), the text stays
+empty and tyr shows the items only in its own views. The text is left out of the item's
+fingerprint; the query itself counts.
+
+### Tables
 
 A `<tyr-table columns="…">` shows the items its references name and its queries find, in
 file order, one row each, with the columns it names: those `tyr list --select` takes
@@ -372,6 +393,8 @@ written; the comment style decides, and other comments get no fence:
 For C and C++ documented with Doxygen, prefer `///` comments: Doxygen renders their
 Markdown, the fence included.
 
+When the grid is too wide for the line, each row is a record:
+
 ```rust
 /// Key:    SYS-BRK-1
 /// Title:  Brake on pedal press
@@ -384,16 +407,14 @@ Markdown, the fence included.
 `write_results` keeps them out of files as it does a query's items. The rows are left out
 of the item's fingerprint; the columns and children count.
 
+### What check, show and doc say
+
 `tyr check` reports a reference to an item that does not exist (`dangling-ref`), and warns
-about one whose text is empty or out of date (the target's key, title, file, anchor or
-line changed) or that names its target by key or short id (`stale-ref`), about one to an
-obsolete item (`ref-to-obsolete`), and about one in an `xml tyr` block or over several
-lines, where it does not render (`misplaced-ref`). `tyr check --fix` rewrites stale
-references and leaves every other byte alone. A reference is not a link: it counts for no
-coverage rule, and its text is left out of the item's fingerprint, so a reviewed link to
-the item does not become suspect when the reference's target changes. A file with
-references or lists is a document even without items: `tyr doc` lists it and `tyr check`
-checks it.
+about one whose text is empty or out of date (the target's key, title, file, anchor or line
+changed) or that names its target by key or short id (`stale-ref`), about one to an obsolete
+item (`ref-to-obsolete`), and about one in an `xml tyr` block or over several lines, where
+it does not render (`misplaced-ref`). `tyr check --fix` rewrites stale references and leaves
+every other byte alone.
 
 `tyr show` lists an item's references (`ref →`), those that name it (`ref ←`) and the
 queries that find it (`query ←`), and its rendered text shows each reference as its target's
@@ -425,19 +446,60 @@ The vehicle uses the platform's wiping and washing, with a heated nozzle.
 `selected("platform_scope")` in a query is true for an item that some item of that type in
 the opened project selects, whichever project the query runs over: lists, tables,
 `tyr list --project ID -q 'selected("platform_scope")'` and the `out_of_scope` rules of
-[events](events.md#out-of-scope-of-a-run) read it. The queries run live, never from the rows
-written; an obsolete selection item selects nothing. A type that is no selection type of the
-opened model is refused, naming the selection types, so `!selected("typo")` never matches
-every item (an `out_of_scope` rule must give the type in quotes, so that it is checked when
-the model is read); a query in a selection item may not call `selected` itself
-(`invalid-query`): it lists nothing, `tyr check --fix` writes no rows for it, and `tyr ref`
-refuses it. `tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's query.
-[Product lines](product-lines.md) tells the whole story with an example pair.
+[events](events.md#out-of-scope-of-a-run) read it.
 
-## Referring to items
+The queries run live, never from the rows written; an obsolete selection item selects
+nothing. A type that is no selection type of the opened model is refused, naming the
+selection types, so `!selected("typo")` never matches every item (an `out_of_scope` rule
+must give the type in quotes, so that it is checked when the model is read); a query in a
+selection item may not call `selected` itself (`invalid-query`): it lists nothing,
+`tyr check --fix` writes no rows for it, and `tyr ref` refuses it.
 
-Commands accept, in this order: a full id, the value of a **unique** field (a requirement
-key such as `SW-BRK-1`), or a unique id prefix (`8b8e724f`). Displayed short ids are the
-shortest unique prefix, at least 8 characters. An item of
-[another project](several-projects.md) is found the same way; `PROJECT:REF` names its
-project when several match.
+`tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's query. [Product
+lines](product-lines.md) tells the whole story with an example pair.
+
+## How tyr writes tags
+
+### Plain tags in Markdown
+
+Plain tags (`<tyr-item …>` without a tag block) are always read. To have tyr write them, and
+have the item tags hidden when the Markdown is rendered, set `tags: hidden` on the markdown
+file type:
+
+```yaml
+files:
+  - name: markdown
+    tags: hidden      # default: fenced
+```
+
+`tyr check` warns (`tag-style`) about items not written in the model's style (the other
+style, code spans, or a mix), and about a document's `<tyr-doc>` likewise, and
+`tyr check --fix` rewrites them; ids, fields, links, text and any attributes tyr does not
+know stay as they are. In plain form, keep a blank line after the opening tag and before
+`</tyr-item>`, or the text inside will not render as Markdown.
+
+Tags written as `inline code` alone on their line, as tyr did before tag blocks, are still
+read; `tyr check` reports them (`tag-style`) and `tyr check --fix` moves them into blocks.
+
+### Long opening tags
+
+An opening tag may span lines. With `line_width: N` on a file type (or at the top of the
+model, for every file type that sets none), tyr writes an opening tag that would be longer
+than N characters with id and type on the first line and every other attribute on a line of
+its own:
+
+```xml
+<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req"
+  asil="D"
+  status="approved"
+  latency_ms="10">
+```
+
+The width counts the whole line, comment marker included (a tab counts as one character).
+In source comments, each continuation line takes the comment's prefix: `//   asil="D"`
+for line comments (also after code on the tag's line), ` *   asil="D"` in a `/* */` or
+`/** */` comment, and the indentation alone in other block comments. In Markdown list
+items, the continuation lines keep the item's indentation. `tyr check` warns (`long-tag`)
+about existing tags with a longer line, and `tyr check --fix` wraps them, copying every
+attribute as written. Marking an item obsolete keeps the layout. A first line of about 60
+characters (the id and type) is unavoidable, so useful widths start at 80.

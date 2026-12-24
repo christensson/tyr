@@ -311,7 +311,7 @@ All open the same form, where the item will be: in the document shown, else in B
 the item. The cursor is in its title. **Place** says where in the words `tyr create --under`
 answers with (`under Limits, after SW-PED-1`) and offers the other places there, such as
 first under the heading, above its text, and before its first item; then the type, title,
-text, key (filled in with the [next free one](model.md#templates); one the type leaves
+text, key (filled in with the [next free one](model.md#keys); one the type leaves
 optional may be emptied) and the fields and links the type requires, nothing chosen for you
 but a link the nearest item of that type in the document has.
 

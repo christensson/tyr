@@ -13,67 +13,34 @@ results are the main use, but tyr has no test words built in: reviews, analyses 
 are events too, and the model names them. The design is in [ADR
 0044](../adr/0044-events-records-of-a-run.md).
 
-## The model
+## A first run
 
-Two sections of `tyr-model.yaml` say what events there are. An **event source** is a run:
-where the events came from, with fields of its own (the commit, the environment, the
-tool). An **event type** says which sources it comes from, which item types it annotates,
-its fields and, optionally, how its events judge their targets:
+In the [brake example](../../examples/brake), two runs wrote their results:
+`test-results/run.log` and `test-results/hil.xml`. `tyr events` judges them together:
 
-```yaml
-field_types:
-  - name: verdict
-    type: enum
-    values: [passed, failed, error, skipped, blocked]
-
-event_sources:
-  - name: ci-run
-    default_event: testrun          # the type of an event that names none
-    fields:
-      - {name: commit, type: string, required: true, role: commit}
-      - {name: environment, type: string, required: true}
-      - {name: date, type: string}
-      - {name: tool, type: string}
-
-events:
-  - name: testrun
-    label: Test results             # every heading and message; default: the name
-    sources: [ci-run]               # the source types it may come from (default: any)
-    targets: [test]                 # item types, as a link's `to` (`project:type` too)
-    fields:
-      - {name: status, type: verdict, required: true}
-      - {name: note, type: string}
-    outcome:                        # optional
-      field: status
-      pass: [passed]
-      fail: [failed, error]         # every other value: not concluded
-      through: [verifies]           # optional: the links the judgement follows (`project:link` too)
-    out_of_scope: [ … ]             # optional: what a run is not meant to judge (below)
+```text
+$ tyr events 'test-results/*'
+Test results (testrun, 5 events)
+  outcome by status: pass passed; fail failed, error; any other value not concluded
+  sources:
+    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3
+    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1
+  targets:
+    fail  4a31d54d test  The brake light output follows the actuator command.
+      [1] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
+      [2] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11
+    pass  1cb97a70 test  Measures the time from a simulated pedal press …
+    …
+  through verifies:
+    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail
+    pass  SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency  ← 1cb97a70 pass
+    …
+  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
+ok: 5 events in 2 files; 0 errors, 0 warnings
 ```
 
-- `fields` are typed as an item's are (`string`, `enum`, a `field_types` name, …), checked
-  the same way; an event or source cannot have a long (`text`), derived or unique field,
-  and `type` (and an event's `target`) are its own attributes.
-- `role: commit` on a source's field marks the version the events were made on. With
-  `vcs: git`, a commit other than the project's last one is a warning
-  (`events-other-commit`); seven characters or more of it name it. Without version
-  control it is only shown. It is the only meaning tyr gives a field. When every target
-  type of the event types that accept the source is of one external project (a product's
-  tests, judged in a project that uses it), the commit is compared with that project's
-  last commit, and the warning names it.
-- `through` may name a link type of an external project as `project:link` when a target
-  type is of that project (`targets: [tyr/wiper-platform:test]`, `through:
-  [tyr/wiper-platform:verifies]`): tyr follows that project's links of that type, and
-  lists the items none reaches by that project's link rules, so the opened model needs no
-  link rule of its own for them. A link type that project lacks is an
-  `unknown-link-type` error in `tyr check`. A plain name is a link type of this model.
-  [Product lines](product-lines.md) shows a project judged on a product's tests.
-- Without `outcome`, the events are listed and counted per target (audit records,
-  findings). Several event types can share one source type, and a model can hold, say,
-  `testrun` (through `verifies`), `review` (on the requirements themselves) and `finding`
-  (no outcome) side by side.
-
-`tyr model` lists the event sources and event types.
+[The tags](#the-tags) are what a run writes, [Reading a run](#reading-a-run) says what the
+words mean, and [The model](#the-model) what a project declares first.
 
 ## The tags
 
@@ -105,16 +72,15 @@ and several sources sit in any root element (tyr ignores elements not its own):
 </tyr-event-source>
 ```
 
-In an XML file (named `.xml`, or starting with `<`, such as `.trx`), tags in
-`<!-- … -->` are skipped and those in CDATA read. A malformed tag (a value never
-closed, a quote inside a value) is an error, and no event of its file passes: it may have
-been a failure. An event's
-`type` may be left out when its source type has a `default_event`. A source inside a
-wrapping source is an error, and so is a wrapping source never closed: the file may have
-been cut short, so its events count as not concluded.
+In an XML file (named `.xml`, or starting with `<`, such as `.trx`), tags in `<!-- … -->`
+are skipped and those in CDATA read.
 
-The [brake example](../../examples/brake) has both: `test-results/run.log` and
-`test-results/hil.xml`.
+A malformed tag (a value never closed, a quote inside a value) is an error, and no event of
+its file passes: it may have been a failure.
+
+An event's `type` may be left out when its source type has a `default_event`. A source
+inside a wrapping source is an error, and so is a wrapping source never closed: the file may
+have been cut short, so its events count as not concluded.
 
 ## Writing them from a test
 
@@ -164,42 +130,25 @@ the events. tyr's own tests do this: [`xtask/src/events.rs`](../../xtask/src/eve
 way: write the escaped tag into the test case's `<system-out>`, or a file of events beside
 the report.
 
-## `tyr events`
-
-```text
-$ tyr events 'test-results/*'
-Test results (testrun, 5 events)
-  outcome by status: pass passed; fail failed, error; any other value not concluded
-  sources:
-    [1] ci-run  commit=3f9a1c2e … environment=hil-rig-2 …  test-results/hil.xml:3
-    [2] ci-run  commit=3f9a1c2e … environment=linux-x86_64, simulated pedal …  test-results/run.log:1
-  targets:
-    fail  4a31d54d test  The brake light output follows the actuator command.
-      [1] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5
-      [2] fail (failed)  note=light off 30 ms after the actuator command  test-results/run.log:11
-    pass  1cb97a70 test  Measures the time from a simulated pedal press …
-    …
-  through verifies:
-    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail
-    pass  SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency  ← 1cb97a70 pass
-    …
-  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
-ok: 5 events in 2 files; 0 errors, 0 warnings
-```
+## Reading a run
 
 Per event type, under its label: the sources (`[n]`, which each event names), each target
 with its outcome and events, and through each `through` link each item's status, the
 worst first, then the counts. `--type` keeps some event types; `--format json` gives the
 same with each file's SHA-256.
 
-**A target's outcome**, over all its events of the type: `fail` when any event fails,
+### A target's outcome
+
+Over all the target's events of the type: `fail` when any event fails,
 `pass` when at least one passes and none fails (a rerun after a skip passes), `not
 concluded` when every event has another value, `none` when it has no event. An event that
 cannot be relied on passes nothing (no source before it; a source of an unknown type,
 nested or never closed; a field not as the model says; a source or target type the event
 type does not list; a malformed tag in its file); a failure in it still stands.
 
-**An item's status** through a link comes from the targets that link to it (obsolete ones
+### An item's status
+
+An item's status through a link comes from the targets that link to it (obsolete ones
 left out):
 
 | Status | When |
@@ -213,23 +162,169 @@ left out):
 | `no link needed` | No target links to it, and the link's own rules [except it](model.md#coverage) |
 | `out of scope` | A result is missing, and a model rule says the run is not meant to judge the item ([Out of scope of a run](#out-of-scope-of-a-run)) |
 
-- When only a test in [a project that uses this
-  one](several-projects.md#coverage-in-the-project-that-others-use) links to the item, its
-  status is `none`, with that test named: this run has no result of it. Beside this
-  project's own tests it is not listed.
-- The status goes one step: a system requirement that software requirements refine gets no
-  status from their tests.
+The status goes one step: a system requirement that software requirements refine gets no
+status from their tests.
 
-**Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a
+### Exit status and gates
+
+`tyr events` exits 1 on an error in the events. With `--strict`, a gate for CI, also on a
 warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or
 no events at all; 0 otherwise. An error, such as a query it refuses or a file that is not
 there, exits 2.
 
-**`--summary`** keeps the sources, the rules and the counts of everything but lists only
-the targets and items that neither pass nor are excused (`out of scope`, `no link needed`;
-JSON counts the others as
-`left_out`): a gate over a run of a thousand tests then shows its failures in a few
-lines, with the same exit status.
+**`--summary`** keeps the sources, the rules and the counts of everything but lists only the
+targets and items that neither pass nor are excused (`out of scope`, `no link needed`; JSON
+counts the others as `left_out`): a gate over a run of a thousand tests then shows its
+failures in a few lines, with the same exit status.
+
+## The model
+
+Two sections of `tyr-model.yaml` say what events there are. An **event source** is a run:
+where the events came from, with fields of its own (the commit, the environment, the
+tool). An **event type** says which sources it comes from, which item types it annotates,
+its fields and, optionally, how its events judge their targets:
+
+```yaml
+field_types:
+  - name: verdict
+    type: enum
+    values: [passed, failed, error, skipped, blocked]
+
+event_sources:
+  - name: ci-run
+    default_event: testrun          # the type of an event that names none
+    fields:
+      - {name: commit, type: string, required: true, role: commit}
+      - {name: environment, type: string, required: true}
+      - {name: date, type: string}
+      - {name: tool, type: string}
+
+events:
+  - name: testrun
+    label: Test results             # every heading and message; default: the name
+    sources: [ci-run]               # the source types it may come from (default: any)
+    targets: [test]                 # item types, as a link's `to` (`project:type` too)
+    fields:
+      - {name: status, type: verdict, required: true}
+      - {name: note, type: string}
+    outcome:                        # optional
+      field: status
+      pass: [passed]
+      fail: [failed, error]         # every other value: not concluded
+      through: [verifies]           # optional: the links the judgement follows (`project:link` too)
+    out_of_scope: [ … ]             # optional: what a run is not meant to judge (below)
+```
+
+- `fields` are typed as an item's are (`string`, `enum`, a `field_types` name, …), checked
+  the same way; an event or source cannot have a long (`text`), derived or unique field,
+  and `type` (and an event's `target`) are its own attributes.
+- `role: commit` on a source's field marks the version the events were made on. With
+  `vcs: git`, a commit other than the project's last one is a warning
+  (`events-other-commit`); seven characters or more of it name it. Without version control
+  it is only shown. It is the only meaning tyr gives a field. An event type that judges
+  another project's items compares it with that project's commit ([Another project's
+  items](#another-projects-items)).
+- Without `outcome`, the events are listed and counted per target (audit records,
+  findings). Several event types can share one source type, and a model can hold, say,
+  `testrun` (through `verifies`), `review` (on the requirements themselves) and `finding`
+  (no outcome) side by side.
+
+`tyr model` lists the event sources and event types.
+
+## Out of scope of a run
+
+A run often covers part of the project by design: one system, one variant, one rig.
+Judged alone, it shows every requirement whose tests run elsewhere as `partly` or `none`.
+An event type with an `outcome` may list **`out_of_scope` rules**: which items a run is
+not meant to judge, in which runs, and why. They are project content, reviewed and
+versioned with the model, and every result shows them with their reasons; there is no
+command-line argument for them ([ADR 0046](../adr/0046-out-of-scope-of-a-run.md));
+`--query` above only chooses what to show.
+
+```yaml
+events:
+  - name: testrun
+    …
+    outcome: {field: status, pass: [passed], fail: [failed, error], through: [verifies]}
+    out_of_scope:
+      - items: 'type == "test" && "light" in needs'   # a query, as `tyr list --query`
+        sources: 'environment == "hil-rig-2"'          # over a source's fields; default: every run
+        reason: The rig has no light output.
+      - items: 'type == "sw_req" && market == "us"'
+        sources: 'variant == "eu"'
+        reason: US-only requirements; the EU variant does not have them.
+```
+
+- `items` is a query over items, as `tyr list --query` takes it, run over the items of
+  every loaded project the event type judges (its targets' and those its `through` links
+  reach). An item without a value for a field that decides the query does not match and
+  stays in scope. Here a field of several values that is not set has no value, where
+  `tyr list --query` reads an empty list: `!("windows" in runs_on)` puts no test out of
+  scope that does not say where it runs. To name those too, ask for them:
+  `!has(fields.runs_on) || !("windows" in runs_on)`. Read two such fields with `||`
+  (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
+  them has none.
+- A mistake in `items` never excuses anything unseen:
+  - A name that is no field, a value compared (`==`, `!=`, `in`) with an enum field that does
+    not have it, or an unknown item type (`type != "tets"`) is refused when the model is read.
+  - Where the event type judges another project's items, `tyr check` and `tyr events` report
+    it instead, once that project is loaded (`invalid-query`, an error; a warning while a
+    project is not available), and the rule excuses nothing.
+  - A misspelled link name, or a value compared through another expression, is not found:
+    look at the number of items `tyr events` shows for the rule.
+- `sources` is a CEL expression over one source: its fields by name and `type` (the
+  source type). A field the source does not have is `null`, so `lane != "web"` holds for
+  a source without a lane. A name that is no field of a source type the event type
+  accepts is refused when the model is read, so a typo never holds silently.
+- `reason` is required, one line.
+
+**An item is out of scope in a run** when at least one source of a type the event type
+accepts was read and, for **every** such source, some rule matches the item and holds
+for the source. A source no rule excuses puts it back in scope: judged over the files of
+every system, a test meant to run on Linux is expected again.
+
+**A rule removes an expectation, never a result.** A target out of scope that has an
+event is judged as any other: a failure stands, and a pass counts. A target out of scope
+without an event is left out of the status of the items it links to and listed under
+them with its rule (`← 4a31d54d out of scope (a)`). An item's status becomes `out of
+scope` only where it would have been `partly`, `none` or `no link`: when the item itself
+is out of scope, or when every target linking to it is out of scope without an event.
+
+**A rule that matches tests also excuses the requirements only those tests verify.** In
+the first rule above, a requirement whose only tests need the light output is out of
+scope on that rig, although no rule names it. That is what a rule about an environment
+means. A rule meant for requirements names their type (`type == "sw_req" && …`): it
+excuses those requirements and no test, so a test that verifies such a requirement and
+another one still leaves the other one without a result.
+
+`tyr events`, `tyr report --events` and `tyr model` show each rule lettered with its
+reason; `events` and the report add the sources it held for and the items it put out of
+scope:
+
+```text
+  out of scope:
+    (a) items `type == "test" && "light" in needs` in runs where `environment == "hil-rig-2"`
+        The rig has no light output.
+        holds for sources [1]; 1 item out of scope
+  …
+  through verifies:
+    not concluded  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d not concluded
+    out of scope  SYS-BRK-2 90d90628 sys_req  Brake light  ← a40ea637 out of scope (a)
+```
+
+Here the light test on the rig wrote a `skipped` event, so it is judged (not concluded)
+although the rule names it: a runner that knows a test does not apply writes no event
+for it. Coverage is not affected: an item out of scope with no link is still a coverage
+gap.
+
+**`out_of_scope` or `except`?** `out_of_scope` says what this run is not meant to judge:
+another run, rig or variant does, and the link is still required. An [exception of the link
+rule](model.md#coverage) says that the item needs no such link in any run, such as a
+requirement verified by a review; `check` and `coverage` read it too. Both excuse only what
+is missing: a failing test linked to the item is still a `fail`. Where both apply,
+`no link needed` is shown. The exceptions are those of the project the link is of, also for
+an event type taken from another project, and where several rules ask for the same link, all
+of them must except the item.
 
 ## Looking at part of a run
 
@@ -307,10 +402,9 @@ Test results (testrun, 7 events)
 ok: 7 events in 1 file; 0 errors, 0 warnings
 ```
 
-- **The rows need not add up to the last one**: an item with two values counts in both,
-  and a line below the table says so. The last row counts each item once. Which safety
-  level governs such an item is for the project
-  to say; tyr does not take the highest.
+- **The rows need not add up to the last one**: an item with two values counts in both, and
+  a line below the table says so. The last row counts each item once. Which safety level
+  governs such an item is for the project to say; tyr does not take the highest.
 - **`no value` counts the items without one.** To rule them out, make the field `required`.
 - The rows are in the model's order of an enum's values, written as a query takes them:
   copy one into `-q '"rain" in needs'` to see its items. With both, the table counts what
@@ -319,108 +413,6 @@ ok: 7 events in 1 file; 0 errors, 0 warnings
   `through` gives its targets per outcome.
 - `tyr report --events FILE --group-by needs` puts the table before the lists of each event
   type, which stay whole: the form to archive and cite.
-
-## Out of scope of a run
-
-A run often covers part of the project by design: one system, one variant, one rig.
-Judged alone, it shows every requirement whose tests run elsewhere as `partly` or `none`.
-An event type with an `outcome` may list **`out_of_scope` rules**: which items a run is
-not meant to judge, in which runs, and why. They are project content, reviewed and
-versioned with the model, and every result shows them with their reasons; there is no
-command-line argument for them ([ADR 0046](../adr/0046-out-of-scope-of-a-run.md));
-`--query` above only chooses what to show.
-
-```yaml
-events:
-  - name: testrun
-    …
-    outcome: {field: status, pass: [passed], fail: [failed, error], through: [verifies]}
-    out_of_scope:
-      - items: 'type == "test" && "light" in needs'   # a query, as `tyr list --query`
-        sources: 'environment == "hil-rig-2"'          # over a source's fields; default: every run
-        reason: The rig has no light output.
-      - items: 'type == "sw_req" && market == "us"'
-        sources: 'variant == "eu"'
-        reason: US-only requirements; the EU variant does not have them.
-```
-
-- `items` is a query over items, as `tyr list --query` takes it, run over the items of
-  every loaded project the event type judges (its targets' and those its `through` links
-  reach). An item without a value for a field that decides the query does not match and
-  stays in scope. Here a field of several values that is not set has no value, where
-  `tyr list --query` reads an empty list: `!("windows" in runs_on)` puts no test out of
-  scope that does not say where it runs. To name those too, ask for them:
-  `!has(fields.runs_on) || !("windows" in runs_on)`. Read two such fields with `||`
-  (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
-  them has none.
-- A mistake in `items` never excuses anything unseen:
-  - A name that is no field, a value compared (`==`, `!=`, `in`) with an enum field that does
-    not have it, or an unknown item type (`type != "tets"`) is refused when the model is read.
-  - Where the event type judges another project's items, `tyr check` and `tyr events` report
-    it instead, once that project is loaded (`invalid-query`, an error; a warning while a
-    project is not available), and the rule excuses nothing.
-  - A misspelled link name, or a value compared through another expression, is not found:
-    look at the number of items `tyr events` shows for the rule.
-- `sources` is a CEL expression over one source: its fields by name and `type` (the
-  source type). A field the source does not have is `null`, so `lane != "web"` holds for
-  a source without a lane. A name that is no field of a source type the event type
-  accepts is refused when the model is read, so a typo never holds silently.
-- `reason` is required, one line.
-
-**An item is out of scope in a run** when at least one source of a type the event type
-accepts was read and, for **every** such source, some rule matches the item and holds
-for the source. A source no rule excuses puts it back in scope: judged over the files of
-every system, a test meant to run on Linux is expected again.
-
-**A rule removes an expectation, never a result.** A target out of scope that has an
-event is judged as any other: a failure stands, and a pass counts. A target out of scope
-without an event is left out of the status of the items it links to and listed under
-them with its rule (`← 4a31d54d out of scope (a)`). An item's status becomes `out of
-scope` only where it would have been `partly`, `none` or `no link`: when the item itself
-is out of scope, or when every target linking to it is out of scope without an event.
-
-**A rule that matches tests also excuses the requirements only those tests verify.** In
-the first rule above, a requirement whose only tests need the light output is out of
-scope on that rig, although no rule names it. That is what a rule about an environment
-means. A rule meant for requirements names their type (`type == "sw_req" && …`): it
-excuses those requirements and no test, so a test that verifies such a requirement and
-another one still leaves the other one without a result.
-
-**A project's part of a product.** `selected("TYPE")` reads a selection of the opened
-project (see [Selections](items.md#selections)): `items: 'type == "prd_req" &&
-!selected("platform_scope")'` puts every product requirement the project does not select
-out of scope. When the selection's written rows are not what its queries find now, `tyr
-events` warns `stale-selection` and judges by what it selects now
-([Product lines](product-lines.md)).
-
-`tyr events`, `tyr report --events` and `tyr model` show each rule lettered with its
-reason; `events` and the report add the sources it held for and the items it put out of
-scope:
-
-```text
-  out of scope:
-    (a) items `type == "test" && "light" in needs` in runs where `environment == "hil-rig-2"`
-        The rig has no light output.
-        holds for sources [1]; 1 item out of scope
-  …
-  through verifies:
-    not concluded  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d not concluded
-    out of scope  SYS-BRK-2 90d90628 sys_req  Brake light  ← a40ea637 out of scope (a)
-```
-
-Here the light test on the rig wrote a `skipped` event, so it is judged (not concluded)
-although the rule names it: a runner that knows a test does not apply writes no event
-for it. Coverage is not affected: an item out of scope with no link is still a coverage
-gap.
-
-**`out_of_scope` or `except`?** `out_of_scope` says what this run is not meant to judge:
-another run, rig or variant does, and the link is still required. An
-[exception of the link rule](model.md#coverage) says that the item needs no such link in any
-run, such as a requirement verified by a review; `check` and `coverage` read it too. Both
-excuse only what is missing: a failing test linked to the item is still a `fail`. Where both
-apply, `no link needed` is shown. The exceptions are those of the project the link is of,
-also for an event type taken from another project, and where several rules ask for the same
-link, all of them must except the item.
 
 ## In a baseline report
 
@@ -433,6 +425,34 @@ manifest, so the archived baseline names the files it judged; the event type's
 ```sh
 tyr report --events 'build/test-results/*.log' > baseline.md
 ```
+
+## Another project's items
+
+A project that uses a product can judge its runs on the product's tests and requirements.
+[Product lines](product-lines.md) shows it on an example.
+
+**The links.** The event type's `through` may name a link type of an external project as
+`project:link` when a target type is of that project (`targets: [tyr/wiper-platform:test]`,
+`through: [tyr/wiper-platform:verifies]`): tyr follows that project's links of that type,
+and lists the items none reaches by that project's link rules, so the opened model needs no
+link rule of its own for them. A link type that project lacks is an `unknown-link-type`
+error in `tyr check`. A plain name is a link type of this model.
+
+**The commit.** When every target type of the event types that accept the source is of one
+external project (a product's tests, judged in a project that uses it), the commit is
+compared with that project's last commit, and the warning names it.
+
+**Tests in a project that uses this one.** When only a test in [a project that uses this
+one](several-projects.md#coverage-in-the-project-that-others-use) links to the item, its
+status is `none`, with that test named: this run has no result of it. Beside this
+project's own tests it is not listed.
+
+**A project's part of a product.** `selected("TYPE")` reads a selection of the opened
+project (see [Selections](items.md#selections)):
+`items: 'type == "prd_req" && !selected("platform_scope")'` puts every product requirement
+the project does not select out of scope. When the selection's written rows are not what its
+queries find now, `tyr events` warns `stale-selection` and judges by what it selects now
+([Product lines](product-lines.md)).
 
 ## Problems in the events
 
