@@ -14,33 +14,33 @@ reviewed, with a fingerprint of the target's text and fields:
 <tyr-link type="refines" target="7712bd70-…" reviewed="v2:sha256:ddcaac33df16733a"/>
 ```
 
-Reformatting does not change the fingerprint, and a field with `suspect: false` (a
-status, say) is left out of it, so approving an item does not flag everything below it;
-a change of the target's item type does change it. The fingerprint starts with the
-version of its calculation (`v2:`): one written by an earlier tyr (`sha256:…` alone, which
-did not count the item type) is still compared as it was made. If it still matches, the
-link stays reviewed and `tyr check` warns `old-fingerprint`; `tyr check --fix` writes it
-in the current form. If it no longer matches, the link is suspect as any other.
-`tyr check` warns about a link whose target changed since (`suspect-link`) and one without
-a fingerprint (`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr
-trace` and the TUI mark such links `(suspect)` and `(unreviewed)`. A link the model does
-not allow, or one to an obsolete item, gets neither: `check` reports it on its own, and
-`tyr review` leaves it out (`not reviewed:`), since it is to be removed or retargeted. `tyr link` and `tyr
-create` write the fingerprint, except to an obsolete item (`tyr link --unreviewed` does not: for a link brought in from
-another tool where it needed a review, which then shows as unreviewed); after reviewing,
-`tyr review ITEM` (or `space` in the TUI)
-writes the current one, and `tyr review` alone lists what needs review: with version
-control, each suspect link with the commit it was reviewed against, and the `tyr diff
-TARGET --base COMMIT` that shows what changed since (in JSON, `history` says whether the
-target's history can be read at all). A link an external project writes to an item here
-is reviewed there; the list ends with a line per such project, ``1 link from ID waits for
-review there (`tyr --project ID review --list`)`` (`elsewhere` in JSON), also in a project
-that reviews no link type of its own. There nothing else can wait for review: the list
-says so and how to turn review on (`note` in JSON), and `--strict` passes, while marking
-links reviewed, and `--link`, are refused. The TUI's
-[Review perspective](terminal-ui.md) (`5`) goes through them one link at a time, each beside
-that diff. `check --fix` never writes one: a fingerprint says that someone looked. To
-adopt it in a project:
+Reformatting does not change the fingerprint, and a field with `suspect: false` (a status,
+say) is left out of it, so approving an item does not flag everything below it; a change of
+the target's item type does change it. The fingerprint starts with the version of its
+calculation (`v2:`): one written by an earlier tyr (`sha256:…` alone, which did not count
+the item type) is still compared as it was made. If it still matches, the link stays
+reviewed and `tyr check` warns `old-fingerprint`; `tyr check --fix` writes it in the current
+form. If it no longer matches, the link is suspect as any other. `tyr check` warns about a
+link whose target changed since (`suspect-link`) and one without a fingerprint
+(`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr trace` and the TUI
+mark such links `(suspect)` and `(unreviewed)`. A link the model does not allow, or one to
+an obsolete item, gets neither: `check` reports it on its own, and `tyr review` leaves it
+out (`not reviewed:`), since it is to be removed or retargeted. `tyr link` and `tyr create`
+write the fingerprint, except to an obsolete item (`tyr link --unreviewed` does not: for a
+link brought in from another tool where it needed a review, which then shows as unreviewed);
+after reviewing, `tyr review ITEM` (in the terminal UI `space` `r`, or `R` in Review) writes
+the current one, and `tyr review` alone lists what needs review: with version control, each
+suspect link with the commit it was reviewed against, and the
+`tyr diff TARGET --base COMMIT` that shows what changed since (in JSON, `history` says
+whether the target's history can be read at all). A link an external project writes to an
+item here is reviewed there; the list ends with a line per such project, ``1 link from ID
+waits for review there (`tyr --project ID review --list`)`` (`elsewhere` in JSON), also in a
+project that reviews no link type of its own. There nothing else can wait for review: the
+list says so and how to turn review on (`note` in JSON), and `--strict` passes, while
+marking links reviewed, and `--link`, are refused. The TUI's [Review
+perspective](terminal-ui.md) (`5`) goes through them one link at a time, each beside that
+diff. `check --fix` never writes one: a fingerprint says that someone looked. To adopt it in
+a project:
 
 1. add `review: true` to the link types to review (and `suspect: false` to fields that
    should not count); `tyr check` now lists every such link as unreviewed;
@@ -89,9 +89,9 @@ stamp: tyr 0.2.0 (4f2c9a1e07b3), model tyr-model.yaml sha256 3c1f0a2b4c5d, commi
 In JSON it is `stamp`, with the hashes whole: `tyr` (the version), `build` (the commit tyr
 was built from, for the binaries of this repository's workflows; a local build has none),
 `model` (`file` and the `sha256` of its bytes), with `vcs: git` `vcs` (`commit`, and
-`dirty`: true when the files under the project's root differ from it, files not added
-yet and nested projects included, ignored files not; `(uncommitted changes)` in text) or
-the `problem` that kept git from being read (the report is made all the same), and
-`externals` (each project's `id`, `model` and `vcs` or `problem`). Without `vcs:` there
-is no commit, and nothing says so. A stamp holds no date: the same binary, files and commit give the same report.
-`tyr --version` names the build commit too, as `tyr 0.2.0 (4f2c9a1e07b3)`.
+`dirty`: true when the files under the project's root differ from it, files not added yet
+and nested projects included, ignored files not; `(uncommitted changes)` in text) or the
+`problem` that kept git from being read (the report is made all the same), and `externals`
+(each project's `id`, `model` and `vcs` or `problem`). Without `vcs:` there is no commit,
+and nothing says so. A stamp holds no date: the same binary, files and commit give the same
+report. `tyr --version` names the build commit too, as `tyr 0.2.0 (4f2c9a1e07b3)`.

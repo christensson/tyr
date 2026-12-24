@@ -25,26 +25,29 @@ within 10 ms.
 - `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
 - `type` is an item type from the model.
 - `obsolete="true"` retires an item without deleting it (`tyr obsolete ITEM`, undone with
-  `--undo`). It keeps its id, key and links, so references and history stay valid and the key
-  is never handed out again. `list`, `trace`, `info`, `coverage`, the TUI and completion leave obsolete
-  items out unless asked (`--obsolete`, a query using `obsolete`, or `o` in the TUI). `check`
-  still validates them, but they neither need nor give coverage, and a link to one from an
-  active item is a `link-to-obsolete` warning.
-- **Fields** are any other attribute on the tag (`asil="D"`), or `<tyr-field name="…">value</tyr-field>`
-  (or `<tyr-field name="…" value="…"/>`) inside the item. Use the node form for values that
-  readers of the rendered Markdown should see.
+  `--undo`). It keeps its id, key and links, so references and history stay valid and the
+  key is never handed out again. `list`, `trace`, `info`, `coverage`, both UIs and
+  completion leave obsolete items out. `list` and `trace` show them with `--obsolete`,
+  `list` also when its query uses `obsolete`, the terminal UI with `z o` and the web UI with
+  **Show obsolete**. `check` still validates them, but they neither need nor give coverage,
+  and a link to one from an active item is a `link-to-obsolete` warning.
+- **Fields** are any other attribute on the tag (`asil="D"`), or
+  `<tyr-field name="…">value</tyr-field>` (or `<tyr-field name="…" value="…"/>`) inside the
+  item. Use the node form for values that readers of the rendered Markdown should see.
 - **Links** are `<tyr-link type="…" target="ID"/>` inside the source item. A link may also
   have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link. With
   `link_text: true` in the model, the body is the target's key, written and kept current by
   tyr (`stale-link-text`, fixed by `tyr check --fix`), so that raw files and diffs show what
-  each link points to; the id alone decides the target (ADR 0016).
+  each link points to; the id alone decides the target ([ADR
+  0016](../adr/0016-link-text.md)).
 - Writing a link by hand, `target` may name the target by key (`target="SYS-BRK-1"`), unique
   field value or short id: `tyr check` reports it (`link-by-key`, an error: the link counts
   for nothing yet) and `tyr check --fix` writes the id, with `project="…"` for an item of
   another project.
 - The item's **text** is everything else inside it. Its **title** is its first Markdown
-  heading (`### …`, or a line underlined with `===`/`---`), else its first line; this holds
-  in source comments too. A model can take titles from elsewhere with `title:` ([Titles](model.md#titles)).
+  heading (`### …`, or a line underlined with `===`/`---`), else its first line; in a source
+  comment without a heading, its first sentence, which may run over several lines. A model
+  can take titles from elsewhere with `title:` ([Titles](model.md#titles)).
 - In Markdown, tags are written in **tag blocks**: fenced code blocks whose info string is
   `xml tyr`. GitLab, GitHub and other renderers show them as highlighted XML, with all of an
   item's fields and links together in one block; a plain tag would be dropped as unknown
@@ -127,9 +130,8 @@ Built-in formats (the `syntax` of a file type, and the name of its built-in file
 
 String literals are skipped (including raw, template and triple-quoted strings), so a
 comment marker inside a string does not start a comment. Any other comment-based language
-is declared in the model with `comments:` (see [the model](model.md)).
-Files of other extensions are not read: add an extension to a file type in the model
-(`files:`, see [the model](model.md)).
+is declared in the model with `comments:`. Files of other extensions are not read: add an
+extension to a file type in the model with `files:` (see [the model](model.md)).
 
 New items in source files are written in line comments (`// …` on each line) or in one
 block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with `comment:`
@@ -286,8 +288,8 @@ its own in an item's text or a document's prose (not in code, links, headings or
 an item's own key, an obsolete item's key or a key in an obsolete item; nor a word in a
 path, address, HTML or front matter), naming the `tyr ref` that makes it a reference; with
 `plain_keys: fix`, `tyr check --fix` writes them all as references, and records again the
-fingerprint of each reviewed link to an item whose text it changed that was current
-before, also in files outside the PATHs given (ADR 0018).
+fingerprint of each reviewed link to an item whose text it changed that was current before,
+also in files outside the PATHs given ([ADR 0018](../adr/0018-plain-keys.md)).
 
 A `<tyr-list>` holds references whose items are shown as a list:
 
@@ -300,10 +302,10 @@ A `<tyr-list>` holds references whose items are shown as a list:
 </tyr-list>
 ```
 
-A `<tyr-query>` in a list adds the items a [query](commands.md#queries) finds, after and among the
-list's references in file order: `q` is the query as `tyr list -q` takes it, `sort="key"`
-orders them by key (numbers as numbers; else by file and line), `limit="N"` keeps the
-first N, `project="…"` queries an external project and `show` says how they read
+A `<tyr-query>` in a list adds the items a [query](commands.md#queries) finds, after and
+among the list's references in file order: `q` is the query as `tyr list -q` takes it,
+`sort="key"` orders them by key (numbers as numbers; else by file and line), `limit="N"`
+keeps the first N, `project="…"` queries an external project and `show` says how they read
 (`key-title` by default). Obsolete items are left out unless the query uses `obsolete`.
 `tyr check --fix` writes the items between the tags, one per line, so that the code host
 shows them and a change shows in the diff:
@@ -394,12 +396,12 @@ references or lists is a document even without items: `tyr doc` lists it and `ty
 checks it.
 
 `tyr show` lists an item's references (`ref →`), those that name it (`ref ←`) and the
-queries that find it (`query ←`), and its rendered text shows each reference as its
-target's label as it is now and each query as the items it finds. `tyr doc FILE` shows
-the items a list names and its queries find where the list stands, with a dashed bar `╎` and where each
+queries that find it (`query ←`), and its rendered text shows each reference as its target's
+label as it is now and each query as the items it finds. `tyr doc FILE` shows the items a
+list names and its queries find where the list stands, with a dashed bar `╎` and where each
 is held, by the list's `layout="…"` or else the document's, and a table's rows as they are
-now; where a query fails, each says why. `tyr doc --containing ITEM`
-also lists the documents that only refer to ITEM.
+now; where a query fails, each says why. `tyr doc --containing ITEM` also lists the
+documents that only refer to ITEM.
 
 ### Selections
 
@@ -413,24 +415,24 @@ document and the project's features, and the rows written below it show what it 
 <tyr-item type="platform_scope" key="SCOPE-1">
 The vehicle uses the platform's wiping and washing, with a heated nozzle.
 
-<tyr-table columns="key, title, needs">
+<tyr-table columns="key, title">
 <tyr-query project="tyr/wiper-platform" q='doc.key == "requirements/wash.md" && (needs + doc.needs).all(f, f in ["heated_nozzle"])'/>
 …
 </tyr-table>
 </tyr-item>
 ```
 
-`selected("platform_scope")` in a query is true for an item that some item of that type
-in the opened project selects, whichever project the query runs over: lists, tables,
+`selected("platform_scope")` in a query is true for an item that some item of that type in
+the opened project selects, whichever project the query runs over: lists, tables,
 `tyr list --project ID -q 'selected("platform_scope")'` and the `out_of_scope` rules of
-[events](events.md#out-of-scope-of-a-run) read it. The queries run live, never from the
-rows written; an obsolete selection item selects nothing. A type that is no selection
-type of the opened model is refused, naming the selection types, so `!selected("typo")`
-never matches every item (an `out_of_scope` rule must give the type in quotes, so that
-it is checked when the model is read); a query in a selection item may not call `selected` itself
+[events](events.md#out-of-scope-of-a-run) read it. The queries run live, never from the rows
+written; an obsolete selection item selects nothing. A type that is no selection type of the
+opened model is refused, naming the selection types, so `!selected("typo")` never matches
+every item (an `out_of_scope` rule must give the type in quotes, so that it is checked when
+the model is read); a query in a selection item may not call `selected` itself
 (`invalid-query`): it lists nothing, `tyr check --fix` writes no rows for it, and `tyr ref`
-refuses it. `tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's
-query. [Product lines](product-lines.md) tells the whole story with an example pair.
+refuses it. `tyr ref ITEM --table -q QUERY --query-project ID` writes a selection's query.
+[Product lines](product-lines.md) tells the whole story with an example pair.
 
 ## Referring to items
 

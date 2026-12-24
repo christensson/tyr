@@ -42,8 +42,8 @@ would, or given as a list, and runs without a shell. Without the setting tyr use
 | macOS | `~/.config/tyr/tyr-config.yml` if it exists, else `~/Library/Application Support/tyr/tyr-config.yml` |
 | Windows | `%APPDATA%\tyr\tyr-config.yml` |
 
-`tyr config` shows the place, the editor in use, the mouse setting and the walk's period; `tyr config --init` writes a commented
-file there.
+`tyr config` shows the place, the editor in use, the mouse setting and the walk's period;
+`tyr config --init` writes a commented file there.
 
 ## Pinned items
 
@@ -91,12 +91,12 @@ An assistant reads your pins (`tyr_pins`) but does not pin: it shows you places 
 
 ## Editing behaviour
 
-`create`, `set`, `link`, `unlink`, `obsolete`, `delete`, `review`, `doc --replace|--add`,
-`model --replace|--content` and `check --fix`, over MCP too, and the TUI's actions, which go
-through the same operations, re-read the file they change, keep its line endings
-(LF or CRLF), byte-order mark, indentation and comment style, change nothing else, check
-that the result parses back to the intended change (the model: that it is a valid model),
-and replace the file atomically. A link is written in
+Every command that changes the project (the [Change](commands.md) commands, `doc` and
+`model` with an edit, `check --fix`), over MCP too, and the UIs' actions, which go through
+the same operations, re-read the file they change, keep its line endings (LF or CRLF),
+byte-order mark, indentation and comment style, change nothing else, check that the result
+parses back to the intended change (the model: that it is a valid model), and replace the
+file atomically (`tyr edit` is the exception: see the known issue below). A link is written in
 the style of the item it is added to: into the tag block of its closing tag, or as a plain
 tag.
 
@@ -110,16 +110,22 @@ was read. `model --raw` gives the model file's hash for `model --expected`, and 
 --format json` each prose part's for `doc FILE --replace … --expected`.
 
 A write holds the lock only while it writes: standard input (`--text -`, `--from -`,
-`NAME=@-`, `model --content -`) is read before the lock is taken, and `create --edit` releases it before your
-editor opens. A writer that finds the lock held waits for its turn (in the order they came
-within a program, in the system's queue across programs: never passed by one that came
-later while it pauses), and after 1.5 s says whom it waits
-for: `waiting for another tyr writing to this project (pid 4242: tyr check --fix)` (the
-command line on standard error, the TUI in its status line, the web UI as a notice). It
-gives up with an error of kind `busy` naming that pid after 60 s on the command line, 30 s
-over MCP and in the web UI, and 3 s in the TUI, which waits on the thread that draws;
-`TYR_LOCK_WAIT=SECONDS` sets the limit for all of them (the TUI's only to less). A stuck
-holder can be ended by its pid; the lock is released when its process ends, however it
+`NAME=@-`, `model --content -`) is read before the lock is taken, and `create --edit`
+releases it before your editor opens. A writer that finds the lock held waits for its turn
+(in the order they came within a program, in the system's queue across programs: never
+passed by one that came later while it pauses), and after 1.5 s says whom it waits for:
+`waiting for another tyr writing to this project (pid 4242: tyr check --fix)`. It gives up
+with an error of kind `busy` naming that pid:
+
+| Where | Says it waits | Gives up after |
+|---|---|---|
+| command line | on standard error | 60 s |
+| MCP | | 30 s |
+| web UI | as a notice | 30 s |
+| terminal UI | in its status line | 3 s (it waits on the thread that draws) |
+
+`TYR_LOCK_WAIT=SECONDS` sets the limit for all of them (the terminal UI's only to less). A
+stuck holder can be ended by its pid; the lock is released when its process ends, however it
 ends.
 
 The lock and the registrations of running UIs live in the user's runtime directory

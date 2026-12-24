@@ -145,13 +145,14 @@ events:
 - A name defined here and taken (but for rules of a link type, which add up) and a name in
   both `uses:` and `from:` are refused.
 - Projects may list each other as externals and take from each other; tyr follows a
-  definition to the project that defines it. One whose way leads back to itself is
-  refused, naming each project on the way. Item types and links a taken event type names and
-  you don't take are the defining project's, so list that project under `externals` too; take the
-  event sources that make it as well (the error names what to add).
-- A project the model takes definitions from must be found: otherwise no command reads
-  the model, and the error names the project and where tyr looked. `tyr projects add --local
-  ID PATH` works then: it comes before a `path:` in the model. An external the model takes nothing from is only a warning, as above.
+  definition to the project that defines it. One whose way leads back to itself is refused,
+  naming each project on the way. Item types and links a taken event type names and you
+  don't take are the defining project's, so list that project under `externals` too; take
+  the event sources that make it as well (the error names what to add).
+- A project the model takes definitions from must be found: otherwise no command reads the
+  model, and the error names the project and where tyr looked.
+  `tyr projects add --local ID PATH` works then: it comes before a `path:` in the model. An
+  external the model takes nothing from is only a warning, as above.
 - `tyr model` lists what each external gives (`takes field types verdict; event sources
   rig-run; event types testrun`), and each taken event source and event type says `taken
   from …`.
@@ -215,11 +216,12 @@ For the link types:
   tests verify its own requirements, and those satisfy `acme/pump:prd_req`. A type of your own
   that only has the same name is not the pump's.
 - A rule that starts at a type you don't take is left out, and `tyr model` lists it, in the
-  other project's names (`left out of verifies, taken from acme/pump: hw_test → sw_req`). When no
-  rule is left, the model is refused, and the error says which item type to take.
+  other project's names (`left out of verifies, taken from acme/pump: hw_test → sw_req`).
+  When no rule is left, the model is refused, and the error says which item type to take.
 - What the rules ask of your items is asked here, also a link into the other project
   (`require_outgoing`). What they ask of the other project's items (`require_incoming`) is
-  that project's to check ([below](#coverage-in-the-project-that-others-use)), and `tyr events` reads those items as `no link needed`.
+  that project's to check ([below](#coverage-in-the-project-that-others-use)), and
+  `tyr events` reads those items as `no link needed`.
 - **A taken event type judges your tests when you take their type.** With `events: [testrun]`
   alone, a run is judged on the pump's tests. With `items: [test]` and `links: [verifies]`
   too, it is judged on yours, through your links. `tyr model` shows the targets, and a result
@@ -260,10 +262,10 @@ links:
   a project only another one lists. `tyr check` says why such a link doesn't count.
 - Other faults of the linking item, and a review its link waits for, are told by `tyr check` in
   its own project, not here: run it there too.
-- **While such a project is not available**, an item without the link here is missing it, as if
-  the project had none: `tyr check` reports the error, so it never passes because a project
-  isn't cloned. The message, and `tyr coverage` under the rule, name the project, since the link
-  may be there; `tyr projects` says where it is looked for:
+- **While such a project is not available**, an item without the link here is missing it, as
+  if the project had none: `tyr check` reports the error, so it never passes because a
+  project isn't cloned. The message, and `tyr coverage` under the rule, name the project,
+  since the link may be there; `tyr projects` says where it is looked for:
 
   ```
   error[missing-incoming-link]: PRD-2: needs at least one incoming 'satisfies' link from sw_req; it may be in acme/display, which is not available (see `tyr projects`)

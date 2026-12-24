@@ -24,10 +24,15 @@ tyr list -q 'status == "draft"'
 | MD-8 | links and autolinks |
 | MD-9 | images, shown by their description |
 | MD-10 | rules and hard line breaks |
-| MD-11 | what is shown as written: raw HTML, footnotes |
+| MD-11 | what is shown as written: raw HTML, extensions only one forge knows |
 | MD-12 | tags in code are examples, not items |
+| MD-13 | alerts |
+| MD-14 | footnotes |
+| MD-15 | bare web addresses, shown as links |
+| MD-16 | math, shown as its source |
+| MD-17 | diagrams, shown as their source |
 | MD-18 | references to other items, inline and as a list |
 | MD-19 | the model's autolinks: `BUG-42` shown as a link to the issue tracker (example.com) |
 
-The `ref` field of each requirement is a link field (`type: url`) to the section of the
+The `ref` field of most requirements is a link field (`type: url`) to the section of the
 CommonMark or GitHub Flavored Markdown specification it follows.

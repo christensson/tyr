@@ -54,8 +54,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   queries it is a list: `"uk" in market`, never `market == "uk"`. A query naming a field,
   enum value or item type the project lacks is refused: use the value, not its label.
 - **Keys**: a unique `pattern` field named `key`, such as `STK-\d+` or `SW-[A-Z]+-\d+`.
-  Write `key=SW-BRK-#` and tyr takes the next free number after that prefix; a key with a
-  fixed prefix (`STK-\d+`) may be left out altogether. The name `key` makes it the item's
+  Write `key=SW-BRK-#` and tyr takes the next free number after that prefix; a
+  required key with a fixed prefix (`STK-\d+`) may be left out. The name `key` makes it the item's
   name everywhere (references, tables, `select: ["key"]`); an item without one goes by its
   short id. Give the field `required: true` unless items may go without; where they may,
   `tyr_create` writes a key only when you give one, and `no_key` in its answer says how to
@@ -214,7 +214,8 @@ The tool descriptions are short; what they leave out is here.
   `laid` (the values the document's layout places) and field names.
 - **Fields** in `tyr_create` and `tyr_set`: an object or `name=value` strings; a multiple
   field takes a list or `name=a,b`, and in `set` `name+=c` / `name-=a`. A value ending in
-  `#` (`key: SW-BRK-#`) takes the next free number; a numbered key may be left out. An
+  `#` (`key: SW-BRK-#`) takes the next free number; a required key
+  with a fixed prefix may be left out. An
   empty value removes a field (not a required one). `id`, `type` and `obsolete` are not
   fields. `tyr_set {item: PATH, fields}` sets a document's own fields (`documents:` in the
   model). Values are checked before anything is written.
@@ -325,7 +326,7 @@ file) goes at its end, or `before`/`after` an item or a heading (after a heading
 end of its section). `remove: true` takes references out again: with `to`, those naming
 the items (a mention keeps its text, a list entry goes, a list left empty too), with
 `line` too only from the list or table on that line; with `line` alone, that list or
-table, whole (`tyr_doc {outline: true}` gives its line). A list can also hold
+table, whole (`tyr_doc {file}` gives its line). A list can also hold
 `<tyr-query q='type == "sw_req" && asil == "D"' sort="key"/>`: its items are those the
 query finds now. A table shows chosen columns of the items its references name and its
 queries find, one row each:
@@ -361,7 +362,7 @@ them into the document's `<tyr-doc>` tag. `tyr_list {type: ["tyr-doc"], select: 
 A specification that exists already (a customer's document converted to Markdown, a
 design document) becomes items where its text stands, its wording unchanged:
 
-1. Read it: `tyr_doc {file, outline: true}` gives its prose in parts, each with its `line`
+1. Read it: `tyr_doc {file}` gives its prose in parts, each with its `line`
    and `hash`.
 2. Choose the items: one requirement per item (two `shall`s in separate paragraphs are
    two items); a note, rationale or list that explains a requirement goes with it, in the

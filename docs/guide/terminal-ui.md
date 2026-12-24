@@ -22,21 +22,22 @@ instead. It stops when its terminal goes away (the window closed, the tmux sessi
 also where SIGHUP is ignored.
 
 The left pane shows one of eight **perspectives**; the focused item, its links and every key
-stay the same in each, except in the Review, the Log and the Model, which have panes and keys
-of their own. `3` to `6` (Search, Check, Review, Impact) select the focused item's row when it has
-one; else the row selected there last stays, and its item is focused. The numbers are the
-same in every project; a perspective the project cannot use leaves its number unused:
+stay the same in each, except in the Review, the Log and the Model, which have panes and
+keys of their own. `3` to `6` (Search, Check, Review, Impact) select the focused item's row
+when it has one; else the row selected there last stays, and its item is focused. The
+numbers are the same in every project; a perspective the project cannot use leaves its
+number unused:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files, or as current: the focused item's trace (`z m`
   goes round the three, `.` shows current). The rest of the screen follows the tree's
-  selection. The tree starts folded, unfolded to the focused item (what only the
-  focus unfolded folds again when the focus moves on from elsewhere, a search or a link;
-  what you unfold stays); `z R` unfolds all of it, `z M` folds it but the rows leading
-  to the focused item, the others of each group behind a row "N more" that `Enter`, `→`
-  or a click shows (by files only in the focused item's file: no directory or file is
-  put behind "N more"). By files, every document shows, also one without items; on a
-  file row the item pane shows the document (its id, layout and fields), `Space` `s` sets one of its fields and `2` reads
+  selection. The tree starts folded, unfolded to the focused item (what only the focus
+  unfolded folds again when the focus moves on from elsewhere, a search or a link; what you
+  unfold stays); `z R` unfolds all of it, `z M` folds it but the rows leading to the focused
+  item, the others of each group behind a row "N more" that `Enter`, `→` or a click shows
+  (by files only in the focused item's file: no directory or file is put behind "N more").
+  By files, every document shows, also one without items; on a file row the item pane shows
+  the document (its id, layout and fields), `Space` `s` sets one of its fields and `2` reads
   it. An item's pane names its document, with the document's fields.
 - **`2` Document:** the focused item's file read as a document: its headings and text, and
   each item marked with a bar in the margin, the fields of the document's
@@ -55,40 +56,46 @@ like items; a file with only references is in the outline with their count,
   what it refers to, what refers to it and the lists whose query finds it. The item
   selected in the document is the focused item when you switch back.
 - **`3` Search:** items found by words or a query, several chosen and read together. The
-  search box on top reads words (each must occur in the title, key or text, matched as you type; the text's matches after the others)
-  or a CEL query (run with `Enter`); its chip says Words or CEL and `Ctrl+T` switches it,
-  `↑` recalls earlier queries. Below are the matches, Key and Title and the columns `z c`
-  adds, in the order ticked; `z S` sorts them by Key, Title or a field as `tyr list --sort`
-  does (the heading marked ↑ or ↓; again: the other way): `↑` `↓` move and focus the row's item, `m` chooses a row, `Shift+↑` `↓` (`J` `K`)
-  choose the rows on the way, `*` every match, `Enter` that row alone; a click chooses one,
-  with `Ctrl` one more, with `Shift` a range. Below a line that `+` `-` or a drag move, the
-  chosen items are laid out as Document lays them out, in the order of the matches. `b`
-  builds a query from the model's fields, in groups as in the web UI, by keys; `f` and `Tab` move between the box, the matches
-  and the items read, and `Esc` leaves the box (keys typed there go into it). A new search
-  keeps chosen what it still finds; the tree is hidden in Search (`t` shows it).
-- **`4` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
-  item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
+  search box on top reads words (each must occur in the title, key or text, matched as you
+  type; the text's matches after the others) or a CEL query (run with `Enter`); its chip
+  says Words or CEL and `Ctrl+T` switches it, `↑` recalls earlier queries. Below are the
+  matches, Key and Title and the columns `z c` adds, in the order ticked; `z S` sorts them
+  by Key, Title or a field as `tyr list --sort` does (the heading marked ↑ or ↓; again: the
+  other way): `↑` `↓` move and focus the row's item, `m` chooses a row, `Shift+↑` `↓` (`J`
+  `K`) choose the rows on the way, `*` every match, `Enter` that row alone; a click chooses
+  one, with `Ctrl` one more, with `Shift` a range. Below a line that `+` `-` or a drag move,
+  the chosen items are laid out as Document lays them out, in the order of the matches. `b`
+  builds a query from the model's fields, in groups as in the web UI, by keys; `f` and `Tab`
+  move between the box, the matches and the items read, and `Esc` leaves the box (keys typed
+  there go into it). A new search keeps chosen what it still finds; the tree is hidden in
+  Search (`t` shows it).
+- **`4` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and
+  an item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it. `z c` shows the coverage of each rule instead, as
-  `tyr coverage` does: each rule as a sentence, covered/total, ✓ when every item has its link (`none written yet` when it has no items, `not checked` when
-  it lies in an external project that is not available; `no item needs it` when its exceptions excuse all), which [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use) cover its items, in which ones not available a missing link may be, what its exceptions excuse, with the reasons, and the items without it below; `z c` again shows the problems. With paths, Check and Review show only
-  what the paths hold.
-- **`5` Review** (only with `review: true` on a link type, see
-  [Reviewed links](review-and-history.md#reviewed-links)): the links to review, one decision at a time.
-  The left pane groups the suspect links under the target that changed, the unreviewed ones
-  last; top right is the item the selected link is written in; below it, what changed in
-  the target since the link was reviewed (with `vcs:`; else the target as it is now, with a
-  note saying why). `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET
-  --link TYPE` does, and moves to the next one. `Enter` goes to the item, `d` opens the
-  target's log with the reviewed version marked (for an item of another project, says
-  where its log is, or that it has none), and the diff takes the Log's keys. `Space`
-  opens the actions for the item, as everywhere. Links an external project writes to
-  items here are reviewed there: a line below the list (or below "Nothing to review.")
-  counts them, with `tyr --project ID review --list --tui`.
-- **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed since
-  a version, then those only reviewed (`b` picks it from a list of commits, or lets you type one; by default the last
-  commit), then the items affected downstream of them, as `tyr impact` lists them, and below them any external
-  project the comparison leaves out, and why. `d` shows
-  what changed in the selected item, in the Log.
+  `tyr coverage` does: each rule as a sentence, covered/total, ✓ when every item has its
+  link (`none written yet` when it has no items, `not checked` when it lies in an external
+  project that is not available; `no item needs it` when its exceptions excuse all), which
+  [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use)
+  cover its items, in which ones not available a missing link may be, what its exceptions
+  excuse, with the reasons, and the items without it below; `z c` again shows the problems.
+  With paths, Check and Review show only what the paths hold.
+- **`5` Review** (only with `review: true` on a link type, see [Reviewed
+  links](review-and-history.md#reviewed-links)): the links to review, one decision at a
+  time. The left pane groups the suspect links under the target that changed, the unreviewed
+  ones last; top right is the item the selected link is written in; below it, what changed
+  in the target since the link was reviewed (with `vcs:`; else the target as it is now, with
+  a note saying why). `R` marks the selected link reviewed, as
+  `tyr review ITEM --to TARGET --link TYPE` does, and moves to the next one. `Enter` goes to
+  the item, `d` opens the target's log with the reviewed version marked (for an item of
+  another project, says where its log is, or that it has none), and the diff takes the Log's
+  keys. `Space` opens the actions for the item, as everywhere. Links an external project
+  writes to items here are reviewed there: a line below the list (or below "Nothing to
+  review.") counts them, with `tyr --project ID review --list --tui`.
+- **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed
+  since a version, then those only reviewed (`b` picks it from a list of commits, or lets
+  you type one; by default the last commit), then the items affected downstream of them, as
+  `tyr impact` lists them, and below them any external project the comparison leaves out,
+  and why. `d` shows what changed in the selected item, in the Log.
 - **`7` Log** (only with `vcs:` in the model): the history and what changed, in
   three panes:
 
@@ -122,23 +129,24 @@ like items; a file with only references is in the outline with their count,
   or inline: in plain text a paragraph only re-wrapped is unchanged, and inline shows one
   running text with the removed words struck through.
 - **`8` Model:** the model, read-only, in the words of `tyr model` and `tyr coverage`: the
-  trace of the item types, the most upstream first, each with the links into it (required
-  or wanted, reviewed) and the types no rule traces; each coverage rule as its sentence with
+  trace of the item types, the most upstream first, each with the links into it (required or
+  wanted, reviewed) and the types no rule traces; each coverage rule as its sentence with
   how many items have the link, a gauge, `none written yet` or `not checked`, and how many
-  are not covered, with what its exceptions excuse and why; each item type with its number of items, where it is written, its links
-  and its fields in columns (marks such as `several` after the values, under them when the
-  row does not fit); then the link types, external projects, documents, layouts and
-  autolinks. What the model takes [from another project](several-projects.md) says so, with
-  the fields added here and what was left out of a taken link type. `↑` `↓` move from rule to
-  type, and `Enter` opens Search with a rule's items
-  that lack the link (`Esc` comes back) or with a type's items. `v` shows `tyr-model.yaml`
-  as written. An outline of the sections sits at the left from 120 columns (`t` shows or
-  hides it, `Tab` goes to it, `Enter` shows a section). The model is changed with
-  `tyr model --replace` or in the web UI.
+  are not covered, with what its exceptions excuse and why; each item type with its number
+  of items, where it is written, its links and its fields in columns (marks such as
+  `several` after the values, under them when the row does not fit); then the link types,
+  external projects, documents, layouts and autolinks. What the model takes [from another
+  project](several-projects.md) says so, with the fields added here and what was left out of
+  a taken link type. `↑` `↓` move from rule to type, and `Enter` opens Search with a rule's
+  items that lack the link (`Esc` comes back) or with a type's items. `v` shows
+  `tyr-model.yaml` as written. An outline of the sections sits at the left from 120 columns
+  (`t` shows or hides it, `Tab` goes to it, `Enter` shows a section). The model is changed
+  with `tyr model --replace` or in the web UI.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
-error, `!` one with a gap or warning and `~` one changed since Impact's base; a
-required link an item lacks is named in the pane where it would be. What an action did, or why
+error or without a link the model requires, `!` one with a warning or without a link the
+model only wants, and `~` one changed since Impact's base; a link an item lacks is named in
+the pane where it would be. What an action did, or why
 it did nothing, stands in place of the keys at the bottom until the next key; a message longer
 than the line takes up to three rows there.
 
@@ -148,10 +156,10 @@ changed on disk (by your editor, a pull, an agent) and rescans within a few seco
 model, a file with items changed, and any file a scan would read added, removed or renamed,
 in this project and in the external projects it links into. A file without items that gains
 its first one in place is found at the next walk through the whole tree, every 15 s
-(`watch.walk_every` in [your configuration](configuration.md#your-configuration-tyr-configyml)), at once
-on `r`, and before every write, so that a key written there is not given again. With
-version control it notices a commit, checkout or pull too, and reads the Log, Impact and
-Review again.
+(`watch.walk_every` in [your
+configuration](configuration.md#your-configuration-tyr-configyml)), at once on `r`, and
+before every write, so that a key written there is not given again. With version control it
+notices a commit, checkout or pull too, and reads the Log, Impact and Review again.
 
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
 web UI's activity does and by the same rules: who made each (you, an agent, or on disk), how
@@ -159,28 +167,29 @@ long ago, and which items it added, changed or removed. A change by an agent or 
 said in the status line, marks its added and changed items `●` in the tree and the link lists
 until you move to them, and is counted in the header (`● 2`); its row stays new (bold, `●`)
 until you open it (`Enter` focuses its first item), look at its items, or mark all seen
-(`s`). `Delete` empties the list and keeps the marks. Without `--mcp` the TUI cannot tell an
-agent's write from any other: everything not done in the TUI counts as on disk.
+(`s`). `Delete` empties the list and keeps the marks. With `tyr tui --mcp` the terminal UI
+also serves an assistant over MCP ([MCP server](mcp-server.md)). Without it, it cannot tell
+an agent's write from any other: everything not done in it counts as on disk.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
-ticked in a checklist for a multiple field; a field of [several lines](model.md#several-lines)
-in your editor, in a file of its own, `.md` for Markdown, which an emptied file removes; a
-[derived field](model.md#derived-fields) is not set, and choosing one says what to set
-instead), read its fields of several lines whole (`space` `v`),
-add or remove a link, new child or sibling, mark obsolete or bring back, move it in
-its document or to another (below), refer to an item
-its text mentions, list one in it, list the items a query finds or add a table of them (as
-`tyr ref` does), in Document take an item out of the list or table that names it, or,
-after asking, remove the list or table whose query finds it (`space` `d`, as
-`tyr ref --remove` does), review its links
-(see [Reviewed links](review-and-history.md#reviewed-links)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
+ticked in a checklist for a multiple field; a field of [several
+lines](model.md#several-lines) in your editor, in a file of its own, `.md` for Markdown,
+which an emptied file removes; a [derived field](model.md#derived-fields) is not set, and
+choosing one says what to set instead), read its fields of several lines whole (`space`
+`v`), add or remove a link, new child or sibling, mark obsolete or bring back, move it in
+its document or to another (below), refer to an item its text mentions, list one in it, list
+the items a query finds or add a table of them (as `tyr ref` does), in Document take an item
+out of the list or table that names it, or, after asking, remove the list or table whose
+query finds it (`space` `d`, as `tyr ref --remove` does), review its links (see [Reviewed
+links](review-and-history.md#reviewed-links)), open in your editor, copy its key or id. What
+cannot be done says why. `tyr tui --readonly` changes no file.
 
 **`n`** puts a new item where the cursor is. On an item it goes right after it. In Document,
-select a heading in the outline (`Shift+Tab` from the document), or choose one with `V`, and it goes under that
-heading, also in a chapter with nothing in it yet; on a document's row, there or in the tree
-by files, and in a document without items (`/` opens it), it goes at the end. In the document
-itself `↑` `↓` stop at items only, so use the outline or `V` for an empty chapter. Each
-question says where the item will stand:
+select a heading in the outline (`Shift+Tab` from the document), or choose one with `V`, and
+it goes under that heading, also in a chapter with nothing in it yet; on a document's row,
+there or in the tree by files, and in a document without items (`/` opens it), it goes at
+the end. In the document itself `↑` `↓` stop at items only, so use the outline or `V` for an
+empty chapter. Each question says where the item will stand:
 
 ```text
 ╭ New sw_req: title ─────────────────────╮
@@ -190,18 +199,19 @@ question says where the item will stand:
 ╰────────────────────────────────────────╯
 ```
 
-`Ctrl+T` changes to right below the heading, above its text and items, and back; the chapter's
-introduction then follows the item, and in a plain Markdown viewer it reads as part of it
-([Where a new item goes](items.md#where-a-new-item-goes)). A required choice has nothing chosen
-until you choose, and so has a required link when no item of the same type stands in the
-document; `no link yet` leaves it for later. The new item is then the one selected: `n` again makes
-the next one after it, and `e` writes its text.
+`Ctrl+T` changes to right below the heading, above its text and items, and back; the
+chapter's introduction then follows the item, and in a plain Markdown viewer it reads as
+part of it ([Where a new item goes](items.md#where-a-new-item-goes)). A required choice has
+nothing chosen until you choose, and so has a required link when no item of the same type
+stands in the document; `no link yet` leaves it for later. The new item is then the one
+selected: `n` again makes the next one after it, and `e` writes its text.
 
-**`space` `m`** moves the item as `tyr move` does. It lists the places of the item's own document
-in their order, under its headings, and opens on the one the item has:
+**`space` `m`** moves the item as `tyr move` does. It lists the places of the item's own
+document in their order, under its headings, and opens on the one the item has:
 
 ```text
 ╭ Move SW-PED-3 to: reqs/pedal.md (14/14) ──────╮
+│› █                                            │
 │  ──   Limits                                  │
 │  first under Limits, above its text           │
 │  before SW-PED-1  Pedal travel                │
@@ -209,21 +219,26 @@ in their order, under its headings, and opens on the one the item has:
 │▶ after SW-PED-2  Pedal force  (here now)      │
 │  after SW-PED-4  Return spring                │
 │  under Limits, after SW-PED-5  Dead band      │
+│enter: move  end: another document  esc: cancel│
 ╰───────────────────────────────────────────────╯
 ```
 
-`↓` `↓` `Enter` moves it two places down; `Enter` at once writes nothing. Type a few words of a
-heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to get there
-faster. The last row (`End`), **another document…**, leads to the other files the item may be in,
-and then to the places of the one you choose. In a source file only the comment that holds the item
-moves, not the code below it. There is no undo: move the item back, or use version control.
+(The list is shortened here.)
 
-The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key, filled in
-with the [next free one](model.md#templates); where it says "empty: no key", you may clear it.
-They keep your answers when something is refused: a key that is taken, or a value the model does
-not allow, at its own question (a taken key with the next free one filled in, and `Enter` goes on
-with the answers you gave after it), and any other error of the write at the last one, where
-`Enter` tries again. `Esc` cancels everything: nothing is written.
+`↓` `↓` `Enter` moves it two places down; `Enter` at once writes nothing. Type a few words
+of a heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to
+get there faster. The last row (`End`), **another document…**, leads to the other files the
+item may be in, and then to the places of the one you choose. In a source file only the
+comment that holds the item moves, not the code below it. There is no undo: move the item
+back, or use version control.
+
+The questions for a new item (`n`, `c`, and `c` on chosen text) always ask for its key,
+filled in with the [next free one](model.md#templates); where it says "empty: no key", you
+may clear it. They keep your answers when something is refused: a key that is taken, or a
+value the model does not allow, at its own question (a taken key with the next free one
+filled in, and `Enter` goes on with the answers you gave after it), and any other error of
+the write at the last one, where `Enter` tries again. `Esc` cancels everything: nothing is
+written.
 
 The item pane shows a derived value as `ref = BRK-CHS-007` and a value of several lines by
 its first 4 lines, then how many more there are; Document shows one the layout places before
@@ -299,7 +314,7 @@ window manager takes for itself.
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns (in the order ticked), `z S` sort the matches by Key, Title or a field (again: the other way), `z a` read every chosen item |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
-| `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
+| `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected; with `--mcp`, also the MCP address and token / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `p` | pin the focused item (on a file row of the tree, its document, of any project), or unpin it: your [pinned items](configuration.md#pinned-items); the item pane says `(pinned)` |
 | `'` | your pinned items, in your order: `Enter` goes to one, `p` or `Delete` unpins, `J` `K` move it down or up, `Esc` closes; a pin made in another UI or with `tyr pin` shows within 2 s |

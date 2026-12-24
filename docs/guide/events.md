@@ -5,12 +5,13 @@ passed, in one run, on one version. A run writes a small tag per result into its
 files (a log, JUnit XML, any text), and `tyr events` reads those files and says, per
 requirement, whether every test that verifies it passed.
 
-Events are evidence about a run, not project content. tyr reads them only from the files
-you name (`tyr events PATH…`, `tyr report --events PATH…`); the scan, `tyr check` and the
-UIs never read them, and tyr never writes them. An event has no id: it is known by its
-file and line. Test results are the main use, but tyr has no test words built in: reviews,
-analyses and audits are events too, and the model names them. The design is in
-[ADR 0044](../adr/0044-events-records-of-a-run.md).
+Events are evidence about a run, not project content. tyr reads them only from the files you
+name (`tyr events PATH…`, `tyr report --events PATH…`); the scan, `tyr check` and the UIs
+never read them, and tyr writes none for your project (only `tyr self-test --events` writes
+events, of its own cases). An event has no id: it is known by its file and line. Test
+results are the main use, but tyr has no test words built in: reviews, analyses and audits
+are events too, and the model names them. The design is in [ADR
+0044](../adr/0044-events-records-of-a-run.md).
 
 ## The model
 
@@ -157,10 +158,11 @@ def pytest_runtest_makereport(item, call):
 ```
 
 Rust: libtest prints one stable line per test (`test module::name ... ok`); a step after
-`cargo test` maps each name to its item (the `fn` below the `<tyr-item>` comment) and
-writes the events. tyr's own tests do this:
-[`xtask/src/events.rs`](../../xtask/src/events.rs) (ADR 0045). JUnit XML from any runner works the same way: write the escaped tag
-into the test case's `<system-out>`, or a file of events beside the report.
+`cargo test` maps each name to its item (the `fn` below the `<tyr-item>` comment) and writes
+the events. tyr's own tests do this: [`xtask/src/events.rs`](../../xtask/src/events.rs)
+([ADR 0045](../adr/0045-own-tests-as-events.md)). JUnit XML from any runner works the same
+way: write the escaped tag into the test case's `<system-out>`, or a file of events beside
+the report.
 
 ## `tyr events`
 
@@ -197,44 +199,57 @@ cannot be relied on passes nothing (no source before it; a source of an unknown 
 nested or never closed; a field not as the model says; a source or target type the event
 type does not list; a malformed tag in its file); a failure in it still stands.
 
-**An item's status** through a link, from the targets that link to it (obsolete ones left
-out): `fail` when one failed, else `not concluded` when one is not concluded, `partly`
-when some passed and the others have no event, `none` when none has an event, `pass`
-only when every one passed, and `no link` when no target links to it (the coverage gap
-of that rule; `none`, with the test named, when only a test in [a project that uses this
-one](several-projects.md#coverage-in-the-project-that-others-use) does: this run has no
-result of it, and beside this project's own tests it is not listed), or `no link needed` when no target links to it and
-the link's own rules [except it](model.md#coverage); `out of scope` where a model rule says the run is not meant to judge it
-([below](#out-of-scope-of-a-run)). It goes one step: a
-system requirement that software requirements refine gets no status from their tests.
+**An item's status** through a link comes from the targets that link to it (obsolete ones
+left out):
+
+| Status | When |
+|---|---|
+| `fail` | A target that links to it failed |
+| `not concluded` | None failed, and one is not concluded |
+| `partly` | Some passed, the others have no event |
+| `none` | No target that links to it has an event |
+| `pass` | Every target that links to it passed |
+| `no link` | No target links to it: the coverage gap of that rule |
+| `no link needed` | No target links to it, and the link's own rules [except it](model.md#coverage) |
+| `out of scope` | A result is missing, and a model rule says the run is not meant to judge the item ([Out of scope of a run](#out-of-scope-of-a-run)) |
+
+- When only a test in [a project that uses this
+  one](several-projects.md#coverage-in-the-project-that-others-use) links to the item, its
+  status is `none`, with that test named: this run has no result of it. Beside this
+  project's own tests it is not listed.
+- The status goes one step: a system requirement that software requirements refine gets no
+  status from their tests.
 
 **Exit status** 1 on an error in the events. With `--strict`, a gate for CI, also on a
-warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or no events at
-all; else 0.
+warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or
+no events at all; 0 otherwise. An error, such as a query it refuses or a file that is not
+there, exits 2.
 
 **`--summary`** keeps the sources, the rules and the counts of everything but lists only
-the targets and items that do not pass or are out of scope (JSON counts the others as
+the targets and items that neither pass nor are excused (`out of scope`, `no link needed`;
+JSON counts the others as
 `left_out`): a gate over a run of a thousand tests then shows its failures in a few
 lines, with the same exit status.
 
 ## Looking at part of a run
 
 `-q`/`--query` shows the part of a run you ask about, such as the requirements of one
-safety level, and every target that links to them:
+safety level or one option of a product, and every target that links to them (here in
+`examples/wiper-platform`):
 
 ```text
-$ tyr events rig-base.log -q '"asil_b" in safety' --strict
-filtered: only items matching `"asil_b" in safety` and the targets linking to them
+$ tyr events test-results/rig-base.log -q '"heated_nozzle" in needs'
+filtered: only items matching `"heated_nozzle" in needs` and the targets linking to them
 Test results (testrun, 7 events)
   …
   targets:
-    pass  84605d62 test  The arm sweeps at both speeds.
-      …
+    pass  fa38fcaf test  The heater switches on below 3 °C.
+      [1] pass (passed)  test-results/rig-base.log:16
   through verifies:
-    pass  PRD-WIPE-1 4be1dd16 prd_req  Two speeds  ← 84605d62 pass
-  matching: 1 target: 1 pass; 4 items through verifies: 3 out of scope (not listed), 1 pass
-  not shown: 6 targets: 1 fail, 5 pass; 6 items through verifies: 1 fail, 5 pass
-failed: 7 events in 1 file; 0 errors, 0 warnings; not all pass, though all that match do; filtered, judged as a whole
+    pass  PRD-WASH-4 8324b3b7 prd_req  Nozzle heater  ← fa38fcaf pass
+  matching: 1 target: 1 pass; 1 item through verifies: 1 pass
+  not shown: 6 targets: 6 pass; 9 items through verifies: 3 out of scope, 6 pass
+ok: 7 events in 1 file; 0 errors, 0 warnings; filtered, judged as a whole
 ```
 
 - The query runs over the items the run judges, whichever project they are in: no
@@ -259,7 +274,8 @@ set is missing without a word. `tyr report --events` takes no query; it holds th
 with a [table per level](#counts-per-value-of-a-field) if you ask for one
 ([ADR 0050](../adr/0050-looking-at-part-of-a-run.md)).
 
-**A gate for one level** is a rule of the model, with its reason, for the runs meant for it:
+**A gate for one level** is a rule of the model, with its reason, for the runs meant for it
+(here in a model whose requirements have a field `safety` and whose runs name a `purpose`):
 
 ```yaml
     out_of_scope:
@@ -277,32 +293,31 @@ failed one.
 in place of the lists:
 
 ```text
-$ tyr events rig-base.log --group-by safety
+$ tyr events test-results/rig-base.log --group-by needs
 Test results (testrun, 7 events)
   …
   through verifies:
-    all items by safety:
-      safety    fail  out of scope  pass  in all
-      qm           1             -     1       2
-      asil_a       1             -     1       2
-      asil_b       -             3     2       5
-      no value     -             -     2       2
-      in all       2             3     5      10
-      items with several values count in the row of each, and once in the last row
-  7 targets: 2 fail, 5 pass; 10 items through verifies: 2 fail, 3 out of scope, 5 pass
+    all items by needs:
+      needs          out of scope  pass  in all
+      rain                      1     -       1
+      heated_nozzle             -     1       1
+      no value                  2     6       8
+      in all                    3     7      10
+  7 targets: 7 pass; 10 items through verifies: 3 out of scope, 7 pass
 ok: 7 events in 1 file; 0 errors, 0 warnings
 ```
 
-- **The rows need not add up to the last one**: an item with two levels counts in both.
-  The last row counts each item once. Which level governs such an item is for the project
+- **The rows need not add up to the last one**: an item with two values counts in both,
+  and a line below the table says so. The last row counts each item once. Which safety
+  level governs such an item is for the project
   to say; tyr does not take the highest.
 - **`no value` counts the items without one.** To rule them out, make the field `required`.
 - The rows are in the model's order of an enum's values, written as a query takes them:
-  copy one into `-q '"asil_b" in safety'` to see its items. With both, the table counts
-  what the query matches (`the matching items by safety`).
+  copy one into `-q '"rain" in needs'` to see its items. With both, the table counts what
+  the query matches (`the matching items by needs`).
 - Several fields, separated by commas, give a row per combination. An event type without
   `through` gives its targets per outcome.
-- `tyr report --events FILE --group-by safety` puts the table before the lists of each event
+- `tyr report --events FILE --group-by needs` puts the table before the lists of each event
   type, which stay whole: the form to archive and cite.
 
 ## Out of scope of a run
@@ -338,13 +353,14 @@ events:
   `!has(fields.runs_on) || !("windows" in runs_on)`. Read two such fields with `||`
   (`"rain" in needs || "rain" in doc.needs`): `needs + doc.needs` has no value when one of
   them has none.
-- A name in `items` that is no field, a value compared (`==`, `!=`, `in`) with an enum field
-  that does not have it, or an unknown item type (`type != "tets"`) is refused when the
-  model is read. When the event type
-  judges another project's items, `tyr check` and `tyr events` report it instead once that
-  project is loaded (`invalid-query`, an error; a warning while a project is not
-  available), and the rule excuses nothing. A misspelled link
-  name, or value compared through another expression, is not found: look at the number of items `tyr events` shows for the rule.
+- A mistake in `items` never excuses anything unseen:
+  - A name that is no field, a value compared (`==`, `!=`, `in`) with an enum field that does
+    not have it, or an unknown item type (`type != "tets"`) is refused when the model is read.
+  - Where the event type judges another project's items, `tyr check` and `tyr events` report
+    it instead, once that project is loaded (`invalid-query`, an error; a warning while a
+    project is not available), and the rule excuses nothing.
+  - A misspelled link name, or a value compared through another expression, is not found:
+    look at the number of items `tyr events` shows for the rule.
 - `sources` is a CEL expression over one source: its fields by name and `type` (the
   source type). A field the source does not have is `null`, so `lane != "web"` holds for
   a source without a lane. A name that is no field of a source type the event type
@@ -436,6 +452,9 @@ Each is reported as `check` reports, with the file and line (codes in
 | `event-target-type` | The target's type is not in the event type's `targets` |
 | `event-target-obsolete` | The target is obsolete (a warning; it judges no item) |
 | `events-other-commit` | The source's commit is not the project's (a warning) |
+| `invalid-query` | An `out_of_scope` rule's `items` names something another project's items do not have; the rule excuses nothing |
+| `malformed-tag` | A tag that is cut short or badly quoted; no event of its file passes |
+| `not-utf8` | The file is not UTF-8: none of its events is read |
 | `stale-selection` | A selection a rule reads with `selected("TYPE")` is not written as its queries find it now: the items added and removed are named (a warning; [Product lines](product-lines.md#when-the-product-changes)) |
 
 Fields of sources and events give `unknown-field`, `invalid-field-value` and

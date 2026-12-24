@@ -30,7 +30,11 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   [in your browser](docs/guide/web-ui.md), with mouse and keyboard.
 - **Several projects:** [link into another tyr project](docs/guide/several-projects.md),
   in the same repository or another one, with git worktrees and several agents at once, and
-  take its field types and event types into your model.
+  take its item types, link types, field types and events into your model.
+- **Test results:** [read what a run wrote](docs/guide/events.md) and see each
+  requirement's status.
+- **Product lines:** [one configurable product, several
+  projects](docs/guide/product-lines.md), each judged on its part.
 - **Scriptable:** JSON from every command, described by `tyr schema`; an
   [MCP server](docs/guide/mcp-server.md) for AI assistants;
   [tab completion](#tab-completion).

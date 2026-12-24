@@ -1,11 +1,12 @@
 # Product lines: one product, several projects
 
 A configurable product is specified once, with every option (the "150 %" model). Each
-project that uses it (a vehicle, a customer) takes part of it, by component and by
-option, and has its own requirements. Tests verify the product, so a project's evidence
-is the product's test results, judged against the part of the product that project
-uses: every requirement of its part must pass, and a requirement outside it is not
-expected. tyr does this with what it already has, and four additions (ADR 0047):
+project that uses it (a vehicle, a customer) takes part of it, by component and by option,
+and has its own requirements. Tests verify the product, so a project's evidence is the
+product's test results, judged against the part of the product that project uses: every
+requirement of its part must pass, and a requirement outside it is not expected. tyr does
+this with what it already has, and four additions ([ADR
+0047](../adr/0047-projects-that-use-part-of-a-product.md)):
 
 - the product marks where a requirement applies with a **field of features**;
 - the project states its part of the product in **selection items**: an item type
@@ -159,7 +160,7 @@ To see only some of the product's requirements, such as those of one safety leve
 or `selected(…)` ([Looking at part of a run](events.md#looking-at-part-of-a-run)):
 
 ```sh
-tyr events ../wiper-platform/test-results/rig-base.log -q '"rain" in needs'
+tyr events ../wiper-platform/test-results/rig-base.log -q '"rain" in (needs + doc.needs)'
 ```
 
 ## Requirements and tests of the project's own
@@ -193,15 +194,15 @@ obsolete ones.
 
 ## In CI and in an assessment
 
-Pin the product's version where versions belong (a submodule, or a checkout of a tag):
-every report's stamp names each external's model and commit. Fetch the product's event
-files of that commit, run `tyr events --strict` in each project, and archive `tyr report
---events` per project. In the terms assessors use: the selection item is the project's
-item definition of its use of the product (ISO 26262-3 clause 5), the feature field the
-presence condition of each requirement, the project's features its configuration, the
-selected rows the derived "100 %" set; each run's configuration is in its source's
-fields, and which configuration's evidence counts for a project is the reuse argument of
-its verification plan (ISO 26262-6 Annex C, ISO 26262-8 clause 9, ASPICE SYS.5 and
-SWE.6). Coverage per scope is not computed: a project's coverage rules cover its own
-items, by its own links and by those of the projects that use it
-([Coverage in the project that others use](several-projects.md#coverage-in-the-project-that-others-use)).
+Pin the product's version where versions belong (a submodule, or a checkout of a tag): every
+report's stamp names each external's model and commit. Fetch the product's event files of
+that commit, run `tyr events --strict` in each project, and archive `tyr report --events`
+per project. In the terms assessors use: the selection item is the project's item definition
+of its use of the product (ISO 26262-3 clause 5), the feature field the presence condition
+of each requirement, the project's features its configuration, the selected rows the derived
+"100 %" set; each run's configuration is in its source's fields, and which configuration's
+evidence counts for a project is the reuse argument of its verification plan (ISO 26262-6
+Annex C, ISO 26262-8 clause 9, ASPICE SYS.5 and SWE.6). Coverage per scope is not computed:
+a project's coverage rules cover its own items, by its own links and by those of the
+projects that use it ([Coverage in the project that others
+use](several-projects.md#coverage-in-the-project-that-others-use)).
