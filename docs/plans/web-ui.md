@@ -5,7 +5,7 @@
 > the panes close to rails and open as drawers instead of the item pane moving below the
 > perspective at 1100 px (SW-WEB-17); the top bar gives way by measure (SW-WEB-19); Review
 > shows the item over the changed target (SW-WEB-18); icons are Lucide's. The current rules
-> are in `crates/tyr-web/DESIGN.md`, the README and `reqs/sw/webui.md`.
+> are in `crates/tyr-web/DESIGN.md`, [the user guide](../guide/web-ui.md) and `reqs/sw/webui.md`.
 
 ## Context
 

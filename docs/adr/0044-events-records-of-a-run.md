@@ -2,6 +2,7 @@
 
 Status: accepted (2026-12). Keeps ADR 0038 (a check reads only the project), ADR 0010
 (ids) and ADR 0003 (one operation, every front end); adds a classified use, U7.
+Extended by ADR 0046 (out of scope of a run) and ADR 0050 (looking at part of a run).
 
 ## Context
 

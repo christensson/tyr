@@ -32,7 +32,7 @@ working day, from writing items to reviewing and sharing them.
 3. [Commands](commands.md): every command and flag, paths, global options, JSON and the
    query language.
 4. [Review and history](review-and-history.md): reviewed and suspect links, impact, log
-   and diff with git, reports that name their source.
+   and diff with git, evidence reports.
 5. [Events](events.md): what a run says of the items, such as test results: the tags a
    run writes, each requirement's status, events in a baseline report.
 6. [Several projects](several-projects.md): linking into other tyr projects, in the same

@@ -1,6 +1,7 @@
 # ADR 0024: Documents as items of a built-in type
 
 Status: accepted (2026-12). Amends ADR 0010 for document ids.
+Amended by ADR 0039 (which files open as documents).
 
 ## Context
 

@@ -1,6 +1,6 @@
 # ADR 0010: Item ids are random UUIDs (version 4)
 
-Status: accepted (2026-12).
+Status: accepted (2026-12). Amended by ADR 0024 for document ids.
 
 ## Context
 

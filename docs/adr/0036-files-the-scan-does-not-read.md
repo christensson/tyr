@@ -1,7 +1,7 @@
 # ADR 0036: Files the scan does not read
 
 Status: accepted (2026-12). Keeps ADR 0006 (features opt-in) and ADR 0030 (what a
-long-running front end watches).
+long-running front end watches). Amended by ADR 0038 (what a check reads).
 
 ## Context
 

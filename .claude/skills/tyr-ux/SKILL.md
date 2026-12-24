@@ -93,9 +93,9 @@ all of them at once, and do not count it as done until each one has it.
 
 ## The TUI is a third front end
 
-- **Same operation.** A TUI write (the space actions menu, `a` link, `c` new, `R` review)
-  calls the core operation (`api::create`, `link`, `set`, `obsolete`, `review`), never an
-  edit of its own. The status line says what the CLI would: what changed, by key. It
+- **Same operation.** A TUI write (the space actions menu with `m` move, `a` link, `c`
+  `n` new, `R` review) calls the core operation (`api::create`, `link`, `set`, `move`,
+  `obsolete`, `delete`, `review`), never an edit of its own. The status line says what the CLI would: what changed, by key. It
   refuses with the CLI's reason (read-only, another project, no version control).
 - **Same words.** A perspective is named after its command: Document `doc`, Check
   `check`, Review `review`, Impact `impact`, Log `log`. Labels, footer and help use the

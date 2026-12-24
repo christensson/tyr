@@ -1,6 +1,8 @@
 # ADR 0009: External projects
 
-Status: accepted (2026-12).
+Status: accepted (2026-12). Amended by ADR 0013 (one server writes externals: "read-only from
+here" below no longer holds with `tyr --project ID`) and by ADR 0048 (a model may take
+definitions from an external project).
 
 ## Context
 

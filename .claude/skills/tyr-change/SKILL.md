@@ -46,7 +46,7 @@ cargo xtask verify          # add --web for a web change; before a merge --full,
 ```
 One command, one line per step: `cargo fmt --check`; clippy (`-D warnings`) and test with
 default features, and in parallel without them (`target/slim`, so `target/debug/tyr`
-stays the full build); then `tyr check --strict` and coverage at 100 %. `--web` adds the
+stays the full build); then `tyr check --strict --unscanned` and coverage at 100 %. `--web` adds the
 browser app (fmt, test, clippy native and wasm32, its quick build, `xtask web --quick`,
 in seconds after a change, with its size shown; tyr rebuilt with it); `--full` CI's
 feature matrix, tyr-core for wasm32, its dependency rule and clippy on CI's pinned Rust
@@ -76,7 +76,7 @@ state directories in scratch too (else a pin made while trying lands in the user
 ```sh
 S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/
 # vcs features: cd $S/brake && git init -q && git add -A && git commit -qm base
-export TYR_RUNTIME_DIR=$S/rt TYR_STATE_DIR=$S/state
+export TYR_RUNTIME_DIR=$S/rt TYR_STATE_DIR=$S/state XDG_CONFIG_HOME=$S/cfg
 T=$PWD/target/debug/tyr; cd $S/brake
 X="tmux -L tyrcheck"   # a server of its own: never touch the user's sessions
 $X new-session -d -s v -x 160 -y 40 "$T tui SW-BRK-1"; sleep 1.5
@@ -87,7 +87,7 @@ Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends 
 
 For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a
 git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` and
-`TYR_STATE_DIR` set to scratch directories) and open the one-time address it prints, in a
+`TYR_STATE_DIR` set to scratch directories, `XDG_CONFIG_HOME` too) and open the one-time address it prints, in a
 headless Chrome driven over CDP or the Chrome extension; after a restart, open its new address (the old cookie
 is gone). Stop the server by the PID `ss -ltnp` names, not `$!` of `cd … && tyr … &` (a
 subshell): a second `tyr webui` on a project still served says "already serving" and

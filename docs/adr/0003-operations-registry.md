@@ -1,7 +1,7 @@
 # ADR 0003: Operations registry
 
 Status: accepted (2026-12). Amended by ADR 0013: init is an operation; by ADR 0032:
-personal operations.
+personal operations; by ADR 0034: the guide is tested against the help.
 
 ## Context
 

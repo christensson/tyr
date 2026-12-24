@@ -1,6 +1,6 @@
 # ADR 0012: Coverage by link name, with alternatives
 
-Status: accepted (2026-12), built.
+Status: accepted (2026-12), built. Extended by ADR 0049 (exceptions).
 
 ## Context
 

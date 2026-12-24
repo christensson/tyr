@@ -38,7 +38,9 @@ is in `docs/architecture.md` and `docs/adr/`.
   otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
   ref, `moving.rs` move; `create/key.rs` the key a new item is offered, for every front end;
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
-  the activity both UIs keep, `check.rs` `Checked`, a snapshot's check computed once;
+  the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
+  both UIs), `events.rs` `tyr events`, `from_text.rs` what diffs say of an item made from a
+  document's text, `check.rs` `Checked`, a snapshot's check computed once;
   `stamp.rs` the `--stamp` of reports, tyr's version from the front end),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `shared.rs` definitions taken from other projects' models
@@ -54,12 +56,14 @@ is in `docs/architecture.md` and `docs/adr/`.
   `scan::Document`, the built-in `tyr-doc` items, ADR 0024; `scan::Parsed`, a file's parse
   kept, ADR 0030), `alloc_count.rs` (tests count a scan's allocations), `disk.rs` (what a
   long-running front end watches: known files looked at often, the tree walked rarely;
-  racy stamps read again before a write; ADR 0030), `derive.rs` (derived fields, `{CEL}`
+  racy stamps read again before a write; ADR 0030),
+  `display.rs` (names and values in plain words; ADR 0037), `derive.rs` (derived fields, `{CEL}`
   holes, into `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs` `diagnostic.rs`,
   `exceptions.rs` (`except`: who needs no link, for every reader; ADR 0049),
   `users.rs` (links from the projects that use this one: which count; ADR 0048),
   `query.rs` (CEL; words or a query; `query/names.rs` what a query reads, and its unknown
-  fields and enum values), `query_builder.rs` (Search's builder; ADR 0025),
+  fields and enum values; `query/selection.rs` `selected()`,
+  ADR 0047), `query_builder.rs` (Search's builder; ADR 0025),
   `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`; `grid`/`table_cells`
   serve every front end; ADR 0015),
   `linktext.rs` (links by key; ADR 0016), `autolink.rs` (shown where text is read, never
@@ -67,7 +71,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
   words, for every front end; `api/place.rs`, ADR 0051), `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
   `moving.rs`, `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
-  keys), `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
+  keys), `itemize.rs` (a document's text into items),
+  `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),
   `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and
   `lib.rs`'s test check).
@@ -84,11 +89,13 @@ is in `docs/architecture.md` and `docs/adr/`.
   `overview.rs` `document.rs` `check.rs` `diff.rs` (the diff panel) `impact.rs`
   `review.rs` `log.rs`; tests that read this code use `shell::SOURCE`, `views::SOURCE`),
   `model.rs` (Model: Summary | Source; `model/rows.rs` its data, `model/summary.rs` the
-  Summary), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
+  Summary, `model/diagram.rs` its diagram), `wdiff.rs` (three-way word diffs), `rdiff.rs` (a diff's text as rich
   text, `v`), `icons.rs` (Lucide), `search.rs` (Search: paged grid, choosing, reading
   view), `builder.rs` (its query builder), `asked.rs` (what a new item is asked for),
   `panes.rs` (pane widths, rails, drawers),
-  `tree.rs` (the navigator's rows and folds), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
+  `tree.rs` (the navigator's rows and folds), `current.rs` (Current), `choice.rs` (the
+  combobox of fields and values), `words.rs` (plain words), `effects.rs` `sort.rs` (one copy
+  of effects and sorts, for the wasm's size), `pins.rs` (Pinned, `p`), `find.rs` (Ctrl+F),
   `topbar.rs` (the bar giving way), `edit.rs` `build.rs` (forms), `itemize.rs` (items of a
   document's chosen text; `itemize/form.rs` the one form for these and every new item,
   `itemize/new_item.rs` New item, New after, New downstream and their places, from the
@@ -273,7 +280,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   `verify --full` (`target/cross`).
 - Every project write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the
   TUI's `write_lock`); `pin`/`unpin` are personal (`Operation::personal`) and take none.
-  `TYR_RUNTIME_DIR` moves lock, registry and token files, `TYR_STATE_DIR` the pins;
+  `TYR_RUNTIME_DIR` moves lock, registry and token files, `TYR_STATE_DIR` the pins,
+  `XDG_CONFIG_HOME` what `tyr projects add` writes;
   `.cargo/config.toml` sets them to `target/tyr-runtime` and `target/tyr-state` for tests
   and `cargo run`. A long-running front end calls `Operation::run_from` with its disk
   state; after a write, `Workspace::refresh_after_write` reads what `edit::write_atomic`
