@@ -39,11 +39,14 @@ while a branch usually changes a few files.
   ignore file differs, the walk itself may differ: the base is written out whole and
   scanned. An external project in the same repository is read at the same version, a
   nested repository at the commit the base records, another at the same commit if its
-  history has it, else as it is now, with a note. A base whose model does not load is
+  history has it, else as it is now, with a note. One that only the base's model lists is
+  loaded for it, as its links may have covered items there; for one not available a note says
+  that a missing link given as unchanged may be new. A base whose model does not load is
   reported, its findings and gaps not compared.
 - **Findings matched without places.** A finding is the same at base and head when its
   code, its item (else its file) and its message with `FILE:LINE` and `line N` left out
-  are; equal ones are counted, so two of one kind and one closed reads as one closed.
+  are; equal ones are counted, so two of one kind and one closed reads as one closed. What
+  the message of a missing incoming link says of other projects is left out too (ADR 0048).
   Coverage gaps are matched per rule, by its sentence, else by its link and direction.
 - **Markdown to be posted, and JSON.** The first line `<!-- tyr-report -->` lets a
   pipeline find and replace its own comment; each section is folded (`<details>`) with

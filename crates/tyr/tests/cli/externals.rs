@@ -855,8 +855,9 @@ items:
 /// link: plain `check` fails and names the project on each such item, `coverage` and
 /// `report` count it and name the project. A change report has a link dropped in a project
 /// as a gap introduced, one that a project newly listed may hold as neither closed nor
-/// introduced, and names the projects not available with a new one. A rule that only warns
-/// still only warns.
+/// introduced, and names the projects not available with a new one; what a project covered
+/// that the change no longer lists, or lists where it is not, is introduced. A rule that
+/// only warns still only warns.
 /// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
 /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
 /// </tyr-item>
@@ -1019,11 +1020,7 @@ fn coverage_by_links_from_users() {
     assert!(!text.contains("missing-incoming-link"), "{f}");
     // B not available either, and a new requirement: PRD-2, which only B satisfies, is no
     // gap of this change, and the new one says where its link may be.
-    write_file(
-        &top,
-        "p/tyr-model.yaml",
-        &more.replace("../b", "../nowhere"),
-    );
+    std::fs::rename(top.join("b"), top.join("gone")).unwrap();
     let new = needs.replace(&id(4), &id(5)).replace("PRD-4", "PRD-5");
     let new = new
         .split_once("key=\"PRD-3\"")
@@ -1041,6 +1038,24 @@ fn coverage_by_links_from_users() {
     assert_eq!(gap["introduced"]["rows"][0]["name"], "PRD-5", "{j}");
     assert_eq!(gap["introduced"]["count"], 1, "{gap}");
     assert_eq!(gap["may_be_in"], serde_json::json!(["t/b", "t/e"]), "{gap}");
+    let note = "whether links in project 't/b' covered items at HEAD is not known";
+    assert!(r.contains(note), "{r}");
+    std::fs::rename(top.join("gone"), top.join("b")).unwrap();
+    write_file(&top, "p/p.md", &needs);
+
+    // B no longer listed, or listed where it is not: what only its link covered is a gap of
+    // this change.
+    let less = model.replace("  - {id: t/b, path: ../b}\n", "");
+    let wrong = model.replace("../b", "../nowhere");
+    for (model, away) in [(&less, None), (&wrong, Some("t/b"))] {
+        write_file(&top, "p/tyr-model.yaml", model);
+        let j = tyr(&p, &["report", "--base", "HEAD", "--format", "json"]).json();
+        let gap = &j["gaps"][0];
+        assert_eq!(gap["introduced"]["rows"][0]["name"], "PRD-2", "{j}");
+        assert_eq!(gap["may_be_in"][0].as_str(), away, "{gap}");
+        let text = j["findings"]["introduced"].to_string();
+        assert_eq!(text.matches("missing-incoming-link").count(), 1, "{j}");
+    }
 }
 
 /// <tyr-item id="950f2081-7666-4199-8425-7750d214edc8" type="integrationtest">
@@ -1089,6 +1104,48 @@ fn events_name_a_project_not_available() {
     let through = &j["types"][0]["through"][0];
     assert_eq!(through["may_be_in"], serde_json::json!(["part"]), "{j}");
     assert!(tyr(&top, &["events", "run.log"]).stdout.contains(line));
+    let passing = ["events", "run.log", "--query", "key == 'R-1'"];
+    let r = tyr(&top, &passing).stdout;
+    assert!(r.contains("R-1") && !r.contains(line), "{r}");
     let report = tyr(&top, &["report", "--events", "run.log"]).stdout;
     assert_eq!(report.matches(line).count(), 2, "{report}");
+}
+
+/// <tyr-item id="6349ca1c-3873-4deb-bcae-23ffab37d9f3" type="integrationtest">
+/// A change report tells the missing links of two rules apart for an item of another project
+/// whose key holds a semicolon: one closed, one introduced.
+/// <tyr-link type="verifies" target="c109c155-f76f-40c4-abea-c8192dbf0b78"></tyr-link>
+/// </tyr-item>
+#[test]
+fn report_tells_rules_apart_whatever_the_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let id = "aaaaaaaa-0000-4000-8000-000000000001";
+    write_file(
+        &top,
+        "up/tyr-model.yaml",
+        "id: up\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - {name: need, fields: [{name: key, type: string, unique: true}]}\n",
+    );
+    let need = format!("<tyr-item id=\"{id}\" type=\"need\" key=\"N; 1\">\nN\n</tyr-item>\n");
+    write_file(&top, "up/n.md", &need);
+    write_file(
+        &top,
+        "p/tyr-model.yaml",
+        "id: p\nvcs: git\nexternals:\n  - {id: up, path: ../up}\nfiles:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: req\nlinks:\n  - {name: a, from: req, to: 'up:need', require_incoming: true}\n  - {name: b, from: req, to: 'up:need', require_incoming: true}\n",
+    );
+    let req = |link: &str| {
+        let link = format!("<tyr-link type=\"{link}\" project=\"up\" target=\"{id}\"/>");
+        format!(
+            "<tyr-item id=\"bbbbbbbb-0000-4000-8000-000000000001\" type=\"req\">\nR\n{link}\n</tyr-item>\n"
+        )
+    };
+    write_file(&top, "p/r.md", &req("a"));
+    assert!(git(&top, &["init", "-q"]) && git(&top, &["add", "-A"]));
+    assert!(git(&top, &["commit", "-qm", "base"]));
+    write_file(&top, "p/r.md", &req("b"));
+    let args = ["report", "--base", "HEAD", "--format", "json"];
+    let j = tyr(&top.join("p"), &args).json();
+    let f = &j["findings"];
+    assert_eq!(f["introduced"]["count"], 1, "{j}");
+    assert_eq!(f["closed"]["count"], 1, "{j}");
 }

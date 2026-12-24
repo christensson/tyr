@@ -100,7 +100,9 @@ pre-release and builds from source.
   as before (SW-PROJ-12), and `check`, `coverage`, `info`, `report` and `events` name that
   project as where the link may be. A missing link's message names a link of another project
   that does not count, with the reason. `report --base` takes a missing incoming link for the
-  same finding when only what its message says of other projects changed. New cases
+  same finding when only what its message says of other projects changed; it reads the base
+  with the projects the base's model lists, so that a gap opened by no longer listing one is
+  introduced, and notes a project not available whose links at the base are not known. New cases
   `coverage-from-users`, `coverage-from-users-unavailable` and `events-from-users`; no
   expected report of an existing case changes.
 - U7: a taken event type whose target type is taken too judges this project's items, through

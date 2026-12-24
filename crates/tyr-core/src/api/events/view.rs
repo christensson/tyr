@@ -136,6 +136,11 @@ pub(super) fn filter(ws: &Workspace, query: &Query, result: &mut EventsResult) -
             for i in &x.items {
                 evidence.extend(i.targets.iter().map(|l| l.at));
             }
+            let without =
+                |i: &super::StatusRow| i.item.project.is_none() && i.status == Status::NoLink;
+            if !x.items.iter().any(without) {
+                x.may_be_in.clear();
+            }
             x.matching = Some(Matching::of(x.items.iter().map(|i| Some(i.status))));
             x.left_out += all - x.items.len();
         }

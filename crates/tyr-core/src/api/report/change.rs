@@ -21,7 +21,8 @@ fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
         None => format!("file {}", d.file),
     };
     let message = match d.code {
-        crate::diagnostic::Code::MissingIncomingLink => {
+        // An item here: that of another project's starts with its key.
+        crate::diagnostic::Code::MissingIncomingLink if d.message.starts_with("needs ") => {
             d.message.split("; ").next().unwrap_or_default()
         }
         _ => &d.message,
@@ -211,6 +212,16 @@ pub(super) fn change(
     }
     let head = state(&head_ws, args)?;
     let base = base_ws.as_ref().map(|w| state(w, args)).transpose()?;
+    // What such a project covered at the base can't be told from what it never did.
+    let away: BTreeSet<&str> = (base.iter().flat_map(|b| &b.rules))
+        .flat_map(|r| r.may_be_in.iter().map(String::as_str))
+        .collect();
+    for p in away {
+        r.notes.push(format!(
+            "whether links in project '{p}' covered items at {base_rev} is not known (it is not \
+             available): a missing link given as unchanged may be new"
+        ));
+    }
 
     // Changed items, as `diff` gives them, with the word diffs.
     let d = crate::api::diff::diff(

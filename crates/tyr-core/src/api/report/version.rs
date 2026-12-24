@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::super::stamp::ModelStamp;
-use super::super::{External, ExternalState, LoadTiming, Loaded, Snapshot, Workspace};
+use super::super::{
+    External, ExternalState, LoadTiming, Loaded, Snapshot, Workspace, load_externals,
+};
 use crate::Result;
 use crate::graph::{Cross, Graph};
 use crate::model::Model;
@@ -50,7 +52,19 @@ pub(super) fn at(ws: &Workspace, vcs: &dyn Vcs, rev: &str) -> Result<At> {
     let own_repository = std::cell::OnceCell::new();
     let mut externals = Vec::new();
     let mut commits = Vec::new();
-    for e in &snap.externals {
+    // A project that this version's model lists and that is not loaded for the one here (no
+    // longer listed, listed with another place): its links may cover items at this version.
+    let loaded = |id: &str| (snap.externals.iter()).any(|e| e.id == id && e.loaded().is_some());
+    let more = match (project.model.externals.iter()).all(|x| loaded(&x.id)) {
+        true => Vec::new(),
+        false => {
+            let texts = Default::default();
+            load_externals(&project.model, ws.locations(), &texts, Keep::Nothing)?
+        }
+    };
+    let more: Vec<&External> = more.iter().filter(|e| !loaded(&e.id)).collect();
+    let kept = (snap.externals.iter()).filter(|e| !more.iter().any(|m| m.id == e.id));
+    for e in kept.chain(more.iter().copied()) {
         let (state, commit) = match &e.state {
             ExternalState::Loaded(l) => {
                 let (project, commit) =
