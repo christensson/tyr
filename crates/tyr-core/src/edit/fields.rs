@@ -105,7 +105,7 @@ pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Res
     }
     let back = check.item(id)?;
     if (back.attr("obsolete").map(str::trim) == Some("true")) != obsolete
-        || check.parsed.items.len() != doc.parsed.items.len()
+        || !others_kept(&doc, &check, id)
     {
         bail!(
             Internal,
@@ -592,7 +592,7 @@ pub fn set_field(
             .find(|f| f.name.as_deref() == Some(name))
             .map(|f| f.value.trim().to_string())
     });
-    if now.as_deref() != value || check.parsed.items.len() != doc.parsed.items.len() {
+    if now.as_deref() != value || !others_kept(&doc, &check, id) {
         bail!(
             Internal,
             "setting field '{name}' of {} would change {} unexpectedly",
@@ -779,10 +779,7 @@ pub fn set_long_field(
         .iter()
         .find(|f| f.name.as_deref() == Some(name))
         .map(|f| crate::model::long_value(&f.value));
-    if now != value
-        || back.attr(name).is_some()
-        || check.parsed.items.len() != doc.parsed.items.len()
-    {
+    if now != value || back.attr(name).is_some() || !others_kept(&doc, &check, id) {
         bail!(
             Internal,
             "setting field '{name}' of {} would change {} unexpectedly",
@@ -938,7 +935,7 @@ pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>
         .and_then(|t| t.attrs.iter().find(|(k, _)| k == name))
         .map(|(_, v)| v.as_str());
     if now != value
-        || check.parsed.items.len() != doc.parsed.items.len()
+        || !same_items(&check.parsed, &doc.parsed)
         || check
             .parsed
             .diagnostics

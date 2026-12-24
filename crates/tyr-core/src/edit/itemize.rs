@@ -463,23 +463,25 @@ fn text_range(doc: &Doc, raw: &RawItem) -> Result<Option<Range<usize>>> {
 /// Turn the item `id` of the Markdown document `path` back into text: its tags, fields and
 /// links go, its text stays in its place byte for byte. Returns the text's first and last
 /// line (1-based) and the heading it starts with, or `None` when it had no text and went
-/// whole.
+/// whole. A tag block shared with another item is split first, as [`delete_item`] does.
 pub fn unwrap_item(
     model: &Model,
     path: &Path,
     id: &str,
 ) -> Result<Option<(usize, usize, Option<String>)>> {
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
-    let Some(close) = raw.close.clone() else {
+    if doc.item(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
-    };
+    }
     if !doc.layout.markdown {
         bail!(
             InvalidInput,
             "items in source files are turned into text by editing the comment; this is for Markdown items"
         );
     }
+    let doc = on_its_own(model, doc, id)?;
+    let raw = doc.item(id)?;
+    let close = raw.close.clone().expect("terminated");
     let Some(text) = text_range(&doc, raw)? else {
         delete_item(model, path, id)?;
         return Ok(None);
@@ -499,13 +501,7 @@ pub fn unwrap_item(
     out.push_str(&doc.text[text.clone()]);
     out.push_str(&doc.text[end..]);
     let check = Doc::from_text(model, path, out.clone())?;
-    if check.parsed.items.len() + 1 != doc.parsed.items.len()
-        || check
-            .parsed
-            .items
-            .iter()
-            .any(|it| it.id == canonical_id(id))
-    {
+    if !only_removed(&doc, &check, id) {
         bail!(
             NotAllowed,
             "item {}'s text would be read as tags once alone; write them as code first",

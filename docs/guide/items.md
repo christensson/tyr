@@ -181,7 +181,7 @@ title is `##`, and the answer says so (`its title is level 2; SW-BRK-1 beside it
 put it `--after` one of the items to get their level. `tyr move` never changes an item's text,
 so a moved title keeps its level, and the answer says when the item beside it has another.
 An item that shares a tag block with another, one closed and the next opened in it, gets
-blocks of its own when it moves.
+blocks of its own when it moves, and when it is deleted the other keeps its tags.
 
 ## Items of an existing document
 

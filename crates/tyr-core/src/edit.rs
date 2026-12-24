@@ -1100,6 +1100,46 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="3b6e7c68-d3e5-4041-b193-c5f3ebac6125" type="unittest">
+    /// The safeguard of edits of one item sees a neighbour that lost its closing tag, though
+    /// the file still holds as many items, a neighbour whose text changed and a stray closing
+    /// tag, and passes an edit that changes only its item.
+    /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn neighbours_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = model(dir.path());
+        let id = |n: usize| format!("0000000{n}-0000-4000-8000-000000000000");
+        let open = |n: usize| {
+            format!(
+                "```xml tyr\n<tyr-item id=\"{}\" type=\"req\">\n```\n",
+                id(n)
+            )
+        };
+        let close = "```xml tyr\n</tyr-item>\n```\n";
+        let item = |n: usize| format!("{}Text {n}.\n{close}", open(n));
+        let doc = |t: String| Doc::from_text(&m, &dir.path().join("a.md"), t).unwrap();
+        let before = doc(format!("{}\n{}", item(1), item(2)));
+        let two = id(2);
+        assert!(only_removed(&before, &doc(item(1)), &two));
+        assert!(others_kept(
+            &before,
+            &doc(format!("{}\n{}", item(1), item(2).replace("Text", "New"))),
+            &two
+        ));
+        let unclosed = doc(format!("{}Text 1.\n", open(1)));
+        assert_eq!(unclosed.parsed.items.len(), 1);
+        for after in [
+            unclosed,
+            doc(item(1).replace("Text", "Other")),
+            doc(format!("{}\n{close}", item(1))),
+            doc(item(3)),
+        ] {
+            assert!(!only_removed(&before, &after, &two), "{}", after.text);
+        }
+    }
+
     /// <tyr-item id="4f9d9559-ed21-449d-83f3-a694b5ff9fe8" type="unittest">
     /// What a write removes is recorded as what it writes: a deletion that empties a file,
     /// and a move that empties its source, name the file removed.

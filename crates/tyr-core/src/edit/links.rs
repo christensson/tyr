@@ -186,6 +186,14 @@ fn finish_link(
     }) {
         bail!(Internal, "internal error: the new link did not parse back");
     }
+    if !others_kept(doc, &check, from_id) {
+        bail!(
+            Internal,
+            "adding a link to {} would change {} unexpectedly",
+            crate::scan::short_id(from_id),
+            path.display()
+        );
+    }
     doc.save_checked(&out, model, check)
 }
 
@@ -273,8 +281,7 @@ pub fn remove_link(
     // The item keeps all but the links removed, and the file its other items.
     let check = Doc::from_text(model, path, out.clone())?;
     let kept = |d: &Doc| d.item(from_id).map(|it| it.links.len()).ok();
-    if kept(&check) != kept(&doc).map(|n| n - removed.len())
-        || check.parsed.items.len() != doc.parsed.items.len()
+    if kept(&check) != kept(&doc).map(|n| n - removed.len()) || !others_kept(&doc, &check, from_id)
     {
         bail!(
             Internal,

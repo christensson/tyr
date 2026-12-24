@@ -1,12 +1,12 @@
 use super::*;
 
-/// Remove the item `id` from `path`: its tags, its text, and the blank line after it.
-/// Remove an item from its Markdown file; a file left with nothing but blank lines is
-/// removed too, and the result says so.
+/// Remove an item from its Markdown file: its tags, its text and one blank line. An item
+/// that shares a tag block with another gets blocks of its own first, so that the other
+/// keeps its tags. A file left with nothing but blank lines is removed too, and the
+/// result says so.
 pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
     let doc = Doc::load(model, path)?;
-    let raw = doc.item(id)?;
-    if raw.close.is_none() {
+    if doc.item(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     }
     if !doc.layout.markdown {
@@ -15,23 +15,20 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
             "items in source files are deleted by editing the comment; delete removes Markdown items"
         );
     }
-    let mut span = doc.item_span(raw);
-    // One blank line goes with it, so that no gap is left.
-    if doc.text[span.end..].starts_with(doc.nl) {
-        span.end += doc.nl.len();
-    } else if span.start > 0 && doc.text[..span.start].ends_with(&format!("{0}{0}", doc.nl)) {
-        span.start -= doc.nl.len();
+    let doc = on_its_own(model, doc, id)?;
+    let raw = doc.item(id)?;
+    if let Some(at) = text_beside(&doc, raw) {
+        bail!(
+            NotAllowed,
+            "item {} has text on a line with its tags (line {}); move the text to a line of its own first",
+            crate::scan::short_id(id),
+            doc.text[..at].matches('\n').count() + 1
+        );
     }
     let mut out = doc.text.clone();
-    out.replace_range(span, "");
+    out.replace_range(removal_span(model, &doc, raw)?, "");
     let check = Doc::from_text(model, path, out.clone())?;
-    if check.parsed.items.len() + 1 != doc.parsed.items.len()
-        || check
-            .parsed
-            .items
-            .iter()
-            .any(|it| it.id == canonical_id(id))
-    {
+    if !only_removed(&doc, &check, id) {
         bail!(
             Internal,
             "deleting {} would change {} unexpectedly",
@@ -45,6 +42,49 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
     }
     doc.save_checked(&out, model, check)?;
     Ok(false)
+}
+
+/// The Markdown document `doc` with the closed item `id` ready to be taken out: in tag
+/// blocks of its own, on lines no other tag shares, and with no other item's tag in it.
+pub(super) fn on_its_own(model: &Model, doc: Doc, id: &str) -> Result<Doc> {
+    let raw = doc.item(id)?;
+    if let Some(close) = &raw.close
+        && doc.scan_view[raw.open.end..close.start.max(raw.open.end)].contains("<tyr-item")
+    {
+        bail!(
+            InvalidInput,
+            "another item opens inside item {}; close it with </tyr-item> before that one first",
+            crate::scan::short_id(id)
+        );
+    }
+    let doc = in_own_blocks(model, &doc, id)?.map_or(doc, |(apart, _)| apart);
+    if overlaps(&doc, doc.item(id)?) {
+        return Err(shares_lines(model, &doc, id));
+    }
+    Ok(doc)
+}
+
+/// Where text or a tag that is not the item's stands on the line of its opening or its
+/// closing tag, outside a tag block: a comment, a quote's or a list's marker is none.
+fn text_beside(doc: &Doc, raw: &RawItem) -> Option<usize> {
+    let close = raw.close.as_ref()?;
+    let foreign = |r: Range<usize>| {
+        let t = doc.text[r].trim();
+        !t.starts_with("<!--") && t.contains(|c: char| c.is_alphanumeric())
+    };
+    let start = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
+    if doc.block_at(raw.open.start).is_none() && foreign(start..raw.open.start) {
+        return Some(raw.open.start);
+    }
+    (doc.block_at(close.start).is_none() && foreign(close.end..doc.line_end(close.end)))
+        .then_some(close.end)
+}
+
+/// Whether `after` is `before` without the item `id`, and nothing else is different.
+pub(super) fn only_removed(before: &Doc, after: &Doc, id: &str) -> bool {
+    after.parsed.items.len() + 1 == before.parsed.items.len()
+        && after.item(id).is_err()
+        && others_kept(before, after, id)
 }
 
 /// Where [`move_item`] puts an item: next to the item with this id, under a heading of a

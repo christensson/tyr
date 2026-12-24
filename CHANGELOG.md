@@ -257,6 +257,12 @@ pre-release and builds from source.
 - `tyr move` takes an item out of a tag block it shares with another: each gets blocks of its
   own (it was refused with "would change it unexpectedly"), also where `tyr create` or
   `tyr move` puts an item next to it. Tags that share a line are refused with what to do.
+- `tyr delete`, also with `--keep-text`, of an item that shares a tag block with the one before
+  it took that one's closing tag along; with the one after it, it was refused. Now the others
+  keep every byte. It refuses, with what to do, an item with other tags or text on a line with
+  its tags (it deleted them too) and one that another item opens in, and keeps the blank line
+  between the text above and right below the item. `delete`, `obsolete`, `link`, `unlink` and
+  `set` of a field write nothing if another item of the file would lose its closing tag.
 - A heading in an HTML comment no longer ends a section that `tyr doc --move` moves, or takes
   what goes next to a heading.
 - The copy of a duplicate id was also reported as missing its links, and counted by

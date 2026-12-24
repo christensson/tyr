@@ -647,6 +647,151 @@ fn moves_items_out_of_a_shared_tag_block() {
     assert_eq!(read(p, f), open_end);
 }
 
+/// <tyr-item id="34d3e1d9-0d48-4a15-b90a-4f7b0ca57976" type="integrationtest">
+/// `tyr delete` takes an item out of a tag block it shares with others (one closed and
+/// the next opened in it, also on one line of it), with and without `--keep-text`, one or
+/// several at once, with LF and CRLF, in a list and in a quote: the neighbours keep every
+/// byte. Without a block, tags or text on a line with the item's tags are refused, as is an
+/// item another one opens in before it is closed, and the file stays as it was.
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
+/// </tyr-item>
+#[test]
+fn deletes_items_out_of_a_shared_tag_block() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/shared.md";
+    let open = |n: usize| {
+        format!(
+            "<tyr-item id=\"0000000{n}-0000-4000-8000-000000000000\" type=\"sw_req\" key=\"SW-SHR-{n}\" asil=\"B\">"
+        )
+    };
+    let end = "</tyr-item>";
+    let block = |tags: &str| format!("```xml tyr\n{tags}\n```\n");
+    let text = |n: usize| format!("### Item {n}\n\nText {n}.\n");
+    // The items `ns`, sharing the blocks between them.
+    let run = |ns: &[usize], between: &str| {
+        let mut t = block(&open(ns[0]));
+        for (k, n) in ns.iter().enumerate() {
+            t += &format!("\n{}\n", text(*n));
+            t += &match ns.get(k + 1) {
+                Some(next) => block(&format!("{end}{between}{}", open(*next))),
+                None => block(end),
+            };
+        }
+        t
+    };
+    let doc = |body: &str| format!("# Doc\n\nAbove.\n\n{body}\nBelow.\n");
+    let indented = |t: &str| -> String {
+        (t.split_inclusive('\n'))
+            .map(|l| match l {
+                "\n" => l.to_string(),
+                _ => format!("  {l}"),
+            })
+            .collect()
+    };
+    let quoted = |t: &str| -> String {
+        (t.split_inclusive('\n'))
+            .map(|l| format!("> {l}"))
+            .collect()
+    };
+    let check = |was: &str, args: &[&str], want: &str| {
+        for crlf in [false, true] {
+            let nl = |t: &str| match crlf {
+                true => t.replace('\n', "\r\n"),
+                false => t.to_string(),
+            };
+            std::fs::write(p.join(f), nl(was)).unwrap();
+            let r = tyr(p, &[&["delete"], args].concat());
+            assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+            assert_eq!(read(p, f), nl(want), "{args:?} crlf {crlf}");
+        }
+    };
+    let (one, two, three) = ("SW-SHR-1", "SW-SHR-2", "SW-SHR-3");
+    for between in ["\n", "\n\n", ""] {
+        let all = doc(&run(&[1, 2, 3], between));
+        let apart = format!("{}\n{}", run(&[1], between), run(&[3], between));
+        check(&all, &[one], &doc(&run(&[2, 3], between)));
+        check(&all, &[two], &doc(&apart));
+        check(&all, &[three], &doc(&run(&[1, 2], between)));
+        check(&all, &[two, one], &doc(&run(&[3], between)));
+        check(
+            &all,
+            &[one, two, three],
+            &doc("").replace("\n\nBelow", "\nBelow"),
+        );
+        let kept = |a: &str, b: &str| doc(&format!("{a}\n{b}"));
+        let keep = "--keep-text";
+        check(&all, &[one, keep], &kept(&text(1), &run(&[2, 3], between)));
+        check(
+            &all,
+            &[two, keep],
+            &doc(&format!(
+                "{}\n{}\n{}",
+                run(&[1], between),
+                text(2),
+                run(&[3], between)
+            )),
+        );
+        check(
+            &all,
+            &[three, keep],
+            &kept(&run(&[1, 2], between), &text(3)),
+        );
+        check(
+            &all,
+            &[one, two, keep],
+            &doc(&format!("{}\n{}\n{}", text(1), text(2), run(&[3], between))),
+        );
+    }
+    let pair = run(&[1, 2], "\n");
+    for (gone, left) in [(one, 2), (two, 1)] {
+        let list = |t: &str| format!("- Entry\n\n{}", indented(t));
+        check(&list(&pair), &[gone], &list(&run(&[left], "\n")));
+    }
+    // In a quote the fences are text: only the item's own lines go.
+    std::fs::write(p.join(f), quoted(&pair)).unwrap();
+    assert_eq!(tyr(p, &["delete", two]).code, 0);
+    assert_eq!(read(p, f), quoted(&run(&[1], "\n")));
+
+    let whole = |n: usize| format!("{}\nText {n}.\n{end}", open(n));
+    for (was, item, why) in [
+        (
+            format!("{}{}\n", whole(1), whole(2)),
+            one,
+            "the tags of item SW-SHR-1 share a line with other tags in requirements/software/shared.md; put them on lines of their own",
+        ),
+        (
+            format!("{}{}\n", whole(1), whole(2)),
+            two,
+            "the tags of item SW-SHR-2 share a line with other tags",
+        ),
+        (
+            format!("{} More prose.\n\n{}\n", whole(1), whole(2)),
+            one,
+            "item 00000001 has text on a line with its tags (line 3)",
+        ),
+        (
+            format!("<tyr-doc/>{}\n\n{}\n", whole(1), whole(2)),
+            one,
+            "item 00000001 has text on a line with its tags (line 1)",
+        ),
+        (
+            format!("{}\nText 1.\n\n{}\n", open(1), whole(2)),
+            one,
+            "another item opens inside item 00000001; close it with </tyr-item> before that one first",
+        ),
+    ] {
+        for more in [&[][..], &["--keep-text"]] {
+            std::fs::write(p.join(f), &was).unwrap();
+            let r = tyr(p, &[&["delete", item], more].concat());
+            assert_eq!(r.code, 2, "{was}");
+            assert!(r.stderr.contains(why), "{}", r.stderr);
+            assert_eq!(read(p, f), was);
+        }
+    }
+}
+
 /// <tyr-item id="3cd7383c-ec36-4897-a1df-75f4def07fb6" type="integrationtest">
 /// A line `# …` in a code block of an item is no heading, whether `~~~` or a longer fence
 /// opens the block: `tyr doc --move` takes the chapter's items along and

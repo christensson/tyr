@@ -509,7 +509,8 @@ pub enum Command {
     /// For samples or drafts that were never released: their tags and text are removed from
     /// their Markdown files, all or nothing. Links and references between the items deleted
     /// together do not count. An item that a reference, list or table names is refused,
-    /// saying where, unless --force. With --keep-text only the tags, fields and links go and
+    /// saying where, unless --force; one whose tags share a line with other tags or text
+    /// always. With --keep-text only the tags, fields and links go and
     /// the text stays as the document's prose. A released item is retired with `tyr obsolete` instead,
     /// so that its key and history stay. It ends with what the write changed in `tyr check`'s
     /// report about the items around (`findings` in JSON).

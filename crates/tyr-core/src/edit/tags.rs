@@ -128,21 +128,50 @@ pub struct Restyled {
 /// Whether two scans of a file hold the same items: ids, types, text, fields (as written)
 /// and links, in order.
 pub(super) fn same_items(a: &FileScan, b: &FileScan) -> bool {
-    a.items.len() == b.items.len()
-        && a.items.iter().zip(&b.items).all(|(x, y)| {
-            x.raw_id == y.raw_id
-                && x.item_type == y.item_type
-                && x.obsolete == y.obsolete
-                && x.data == y.data
-                && x.raw_fields
-                    .iter()
-                    .map(|f| (&f.name, &f.value, f.node))
-                    .eq(y.raw_fields.iter().map(|f| (&f.name, &f.value, f.node)))
-                && x.links
-                    .iter()
-                    .map(|l| (&l.link_type, &l.target))
-                    .eq(y.links.iter().map(|l| (&l.link_type, &l.target)))
-        })
+    a.items.len() == b.items.len() && a.items.iter().zip(&b.items).all(|(x, y)| same_item(x, y))
+}
+
+/// Whether two items read the same, wherever they stand.
+fn same_item(x: &crate::scan::Item, y: &crate::scan::Item) -> bool {
+    x.raw_id == y.raw_id
+        && x.item_type == y.item_type
+        && x.obsolete == y.obsolete
+        && x.data == y.data
+        && x.raw_fields
+            .iter()
+            .map(|f| (&f.name, &f.value, f.node))
+            .eq(y.raw_fields.iter().map(|f| (&f.name, &f.value, f.node)))
+        && x.links
+            .iter()
+            .map(|l| (&l.link_type, &l.target))
+            .eq(y.links.iter().map(|l| (&l.link_type, &l.target)))
+}
+
+/// The safeguard of an edit of the item `id` alone: whether every other item of the file
+/// reads the same after it, the document's own tag is still there, and no kind of parse
+/// problem (an item no longer closed, a stray closing tag) occurs more often than before.
+/// The number of items is not enough: an item that lost its closing tag is still counted.
+pub(super) fn others_kept(before: &Doc, after: &Doc, id: &str) -> bool {
+    let id = canonical_id(id);
+    let others = |d: &'_ Doc| -> Vec<usize> {
+        (0..d.parsed.items.len())
+            .filter(|&k| d.parsed.items[k].id != id)
+            .collect()
+    };
+    let (a, b) = (others(before), others(after));
+    let problems = |d: &Doc, code| {
+        (d.parsed.diagnostics.iter())
+            .filter(|x| x.code == code)
+            .count()
+    };
+    a.len() == b.len()
+        && (a.iter().zip(&b))
+            .all(|(&x, &y)| same_item(&before.parsed.items[x], &after.parsed.items[y]))
+        && before.parsed.doc.is_some() == after.parsed.doc.is_some()
+        && (after.parsed.diagnostics.iter())
+            // tyr pairs these after writing.
+            .filter(|d| d.code != crate::diagnostic::Code::SelfClosingTag)
+            .all(|d| problems(after, d.code) <= problems(before, d.code))
 }
 
 /// Whether `t` holds a tyr tag other than a reference or a list: text written into an item
