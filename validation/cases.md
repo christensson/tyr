@@ -1857,38 +1857,18 @@ Malfunction it reveals: a requirement shown as covered by a link that only looks
 <tyr-item id="dca0d52c-3ff0-419f-9cc6-04acc1f50316" type="case">
 ```
 
-### A using project that is not available leaves items open
+### An item without a link is missing it while a using project is not available
 
-Fault: `PRD-2` has no `satisfies` link here or in `part`; `away`, which the model lists too, is not available, so whether it satisfies `PRD-2` is not known.
+Fault: `PRD-2` has no `satisfies` link here or in `part`; `away`, which the model lists too, is not available, so its link may be there.
 
 Near miss: `PRD-1` is satisfied by a requirement of `part` and stays covered.
 
-Expected: no `missing-incoming-link`, one `external-unavailable` warning that says 1 item is open, which fails `check --strict`; `coverage` at 1 of 1 with `PRD-2` not checked and `away` named, and `coverage --strict` failing; the report names no rule as met.
+Expected: a `missing-incoming-link` error on `PRD-2` that names `away`, beside the `external-unavailable` warning, so that a plain `check` fails; `coverage` at 1 of 2, `away` named as where the missing link may be (`may_be_in`); the report counts one gap and no rule as met.
 
-Malfunction it reveals: an open requirement counted as covered, or the coverage read as complete without a word of the project left out.
+Malfunction it reveals: a check that passes, or a requirement that reads as met, only because a project is not at hand.
 
 ```xml tyr
 <tyr-field name="case">coverage-from-users-unavailable</tyr-field>
-<tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"/>
-</tyr-item>
-```
-
-```xml tyr
-<tyr-item id="a141c9ce-7813-4bbb-8297-df0bdcb1677e" type="case">
-```
-
-### A library that is not available hides no missing link
-
-Fault: `PRD-1` has no `satisfies` link. The model lists `norm`, which is not available, and its own rule `complies_with` links into it: `norm` is a project this one uses.
-
-Near miss: `PRD-2` is satisfied here; and `coverage-from-users-unavailable`, where no rule names the project that is not available.
-
-Expected: a `missing-incoming-link` error on `PRD-1` beside the `external-unavailable` warning; `coverage` at 1 of 2.
-
-Malfunction it reveals: a requirement nothing satisfies passed over because a library is not at hand.
-
-```xml tyr
-<tyr-field name="case">coverage-from-users-library</tyr-field>
 <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"/>
 </tyr-item>
 ```

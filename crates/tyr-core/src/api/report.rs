@@ -279,10 +279,6 @@ pub struct CoverageVerdict {
     /// Rules nothing of which could be checked (their projects are not available).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_checked: usize,
-    /// Items without a link that a project using this one, not available, may hold (ADR
-    /// 0048), over all rules: neither met nor a gap.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub open: usize,
 }
 
 /// What the change did, in counts.
@@ -387,8 +383,10 @@ pub struct RuleTrace {
     pub total: usize,
     /// Items without the link the rule requires.
     pub gaps: Rows<Named>,
-    /// Items whose link goes into a project that is not available, or that lack the link
-    /// while such a project may hold it.
+    /// Projects not available in which the link of the `gaps` here may be written.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub may_be_in: Vec<String>,
+    /// Items whose link goes into a project that is not available.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub unchecked: Rows<Named>,
     /// The items that do not need the link, by the rule's exceptions (ADR 0049); not in
@@ -569,16 +567,16 @@ pub struct GapChange {
     pub after: Option<[usize; 2]>,
     /// Items uncovered at the head and not at the base.
     pub introduced: Rows<Named>,
+    /// With `introduced`: projects not available at the head in which the link of its items
+    /// here may be written, so that no change here need have taken it away (ADR 0048).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub may_be_in: Vec<String>,
     /// Items uncovered at the base and not at the head.
     pub closed: Rows<Named>,
     /// Items that needed the link at the base, covered or not, and are excepted at the head
     /// (ADR 0049); not among `closed`.
     #[serde(skip_serializing_if = "Rows::is_empty")]
     pub now_excepted: Rows<Named>,
-    /// Items without the link at the head while a project that may hold it is not available
-    /// (ADR 0048), where that was known at the base; not among `closed`.
-    #[serde(skip_serializing_if = "Rows::is_empty")]
-    pub now_open: Rows<Named>,
 }
 
 /// A link whose review was written by the change.
@@ -862,20 +860,17 @@ fn coverage_verdict(rules: &[RuleCoverage]) -> CoverageVerdict {
     CoverageVerdict {
         ok: !rules
             .iter()
-            .any(|r| r.severity == Severity::Error && (r.covered < r.total || r.open())),
+            .any(|r| r.severity == Severity::Error && r.covered < r.total),
         rules: rules.len(),
         met: rules
             .iter()
-            .filter(|r| r.total > 0 && r.covered == r.total && !r.open())
+            .filter(|r| r.total > 0 && r.covered == r.total)
             .count(),
         gaps: rules.iter().map(|r| r.total - r.covered).sum(),
         no_items: rules.iter().filter(|r| r.no_items()).count(),
         none_needed: rules.iter().filter(|r| r.none_needed()).count(),
         excepted: rules.iter().map(RuleCoverage::excepted).sum(),
         not_checked: rules.iter().filter(|r| r.not_checked()).count(),
-        open: (rules.iter().filter(|r| r.open()))
-            .map(|r| r.unchecked)
-            .sum(),
     }
 }
 
@@ -1271,6 +1266,7 @@ fn trace(ws: &Workspace, scope: &Scope, size: Size) -> Vec<RuleTrace> {
                     sorted(c.uncovered.iter().map(named_summary).collect()),
                     size,
                 ),
+                may_be_in: c.may_be_in.clone(),
                 unchecked: Rows::new(
                     sorted(
                         raw.unchecked

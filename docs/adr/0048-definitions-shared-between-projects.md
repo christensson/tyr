@@ -86,12 +86,12 @@ its versions identified.
   does not count, since a requirement wrongly shown as covered is the error nobody finds, and
   `check` says why a link does not. `users.rs` decides it for every reader; coverage names
   the projects.
-- **A using project that is not available** leaves the items without a link open: neither
-  covered nor missing, the project named, `check` with its `external-unavailable` warning and
-  `--strict` failing, as for a link into such a project (ADR 0009). A project that the
-  source's own rules name is one the source uses, not one that uses it: a library not at hand
-  must not hide a missing link. One listed for references only can't be told from a user: its
-  absence leaves items open too, so a plain `check` passes with the warning.
+- **A using project that is not available** changes no verdict: an item without the link here
+  is missing it, an error in a plain `check`, as before links from other projects counted.
+  Nobody knows whether the link is there, and a check must not pass because a project is not
+  cloned. The finding, coverage, reports and event runs name every listed project that is not
+  available as where the link may be, also a library that only this project uses: tyr can't
+  tell the two apart.
 - **In `tyr events`** a run of the source judges its own targets. An item only a using
   project's test links to is `none` with that test named, not `no link`; no status gets
   better by such a link.
@@ -126,8 +126,10 @@ its versions identified.
 - A key on the external (`counts: true`) for the links to count: a second declaration beside
   the taken types, and a requirement would stay missing until somebody finds the key.
 - Counting a link by its name: any project's `satisfies` would cover a requirement.
-- Reporting the items as missing while a using project is not available: whoever has only the
-  source checked out would get an error for every requirement.
+- Leaving the items open (`not checked`, a warning) while a using project is not available, as
+  for a link into such a project: a plain `check` passed with a requirement nobody satisfies.
+  Whoever has only the source checked out gets an error for each requirement instead, which
+  names the projects to get.
 - Reading all of a using project's findings before its links count: checking one project
   would check the product line. Its own `check` does that.
 
@@ -140,9 +142,9 @@ its versions identified.
   `shared-circle` (U2, U7), `shared-item-type` and `shared-item-type-missing` (U2), and
   `shared-link-type` and `shared-link-type-split` (U3), and `events-shared-own` (U7).
 - The source's `check` depends on the projects it lists: a change in one can open a gap in
-  the source, and the source's CI needs them all, with `--strict` or `--require-externals`.
-- New validation cases `coverage-from-users`, `coverage-from-users-unavailable` and
-  `coverage-from-users-library` (U3), and `events-from-users` (U7).
+  the source, and the source's CI needs them all: without one, what only it satisfies fails.
+- New validation cases `coverage-from-users` and `coverage-from-users-unavailable`
+  (U3), and `events-from-users` (U7).
 - An item type the source renames stops every project that takes it until the old name is
   back or their models follow: the source adds the new name, the projects move their items,
   the source removes the old one.

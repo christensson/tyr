@@ -65,21 +65,12 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
         ),
     };
     let missing: usize = checked.iter().map(|r| r.total - r.covered).sum();
-    let met = (checked.iter())
-        .filter(|r| r.covered == r.total && !r.open())
-        .count();
+    let met = checked.iter().filter(|r| r.covered == r.total).count();
     let n = count_of(checked.len(), "rule");
     let error = checked
         .iter()
         .any(|r| r.covered < r.total && r.severity == Severity::Error);
     if missing == 0 {
-        if checked.iter().any(|r| r.open()) {
-            // Not "every item": some lack a link that a project not available may hold.
-            return format!(
-                "{}: {n}, no item known to miss a link{tail}\n",
-                s.warn("not all checked")
-            );
-        }
         let that_needs = match rules.iter().any(|r| r.excepted() > 0) {
             true => "that needs one ",
             false => "",
@@ -99,26 +90,15 @@ pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> S
 }
 
 /// What the rules could not check, when anything: "links into P (not available)", with the
-/// projects of every rule; "links from P" for those that may link to items here.
+/// projects of every rule.
 fn not_checked_into(rules: &[RuleCoverage]) -> Option<String> {
-    let mut into: Vec<String> = Vec::new();
-    let mut from: Vec<String> = Vec::new();
-    for r in rules {
-        let (i, f) = r.unavailable_ends();
-        for (list, more) in [(&mut into, i), (&mut from, f)] {
-            for p in more {
-                if !list.iter().any(|x| x == p) {
-                    list.push(p.to_string());
-                }
-            }
+    let mut projects: Vec<&str> = Vec::new();
+    for p in rules.iter().flat_map(|r| &r.unavailable) {
+        if !projects.contains(&p.as_str()) {
+            projects.push(p);
         }
     }
-    let ends = [("into", into), ("from", from)];
-    let out: Vec<String> = (ends.iter())
-        .filter(|(_, l)| !l.is_empty())
-        .map(|(word, l)| format!("links {word} {}", l.join(", ")))
-        .collect();
-    (!out.is_empty()).then(|| format!("{} (not available)", out.join("; ")))
+    (!projects.is_empty()).then(|| format!("links into {} (not available)", projects.join(", ")))
 }
 
 /// One line per coverage rule, said as a sentence: `sentence: covered/total (percent)`,
@@ -145,9 +125,9 @@ pub(super) fn coverage_lines(
             }),
             Some(p) => {
                 let pct = format!("{p:.0}%");
-                let pct = if c.covered == c.total && !c.open() {
+                let pct = if c.covered == c.total {
                     s.ok(&pct)
-                } else if warn || c.covered == c.total {
+                } else if warn {
                     s.warn(&pct)
                 } else {
                     s.err(&pct)
@@ -160,14 +140,24 @@ pub(super) fn coverage_lines(
             c.sentence,
             if warn { " (wanted)" } else { "" }
         ));
-        if let Some(what) = c.not_checked_words() {
+        if !c.unavailable.is_empty() {
+            let from = match c.unchecked {
+                0 => String::new(),
+                n => format!(" from {}", count_of(n, "item")),
+            };
             out.push_str(&format!(
                 "    {}\n",
-                s.warn(&format!("not checked: {what} (not available)"))
+                s.warn(&format!(
+                    "not checked: links into {}{from} (not available)",
+                    c.unavailable.join(", ")
+                ))
             ));
         }
         if let Some(line) = c.covered_from_line() {
             out.push_str(&format!("    {line}\n"));
+        }
+        if let Some(line) = c.may_be_in_line() {
+            out.push_str(&format!("    {}\n", s.warn(&line)));
         }
         // `tyr info` says how many only.
         for line in (c.exception_lines().iter()).take(if missing { usize::MAX } else { 1 }) {

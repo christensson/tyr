@@ -12,8 +12,8 @@
 use std::collections::BTreeSet;
 
 use crate::graph::{ItemRef, World};
+use crate::model::Model;
 use crate::model::shared::Kind;
-use crate::model::{Model, split_qualified};
 
 /// Whether a link of a type between two item types counts for a rule: its name, the type it
 /// is from and the type it is to, as the opened model names them.
@@ -25,11 +25,8 @@ pub struct Users<'w, 'a> {
     /// The listed projects that are loaded, by their place in the world.
     loaded: BTreeSet<usize>,
     /// The listed projects that are not available and may hold links into this one's items:
-    /// what lacks a link here may have it there.
-    ///
-    /// One that this model's own rules name (`to: PROJECT:TYPE`, an event type's targets)
-    /// is listed because this project uses it: it is left out, as a library that is not at
-    /// hand would otherwise hide what is missing here.
+    /// an item that lacks its link here is missing it all the same, and the finding names
+    /// them.
     pub unknown: Vec<&'a str>,
 }
 
@@ -50,7 +47,6 @@ impl<'w, 'a> Users<'w, 'a> {
                 Some(k) => {
                     out.loaded.insert(k);
                 }
-                None if names(model, &x.id) => {}
                 None => out.unknown.push(&x.id),
             }
         }
@@ -177,15 +173,6 @@ fn home<'m>(model: &'m Model, kind: Kind, name: &str) -> Option<&'m str> {
     model.id.as_deref().filter(|_| defined)
 }
 
-/// Whether the rules of `model` name item types or links of project `id`.
-fn names(model: &Model, id: &str) -> bool {
-    let of = |t: &String| split_qualified(t).is_some_and(|(p, _)| p == id);
-    (model.links.iter()).any(|r| r.to.iter().any(of))
-        || (model.events.iter()).any(|e| {
-            e.targets.iter().any(of) || (e.outcome.iter()).any(|o| o.through.iter().any(of))
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -195,8 +182,8 @@ mod tests {
     const ID: &str = "0000-4000-8000-000000000001";
 
     /// What covers the product's one requirement by the rules of `product`, and the names of
-    /// the projects that leave it open, with `user` as the model of the project `u`, whose
-    /// item of type `req` links to it.
+    /// the projects not available that may hold a missing link, with `user` as the model of
+    /// the project `u`, whose item of type `req` links to it.
     fn counted(top: &Path, product: &str, user: &str) -> (Vec<(String, usize)>, Vec<String>) {
         let write = |p: &str, text: &str| {
             let p = top.join(p);
@@ -217,7 +204,7 @@ mod tests {
         );
         let ws = Workspace::open(&top.join("p"), Access::ReadOnly).unwrap();
         let c = crate::check::coverage(&ws.snapshot().world());
-        (c[0].covered_from.clone(), c[0].unavailable.clone())
+        (c[0].covered_from.clone(), c[0].may_be_in.clone())
     }
 
     /// <tyr-item id="4766e116-3910-4c2c-9ba6-ce1a630235e0" type="unittest">
@@ -225,8 +212,9 @@ mod tests {
     /// by where they are defined: taken from it, from it through a third project, or by both
     /// from the same one. With either type the other project's own, of the same name, or taken
     /// from elsewhere, it does not, nor where this model adds a field to the type that the
-    /// other project's lacks, nor when only a third project lists the other one. While a
-    /// listed project is not available the item is open, unless a rule here names that project.
+    /// other project's lacks, nor when only a third project lists the other one. A listed
+    /// project that is not available is named for an item without the link, which is
+    /// missing it all the same, also where a rule here links into that project.
     /// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
     /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
     /// </tyr-item>
@@ -293,11 +281,17 @@ mod tests {
         // The product's own types, where the other project has them from elsewhere.
         assert_eq!(counted(&top, &product(lists), &shared).0, []);
 
-        // Not available.
+        // Not available: named, also where a rule here links into it.
         let gone = "  - {id: away, path: ../away}\n";
-        let open = |product: &str| counted(&top, product, &none).1;
-        assert_eq!(open(&product(gone)), ["away"]);
         let named = product(gone) + "  - {name: cites, from: need, to: 'away:clause'}\n";
-        assert_eq!(open(&named), [""; 0]);
+        for model in [product(gone), named] {
+            assert_eq!(
+                counted(&top, &model, &none),
+                (vec![], vec!["away".to_string()])
+            );
+        }
+        // Not where nothing lacks the link.
+        let some = product(&format!("{gone}{lists}"));
+        assert_eq!(counted(&top, &some, &both), (yes, vec![]));
     }
 }

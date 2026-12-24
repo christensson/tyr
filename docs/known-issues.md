@@ -162,23 +162,6 @@ A link requirement's exception whose query asks for links, such as `linked_from(
 ```
 
 ```xml tyr
-<tyr-item id="b3ae9a2b-f18f-410c-b08a-f8ff92cc6d1c" type="known-issue"
-  found_in="0.2.0"
-  kind="limit"
-  uses="U3">
-```
-
-### Links from a project not available that this model links into read as missing
-
-When a project is not available, `check` and `coverage` leave an item without its incoming link open, since that project may hold it (SW-PROJ-12), but not when this model's own rules name the project (a link rule or an event type into it): it is then taken for one this project only uses, and the item is reported as missing the link even where that project also links to it. Nothing is wrongly shown as covered. The other way round, a project no rule names but that does not use this one either (only references go to it) leaves such an item open: `tyr check` then passes with the warning, where `--strict` fails. Notice it by the `external-unavailable` warning beside the missing links. Workaround: make the project available (`tyr projects`).
-
-```xml tyr
-<tyr-field name="key">KI-10</tyr-field>
-<tyr-link type="affects" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"/>
-</tyr-item>
-```
-
-```xml tyr
 <tyr-item id="1b17b151-6569-42cb-bbaa-f66a4c577de6" type="known-issue"
   found_in="0.2.0"
   kind="limit"
@@ -190,7 +173,7 @@ When a project is not available, `check` and `coverage` leave an item without it
 A project is known by its `id` alone, so that checkouts in different places are one project. If a project that uses this one took its types from another directory whose model has the same id but other definitions, its links count here by the types' names and that id (SW-PROJ-11). The checks of that project find it: a link into this project is a `dangling-link` there. Workaround: give each project an id of its own, run `tyr check` in every project, and compare the model hashes in the stamps of their reports.
 
 ```xml tyr
-<tyr-field name="key">KI-11</tyr-field>
+<tyr-field name="key">KI-10</tyr-field>
 <tyr-link type="affects" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"/>
 </tyr-item>
 ```

@@ -70,7 +70,7 @@ like items; a file with only references is in the outline with their count,
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it. `z c` shows the coverage of each rule instead, as
   `tyr coverage` does: each rule as a sentence, covered/total, ✓ when every item has its link (`none written yet` when it has no items, `not checked` when
-  it lies in an external project that is not available; `no item needs it` when its exceptions excuse all), what it could not check, which [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use) cover its items, what its exceptions excuse, with the reasons, and the items without it below; `z c` again shows the problems. With paths, Check and Review show only
+  it lies in an external project that is not available; `no item needs it` when its exceptions excuse all), which [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use) cover its items, in which ones not available a missing link may be, what its exceptions excuse, with the reasons, and the items without it below; `z c` again shows the problems. With paths, Check and Review show only
   what the paths hold.
 - **`5` Review** (only with `review: true` on a link type, see
   [Reviewed links](review-and-history.md#reviewed-links)): the links to review, one decision at a time.

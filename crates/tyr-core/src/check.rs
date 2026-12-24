@@ -997,7 +997,6 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     link_cycles(project, graph, &mut out);
 
     // External projects that could not be loaded, and rules naming types they lack.
-    let coverage = coverage(w);
     for x in &model.externals {
         let Some(k) = w.index_of(&x.id) else { continue };
         match w.member(k) {
@@ -1022,33 +1021,16 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     format!("{} and {last}", parts.join(", "))
                 };
                 let r = r + q;
-                // Items whose missing link that project may hold (ADR 0048).
-                let open: BTreeSet<usize> = (coverage.iter())
-                    .filter(|c| c.incoming && c.unavailable.contains(&x.id))
-                    .flat_map(|c| c.unchecked.iter().copied())
-                    .collect();
-                let open = match open.len() {
-                    0 => None,
-                    1 => Some("whether it links to the 1 item here that lacks a link".to_string()),
-                    n => Some(format!(
-                        "whether it links to the {n} items here that lack a link"
-                    )),
-                };
-                let verb = if n + r == 1 { "was" } else { "were" };
-                let what = match open {
-                    None => format!("{what} into it {verb} not checked"),
-                    Some(open) if n + r == 0 => format!("{open} was not checked"),
-                    Some(open) => format!("{what} into it {verb} not checked, nor {open}"),
-                };
                 out.push(model_diag(
                     model,
                     Severity::Warning,
                     Code::ExternalUnavailable,
                     format!(
-                        "project '{}' is not available ({}); {what} \
+                        "project '{}' is not available ({}); {what} into it {} not checked \
                          (see `tyr projects`)",
                         x.id,
                         w.problems[k].unwrap_or("not loaded"),
+                        if n + r == 1 { "was" } else { "were" },
                     ),
                 ));
             }
@@ -1112,7 +1094,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 })
             })
             .collect();
-    for c in &coverage {
+    for c in coverage(w) {
         let meets = |ty: &str| c.link == ty || c.any_of.iter().any(|a| a == ty);
         let keyed_from = |i: usize| keyed.iter().any(|&(s, _, ty)| s == i && meets(ty));
         let keyed_to = |r: ItemRef| keyed.iter().any(|&(_, t, ty)| t == r && meets(ty));
@@ -1125,10 +1107,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 (
                     Code::MissingIncomingLink,
                     format!(
-                        "needs at least one incoming {} link{}{}",
+                        "needs at least one incoming {} link{}{}{}",
                         c.links_quoted(),
                         from_text(&c.other_types),
-                        refused_text(w, c, i)
+                        refused_text(w, &c, i),
+                        may_be_in_text(&c.may_be_in)
                     ),
                 )
             } else {
@@ -1893,6 +1876,19 @@ fn refused_text(w: &World, c: &Coverage, i: usize) -> String {
     )
 }
 
+/// That a missing link may be written in a project that is not available, for the end of its
+/// message: missing all the same, as nobody can tell (ADR 0048).
+fn may_be_in_text(projects: &[String]) -> String {
+    match projects {
+        [] => String::new(),
+        [p] => format!("; it may be in {p}, which is not available (see `tyr projects`)"),
+        [init @ .., last] => format!(
+            "; it may be in {} or {last}, which are not available (see `tyr projects`)",
+            init.join(", ")
+        ),
+    }
+}
+
 /// An exception of a rule, and the items it excuses from the link (ADR 0049).
 #[derive(Debug, Clone)]
 pub struct NotNeeded {
@@ -1925,14 +1921,15 @@ pub struct Coverage {
     pub missing: Vec<usize>,
     /// Items of external projects that lack a link from this project.
     pub missing_external: Vec<ItemRef>,
-    /// External projects whose items the rule covers, into which an `unchecked` item's link
-    /// goes or in which its missing link may be written, but that are not loaded.
+    /// External projects whose items the rule covers, or into which an `unchecked` item's
+    /// link goes, but that are not loaded.
     pub unavailable: Vec<String>,
-    /// Items of this project that nobody can judge while a project is not loaded: their only
-    /// link the rule counts goes into it, or they lack the link here and it may hold it
-    /// ([`crate::users`]). `check` does not report them as missing it, but they are not
-    /// counted as covered (nor in `total`).
+    /// Items of this project whose only link the rule counts goes into a project that is not
+    /// loaded: taken as given by `check`, but not counted as covered (nor in `total`).
     pub unchecked: Vec<usize>,
+    /// The projects that may use this one and are not available, when items of it lack the
+    /// link: it may be written there ([`crate::users`]). They are `missing` all the same.
+    pub may_be_in: Vec<String>,
     /// Items of `missing` that have a link of the rule's names in another project all the
     /// same, each with those items and why the link does not count (ADR 0048).
     pub refused: Vec<(usize, Vec<(ItemRef, String)>)>,
@@ -2004,7 +2001,7 @@ pub fn coverage(w: &World) -> Vec<Coverage> {
 ///
 /// An item of this project that needs an incoming link may have it from a project that uses
 /// this one ([`crate::users`]). While such a project is not loaded, an item without the
-/// link here is not judged.
+/// link here is missing it, and `may_be_in` names the project.
 pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) -> Vec<Coverage> {
     coverage_with(w, keep, externals, false)
 }
@@ -2065,8 +2062,8 @@ pub fn coverage_with(
             let mut unavailable: Vec<String> = Vec::new();
             let mut unchecked = Vec::new();
             let mut covers: Vec<(ItemRef, Vec<ItemRef>)> = Vec::new();
-            // How many items each other project covers, by its place in the world.
             let mut refused = Vec::new();
+            // How many items each other project covers, by its place in the world.
             let mut from: BTreeMap<usize, usize> = BTreeMap::new();
             // The items excepted, asked for all at once, and those found with the link.
             let external_subjects: Vec<usize> = (rule.external_projects().into_iter())
@@ -2183,12 +2180,6 @@ pub fn coverage_with(
                     for k in theirs {
                         *from.entry(k).or_default() += 1;
                     }
-                    // A project that may hold the link is not loaded: nobody knows.
-                    if !ok && !users.unknown.is_empty() {
-                        total -= 1;
-                        unchecked.push(i);
-                        continue;
-                    }
                 }
                 if !ok {
                     missing.push(i);
@@ -2205,9 +2196,10 @@ pub fn coverage_with(
                     ));
                 }
             }
-            if incoming && !unchecked.is_empty() {
-                unavailable.extend(users.unknown.iter().map(|p| p.to_string()));
-            }
+            let may_be_in = match incoming && !missing.is_empty() {
+                true => users.unknown.iter().map(|p| p.to_string()).collect(),
+                false => Vec::new(),
+            };
             if incoming {
                 for p in rule.external_projects() {
                     let Some(k) = w.index_of(p) else { continue };
@@ -2288,6 +2280,7 @@ pub fn coverage_with(
                 missing_external,
                 unavailable,
                 unchecked,
+                may_be_in,
                 refused,
                 covered_from: (from.into_iter())
                     .filter_map(|(k, n)| Some((w.ids[k]?.to_string(), n)))

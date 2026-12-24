@@ -435,6 +435,9 @@ fn section_text(s: &Styles, t: &TypeSection, by: &[String], out: &mut String) {
                 ));
             }
         }
+        if let Some(line) = tyr_core::api::coverage::may_be_in_line(&x.may_be_in) {
+            out.push_str(&format!("    {}\n", s.warn(&line)));
+        }
         if !by.is_empty() {
             through_table(by, x).text(s, "    ", out);
         }

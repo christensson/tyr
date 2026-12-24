@@ -89,7 +89,9 @@ When a project is not available, `check` gives one `external-unavailable` warnin
 number of links it could not check (`--strict` fails on it). `coverage` and `info` do not
 count what lies there as covered: a rule on that project's item types reads `not checked`,
 items whose link goes into it are left out of the counts, and each such rule and the last
-line say `not checked: links into PROJECT (not available)`. Use `tyr check
+line say `not checked: links into PROJECT (not available)`. An item here that lacks a link
+stays missing it, and the project is named, as the link may be there
+([below](#coverage-in-the-project-that-others-use)). Use `tyr check
 --require-externals` in CI and for releases, where every link must have been checked.
 
 A project that states which part of another it uses in selection items (an item type
@@ -258,14 +260,16 @@ links:
   a project only another one lists. `tyr check` says why such a link doesn't count.
 - Other faults of the linking item, and a review its link waits for, are told by `tyr check` in
   its own project, not here: run it there too.
-- **While such a project is not available**, an item without the link may have it there. It is
-  neither missing nor covered: it is left out of the count, with `not checked: links from
-  acme/display to 2 items (not available)`, and `tyr check` gives the `external-unavailable`
-  warning instead of an error for the item. `tyr check --strict` and `--require-externals`, and
-  `tyr coverage --strict`, fail then: use one of them in CI. A project that the pump's own
-  rules name (`to: acme/norms:clause`) is one it uses: without that project, an item that
-  lacks a link is reported as missing it. tyr can't tell a missing project that is listed for
-  another reason (only references go to it, say) from one that uses the pump: plain `tyr check`
-  then passes with the warning, so gate on `--strict`.
+- **While such a project is not available**, an item without the link here is missing it, as if
+  the project had none: `tyr check` reports the error, so it never passes because a project
+  isn't cloned. The message, and `tyr coverage` under the rule, name the project, since the link
+  may be there; `tyr projects` says where it is looked for:
+
+  ```
+  error[missing-incoming-link]: PRD-2: needs at least one incoming 'satisfies' link from sw_req; it may be in acme/display, which is not available (see `tyr projects`)
+  ```
+
+  tyr names every project under `externals` that isn't available, also one that only the pump
+  uses.
 - `tyr coverage --strict` also fails for a rule without items, such as the pump's rules on
   `sw_req` when it has none itself: use `tyr coverage --strict --type prd_req`.

@@ -1149,6 +1149,7 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .mt-sent { overflow-wrap: anywhere; }
 .mt-stat { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); font-size: var(--t-sm); white-space: nowrap; }
 .mt-except { grid-column: 1 / -1; color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+.mt-except.warn { color: var(--warn); }
 .mt-stat .bar { width: 80px; }
 .mt-stat .mt-pill { margin-left: 0; }
 .mt-num { font-family: var(--mono); }

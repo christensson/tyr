@@ -51,13 +51,16 @@ pub struct RuleCoverage {
     /// The items without the link; left out with `summary`, and when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uncovered: Vec<ItemSummary>,
-    /// Projects not available: their items are not counted, nor links into or from them.
+    /// Projects not available: their items are not counted, nor links into them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unavailable: Vec<String>,
-    /// Items here left out of `total`: their link goes into an `unavailable` project, or
-    /// they lack the link and that project may hold it.
+    /// Items here whose link goes into an `unavailable` project, left out of `total`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unchecked: usize,
+    /// Projects not available in which the link of the `uncovered` items here may be
+    /// written: those count as without it (ADR 0048).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub may_be_in: Vec<String>,
     /// The projects using this one whose links cover items here (ADR 0048).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_from: Vec<CoveredFrom>,
@@ -89,48 +92,16 @@ pub fn covered_from_line(rows: &[(&str, usize)]) -> Option<String> {
     (!rows.is_empty()).then(|| format!("covered by links in {}", rows.join(", ")))
 }
 
-/// The projects a rule could not check, `unavailable`: those its links go into or its items
-/// are in, and those that use this one and may link to its items here. `types` are the
-/// rule's subjects.
-pub fn unavailable_ends<'r>(
-    unavailable: &'r [String],
-    incoming: bool,
-    types: &[String],
-) -> (Vec<&'r str>, Vec<&'r str>) {
-    let named = |p: &str| {
-        (types.iter()).any(|t| crate::model::split_qualified(t).is_some_and(|(q, _)| q == p))
-    };
-    (unavailable.iter().map(String::as_str)).partition(|p| !incoming || named(p))
-}
-
-/// What a rule could not check, in words, the same in every front end: `links into P from 2
-/// items`, for a link that goes into P or items there, and `links from Q to 3 items`, for
-/// items here that lack a link Q may hold.
-pub fn not_checked_words(
-    unavailable: &[String],
-    unchecked: usize,
-    incoming: bool,
-    types: &[String],
-) -> Option<String> {
-    let items = |word: &str| match unchecked {
-        0 => String::new(),
-        1 => format!(" {word} 1 item"),
-        n => format!(" {word} {n} items"),
-    };
-    let (into, from) = unavailable_ends(unavailable, incoming, types);
-    let mut out = Vec::new();
-    if !into.is_empty() {
-        let of = if incoming {
-            String::new()
-        } else {
-            items("from")
-        };
-        out.push(format!("links into {}{of}", into.join(", ")));
-    }
-    if !from.is_empty() {
-        out.push(format!("links from {}{}", from.join(", "), items("to")));
-    }
-    (!out.is_empty()).then(|| out.join("; "))
+/// That missing links may be in projects not available, in words, the same in every front
+/// end: `missing links may be in acme/away (not available)`; `None` without such
+/// projects.
+pub fn may_be_in_line(projects: &[String]) -> Option<String> {
+    (!projects.is_empty()).then(|| {
+        format!(
+            "missing links may be in {} (not available)",
+            projects.join(", ")
+        )
+    })
 }
 
 /// An exception of a rule: items that do not need its link.
@@ -167,26 +138,18 @@ impl RuleCoverage {
         self.total == 0 && self.unavailable.is_empty() && self.excepted() > 0
     }
 
-    /// The projects of `unavailable`, as [`unavailable_ends`] tells them apart.
-    pub fn unavailable_ends(&self) -> (Vec<&str>, Vec<&str>) {
-        let incoming = self.direction == "incoming";
-        unavailable_ends(&self.unavailable, incoming, &self.item_types)
+    /// Where missing links may be, as [`may_be_in_line`] says it.
+    pub fn may_be_in_line(&self) -> Option<String> {
+        may_be_in_line(&self.may_be_in)
     }
 
-    /// What could not be checked, as [`not_checked_words`] says it.
-    pub fn not_checked_words(&self) -> Option<String> {
-        not_checked_words(
-            &self.unavailable,
-            self.unchecked,
-            self.direction == "incoming",
-            &self.item_types,
-        )
-    }
-
-    /// An item here lacks the link, and a project that may hold it is not available: open,
-    /// where an outgoing link into such a project is at least written.
-    pub fn open(&self) -> bool {
-        self.direction == "incoming" && self.unchecked > 0
+    /// The lines under a rule: which projects cover its items, where missing links may be,
+    /// and what its exceptions excuse.
+    pub fn note_lines(&self) -> Vec<String> {
+        (self.covered_from_line().into_iter())
+            .chain(self.may_be_in_line())
+            .chain(self.exception_lines())
+            .collect()
     }
 
     /// Which projects' links cover the rule's items, as [`covered_from_line`] says it.
@@ -424,6 +387,7 @@ pub(crate) fn rules(
                 },
                 unavailable: c.unavailable.clone(),
                 unchecked: c.unchecked.len(),
+                may_be_in: c.may_be_in.clone(),
                 covered_from: (c.covered_from.iter())
                     .map(|(project, items)| CoveredFrom {
                         project: project.clone(),

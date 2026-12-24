@@ -44,8 +44,8 @@ pub enum Row {
     /// In coverage mode, a coverage rule as `tyr coverage` shows it, by its index in
     /// [`Check::coverage`].
     Rule(usize),
-    /// In coverage mode, a line on what the rule could not check, which
-    /// projects' links cover its items, or what its exceptions excuse.
+    /// In coverage mode, a line on which projects' links cover the rule's items, where
+    /// missing ones may be, or what its exceptions excuse.
     NotNeeded(String),
     /// In coverage mode, an item a rule finds without its link.
     Uncovered(ItemRef),
@@ -268,13 +268,8 @@ impl Check {
             let mut out = Vec::new();
             for (k, items) in self.uncovered.iter().enumerate() {
                 out.push(Row::Rule(k));
-                if let Some(rule) = self.coverage.get(k) {
-                    // Whom it could not check is said beside the rule.
-                    let from = rule.open().then(|| rule.not_checked_words()).flatten();
-                    let open = from.map(|w| format!("not checked: {w} (not available)"));
-                    let lines = open.into_iter().chain(rule.covered_from_line());
-                    out.extend(lines.chain(rule.exception_lines()).map(Row::NotNeeded));
-                }
+                let lines = self.coverage.get(k).map(RuleCoverage::note_lines);
+                out.extend(lines.into_iter().flatten().map(Row::NotNeeded));
                 out.extend(items.iter().copied().map(Row::Uncovered));
             }
             return out;

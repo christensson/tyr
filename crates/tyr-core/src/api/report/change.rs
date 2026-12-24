@@ -9,7 +9,9 @@ use super::*;
 use crate::api::diff::LinkChange;
 
 /// A finding's identity across two versions: its code, its item (by id, else its name as
-/// given) or its file, and its message without places (`FILE:LINE` and `line N`).
+/// given) or its file, and its message without places (`FILE:LINE` and `line N`). Of a
+/// missing incoming link, not what the message adds of other projects (a link there that does
+/// not count, a project not available): the link is missing in both versions.
 fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
     let item = match &d.item {
         Some(name) => match ws.resolve(name) {
@@ -18,11 +20,13 @@ fn finding_key(ws: &Workspace, d: &Diagnostic) -> (String, String, String) {
         },
         None => format!("file {}", d.file),
     };
-    (
-        d.code.as_str().to_string(),
-        item,
-        without_places(&d.message),
-    )
+    let message = match d.code {
+        crate::diagnostic::Code::MissingIncomingLink => {
+            d.message.split("; ").next().unwrap_or_default()
+        }
+        _ => &d.message,
+    };
+    (d.code.as_str().to_string(), item, without_places(message))
 }
 
 /// `message` with its places taken out: `FILE:LINE[:COL]`, `line N` and a link's line
@@ -321,25 +325,17 @@ pub(super) fn change(
     };
 
     // Findings and gaps.
-    let (introduced, mut closed, unchanged) = match (&base, &base_ws) {
+    let (introduced, closed, unchanged) = match (&base, &base_ws) {
         (Some(b), Some(bw)) => findings_delta(&head_ws, &head.findings, bw, &b.findings),
         _ => (Vec::new(), Vec::new(), 0),
     };
-    let excepts = (head.rules.iter()).any(|r| !r.not_needed.is_empty() || r.open());
+    let excepts = head.rules.iter().any(|r| !r.not_needed.is_empty());
     let (gaps, needed) = match (&base, &base_ws) {
         (Some(b), Some(bw)) => {
             let (then, now) = match excepts {
                 true => (asked(bw, &args.paths)?, asked(&head_ws, &args.paths)?),
                 false => (Vec::new(), Vec::new()),
             };
-            // Whether such an item has its link is not known: nothing was closed.
-            let open: BTreeSet<&str> = (now.iter().flat_map(|a| a.open.values()))
-                .map(|n| n.name.as_str())
-                .collect();
-            closed.retain(|d: &Diagnostic| {
-                d.code != crate::diagnostic::Code::MissingIncomingLink
-                    || !d.item.as_deref().is_some_and(|i| open.contains(i))
-            });
             gap_changes(&b.rules, &head.rules, (&then, &now), size)
         }
         _ => (Vec::new(), HashMap::new()),
@@ -425,8 +421,6 @@ pub(super) fn change(
 /// Whom a coverage rule asks for its link, each as `PROJECT:ID`.
 struct Asked {
     needing: BTreeSet<String>,
-    /// Those that lack it here while a project that may hold it is not available.
-    open: BTreeMap<String, Named>,
     /// The items its exceptions excuse.
     excepted: BTreeMap<String, Named>,
 }
@@ -449,9 +443,6 @@ fn asked(ws: &Workspace, paths: &[String]) -> Result<Vec<Asked>> {
                     .chain(c.missing_external.iter().copied())
                     .chain(c.covering.iter().map(|(r, _)| *r))
                     .map(key)
-                    .collect(),
-                open: (c.unchecked.iter().filter(|_| c.incoming))
-                    .map(|&i| (key(ItemRef::local(i)), named(ws, ItemRef::local(i))))
                     .collect(),
                 excepted: (c.not_needed.iter())
                     .flat_map(|n| n.subjects.iter())
@@ -521,21 +512,11 @@ fn gap_changes(
         };
         let closed: Vec<Named> = (bi.iter())
             .filter(|(k, _)| !hi.contains_key(*k) && !now_excepted.contains_key(*k))
-            // Nobody knows whether the head has the link.
-            .filter(|(k, _)| excused.is_none_or(|now| !now.open.contains_key(*k)))
-            .map(|(_, n)| n.clone())
-            .collect();
-        let now_open: Vec<Named> = (excused.iter().flat_map(|now| &now.open))
-            .filter(|(k, _)| before_that.is_none_or(|then| !then.open.contains_key(*k)))
             .map(|(_, n)| n.clone())
             .collect();
         let before = b.map(|b| [b.covered, b.total]);
         let after = Some([h.covered, h.total]);
-        if introduced.is_empty()
-            && closed.is_empty()
-            && now_excepted.is_empty()
-            && now_open.is_empty()
-            && before == after
+        if introduced.is_empty() && closed.is_empty() && now_excepted.is_empty() && before == after
         {
             continue;
         }
@@ -550,10 +531,13 @@ fn gap_changes(
             sentence: h.sentence.clone(),
             before,
             after,
+            may_be_in: match introduced.is_empty() {
+                true => Vec::new(),
+                false => h.may_be_in.clone(),
+            },
             introduced: Rows::new(sorted(introduced), size),
             closed: Rows::new(sorted(closed), size),
             now_excepted: Rows::new(sorted(now_excepted.into_values().cloned().collect()), size),
-            now_open: Rows::new(sorted(now_open), size),
         });
     }
     for b in base.iter().filter(|b| !seen.contains(&b.rule)) {
@@ -564,9 +548,9 @@ fn gap_changes(
             before: Some([b.covered, b.total]),
             after: None,
             introduced: Rows::new(Vec::new(), size),
+            may_be_in: Vec::new(),
             closed: Rows::new(sorted(closed), size),
             now_excepted: Rows::new(Vec::new(), size),
-            now_open: Rows::new(Vec::new(), size),
         });
     }
     (out, needed)

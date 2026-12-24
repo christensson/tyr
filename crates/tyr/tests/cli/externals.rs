@@ -851,10 +851,12 @@ items:
 /// A product and four projects that list each other as externals: the product's `coverage`,
 /// `info`, `check` and `report` count the requirements the projects satisfy, name each
 /// project and linking item, and find only the one nothing satisfies; the projects' own
-/// checks stay as they were. With one project gone, what only it satisfies is not checked
-/// and named, `check` passes with a warning, and `check --strict`, `--require-externals`
-/// and `coverage --strict` fail. A change report has a link dropped in a project as a gap
-/// introduced, and an item left open by a project newly listed as no gap closed.
+/// checks stay as they were. With one project gone, what only it satisfies is missing its
+/// link: plain `check` fails and names the project on each such item, `coverage` and
+/// `report` count it and name the project. A change report has a link dropped in a project
+/// as a gap introduced, one that a project newly listed may hold as neither closed nor
+/// introduced, and names the projects not available with a new one. A rule that only warns
+/// still only warns.
 /// <tyr-link type="verifies" target="f5a19bae-7fb4-4622-81e0-5bdbfb06f992"></tyr-link>
 /// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
 /// </tyr-item>
@@ -957,11 +959,12 @@ fn coverage_by_links_from_users() {
     assert_eq!(
         r.stdout,
         concat!(
-            "  Every prd_req needs a satisfies link from sw_req: 2/2 (100%)\n",
-            "    not checked: links from t/b to 2 items (not available)\n",
+            "  Every prd_req needs a satisfies link from sw_req: 2/4 (50%)\n",
             "    covered by links in t/a (1 item), t/c (2 items), t/d (2 items)\n",
-            "not all checked: 1 rule, no item known to miss a link; ",
-            "not checked: links from t/b (not available)\n"
+            "    missing links may be in t/b (not available)\n",
+            "    missing: PRD-2 aaaaaaaa-0000-4000-8000-000000000002 prd_req  It shall.  p.md:5\n",
+            "    missing: PRD-4 aaaaaaaa-0000-4000-8000-000000000004 prd_req  It shall.  p.md:13\n",
+            "gaps: 1 rule, 0 met; 2 missing links\n"
         )
     );
     assert_eq!(
@@ -969,31 +972,123 @@ fn coverage_by_links_from_users() {
         1
     );
     let r = tyr(&p, &["check"]);
-    assert_eq!(r.code, 0, "{}", r.stdout);
-    assert!(
-        r.stdout
-            .contains("whether it links to the 2 items here that lack a link was not checked"),
-        "{}",
-        r.stdout
-    );
-    for flag in ["--strict", "--require-externals"] {
-        assert_eq!(tyr(&p, &["check", flag]).code, 1, "{flag}");
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    for name in ["PRD-2", "PRD-4"] {
+        let line = format!(
+            "error[missing-incoming-link]: {name}: needs at least one incoming 'satisfies' \
+             link from sw_req; it may be in t/b, which is not available (see `tyr projects`)"
+        );
+        assert!(r.stdout.contains(&line), "{}", r.stdout);
     }
     let j = tyr(&p, &["report", "--format", "json"]).json();
     let c = &j["verdict"]["coverage"];
     assert_eq!(
-        (&c["ok"], &c["met"], &c["open"]),
+        (&c["ok"], &c["met"], &c["gaps"]),
         (&false.into(), &0.into(), &2.into())
     );
+    let report = tyr(&p, &["report"]).stdout;
+    let line = "missing links may be in t/b (not available)";
+    assert!(report.contains(line), "{report}");
+    write_file(
+        &top,
+        "p/tyr-model.yaml",
+        &model.replace("require_incoming: true", "require_incoming: warn"),
+    );
+    let r = tyr(&p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains("warning[missing-incoming-link]: PRD-2"),
+        "{}",
+        r.stdout
+    );
+    write_file(&top, "p/tyr-model.yaml", &model);
     std::fs::rename(top.join("gone"), top.join("b")).unwrap();
 
-    // A project newly listed that is not available leaves PRD-4 open, not closed.
+    // A project newly listed that is not available: PRD-4 is the same gap as before.
     let more = model.replace("files:\n", "  - {id: t/e, path: ../e}\nfiles:\n");
     write_file(&top, "p/tyr-model.yaml", &more);
     let j = tyr(&p, &["report", "--base", "HEAD", "--format", "json"]).json();
-    let gaps = &j["gaps"][0];
-    assert_eq!(gaps["after"], serde_json::json!([3, 3]), "{j}");
-    assert_eq!(gaps["closed"]["count"], 0, "{gaps}");
-    assert_eq!(gaps["now_open"]["rows"][0]["name"], "PRD-4", "{gaps}");
-    assert_eq!(j["findings"]["closed"]["count"], 0, "{j}");
+    assert_eq!(j["gaps"], serde_json::json!([]), "{j}");
+    let f = &j["findings"];
+    assert_eq!(
+        (&f["closed"]["count"], &f["unchanged"]),
+        (&0.into(), &1.into()),
+        "{f}"
+    );
+    let text = f["introduced"].to_string();
+    assert!(!text.contains("missing-incoming-link"), "{f}");
+    // B not available either, and a new requirement: PRD-2, which only B satisfies, is no
+    // gap of this change, and the new one says where its link may be.
+    write_file(
+        &top,
+        "p/tyr-model.yaml",
+        &more.replace("../b", "../nowhere"),
+    );
+    let new = needs.replace(&id(4), &id(5)).replace("PRD-4", "PRD-5");
+    let new = new
+        .split_once("key=\"PRD-3\"")
+        .unwrap()
+        .1
+        .split_once("\n\n")
+        .unwrap()
+        .1;
+    write_file(&top, "p/p.md", &format!("{needs}{new}"));
+    let j = tyr(&p, &["report", "--base", "HEAD", "--format", "json"]).json();
+    let r = tyr(&p, &["report", "--base", "HEAD"]).stdout;
+    let line = "; missing now: PRD-5 (missing links may be in t/b, t/e (not available))";
+    assert!(r.contains(line), "{r}");
+    let gap = &j["gaps"][0];
+    assert_eq!(gap["introduced"]["rows"][0]["name"], "PRD-5", "{j}");
+    assert_eq!(gap["introduced"]["count"], 1, "{gap}");
+    assert_eq!(gap["may_be_in"], serde_json::json!(["t/b", "t/e"]), "{gap}");
+}
+
+/// <tyr-item id="950f2081-7666-4199-8425-7750d214edc8" type="integrationtest">
+/// While a project that uses this one is not available, `tyr events` and a report's test
+/// results have the items that no test here links to as `no link`, and name that project as
+/// where a test may be; with the project they name none.
+/// <tyr-link type="verifies" target="9c76c9c8-6477-4789-acdc-577ff77c0ba0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn events_name_a_project_not_available() {
+    let tmp = tempfile::tempdir().unwrap();
+    let top = common::real_path(tmp.path());
+    let case = common::real_path(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+        .join("../../validation/cases/events-from-users");
+    for file in [
+        "tyr-model.yaml",
+        "p.md",
+        "run.log",
+        "part/tyr-model.yaml",
+        "part/t.md",
+    ] {
+        write_file(
+            &top,
+            file,
+            &std::fs::read_to_string(case.join(file)).unwrap(),
+        );
+    }
+    let run = || tyr(&top, &["events", "run.log", "--format", "json"]).json();
+    let status = |j: &serde_json::Value, id: u32| {
+        let items = j["types"][0]["through"][0]["items"].as_array().unwrap();
+        let id = format!("{id:012}");
+        let item = items
+            .iter()
+            .find(|i| i["item"]["id"].as_str().unwrap().ends_with(&id));
+        item.unwrap()["status"].clone()
+    };
+    let line = "missing links may be in part (not available)";
+    let j = run();
+    assert_eq!(status(&j, 2), "none", "{j}");
+    assert!(j["types"][0]["through"][0]["may_be_in"].is_null(), "{j}");
+    assert!(!tyr(&top, &["events", "run.log"]).stdout.contains(line));
+
+    std::fs::rename(top.join("part"), top.join("gone")).unwrap();
+    let j = run();
+    assert_eq!(status(&j, 2), "no_link", "{j}");
+    let through = &j["types"][0]["through"][0];
+    assert_eq!(through["may_be_in"], serde_json::json!(["part"]), "{j}");
+    assert!(tyr(&top, &["events", "run.log"]).stdout.contains(line));
+    let report = tyr(&top, &["report", "--events", "run.log"]).stdout;
+    assert_eq!(report.matches(line).count(), 2, "{report}");
 }

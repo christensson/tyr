@@ -59,7 +59,7 @@ Rejected alternatives:
   need: whether the target exists, its type, whether it is obsolete. Coverage counts
   external items only where a `require_incoming` rule names their type. Links from an
   external into this project's items count too, where it takes this model's types (ADR 0048,
-  amended 2026-12).
+  amended 2026-12); while it is not available, an item without the link here is missing it.
 - An unavailable project gives one `external-unavailable` warning with the number of
   unchecked links; `--require-externals` makes it an error. A `require_outgoing` link
   into an unavailable project counts as given: the warning already says it was not checked.

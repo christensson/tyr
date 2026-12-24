@@ -3,6 +3,7 @@
 //! is folded (`<details>`) with its counts in its summary, and nothing is coloured.
 
 use super::*;
+use tyr_core::api::coverage::may_be_in_line;
 use tyr_core::api::report::{
     Change, ChangedItem as ReportChanged, DiffMarks, Mode, Named, OpenLink, ReportResult, Rows,
     TraceRow, VersionInfo, Words,
@@ -477,12 +478,6 @@ impl Text for ReportResult {
                     count(v.coverage.not_checked, "rule")
                 ));
             }
-            if v.coverage.open > 0 {
-                out.push_str(&format!(
-                    ", {} not checked for links from projects not available",
-                    count(v.coverage.open, "item")
-                ));
-            }
             if let (Some(sus), Some(un)) = (v.suspect, v.unreviewed) {
                 out.push_str(&format!(
                     " · **Review:** {} suspect, {} unreviewed",
@@ -688,6 +683,9 @@ impl Text for ReportResult {
                     ));
                     t.push_str(&format!("{}\n\n", more(&r.gaps).trim_end()));
                 }
+                if let Some(line) = may_be_in_line(&r.may_be_in) {
+                    t.push_str(&format!("{}\n\n", cell(&line)));
+                }
                 if r.unchecked.count > 0 {
                     t.push_str(&format!(
                         "**Not checked ({}):** {}\n\n",
@@ -876,6 +874,9 @@ impl Text for ReportResult {
                 };
                 if r.introduced.count > 0 {
                     t.push_str(&format!("; missing now: {}", listed(&r.introduced)));
+                    if let Some(line) = may_be_in_line(&r.may_be_in) {
+                        t.push_str(&format!(" ({})", cell(&line)));
+                    }
                 }
                 if r.closed.count > 0 {
                     t.push_str(&format!("; covered now: {}", listed(&r.closed)));
@@ -884,12 +885,6 @@ impl Text for ReportResult {
                     t.push_str(&format!(
                         "; excepted now (the link is no longer needed): {}",
                         listed(&r.now_excepted)
-                    ));
-                }
-                if r.now_open.count > 0 {
-                    t.push_str(&format!(
-                        "; not checked now (a project that may link to them is not available): {}",
-                        listed(&r.now_open)
                     ));
                 }
                 t.push('\n');
@@ -1093,7 +1088,10 @@ fn events_sections(out: &mut String, e: &tyr_core::api::events::EventsResult) {
                     cell(&e.reason)
                 ));
             }
-            if !x.exceptions.is_empty() {
+            if let Some(line) = may_be_in_line(&x.may_be_in) {
+                b.push_str(&format!("- {}\n", cell(&line)));
+            }
+            if !x.exceptions.is_empty() || !x.may_be_in.is_empty() {
                 b.push('\n');
             }
             if !e.group_by.is_empty() {

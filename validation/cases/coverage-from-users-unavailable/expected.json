@@ -1,30 +1,35 @@
 {
-  "args": [
-    "--strict"
-  ],
+  "args": [],
   "check": {
     "diagnostics": [
+      {
+        "code": "missing-incoming-link",
+        "col": 1,
+        "file": "p.md",
+        "item": "PRD-2",
+        "line": 5,
+        "message": "needs at least one incoming 'satisfies' link from req; it may be in away, which is not available (see `tyr projects`)",
+        "severity": "error"
+      },
       {
         "code": "external-unavailable",
         "col": 1,
         "file": "tyr-model.yaml",
         "line": 1,
-        "message": "project 'away' is not available (<case>/missing does not exist); whether it links to the 1 item here that lacks a link was not checked (see `tyr projects`)",
+        "message": "project 'away' is not available (<case>/missing does not exist); 0 links into it were not checked (see `tyr projects`)",
         "severity": "warning"
       }
     ],
-    "errors": 0,
+    "errors": 1,
     "files_scanned": 2,
     "items": 2,
     "links": 0,
-    "notes": [
-      "no wording rules for 'prd_req': --strict checks only that its items have titles (`tyr model --schema` describes required_words and the rest)"
-    ],
     "ok": false,
     "warnings": 1
   },
   "codes": [
-    "external-unavailable"
+    "external-unavailable",
+    "missing-incoming-link"
   ],
   "coverage": {
     "rules": [
@@ -41,23 +46,34 @@
           "prd_req"
         ],
         "link": "satisfies",
+        "may_be_in": [
+          "away"
+        ],
         "other_types": [
           "req"
         ],
-        "percent": 100.0,
+        "percent": 50.0,
         "rule": "prd_req ← satisfies from req",
         "sentence": "Every prd_req needs a satisfies link from req",
-        "total": 1,
-        "unavailable": [
-          "away"
-        ],
-        "unchecked": 1
+        "total": 2,
+        "uncovered": [
+          {
+            "end_line": 7,
+            "file": "p.md",
+            "id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "key": "PRD-2",
+            "line": 5,
+            "short_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "title": "Satisfied by nothing that can be read.",
+            "type": "prd_req"
+          }
+        ]
       }
     ]
   },
   "info": {
     "check": {
-      "errors": 0,
+      "errors": 1,
       "warnings": 1
     },
     "documents": {
@@ -139,14 +155,23 @@
     "mode": "baseline",
     "open": {
       "findings": {
-        "count": 1,
+        "count": 2,
         "rows": [
+          {
+            "code": "missing-incoming-link",
+            "col": 1,
+            "file": "p.md",
+            "item": "PRD-2",
+            "line": 5,
+            "message": "needs at least one incoming 'satisfies' link from req; it may be in away, which is not available (see `tyr projects`)",
+            "severity": "error"
+          },
           {
             "code": "external-unavailable",
             "col": 1,
             "file": "tyr-model.yaml",
             "line": 1,
-            "message": "project 'away' is not available (<case>/missing does not exist); whether it links to the 1 item here that lacks a link was not checked (see `tyr projects`)",
+            "message": "project 'away' is not available (<case>/missing does not exist); 0 links into it were not checked (see `tyr projects`)",
             "severity": "warning"
           }
         ]
@@ -159,8 +184,18 @@
       {
         "covered": 1,
         "gaps": {
-          "count": 0
+          "count": 1,
+          "rows": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000002",
+              "name": "PRD-2",
+              "title": "Satisfied by nothing that can be read."
+            }
+          ]
         },
+        "may_be_in": [
+          "away"
+        ],
         "others": {
           "count": 1,
           "rows": [
@@ -193,31 +228,19 @@
             }
           ]
         },
-        "total": 1,
-        "unchecked": {
-          "count": 1,
-          "rows": [
-            {
-              "id": "aaaaaaaa-0000-4000-8000-000000000002",
-              "name": "PRD-2",
-              "title": "Satisfied by nothing that can be read."
-            }
-          ]
-        }
+        "total": 2
       }
     ],
     "verdict": {
       "check": {
-        "errors": 0,
+        "errors": 1,
         "ok": false,
-        "strict": true,
         "warnings": 1
       },
       "coverage": {
-        "gaps": 0,
+        "gaps": 1,
         "met": 0,
         "ok": false,
-        "open": 1,
         "rules": 1
       }
     }

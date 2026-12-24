@@ -289,6 +289,10 @@ pub struct Through {
     /// text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exceptions: Vec<LinkException>,
+    /// Projects not available in which a test of an item here with status `no link` may be
+    /// (ADR 0048).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub may_be_in: Vec<String>,
     /// With `summary`, only those that do not pass (nor are excused by a model rule); with
     /// `query`, only those it matches, but for those out of scope.
     pub items: Vec<StatusRow>,
@@ -1391,6 +1395,11 @@ impl<'a> Judged<'a> {
                 }
             })
             .collect();
+        let without = |r: &StatusRow| r.item.project.is_none() && r.status == Status::NoLink;
+        let may_be_in = match via.project.is_none() && items.iter().any(without) {
+            true => users.unknown.iter().map(|p| p.to_string()).collect(),
+            false => Vec::new(),
+        };
         items.sort_by(|a, b| {
             (a.status, a.item.name(), &a.item.id).cmp(&(b.status, b.item.name(), &b.item.id))
         });
@@ -1408,6 +1417,7 @@ impl<'a> Judged<'a> {
         Through {
             link: link.to_string(),
             exceptions,
+            may_be_in,
             items,
             counts,
             matching: None,
