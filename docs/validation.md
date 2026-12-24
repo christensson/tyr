@@ -6,7 +6,8 @@ of tyr can be classified, what tyr provides to validate those uses in the team's
 environment, how to run it, and what is left to the team. How tyr itself is developed is in
 [development-process.md](development-process.md); its known malfunctions and limits are in
 [known-issues.md](known-issues.md); what changed in each version is in
-[CHANGELOG.md](../CHANGELOG.md).
+[CHANGELOG.md](../CHANGELOG.md). How to set up a project around tyr is in
+[Using tyr in a safety- or security-relevant project](compliance-guide.md).
 
 The wording follows ISO 26262-8:2018 clause 11 (confidence in the use of software tools):
 a team classifies each use of a tool by its tool impact and the detection of its errors into
@@ -20,13 +21,30 @@ before citing it: this document does not replace it.
 
 | Use | What a team relies on | Commands | Marked |
 |---|---|---|---|
-| U1 writes | items, links and fields written as asked | `create`, `set`, `link`, `edit`, the UIs | no |
+| U1 writes | items, links and fields written as asked | every command that writes (`create`, `set`, `link`, `move`, `delete`, `review`, `edit`, `check --fix`, …), the UIs | no |
 | U2 structure and fields | every item read, its type, fields and links checked against the model | `check` | yes |
-| U3 coverage | every item that needs a link found without one, the items a model rule excepts counted apart with its reason; a link written in another project counted only when that project is listed and loaded and the link type and item type are this model's own, and an item without a link missing it also while such a project is not available | `coverage`, `check`'s missing-link diagnostics | yes |
+| U3 coverage | every item that lacks a link it needs is found | `coverage`, `check`'s missing-link diagnostics | yes |
 | U4 suspect links | a reviewed link whose target changed reported as suspect | `check`, `review --list` | yes |
 | U5 reports | the JSON reports, complete and the same for the same files | `check`, `coverage`, `info`, `review --list`, `report` | yes |
 | U6 reading | navigation, the terminal UI, the web UI, MCP | `show`, `trace`, `tui`, `webui`, `mcp` | no |
-| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing (unless a model rule puts it out of scope, shown with its reason, such as what a project's selection of a product leaves out), no filtered output (`--query`) passing for the whole run, no missing link hidden (unless the link's own rule excepts the item, shown with its reason), every problem in the events reported | `events`, `report --events` | yes |
+| U7 outcomes from events | each target's outcome and each item's status from a run's events: no pass where an event failed, was not concluded or is missing | `events`, `report --events` | yes |
+
+U3 in detail:
+
+- The items a model rule excepts are counted apart, with its reason.
+- A link written in another project counts only when that project is listed and loaded, and
+  the link type and the item type are this model's own.
+- While such a project is not available, an item without a link here is missing it.
+
+U7 in detail:
+
+- A missing result is excused only by a model rule that puts the item out of scope, and it
+  is shown with the rule's reason (such as what a project's selection of a product leaves
+  out).
+- A missing link is excused only by an exception of the link's own rule, and it is shown
+  with its reason.
+- Filtered output (`--query`) never passes for the whole run.
+- Every problem in the events is reported.
 
 U1 is not marked: what tyr writes is a change to text files that the team's change review
 reads as a diff, so an error is detected where it is made. U6 produces no work product that
@@ -94,10 +112,11 @@ usually a near miss beside it that must not be reported. Its `expected.json` hol
 arguments (`args`, written by hand), the diagnostic codes its check must give (`codes`, by
 hand) and the whole JSON of `check`, `coverage`, `info` and the baseline `report`, of
 `review --list` where its model reviews links, and of `events` where it names a run's files
-(`--events PATH`, also given to `report`; `--query QUERY`, to `events` alone; `--group-by FIELD`, to both). The reports are compared whole: a diagnostic
-added, lost, moved or reworded, a count changed, a field of the JSON renamed, each fails the
-case. A changed expected report is a changed decision: it is reviewed as a diff, and named in
-the changelog (below).
+(`--events PATH`, also given to `report`; `--query QUERY`, to `events` alone;
+`--group-by FIELD`, to both). The reports are compared whole: a diagnostic added, lost,
+moved or reworded, a count changed, a field of the JSON renamed, each fails the case. A
+changed expected report is a changed decision: it is reviewed as a diff, and named in the
+changelog (below).
 
 Some cases cannot be kept in git and are built when they run: 1,000 files in a tree 40
 directories deep, symbolic links (not on Windows), paths that cannot be read (not on
@@ -125,11 +144,12 @@ tyr self-test --out reports
 # exit status 0 when it passed, 1 when it did not
 ```
 
-It runs every case it carries through the binary it is, as separate processes (`check`,
-`coverage`, `info`, `report` and, where the case reviews links, `review --list`, with
-`--format json`, a case's `--strict` given to the gates `check`, `coverage` and
-`review --list`, and to `report` for its verdict), with tyr's and git's environment variables cleared and a configuration,
-runtime and state directory of its own, so that your settings cannot change a report. It
+It runs every case it carries through the binary it is, as separate processes: `check`,
+`coverage`, `info` and `report`, `review --list` where the case reviews links, and `events`
+where it names a run's files, each with `--format json`. A case's `--strict` goes to the
+gates `check`, `coverage`, `review --list` and `events`, and to `report` for its verdict.
+tyr's and git's environment variables are cleared, and the run has a configuration, runtime
+and state directory of its own, so that your settings cannot change a report. It
 compares each report and exit status with the expected ones, runs every case twice and
 requires the same reports both times, and fixes a copy of each case whose findings
 `check --fix` fixes, which must change nothing else. Before all of that, the control case
@@ -139,10 +159,10 @@ and fails.
 The report names tyr's version and build commit, the target, the binary and its SHA-256,
 the system, the date, the SHA-256 of the cases and of the index, the control's difference,
 each classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports,
-U7 outcomes from events) with its requirements, their cases and a verdict, the known issues of the version as known
-when it was built ([known-issues.md](known-issues.md) holds the current list), and every
-case with its title, the requirements it verifies and its verdict; the cases' descriptions
-are their items in `validation/cases.md`.
+U7 outcomes from events) with its requirements, their cases and a verdict, the known issues
+of the version as known when it was built ([known-issues.md](known-issues.md) holds the
+current list), and every case with its title, the requirements it verifies and its verdict;
+the cases' descriptions are their items in `validation/cases.md`.
 Its `results_sha256` is taken over the results only (no date, duration, path or system): two
 runs of one binary where the same cases run give the same value, so you can compare one value
 with the one published for the release (below) instead of reading the report. A case not
@@ -180,13 +200,21 @@ tyr self-test --cases acceptance --out reports
 
 Each directory of `acceptance` is a case: your model, a few files with the faults you care
 about, and an `expected.json` with at least `args` (`{"args": ["--strict"]}`), written by
-hand: `--strict`, `--unscanned` and `--require-externals` for `check`, `--type T` and
-`--rule R` for `coverage`, and paths; an `args` entry no command of the case takes fails
-the case. It may name `codes`, the diagnostic codes its check must give. `--bless` writes
-the reports of a case that has none, from the run, and never changes one that has them;
-that run does not pass. Read what it wrote before committing it: it is what the case will
-hold tyr to; then run without `--bless`. Your cases are reported apart, as team cases, and
-one that fails fails the run.
+hand:
+
+- `--strict`, for every gate and for `report`;
+- `--unscanned` and `--require-externals`, for `check`;
+- `--type T` and `--rule R`, for `coverage`;
+- `--events PATH`, for `events` and `report`; `--query QUERY`, for `events`;
+  `--group-by FIELD`, for both;
+- paths.
+
+An `args` entry no command of the case takes fails the case. It may name `codes`, the
+diagnostic codes its `check` or `events` must give. `--bless` writes the reports of a case
+that has none, from the run, and never changes one that has them; that run does not pass.
+Read what it wrote before committing it: it is what the case will hold tyr to; then run
+without `--bless`. Your cases are reported apart, as team cases, and one that fails fails
+the run.
 
 ## Evidence of a baseline and of a change
 
@@ -218,8 +246,9 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
    (universal), with the commit built into `tyr --version`;
 3. runs `tyr self-test` on each target on a system of that kind (both slices of the macOS
    binary), writing its events too; a failure stops the release;
-4. takes the results of tyr's own tests that CI kept for the commit (every lane on Linux,
-   macOS and Windows; ADR 0045) with the self-tests' events, and stops unless
+4. takes the results of tyr's own tests that CI kept for the commit (the default lane on
+   Linux, macOS and Windows, the others on Linux;
+   [ADR 0045](adr/0045-own-tests-as-events.md)) with the self-tests' events, and stops unless
    `tyr events --strict` passes on them. CI keeps them 90 days: a tag pushed later needs CI
    run on its commit again;
 5. publishes the archives, `SHA256SUMS`, the self-test reports and events of every target,
@@ -228,7 +257,9 @@ signed tag `vX.Y.Z` on the main branch, after CI passed on its commit, by
    cases that verify it), `RESULTS`
    (each target's `results_sha256`), `tyr-validation-VERSION.tar.gz` (the cases, their
    descriptions and index, `reqs/`, `tyr-model.yaml`, this document, the process, the
-   known issues, the changelog and the licence), `known-issues.json` (the known issues as
+   known issues, the changelog and the licence; the documents' links to other files, such
+   as the guide, lead nowhere in it: the release's archives hold the guide),
+   `known-issues.json` (the known issues as
    the index lists them) and a build provenance attestation; the release notes are the
    changelog's section.
 
@@ -267,4 +298,5 @@ section before you move to a new version, and rerun your own cases.
   saying which use it affects. There is no promised response time (see the process).
 - **What the self-test does not show:** the uses not classified (U1, U6), the commands not
   classified (above), the behaviour on models or inputs unlike any case, and tyr's tests
-  other than the cases, which run in tyr's CI (their logs are kept for 90 days).
+  other than the cases, which run in tyr's CI (their results are kept for 90
+  days there, and published with a release).

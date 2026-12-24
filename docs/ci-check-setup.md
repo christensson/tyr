@@ -1,7 +1,8 @@
 # CI checks for tyr: GitLab and GitHub
 
 Pipelines to adapt for the checks of the [compliance guide](compliance-guide.md#ci-checks).
-What each check shows, and why, is in the guide; this page is the setup.
+What each check shows, and why, is in the guide; this page is the setup. No release is
+published yet ([Releases](validation.md#releases)): the download below fails until then.
 
 Both pipelines:
 
@@ -15,6 +16,14 @@ Both pipelines:
 - make `tyr report --since` on a baseline tag (`v*`), and fail unless it is clean and green;
 - write to `.evidence/`, which `.git/info/exclude` hides from git, so that tyr does not
   read it and the stamp does not count it as an uncommitted change.
+
+Neither pipeline runs your tests, so neither gates on their results. Where your tests write
+events ([Events](guide/events.md)), add to the job that has their files:
+
+- `tyr events --strict RESULTS…` as a gate on every pipeline that runs the tests;
+- `--events RESULTS…` to both `tyr report --since` lines (the baseline's), and
+  `and .verdict.events.ok` to its `jq` expression. That says the events are readable and of
+  this commit; that the tests passed is what `tyr events --strict` gates on.
 
 Before you rely on one:
 
@@ -146,7 +155,7 @@ jobs:
     env:
       REL: https://github.com/christensson/tyr/releases/download
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0          # full history: suspect links name their version
           submodules: recursive   # the pinned input projects
@@ -200,7 +209,7 @@ jobs:
           # A baseline's own record says: made from the commit as it is, and every gate met.
           jq -e '.manifest.vcs.dirty == false and .verdict.check.ok and .verdict.coverage.ok and .verdict.suspect == 0 and .verdict.unreviewed == 0' .evidence/baseline-report.json
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: requirements-evidence
           path: .evidence/
@@ -213,7 +222,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: requirements-evidence
           path: evidence

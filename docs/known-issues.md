@@ -1,6 +1,6 @@
 # Known issues
 
-The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog.
+The malfunctions and limits of tyr known to affect a classified use (U2 structure and fields, U3 coverage, U4 suspect links, U5 reports, U7 outcomes from events; see [validation.md](validation.md)), each with the first version it affects (`found_in`) and, once fixed, the version that fixed it (`fixed_in`). One found and fixed before a version was released has both the same, and affects no release. A `malfunction` is tyr doing what its requirements say it must not; a `limit` is a behaviour by design that a team must know and work around, and stays open until a change of design lifts it. `tyr self-test` lists those that affect its own version, as known when it was built; this file, on the main branch, is the current list. A problem is reported in the [issue tracker](https://github.com/christensson/tyr/issues); one confirmed to affect a classified use becomes an item here in the commit that confirms it, and the commit that fixes it sets `fixed_in` and names it in the changelog.
 
 ```xml tyr
 <tyr-item id="48965f9a-5a26-4967-a3b2-9bdfe43fe49c" type="known-issue"
@@ -29,7 +29,7 @@ An item in a file reached through a symbolic link, or in a directory behind one,
 
 ### Nested projects are not read
 
-A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. Notice it with `tyr check --unscanned`, which names a nested project whose model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above ([Several projects](guide/several-projects.md)).
+A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. No check notices a nested project whose model loads; `tyr check --unscanned` names one only when its model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above ([Several projects](guide/several-projects.md)).
 
 ```xml tyr
 <tyr-field name="key">KI-2</tyr-field>
@@ -46,7 +46,7 @@ A directory that holds its own model file is a project of its own: the scan of t
 
 ### Hidden and ignored paths are never searched
 
-Files under hidden paths (a name starting with `.`) and paths ignored by `.gitignore` or `.tyrignore` are not read, and `tyr check --unscanned` does not search them either, so an item written there is missed without a word. `--unscanned` itself is opt-in. Workaround: pass `--unscanned` in CI, keep items out of hidden and ignored paths, and review changes to `.gitignore` and `.tyrignore` as model changes; a separate script may count tags there.
+Files under hidden paths (a name starting with `.`) and paths ignored by `.gitignore` or `.tyrignore` are not read, and `tyr check --unscanned` does not search them either, so an item written there is missed without a word, and so is one in a binary file or after a file's first MiB, when no file type of the model reads the file. `--unscanned` itself is opt-in. Workaround: pass `--unscanned` in CI, keep items out of hidden and ignored paths, and review changes to `.gitignore` and `.tyrignore` as model changes; a separate script may count tags there.
 
 ```xml tyr
 <tyr-field name="key">KI-3</tyr-field>
@@ -65,7 +65,7 @@ Files under hidden paths (a name starting with `.`) and paths ignored by `.gitig
 
 ### `tyr coverage` and `tyr review --list` exit 0 whatever they find
 
-`tyr coverage` exits 0 with items missing their links, and `tyr review --list` exits 0 with suspect or unreviewed links waiting: they report, they do not gate. Workaround: gate on `tyr check --strict`, which fails on missing links and on suspect and unreviewed links, or on the JSON of `coverage` (`covered` equal to `total` for every rule).
+`tyr coverage` exits 0 with items missing their links, and `tyr review --list` exits 0 with suspect or unreviewed links waiting: they report, they do not gate. Workaround: gate on `tyr check --strict`, which fails on missing links and on suspect and unreviewed links, or on the JSON of `coverage` (`covered` equal to `total` for every rule). Fixed: `--strict` on both makes them gates (exit status 1); without it they still exit 0.
 
 ```xml tyr
 <tyr-field name="key">KI-4</tyr-field>
@@ -101,7 +101,7 @@ A reviewed link holds the fingerprint of its target as it was reviewed, not who 
 
 ### Rules cannot read a linked item's fields
 
-A model rule applies to an item and its links, never to the fields of the item at the other end: "an approved item links only to approved parents", the inheritance of an integrity level or its decomposition are not model rules, and no check reports a breach. Workaround: a small reviewed script over `tyr list --format json` in CI.
+A model rule applies to an item and its links, never to the fields of the item at the other end: "an approved item links only to approved parents", the inheritance of an integrity level or its decomposition are not model rules, and no check reports a breach. Workaround: a small reviewed script over `tyr list --full --format json` in CI.
 
 ```xml tyr
 <tyr-field name="key">KI-6</tyr-field>
@@ -136,7 +136,7 @@ A model rule applies to an item and its links, never to the fields of the item a
 
 ### The copy of a duplicate id is also reported as missing its links
 
-When two items share an id (an item copied with its tag), the later is reported as `duplicate-id`, and the links that point to the id count only for the first, so the copy is also reported as missing its incoming links, by `check` (`missing-incoming-link`) and by `coverage`. The check fails on the `duplicate-id` error in any case, so no error is passed over; the extra findings go once the copy has an id of its own. Workaround: fix the `duplicate-id` first (give the copy a new id: delete its `id` attribute and run `tyr check --fix`).
+When two items share an id (an item copied with its tag), the later is reported as `duplicate-id`, and the links that point to the id count only for the first, so the copy is also reported as missing its incoming links, by `check` (`missing-incoming-link`) and by `coverage`. The check fails on the `duplicate-id` error in any case, so no error is passed over; the extra findings go once the copy has an id of its own. Workaround: fix the `duplicate-id` first (give the copy a new id: delete its `id` attribute and run `tyr check --fix`). Fixed: the copy is reported as `duplicate-id` only.
 
 ```xml tyr
 <tyr-field name="key">KI-8</tyr-field>
@@ -148,12 +148,12 @@ When two items share an id (an item copied with its tag), the later is reported 
 <tyr-item id="998de2f8-6529-4126-a9a4-30abaac2a4b1" type="known-issue"
   found_in="0.2.0"
   kind="limit"
-  uses="U3">
+  uses="U3, U7">
 ```
 
 ### An exception's query counts links of other projects by name
 
-A link requirement's exception whose query asks for links, such as `linked_from("reviews")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's (SW-PROJ-11). So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == "review"`).
+A link requirement's exception whose query asks for links, such as `linked_from("reviews")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's (SW-PROJ-11). So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link, in `check`, `coverage`, `info` and `report`, and in `tyr events`, where the item reads `no link needed` instead of `no link`. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == "review"`).
 
 ```xml tyr
 <tyr-field name="key">KI-9</tyr-field>
@@ -170,7 +170,7 @@ A link requirement's exception whose query asks for links, such as `linked_from(
 
 ### Two projects with one id are taken for the same
 
-A project is known by its `id` alone, so that checkouts in different places are one project. If a project that uses this one took its types from another directory whose model has the same id but other definitions, its links count here by the types' names and that id (SW-PROJ-11). The checks of that project find it: a link into this project is a `dangling-link` there. Workaround: give each project an id of its own, run `tyr check` in every project, and compare the model hashes in the stamps of their reports.
+A project is known by its `id` alone, so that checkouts in different places are one project. If a project that uses this one took its types from another directory whose model has the same id but other definitions, its links count here by the types' names and that id (SW-PROJ-11). The check of that project finds it only when the other directory lacks the linked item (`dangling-link`); when it holds the item too, such as an older checkout, no check reports it. Workaround: give each project an id of its own, and compare the model hashes in the stamps of both projects' reports.
 
 ```xml tyr
 <tyr-field name="key">KI-10</tyr-field>

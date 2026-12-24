@@ -263,8 +263,8 @@ Next: the [user guide](docs/guide/README.md).
   part of the setup carries which evidence, assumptions of use, what tyr does not do.
 - [CI checks for tyr](docs/ci-check-setup.md): GitLab and GitHub pipelines for those gates.
 - [Validating tyr](docs/validation.md): the classified uses (U2 structure and fields, U3
-  coverage, U4 suspect links, U5 reports), the cases behind each, `tyr self-test` on the
-  installed binary, releases, and what is left to the team.
+  coverage, U4 suspect links, U5 reports, U7 outcomes from events), the cases behind each,
+  `tyr self-test` on the installed binary, releases, and what is left to the team.
 - [How tyr is developed](docs/development-process.md): the process, for an assessor,
   with what it lacks.
 

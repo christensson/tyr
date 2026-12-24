@@ -130,6 +130,11 @@ pre-release and builds from source.
   (write `"x" in field || "x" in doc.field`). New cases `invalid-out-of-scope`,
   `invalid-out-of-scope-type`, `invalid-out-of-scope-external` and `events-out-of-scope-unset`; no expected report of an
   existing case changes.
+- U2, U3, U7: the known issues say more, no decision changed. KI-2: no check notices a nested
+  project whose model loads. KI-3 also holds for binary files and for what follows a file's
+  first MiB, where no file type reads the file. KI-6: the workaround's script needs
+  `tyr list --full --format json`. KI-9 affects U7 too: `tyr events` reads the same
+  exception. KI-10: when both directories hold the linked item, no check reports it.
 
 ### Added
 

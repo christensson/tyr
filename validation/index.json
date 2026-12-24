@@ -1653,11 +1653,11 @@
         "SW-SCAN-1"
       ],
       "found_in": "0.2.0",
-      "hash": "8c5fc8c8e6282a22",
+      "hash": "3dcb8b8ef181794b",
       "id": "31c59493-793f-497d-9f97-d7fb81fa6424",
       "key": "KI-2",
       "kind": "limit",
-      "text": "A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. Notice it with `tyr check --unscanned`, which names a nested project whose model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above (Several projects).",
+      "text": "A directory that holds its own model file is a project of its own: the scan of the project above it does not enter it, so its items are neither checked nor counted there. No check notices a nested project whose model loads; `tyr check --unscanned` names one only when its model does not load. Workaround: run `tyr check` and `tyr coverage` in each project, or make the nested project an external project of the one above (Several projects).",
       "title": "Nested projects are not read",
       "uses": [
         "U2",
@@ -1670,11 +1670,11 @@
         "SW-SCAN-5"
       ],
       "found_in": "0.2.0",
-      "hash": "70f90c752ba0f767",
+      "hash": "8f9af754f9103ddf",
       "id": "85f77d82-2847-441d-ac97-9d016a9892a3",
       "key": "KI-3",
       "kind": "limit",
-      "text": "Files under hidden paths (a name starting with `.`) and paths ignored by `.gitignore` or `.tyrignore` are not read, and `tyr check --unscanned` does not search them either, so an item written there is missed without a word. `--unscanned` itself is opt-in. Workaround: pass `--unscanned` in CI, keep items out of hidden and ignored paths, and review changes to `.gitignore` and `.tyrignore` as model changes; a separate script may count tags there.",
+      "text": "Files under hidden paths (a name starting with `.`) and paths ignored by `.gitignore` or `.tyrignore` are not read, and `tyr check --unscanned` does not search them either, so an item written there is missed without a word, and so is one in a binary file or after a file's first MiB, when no file type of the model reads the file. `--unscanned` itself is opt-in. Workaround: pass `--unscanned` in CI, keep items out of hidden and ignored paths, and review changes to `.gitignore` and `.tyrignore` as model changes; a separate script may count tags there.",
       "title": "Hidden and ignored paths are never searched",
       "uses": [
         "U2",
@@ -1688,11 +1688,11 @@
       ],
       "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "adb00b86b918e7b1",
+      "hash": "c4220f74322f0757",
       "id": "633cde8d-cd77-46df-a241-8f44cfac408b",
       "key": "KI-4",
       "kind": "limit",
-      "text": "`tyr coverage` exits 0 with items missing their links, and `tyr review --list` exits 0 with suspect or unreviewed links waiting: they report, they do not gate. Workaround: gate on `tyr check --strict`, which fails on missing links and on suspect and unreviewed links, or on the JSON of `coverage` (`covered` equal to `total` for every rule).",
+      "text": "`tyr coverage` exits 0 with items missing their links, and `tyr review --list` exits 0 with suspect or unreviewed links waiting: they report, they do not gate. Workaround: gate on `tyr check --strict`, which fails on missing links and on suspect and unreviewed links, or on the JSON of `coverage` (`covered` equal to `total` for every rule). Fixed: `--strict` on both makes them gates (exit status 1); without it they still exit 0.",
       "title": "`tyr coverage` and `tyr review --list` exit 0 whatever they find",
       "uses": [
         "U3",
@@ -1718,11 +1718,11 @@
     {
       "affects": [],
       "found_in": "0.2.0",
-      "hash": "1c9d8243aadef0f0",
+      "hash": "713da22d48fe1773",
       "id": "ce18079c-0ffb-4fcb-9ce0-63df52da1399",
       "key": "KI-6",
       "kind": "limit",
-      "text": "A model rule applies to an item and its links, never to the fields of the item at the other end: \"an approved item links only to approved parents\", the inheritance of an integrity level or its decomposition are not model rules, and no check reports a breach. Workaround: a small reviewed script over `tyr list --format json` in CI.",
+      "text": "A model rule applies to an item and its links, never to the fields of the item at the other end: \"an approved item links only to approved parents\", the inheritance of an integrity level or its decomposition are not model rules, and no check reports a breach. Workaround: a small reviewed script over `tyr list --full --format json` in CI.",
       "title": "Rules cannot read a linked item's fields",
       "uses": [
         "U2",
@@ -1751,11 +1751,11 @@
       ],
       "fixed_in": "0.2.0",
       "found_in": "0.2.0",
-      "hash": "42b742eb5526c3f5",
+      "hash": "86aacaf5b31b9ec0",
       "id": "99fbd00f-b3f2-4fa4-a388-2d3104f73691",
       "key": "KI-8",
       "kind": "malfunction",
-      "text": "When two items share an id (an item copied with its tag), the later is reported as `duplicate-id`, and the links that point to the id count only for the first, so the copy is also reported as missing its incoming links, by `check` (`missing-incoming-link`) and by `coverage`. The check fails on the `duplicate-id` error in any case, so no error is passed over; the extra findings go once the copy has an id of its own. Workaround: fix the `duplicate-id` first (give the copy a new id: delete its `id` attribute and run `tyr check --fix`).",
+      "text": "When two items share an id (an item copied with its tag), the later is reported as `duplicate-id`, and the links that point to the id count only for the first, so the copy is also reported as missing its incoming links, by `check` (`missing-incoming-link`) and by `coverage`. The check fails on the `duplicate-id` error in any case, so no error is passed over; the extra findings go once the copy has an id of its own. Workaround: fix the `duplicate-id` first (give the copy a new id: delete its `id` attribute and run `tyr check --fix`). Fixed: the copy is reported as `duplicate-id` only.",
       "title": "The copy of a duplicate id is also reported as missing its links",
       "uses": [
         "U2",
@@ -1767,14 +1767,15 @@
         "SW-CHECK-28"
       ],
       "found_in": "0.2.0",
-      "hash": "31602a8a3eb68c23",
+      "hash": "6e5b29ed497ca79f",
       "id": "998de2f8-6529-4126-a9a4-30abaac2a4b1",
       "key": "KI-9",
       "kind": "limit",
-      "text": "A link requirement's exception whose query asks for links, such as `linked_from(\"reviews\")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's (SW-PROJ-11). So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == \"review\"`).",
+      "text": "A link requirement's exception whose query asks for links, such as `linked_from(\"reviews\")`, reads the links of every loaded project by the name of the link type alone, as every query does; coverage counts a link from another project only when its types are this model's (SW-PROJ-11). So a project this one lists, with a link type of its own that has the same name, can excuse an item from the link, in `check`, `coverage`, `info` and `report`, and in `tyr events`, where the item reads `no link needed` instead of `no link`. Notice it in `tyr coverage`, which counts the excepted items under their reason, and list them with `tyr list -q QUERY`. Workaround: write the exception over a field of the item (`verified_by == \"review\"`).",
       "title": "An exception's query counts links of other projects by name",
       "uses": [
-        "U3"
+        "U3",
+        "U7"
       ]
     },
     {
@@ -1782,11 +1783,11 @@
         "SW-PROJ-11"
       ],
       "found_in": "0.2.0",
-      "hash": "aba005052d4aa36c",
+      "hash": "7c32dc32c625766b",
       "id": "1b17b151-6569-42cb-bbaa-f66a4c577de6",
       "key": "KI-10",
       "kind": "limit",
-      "text": "A project is known by its `id` alone, so that checkouts in different places are one project. If a project that uses this one took its types from another directory whose model has the same id but other definitions, its links count here by the types' names and that id (SW-PROJ-11). The checks of that project find it: a link into this project is a `dangling-link` there. Workaround: give each project an id of its own, run `tyr check` in every project, and compare the model hashes in the stamps of their reports.",
+      "text": "A project is known by its `id` alone, so that checkouts in different places are one project. If a project that uses this one took its types from another directory whose model has the same id but other definitions, its links count here by the types' names and that id (SW-PROJ-11). The check of that project finds it only when the other directory lacks the linked item (`dangling-link`); when it holds the item too, such as an older checkout, no check reports it. Workaround: give each project an id of its own, and compare the model hashes in the stamps of both projects' reports.",
       "title": "Two projects with one id are taken for the same",
       "uses": [
         "U3"

@@ -49,10 +49,12 @@ your procedures.
 **A1. Use a published tyr release, pinned, with its download checked.**
 The pin is the file `.tyr-version`. Check the archive against `SHA256SUMS` and its
 provenance attestation, and keep the binary and the release's validation bundle in your
-own archive.
+own archive. No release is published yet ([Releases](validation.md#releases)): until the
+first one, this cannot be met.
 - Why: a report must be reproducible, and the tool identified by version.
-- If not met: no tool confidence argument. A development build has no changelog section, no
-  known-issues list and no published self-test result to judge it by.
+- If not met: no tool confidence argument. A development build has no version of its own, no
+  published self-test result (`RESULTS`) to compare with and no validation bundle, and the
+  next build replaces it.
 - Show: `.tyr-version` and its history; the stamp in every report (tyr's version and build
   commit).
 
@@ -85,8 +87,11 @@ of its own, and `tyr report` of one commit is compared between the two versions.
 **A4. The tool owner approves every change to the model, the ignore files, the CI files
 and the pin.** (`tyr-model.yaml`, `.gitignore`, `.tyrignore`, the pipeline, `.tyr-version`.)
 - Why: these are the tool's configuration. A rule set to `warn`, a dropped `review: true`
-  or an ignored directory weakens every later check. `tyr report --base` lists the model
-  rules a change made weaker; it does not promise to find every weakening.
+  or an ignored directory weakens every later check. So does an exception (`except`) or an
+  `out_of_scope` rule that is too wide: each has a reason to review. With `uses:` or
+  `from:`, part of the model is another project's: moving its pin is a model change too.
+  `tyr report --base` lists the model rules a change made weaker; it does not promise to
+  find every weakening.
 - If not met: a weakened check passes unnoticed, and every later report rests on it.
 - Show: the code-owner rule; the approvals of those changes.
 
@@ -181,9 +186,10 @@ Full history, submodules, no path arguments; the checks of
 **A16. The evidence of each baseline is archived, outside the host.**
 With the tag: `tyr report --since PREVIOUS_TAG` in Markdown and JSON, clean and green; the
 self-test report; the host's export of the approvals and comments of every change review
-since the last baseline; the test results, in the report with `--events` (A17). Kept for as long as the product's records
-must be kept. At each baseline, one person samples the trace matrix against the files
-(a few items per rule, found with `git grep`, not with tyr) and records it.
+since the last baseline; the test results, in the report with `--events` (A17). Kept for as
+long as the product's records must be kept. At each baseline, one person samples the trace
+matrix against the files (a few items per rule, found with `git grep`, not with tyr) and
+records it.
 - Why: the host keeps approvals in its database, not in git, and records must outlive the
   host. The sample is the check of tyr's coverage that does not rest on tyr.
 - If not met: after a host migration the review records are gone.
@@ -219,11 +225,11 @@ the table is the one this guide's setup supports.
 
 | Use | What could go wrong | What catches it without tyr | TI | TD | TCL |
 |---|---|---|---|---|---|
-| U1 writes (`create`, `set`, `link`, `review`, the UIs) | tyr writes something other than asked | The approver reads the host's diff of every changed line (A7) | 2 | 1 | 1 |
+| U1 writes (every command that writes: `create`, `set`, `link`, `move`, `delete`, `review`, `edit`, `check --fix`, …; the UIs) | tyr writes something other than asked | The approver reads the host's diff of every changed line (A7) | 2 | 1 | 1 |
 | U2 structure and fields (`check`) | An invalid item passes; a file is not read | The approver sees a changed item; nothing for an unchanged or unread one | 2 | 2 | 2 |
 | U3 coverage (`coverage`, `check`) | A missing link is counted as present | The baseline's trace sample (A16); nothing at a change | 2 | 2 | 2 |
 | U4 suspect links (`check`, `review --list`) | A changed target does not flag its links | The approver sees the target change in the host's diff and can find its links with `git grep` | 2 | 2 | 2 |
-| U5 reports (`report`, `--stamp`, JSON) | A report is incomplete or wrong | Change report: the host's diff beside it. Baseline report: the trace sample | 2 | 2 | 2 |
+| U5 reports (`report`; the JSON and `--stamp` of `check`, `coverage`, `info` and `review --list`) | A report is incomplete or wrong | Change report: the host's diff beside it. Baseline report: the trace sample | 2 | 2 | 2 |
 | U6 reading (`show`, `trace`, TUI, web UI, MCP) | A view shows something wrong | No evidence and no approval rests on a view | 1 | – | 1 |
 | U7 outcomes from events (`events`, `report --events`) | A requirement passes though a test failed or did not run | The test runner's own summary, for a failure; nothing for a test whose event is lost | 2 | 2 | 2 |
 
@@ -284,13 +290,14 @@ GitLab and GitHub are in [CI checks for tyr](ci-check-setup.md).
 |---|---|---|
 | `tyr self-test` | when tyr, the image or `git` changes; every pipeline while the image is not pinned by digest | The binary gives the expected reports here; its digest equals the release's (A2) |
 | `tyr check --strict --require-externals --unscanned` | every pipeline; **the gate** | Every item valid, every required link present, no link suspect or unreviewed, every input found, the wording rules hold, and no tag in a file the scan skips by its extension |
-| `tyr events --strict RESULTS…` | every pipeline that runs the tests, on their result files | Each requirement's status from this run's results: fails unless every test with a result passed and every requirement the tests verify passed, on this commit |
+| `tyr events --strict RESULTS…` | every pipeline that runs the tests, on their result files | Each requirement's status from this run's results. Fails unless every test with a result passed and every requirement passed, on this commit; a requirement without a test fails too. Only the model's own rules excuse one, with their reason: `out of scope` and `no link needed` |
 | `tyr coverage --strict` | every pipeline | Each rule as a sentence with its numbers, for the record. Fails unless every rule is met in full: it has items, none is missing a link, no input is unavailable. The check above already fails on a missing link; this adds that no rule is over zero items |
 | `tyr report --base MERGE_BASE` | change review | The change: word diffs, impact, links made suspect, findings and gaps introduced and closed, reviews done, model and input changes. Posted as a comment, replaced on every push |
 | `tyr report --since PREVIOUS_TAG --events RESULTS…` | baseline tag | The baseline: manifest, a verdict per gate, every item with its hash, a trace matrix per rule, open findings, what changed since, and the test results with each result file's SHA-256 |
 
 - `tyr coverage` and `tyr review --list` exit 1 with `--strict` when something is
-  incomplete, and 0 without it; `tyr report` always exits 0: it is a record, not a gate.
+  incomplete, and 0 without it. `tyr report` exits 0 whatever it finds (2 when it cannot be
+  made, such as for an unknown revision): it is a record, not a gate.
 - `--unscanned` does not look into hidden or ignored paths, binary files, or past the
   first MiB of a file (KI-3). That is why A4 puts the ignore files under the tool owner.
 - `--stamp` adds to `check`, `coverage`, `info` and `review --list` which tyr, model and
@@ -329,10 +336,14 @@ with the uses and versions it affects and its workaround. Read it for the versio
 
 | Known issue | Answered by |
 |---|---|
-| KI-1 to KI-3: symbolic links, nested projects, hidden and ignored paths are not read | `--unscanned` in CI; requirement files as plain files in scanned paths; A4 |
+| KI-1: symbolic links are not followed | `--unscanned` in CI reports them; requirement files as plain files |
+| KI-2: nested projects are not read | Run the gate in each project, or make it an external (A11); `--unscanned` names only one whose model does not load |
+| KI-3: hidden and ignored paths are never searched | Requirement files outside them; the ignore files under the tool owner (A4) |
 | KI-5: a fingerprint does not record who reviewed | The change review's approval (A8, A13) |
 | KI-6: rules cannot read a linked item's fields | A reviewed script (A17) |
 | KI-7: coverage limited to paths | CI passes no paths (A15) |
+| KI-9: an exception's query counts links of other projects by name | Write exceptions over a field of the item; the tool owner approves them (A4) |
+| KI-10: two projects with one id are taken for the same | An id of its own for each project; the gate in every project (A15) |
 
 ## Where the standards are answered
 

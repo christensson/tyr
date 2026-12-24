@@ -68,13 +68,13 @@ procedure describes what a change must contain and how it is checked, whoever wr
   and bans of every dependency of tyr and of the browser app it embeds, and reports known
   vulnerabilities and yanked versions (without blocking: a new advisory appears without a
   change to tyr).
-- **Before every merge:** `cargo xtask verify` (`xtask/src/verify.rs`) runs the same checks
-  locally in one command, and with `--full` also clippy on the pinned Rust for Windows and
-  macOS; its step "test events" judges the results of the tests it ran as CI's gate does
+- **Before every merge:** `cargo xtask verify` (`xtask/src/verify.rs`) runs CI's checks for
+  the machine it is on in one command (not `cargo deny`), and with `--full` also clippy on
+  the pinned Rust for Windows and macOS; its step "test events" judges the results of the tests it ran as CI's gate does
   (below), strictly with `--web`, when every lane ran.
-- **tyr's own results** (ADR 0045): each lane of tests in CI (default features, without
-  the optional front ends, the build tasks, the web app; Linux, macOS and Windows) runs
-  through `cargo xtask test-events run`, which keeps its output after a `test-run` source
+- **tyr's own results** (ADR 0045): each lane of tests in CI (default features on
+  Linux, macOS and Windows; without the optional front ends, the build tasks and the web
+  app on Linux) runs through `cargo xtask test-events run`, which keeps its output after a `test-run` source
   (the commit, uncommitted changes, the lane, the system and Rust). A job after all of
   them, the gate, writes an event per test item from those outputs (the `fn` below the
   item, by its test binary and module path) and per case from `tyr self-test --events`,
@@ -89,9 +89,10 @@ procedure describes what a change must contain and how it is checked, whoever wr
   artifact `tyr-events` of the CI run); a release publishes those of its commit
   (`tyr-test-events-VERSION.tar.gz`) with its targets' self-test events, judged
   (`tyr-evidence-VERSION.md` and `.json`, `tyr report --events`).
-- **Decision tables:** `validation/cases/` holds a small project per diagnostic code and
-  coverage rule shape, with a near miss beside the fault, and the whole expected JSON of
-  `check`, `coverage`, `info`, `report` and the review list. tyr's tests run every case
+- **Decision tables:** `validation/cases/` holds a small project per diagnostic code
+  (but `events-other-commit`, pinned by a unit test) and coverage rule shape, with a near
+  miss beside the fault, and the whole expected JSON of `check`, `coverage`, `info`,
+  `report`, the review list and, for a run's files, `events`. tyr's tests run every case
   in-process (`crates/tyr-core/src/api/cases.rs`), some through the binary
   (`validation_cases_through_the_binary`), and `tyr self-test` runs them all through the
   binary, twice, after a control case it must find wrong (ADR 0040).
@@ -137,7 +138,7 @@ procedure describes what a change must contain and how it is checked, whoever wr
 
 Problems are reported in the [issue tracker](https://github.com/christensson/tyr/issues).
 One that is confirmed to affect a classified use is labelled `malfunction` and with the use
-(`use: U2` … `use: U5`), and becomes a `known-issue` item in the commit that confirms it,
+(`use: U2` … `use: U5`, `use: U7`), and becomes a `known-issue` item in the commit that confirms it,
 with its `issue`; the commit that fixes it sets `fixed_in` and names it in the changelog's
 "Classified uses". Problems are handled on a best-effort basis: no response time is
 promised.
