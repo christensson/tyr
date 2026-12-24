@@ -83,6 +83,17 @@ UI's writes queued behind it.
   (`look`) and per write queued at a server's gate, with the front end it came from.
   `cargo xtask bench locks` runs writers of several front ends at once and reads it
   (added 2026-12).
+- **No lock, no write** (2026-12-24). When the lock file cannot be used, the write fails
+  with the kind `Io` and changes nothing: the runtime directory cannot be created, is a
+  link or can be written by others, the lock file in it cannot be opened, or its file
+  system has no locks. The error names the path, the reason and the way out (`chmod 700`,
+  or `TYR_RUNTIME_DIR`). Until then a runtime directory that could not be used left only
+  the lock within the process, and nothing said so: a second tyr could write at the same
+  time. Only the `.holder` file may be missing, since it is information, not the lock.
+  Reads take no lock and need no runtime directory, nor does a `tyr create` that only
+  prints its item. `tyr init` on the command line takes the lock as over MCP; it took none.
+  Where no variable places the directory (`env -i`, a container), it is `tyr-USER` in the
+  temporary directory, so that a plain write works there.
 - **Same runtime directory.** The lock is only shared by writers that use the same
   runtime directory: every writer of a project must run with the same `TYR_RUNTIME_DIR`
   (or none). Two front ends started with different ones do not see each other's lock.
@@ -151,6 +162,11 @@ network home if the home is.
   writer, silently, and the TUI with them.
 - **The holder's pid in the lock file itself.** Rejected: on Windows the locked file
   cannot be read by the writers that wait for it.
+- **Writing without the lock, with a warning**, when the runtime directory cannot be used.
+  Rejected: a script or an agent does not act on a warning, and the write may already have
+  taken a key another writer took.
+- **Another directory by itself** when the usual one cannot be used. Rejected: a tyr that
+  can use the usual one takes another lock, and neither sees the other's.
 - **Waiting off the TUI's thread.** Possible, but every TUI write would become a
   request answered later; a short limit and a message keep the TUI simple and responsive.
 

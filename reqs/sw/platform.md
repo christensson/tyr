@@ -72,6 +72,20 @@ Every operation that changes files shall hold the project's write lock while it 
 ```
 
 ```xml tyr
+<tyr-item id="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34" type="sw-req" status="implemented">
+```
+
+### No write without the lock
+
+A write shall never go on without the project's write lock. Where the lock cannot be taken (the runtime directory cannot be created, is a link or is writable by others, its lock file cannot be opened, or its file system has no locks), the write shall fail with the error kind `io` in every front end and change no file, naming the path, what is wrong with it and how to make it right: the `chmod 700` command, or `TYR_RUNTIME_DIR` set to a private directory. A holder that cannot write down who it is (SW-PLAT-6) shall hold the lock all the same. What only reads shall need no runtime directory, nor shall a `tyr create` that only prints its item. Without the variable that places the runtime directory on the platform (`XDG_RUNTIME_DIR`, `HOME` or `LOCALAPPDATA`), as in a container, it shall be `tyr-USER` in the temporary directory, `tyr-user` without `USER` and `USERNAME`.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-9</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="feed83e4-197d-4f1a-affc-ab110a483501" type="sw-req" status="implemented">
 ```
 

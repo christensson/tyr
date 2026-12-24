@@ -2322,3 +2322,51 @@ async fn a_read_that_looks_first_does_not_wait_for_writes() {
     assert!(shown.contains("safety review now, twice"), "{shown}");
     drop(next);
 }
+
+/// <tyr-item id="a7ccdbc4-02bd-4b98-9646-ad970e6d6bfd" type="unittest">
+/// A write through the server whose lock cannot be taken answers the web UI with status 500
+/// and the error kind `io`, saying why, and changes no file; it writes once the lock can be
+/// taken. Reads go on.
+/// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_without_its_lock_is_refused() {
+    let (_d, root) = example();
+    let (port, token, _, _hub) = serve(&root).await;
+    let file = root.join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let key = tyr_core::lock::root_key(&root);
+    let lock = (tyr_core::lock::runtime_dir().unwrap()).join(format!("{key}.lock"));
+    // A directory in the lock file's place: it cannot be opened.
+    std::fs::create_dir(&lock).unwrap();
+    let bearer = format!("Bearer {token}");
+    let ask = move |op: &'static str, body: &'static str| {
+        let (path, bearer) = (format!("/api/v1/projects/_/ops/{op}"), bearer.clone());
+        blocking(move || {
+            let json = ("Content-Type", "application/json");
+            http(
+                port,
+                "POST",
+                &path,
+                &[("Authorization", &bearer), json],
+                body,
+            )
+        })
+    };
+    let write = r#"{"item": "SW-BRK-1", "title": "Unlocked"}"#;
+    let refused = ask("set", write).await;
+    let read = ask("show", r#"{"item": "SW-BRK-1"}"#).await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    std::fs::remove_dir(&lock).unwrap();
+    let written = ask("set", write).await;
+    let error: serde_json::Value = serde_json::from_str(&refused.body).unwrap();
+    assert_eq!(refused.status, 500, "{error}");
+    assert_eq!(error["error"]["kind"], "io", "{error}");
+    let message = error["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("nothing written, no write lock: cannot open "),
+        "{message}"
+    );
+    assert_eq!(read.status, 200, "{}", read.body);
+    assert_eq!(written.status, 200, "{}", written.body);
+}

@@ -175,13 +175,11 @@ fn private_dir(dir: &Path) -> Result<()> {
 /// `home` (the state directory), `dir` may be a link, and only a directory everyone may
 /// write is refused.
 fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
-    let cannot = |e: std::io::Error| {
-        err!(
-            Io,
-            "cannot create {}: {e}; set `{var}` to a directory you can write",
-            dir.display()
-        )
+    let other = match home {
+        true => format!("set `{var}` to a directory you can write"),
+        false => format!("set `{var}` to a private directory"),
     };
+    let cannot = |e: std::io::Error| err!(Io, "cannot create {}: {e}; {other}", dir.display());
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -203,11 +201,11 @@ fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
             true => std::fs::metadata(dir),
             false => std::fs::symlink_metadata(dir),
         }
-        .with_context(|| format!("cannot read {}", dir.display()))?;
+        .map_err(|e| err!(Io, "cannot read {}: {e}; {other}", dir.display()))?;
         if !meta.is_dir() {
             return Err(err!(
                 Io,
-                "{} is not a private directory (a link, or not a directory); set `{var}` to one",
+                "{} is not a private directory (a link, or not a directory); {other}",
                 dir.display()
             ));
         }
@@ -215,7 +213,7 @@ fn private_dir_for(dir: &Path, var: &str, home: bool) -> Result<()> {
         if meta.permissions().mode() & others != 0 {
             return Err(err!(
                 Io,
-                "{} is not a private directory (writable by others): `chmod 700 {}` makes it one",
+                "{} is not a private directory (writable by others): `chmod 700 {}` makes it one, or {other}",
                 dir.display(),
                 dir.display()
             ));
@@ -533,7 +531,9 @@ impl WriteLock {
     }
 
     /// Wait for the project's write lock: first in this process, then across processes.
-    /// Without a usable runtime directory only the lock in this process is taken.
+    /// Where the lock file cannot be used (no usable runtime directory, a file system
+    /// without locks) it fails with [`ErrorKind::Io`](crate::ErrorKind::Io), saying what is
+    /// wrong and what to do: a write never goes on without the lock (ADR 0022).
     ///
     /// Writers get it in the order they came (ADR 0022): in this process each waits for
     /// its turn in a queue; across processes it waits in the system's queue of the lock
@@ -550,23 +550,21 @@ impl WriteLock {
         if let Some(k) = &key {
             trace("requested", k);
         }
-        let files = runtime_dir().ok().map(|dir| {
+        let (path, holder_file) = {
+            let dir = runtime_dir().map_err(no_lock)?;
             let key = root_key(&root);
             (
                 dir.join(format!("{key}.lock")),
                 dir.join(format!("{key}.holder")),
             )
-        });
+        };
         let start = Instant::now();
         let told = std::cell::Cell::new(false);
         // Called while the lock is not free: says whom it waits for once, gives up at the
         // limit. Returns how long to wait before calling it again.
         let still = || -> Result<Duration> {
             let waited = start.elapsed();
-            let holder = || match &files {
-                Some((_, h)) => Holder::read(h),
-                None => Holder::this(),
-            };
+            let holder = || Holder::read(&holder_file);
             if waited >= limit {
                 if let Some(k) = &key {
                     trace("busy", &format!("{} {k}", ms(waited)));
@@ -617,22 +615,21 @@ impl WriteLock {
             file: None,
             traced: None,
         };
-        if let Some((path, holder)) = &files {
-            let file = open_lock_file(path)?;
-            let file = match file.try_lock() {
-                Ok(()) => file,
-                Err(std::fs::TryLockError::WouldBlock) => wait_for_file(file, path, &still)?,
-                Err(std::fs::TryLockError::Error(e)) => {
-                    return Err(err!(Io, "cannot lock {}: {e}", path.display()));
-                }
-            };
-            lock.file = Some(file);
-            // A file of its own: on Windows the locked file cannot be read by others.
-            let this = Holder::this();
-            let text = format!("{}\n{}\n", this.pid.unwrap_or_default(), this.command);
-            if write_private(holder, &text).is_ok() {
-                lock.holder = Some(holder.clone());
+        let file = open_lock_file(&path).map_err(no_lock)?;
+        let file = match file.try_lock() {
+            Ok(()) => file,
+            Err(std::fs::TryLockError::WouldBlock) => {
+                wait_for_file(file, &path, &still).map_err(no_lock)?
             }
+            Err(std::fs::TryLockError::Error(e)) => return Err(no_lock(cannot_lock(&path, &e))),
+        };
+        lock.file = Some(file);
+        // A file of its own: on Windows the locked file cannot be read by others. Only
+        // information for those who wait: the lock is held without it too.
+        let this = Holder::this();
+        let text = format!("{}\n{}\n", this.pid.unwrap_or_default(), this.command);
+        if write_private(&holder_file, &text).is_ok() {
+            lock.holder = Some(holder_file);
         }
         if let Some(k) = key {
             trace("acquired", &format!("{} {k}", ms(start.elapsed())));
@@ -640,6 +637,24 @@ impl WriteLock {
         }
         Ok(lock)
     }
+}
+
+/// The error of a write that `e` keeps from taking the lock; a writer that gave up
+/// waiting (`busy`) says so itself.
+fn no_lock(e: crate::Error) -> crate::Error {
+    match e.kind {
+        crate::ErrorKind::Busy => e,
+        _ => e.context("nothing written, no write lock"),
+    }
+}
+
+/// The lock file at `path` cannot be locked: a file system without locks, mostly.
+fn cannot_lock(path: &Path, e: &std::io::Error) -> crate::Error {
+    err!(
+        Io,
+        "cannot lock {}: {e}; set `TYR_RUNTIME_DIR` to a private directory on a local disk",
+        path.display()
+    )
 }
 
 /// Wait for the lock of `file` (at `path`), held by another process, in the system's
@@ -665,7 +680,7 @@ fn wait_for_file(file: File, path: &Path, still: &dyn Fn() -> Result<Duration>) 
     loop {
         match rx.recv_timeout(still()?) {
             Ok(Ok(file)) => return Ok(file),
-            Ok(Err(e)) => return Err(err!(Io, "cannot lock {}: {e}", path.display())),
+            Ok(Err(e)) => return Err(cannot_lock(path, &e)),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(err!(
@@ -691,9 +706,17 @@ pub(crate) fn open_lock_file(path: &Path) -> Result<File> {
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(err!(Io, "{} is a link; remove it", path.display()));
     }
-    options
-        .open(path)
-        .with_context(|| format!("cannot open {}", path.display()))
+    options.open(path).map_err(|e| {
+        let (open, own) = match path.exists() {
+            true => ("open", "make it writable for you, or "),
+            false => ("create", ""),
+        };
+        err!(
+            Io,
+            "cannot {open} {}: {e}; {own}set `TYR_RUNTIME_DIR` to a private directory",
+            path.display()
+        )
+    })
 }
 
 /// Write `text` into the file at `path`, for its owner only.
@@ -1047,5 +1070,48 @@ mod tests {
         ] {
             assert_eq!(limit_of(no), None, "{no:?}");
         }
+    }
+
+    /// <tyr-item id="f25f3f52-85b6-437a-9115-bc4923b4040b" type="unittest">
+    /// A write lock whose lock file cannot be opened is refused with the error kind `io`,
+    /// naming the file and `TYR_RUNTIME_DIR`, and leaves the queue to the next writer; one
+    /// whose holder cannot write itself down is held all the same.
+    /// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn no_lock_without_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let at = |ext| {
+            runtime_dir()
+                .unwrap()
+                .join(format!("{}.{ext}", root_key(&root)))
+        };
+        // A directory in its place: no one can open it to write, root neither.
+        std::fs::create_dir(at("lock")).unwrap();
+        let e = WriteLock::acquire(&root).err().unwrap();
+        std::fs::remove_dir(at("lock")).unwrap();
+        assert_eq!(e.kind, crate::ErrorKind::Io);
+        let start = format!(
+            "nothing written, no write lock: cannot open {}: ",
+            at("lock").display()
+        );
+        assert!(
+            e.message.starts_with(&start) && e.message.contains("set `TYR_RUNTIME_DIR`"),
+            "{}",
+            e.message
+        );
+        assert_eq!(queued(&root), 0);
+
+        std::fs::create_dir(at("holder")).unwrap();
+        let lock = WriteLock::acquire(&root).unwrap();
+        assert!(lock.holder.is_none());
+        let other = open_lock_file(&at("lock")).unwrap();
+        assert!(matches!(
+            other.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(lock);
+        std::fs::remove_dir(at("holder")).unwrap();
     }
 }

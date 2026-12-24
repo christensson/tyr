@@ -1619,3 +1619,161 @@ fn move_from_a_source_file_under_a_heading() {
     assert!(t.find("N-1").unwrap() < t.find("## Two").unwrap(), "{t}");
     assert!(!read(p, "src/x.py").contains("tyr-item"));
 }
+
+/// <tyr-item id="a1d23ede-ab76-4830-a66b-9663458cc49c" type="integrationtest">
+/// Where the runtime directory cannot be used (it cannot be created), every command that
+/// writes, `tyr init` and `tyr check --fix` too, is refused with exit status 2, naming the
+/// path and `TYR_RUNTIME_DIR`, as `tyr pin` is, and changes no file. Commands that only
+/// read, and a `tyr create` that only prints its item, work.
+/// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_write_without_a_usable_runtime_directory() {
+    let d = example();
+    let p = d.path();
+    let new = tempfile::tempdir().unwrap();
+    // Below a file: it cannot be created, by an administrator either.
+    let other = tempfile::tempdir().unwrap();
+    let file = other.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    let rt = file.join("rt");
+    let env = [("TYR_RUNTIME_DIR", rt.to_str().unwrap())];
+    // Something for `check --fix` to do.
+    write_file(
+        p,
+        "requirements/software/more.md",
+        "# More\n\n<tyr-item type=\"sw_req\">\n\n### No id yet\n\n</tyr-item>\n",
+    );
+    let sw = "requirements/software/brake-sw.md";
+    let files = [
+        sw,
+        "requirements/software/more.md",
+        "requirements/system/brake.md",
+        "tyr-model.yaml",
+    ];
+    let before = files.map(|f| read(p, f));
+    let model = before[3].clone() + "\n# More\n";
+    let writes: &[&[&str]] = &[
+        &["set", "SW-BRK-1", "--title", "Unlocked"],
+        &["create", "sw_req", sw, "-f", "key=SW-BRK-#", "-f", "asil=B"],
+        &["link", "SW-BRK-1", "SYS-BRK-2"],
+        &["delete", "SW-BRK-1", "--force"],
+        &["check", "--fix"],
+        &["model", "--content", &model],
+    ];
+    let refused = |r: &common::Run, what: &str| {
+        assert_eq!(r.code, 2, "{what}: {}", r.stderr);
+        assert!(
+            r.stderr.starts_with(&format!(
+                "error: nothing written, no write lock: cannot create {}: ",
+                rt.display()
+            )) && r
+                .stderr
+                .contains("; set `TYR_RUNTIME_DIR` to a private directory"),
+            "{what}: {}",
+            r.stderr
+        );
+    };
+    for args in writes {
+        refused(&tyr_env(p, args, &env), &args.join(" "));
+    }
+    refused(&tyr_env(new.path(), &["init"], &env), "init");
+    assert_eq!(std::fs::read_dir(new.path()).unwrap().count(), 0);
+    assert_eq!(files.map(|f| read(p, f)), before);
+    // The pins say the same of the directory.
+    let r = tyr_env(p, &["pin", "SW-BRK-1"], &env);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    let cause = format!("error: cannot create {}: ", rt.display());
+    assert!(r.stderr.starts_with(&cause), "{}", r.stderr);
+
+    let reads: &[&[&str]] = &[
+        &["list"],
+        &["show", "SW-BRK-1"],
+        &["doc", sw],
+        &["info"],
+        &["coverage"],
+        &["trace", "SW-BRK-1"],
+        &["model"],
+        &["model", "--check"],
+        &["pins"],
+        &["create", "sw_req", "-f", "key=SW-BRK-#", "-f", "asil=B"],
+    ];
+    for args in reads {
+        let r = tyr_env(p, args, &env);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+    }
+    let r = tyr_env(p, &["check"], &env);
+    assert!(
+        r.code == 1 && r.stdout.contains("missing-id"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(files.map(|f| read(p, f)), before);
+}
+
+/// <tyr-item id="05b99f65-22c3-47c2-9d88-cb81df4be7af" type="integrationtest" runs_on="linux, macos">
+/// A write with a runtime directory others can write (mode 775) is refused and changes
+/// nothing, naming the `chmod 700` command and `TYR_RUNTIME_DIR`; once it is private the
+/// write goes on. Without any of the variables that place the directory (`env -i`, as in a
+/// container) a write and `tyr init` work, with the lock in `tyr-user` of the temporary
+/// directory.
+/// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn a_shared_runtime_directory_is_refused_and_a_bare_environment_writes() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let before = read(p, sw);
+    let other = tempfile::tempdir().unwrap();
+    let rt = other.path().join("rt");
+    std::fs::create_dir(&rt).unwrap();
+    let mode = |m| std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o775);
+    let env = [("TYR_RUNTIME_DIR", rt.to_str().unwrap())];
+    let args = ["set", "SW-BRK-1", "--title", "Shared"];
+    let r = tyr_env(p, &args, &env);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    let rt = rt.display();
+    let cause = format!(
+        "{rt} is not a private directory (writable by others): `chmod 700 {rt}` makes it \
+         one, or set `TYR_RUNTIME_DIR` to a private directory\n"
+    );
+    assert_eq!(
+        r.stderr,
+        format!("error: nothing written, no write lock: {cause}")
+    );
+    assert_eq!(read(p, sw), before);
+    let r = tyr_env(p, &["pin", "SW-BRK-1"], &env);
+    assert_eq!(r.stderr, format!("error: {cause}"));
+    mode(0o700);
+    let r = tyr_env(p, &args, &env);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, sw).contains("### Shared"));
+
+    let tmp = other.path().join("tmp");
+    let new = other.path().join("new");
+    for dir in [&tmp, &new] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let bare = |dir: &std::path::Path, args: &[&str]| {
+        let o = std::process::Command::new(common::EXE)
+            .args(args)
+            .current_dir(dir)
+            .env_clear()
+            .env("TMPDIR", &tmp)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    bare(p, &["set", "SW-BRK-1", "--title", "Bare"]);
+    assert!(read(p, sw).contains("### Bare"));
+    bare(&new, &["init"]);
+    assert!(new.join("tyr-model.yaml").is_file());
+    let locks = std::fs::read_dir(tmp.join("tyr-user")).unwrap();
+    let locks = locks.flatten().map(|e| e.file_name());
+    let locks = locks.filter(|n| n.to_string_lossy().ends_with(".lock"));
+    assert_eq!(locks.count(), 2);
+}

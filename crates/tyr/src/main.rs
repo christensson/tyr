@@ -386,6 +386,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Init(InitCli { force, id, index }) => {
             refuse(&read_only)?;
+            // As the operation does over MCP: the lock of the project the directory is
+            // part of until now, else its own.
+            let root = Model::find_plain(&dir).ok();
+            let root = root.as_deref().and_then(Path::parent).unwrap_or(&dir);
+            let _lock = write_lock(root)?;
             init(&dir, f, force, id, index)
         }
         Command::Projects(ProjectsCli {
@@ -1002,9 +1007,14 @@ fn operation(cmd: &Command) -> Option<(&'static str, serde_json::Value)> {
 
 /// Whether a command changes files, and so takes the write lock: as the registry decides
 /// for its operation (SW-ARCH-4), so that the command line agrees with every other front end.
+/// A `create` told no place to write to only prints its item.
 fn writes(cmd: &Command) -> bool {
-    operation(cmd)
-        .is_some_and(|(name, args)| tyr_core::api::ops::find(name).is_ok_and(|op| op.writes(&args)))
+    let printed = matches!(cmd, Command::Create(a)
+        if a.file.is_none() && a.after.is_none() && a.before.is_none() && a.from.is_none());
+    !printed
+        && operation(cmd).is_some_and(|(name, args)| {
+            tyr_core::api::ops::find(name).is_ok_and(|op| op.writes(&args))
+        })
 }
 
 /// The parts `--only` names.
@@ -2879,7 +2889,12 @@ mod tests {
     fn commands_write_as_the_registry_says() {
         use clap::Parser;
         let table: &[(&str, &str, bool)] = &[
-            ("create sw_req --title T", "create", true),
+            ("create sw_req reqs.md --title T", "create", true),
+            ("create sw_req --after SW-1", "create", true),
+            ("create sw_req --before SW-1", "create", true),
+            ("create sw_req --from items.json", "create", true),
+            // Only printed.
+            ("create sw_req --title T", "create", false),
             ("link SW-1 SYS-1", "link", true),
             ("ref SW-1 SW-2", "ref", true),
             ("unlink SW-1 SYS-1", "unlink", true),

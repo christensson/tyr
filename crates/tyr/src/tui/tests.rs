@@ -10970,3 +10970,49 @@ fn go_to_opens_a_document_of_references() {
     let s = screen(&app, 160, 40);
     assert!(s.contains(&place), "{place}: {s}");
 }
+
+/// <tyr-item id="4d26c4c0-90fb-44a1-8939-bd3416a5d07d" type="unittest">
+/// A write in the terminal UI whose lock cannot be taken writes nothing and keeps what was
+/// typed: the question stays open with the answer and the reason, also at 70 columns;
+/// Enter writes it once the lock can be taken.
+/// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_without_its_lock_keeps_the_answers() {
+    let (d, mut app) = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    // A directory in the lock file's place: it cannot be opened.
+    let lock = tyr_core::lock::runtime_dir().unwrap().join(format!(
+        "{}.lock",
+        tyr_core::lock::root_key(&app.ws.project().model.root)
+    ));
+    std::fs::create_dir(&lock).unwrap();
+    press(&mut app, KeyCode::Char('/'));
+    typed(&mut app, "SW-BRK-1");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "My long typed title");
+    answer(&mut app, "SW-BRK-7");
+    typed(&mut app, "C");
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert!(
+        title.starts_with("New sw_req: Asil") && value == "C",
+        "{title} {value}"
+    );
+    let error = error.unwrap();
+    assert!(
+        error.starts_with("nothing written, no write lock: cannot open ")
+            && error.contains("set `TYR_RUNTIME_DIR` to a private directory"),
+        "{error}"
+    );
+    let s = screen(&app, 70, 40);
+    assert!(s.contains("nothing written") && s.contains("› C█"), "{s}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    std::fs::remove_dir(&lock).unwrap();
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created SW-BRK-7"), "{}", app.status);
+    let now = std::fs::read_to_string(&file).unwrap();
+    assert!(now.contains("My long typed title"), "{now}");
+}

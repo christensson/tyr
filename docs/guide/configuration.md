@@ -127,7 +127,17 @@ The lock and the registrations of running UIs live in the user's runtime directo
 on Windows, or `TYR_RUNTIME_DIR`). Every program writing to a project must use the same
 one: a tyr started with another `TYR_RUNTIME_DIR` (or under another user) takes another
 lock and does not wait for the others. Keep it on a local disk: on a network drive (NFS)
-two writers might write at once ([ADR 0022](../adr/0022-concurrent-writes.md)).
+two writers might write at once ([ADR 0022](../adr/0022-concurrent-writes.md)). Where the
+variable that places it is not set (`XDG_RUNTIME_DIR` on Linux, `HOME` on macOS,
+`LOCALAPPDATA` on Windows), as in many containers and CI jobs, it is `tyr-USER` in the
+temporary directory.
+
+A write is never made without the lock. When the runtime directory cannot be used, every
+write is refused with the reason and nothing is changed: `error: nothing written, no write
+lock: /run/user/1000/tyr is not a private directory (writable by others): …`. Make the
+directory yours alone with the `chmod 700` command the error names, or set
+`TYR_RUNTIME_DIR` to a private directory, the same for every tyr that writes to the
+project. Commands that only read work without one.
 
 Known issue: `tyr edit`, `tyr create --edit` and `e` in the TUI open the whole file in your
 editor, and the editor's save replaces the file. A change written to that file meanwhile (by

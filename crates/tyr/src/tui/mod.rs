@@ -240,9 +240,9 @@ fn stop_without_terminal(root: &std::path::Path) {
     while !terminal_gone() {
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    // Without a usable runtime directory the lock is not taken, and a writer that does
-    // not end within 30 s (whatever `TYR_LOCK_WAIT` says) is not waited for: stop all
-    // the same.
+    // Nothing is written here. Without a usable runtime directory the lock cannot be
+    // taken, and a writer that does not end within 30 s (whatever `TYR_LOCK_WAIT` says)
+    // is not waited for: stop all the same.
     let _lock = tyr_core::lock::WriteLock::wait(root, tyr_core::lock::WAIT, &|_| {}).ok();
     // Restore what can be; mostly the terminal is gone, and writing to it fails.
     let _ = ratatui::try_restore();

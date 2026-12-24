@@ -24,9 +24,14 @@ impl Client {
     }
 
     fn start_with(dir: &std::path::Path, flags: &[&str]) -> Client {
+        Client::start_env(dir, flags, &[])
+    }
+
+    fn start_env(dir: &std::path::Path, flags: &[&str], env: &[(&str, &str)]) -> Client {
         let mut cmd = tyr_core::vcs::command_outside_repository(EXE);
         cmd.arg("-C").arg(dir).arg("mcp").args(flags);
         cmd.env("TYR_STATE_DIR", common::state_dir());
+        cmd.envs(env.iter().copied());
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -2372,4 +2377,33 @@ fn items_under_headings_over_mcp() {
         let m = r["structuredContent"]["error"]["message"].as_str().unwrap();
         assert!(m.contains(says), "{args}: {m}");
     }
+}
+
+/// <tyr-item id="c23c55f5-def1-4de2-b24c-777d3bda4fb3" type="integrationtest">
+/// Over MCP, a write where the runtime directory cannot be used is a tool error of kind
+/// `io` naming the directory and `TYR_RUNTIME_DIR`, and changes no file; a read works.
+/// <tyr-link type="verifies" target="d6e1ac44-9765-4fe7-8ffd-5d32899e4e34"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_without_a_runtime_directory_is_a_tool_error() {
+    let d = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    // Below a file: it cannot be created.
+    let rt = file.join("rt");
+    let env = [("TYR_RUNTIME_DIR", rt.to_str().unwrap())];
+    let mut c = Client::start_env(d.path(), &[], &env);
+    let r = c.call("tyr_set", json!({"item": "SW-BRK-1", "title": "Unlocked"}));
+    assert_eq!(r["isError"], true, "{r}");
+    let error = &r["structuredContent"]["error"];
+    assert_eq!(error["kind"], "io", "{r}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("nothing written, no write lock: cannot create ")
+            && message.contains("set `TYR_RUNTIME_DIR` to a private directory"),
+        "{message}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    let r = c.call("tyr_show", json!({"item": "SW-BRK-1"}));
+    assert_ne!(r["isError"], true, "{r}");
 }
