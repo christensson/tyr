@@ -159,19 +159,22 @@ pub(super) fn others_kept(before: &Doc, after: &Doc, id: &str) -> bool {
             .collect()
     };
     let (a, b) = (others(before), others(after));
-    let problems = |d: &Doc, code| {
-        (d.parsed.diagnostics.iter())
-            .filter(|x| x.code == code)
-            .count()
+    let problems = |d: &Doc| {
+        let mut n = std::collections::HashMap::new();
+        for x in &d.parsed.diagnostics {
+            // tyr pairs self-closing tags after writing.
+            if x.code != crate::diagnostic::Code::SelfClosingTag {
+                *n.entry(x.code).or_insert(0usize) += 1;
+            }
+        }
+        n
     };
+    let known = problems(before);
     a.len() == b.len()
         && (a.iter().zip(&b))
             .all(|(&x, &y)| same_item(&before.parsed.items[x], &after.parsed.items[y]))
         && before.parsed.doc.is_some() == after.parsed.doc.is_some()
-        && (after.parsed.diagnostics.iter())
-            // tyr pairs these after writing.
-            .filter(|d| d.code != crate::diagnostic::Code::SelfClosingTag)
-            .all(|d| problems(after, d.code) <= problems(before, d.code))
+        && (problems(after).iter()).all(|(code, n)| known.get(code).is_some_and(|k| n <= k))
 }
 
 /// Whether `t` holds a tyr tag other than a reference or a list: text written into an item

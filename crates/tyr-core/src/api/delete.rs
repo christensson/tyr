@@ -207,6 +207,12 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         }
     }
     let model = ws.project().model.clone();
+    // How each stands in its file, said before the first is gone and the lines move.
+    if targets.len() > 1 {
+        for (path, id, _) in &targets {
+            crate::edit::check_deletable(&model, path, id, args.keep_text)?;
+        }
+    }
     let mut files_removed = Vec::new();
     let mut kept = Vec::new();
     // Top down in each file, so that each kept text's lines are where it ends up.

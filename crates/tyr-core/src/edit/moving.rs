@@ -16,17 +16,14 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
         );
     }
     let doc = on_its_own(model, doc, id)?;
-    let raw = doc.item(id)?;
-    if let Some(at) = text_beside(&doc, raw) {
-        bail!(
-            NotAllowed,
-            "item {} has text on a line with its tags (line {}); move the text to a line of its own first",
-            crate::scan::short_id(id),
-            doc.text[..at].matches('\n').count() + 1
-        );
-    }
+    let span = removal_span(model, &doc, doc.item(id)?)?;
+    let gap = if joins_prose(&doc.text, &span) {
+        doc.nl
+    } else {
+        ""
+    };
     let mut out = doc.text.clone();
-    out.replace_range(removal_span(model, &doc, raw)?, "");
+    out.replace_range(span, gap);
     let check = Doc::from_text(model, path, out.clone())?;
     if !only_removed(&doc, &check, id) {
         bail!(
@@ -44,22 +41,47 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
     Ok(false)
 }
 
+/// Refuse what [`delete_item`] (with `keep_text`: [`unwrap_item`]) refuses for how the item
+/// stands in its file, so that a call for several items says it, with the file's own line
+/// numbers, before it changes the first.
+pub fn check_deletable(model: &Model, path: &Path, id: &str, keep_text: bool) -> Result<()> {
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    let text = match keep_text && raw.close.is_some() {
+        true => text_range(&doc, raw).map(|_| ()),
+        false => Ok(()),
+    };
+    on_its_own(model, doc, id)?;
+    text
+}
+
 /// The Markdown document `doc` with the closed item `id` ready to be taken out: in tag
-/// blocks of its own, on lines no other tag shares, and with no other item's tag in it.
+/// blocks of its own, on lines no other tag or text shares, and with no other item in it.
 pub(super) fn on_its_own(model: &Model, doc: Doc, id: &str) -> Result<Doc> {
     let raw = doc.item(id)?;
+    let short = crate::scan::short_id(id);
+    // A tag with attributes: a bare `<tyr-item>` is only named.
     if let Some(close) = &raw.close
-        && doc.scan_view[raw.open.end..close.start.max(raw.open.end)].contains("<tyr-item")
+        && doc.scan_view[raw.open.end..close.start.max(raw.open.end)]
+            .split("<tyr-item")
+            .skip(1)
+            .any(|t| t.starts_with(char::is_whitespace))
     {
         bail!(
             InvalidInput,
-            "another item opens inside item {}; close it with </tyr-item> before that one first",
-            crate::scan::short_id(id)
+            "another item opens inside item {short}; close {short} with </tyr-item> before it first, or write that tag as code, between backticks"
         );
     }
+    let beside = text_beside(&doc, raw).map(|at| doc.text[..at].matches('\n').count() + 1);
     let doc = in_own_blocks(model, &doc, id)?.map_or(doc, |(apart, _)| apart);
     if overlaps(&doc, doc.item(id)?) {
         return Err(shares_lines(model, &doc, id));
+    }
+    if let Some(line) = beside {
+        bail!(
+            NotAllowed,
+            "item {short} has text on a line with its tags (line {line}); move the text to a line of its own first"
+        );
     }
     Ok(doc)
 }
@@ -69,8 +91,20 @@ pub(super) fn on_its_own(model: &Model, doc: Doc, id: &str) -> Result<Doc> {
 fn text_beside(doc: &Doc, raw: &RawItem) -> Option<usize> {
     let close = raw.close.as_ref()?;
     let foreign = |r: Range<usize>| {
-        let t = doc.text[r].trim();
-        !t.starts_with("<!--") && t.contains(|c: char| c.is_alphanumeric())
+        let mut t = doc.text[r].to_string();
+        while let Some(a) = t.find("<!--")
+            && let Some(b) = t[a..].find("-->")
+        {
+            t.replace_range(a..a + b + "-->".len(), " ");
+        }
+        // `> `, `- `, `- [x] `, `1. `
+        let mut rest = t.trim_start_matches(|c: char| c.is_whitespace() || ">-*+".contains(c));
+        let digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        if digits.len() < rest.len() && digits.starts_with(['.', ')']) {
+            rest = digits[1..].trim_start();
+        }
+        rest = (rest.strip_prefix("[x]").or(rest.strip_prefix("[X]"))).unwrap_or(rest);
+        rest.contains(char::is_alphanumeric)
     };
     let start = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
     if doc.block_at(raw.open.start).is_none() && foreign(start..raw.open.start) {
@@ -78,6 +112,20 @@ fn text_beside(doc: &Doc, raw: &RawItem) -> Option<usize> {
     }
     (doc.block_at(close.start).is_none() && foreign(close.end..doc.line_end(close.end)))
         .then_some(close.end)
+}
+
+/// Whether taking `span` (whole lines) out of `text` would put a line of prose right below
+/// another, which would make them one paragraph, or the upper one a heading.
+fn joins_prose(text: &str, span: &Range<usize>) -> bool {
+    let above = text[..span.start].lines().next_back().unwrap_or("").trim();
+    let below = text[span.end..].lines().next().unwrap_or("").trim();
+    // A quote's lines, comment markers, tags and fences are no paragraph to keep apart.
+    [above, below].iter().all(|l| {
+        !l.is_empty()
+            && !["<!--", "-->", "<tyr-", "</tyr-", "```", "~~~", ">"]
+                .iter()
+                .any(|m| l.starts_with(m))
+    })
 }
 
 /// Whether `after` is `before` without the item `id`, and nothing else is different.
@@ -105,7 +153,14 @@ fn removal_span(model: &Model, doc: &Doc, raw: &RawItem) -> Result<Range<usize>>
     let close = raw.close.clone().expect("terminated");
     if doc.layout.markdown {
         let mut span = doc.item_span(raw);
-        if doc.text[span.end..].starts_with(doc.nl) {
+        // The blank line below goes when one stays above; below text it stays between the two.
+        let above = &doc.text[..span.start];
+        let free = above.trim_start_matches('\u{feff}').is_empty()
+            || above.ends_with(&format!("{0}{0}", doc.nl));
+        let below = &doc.text[span.end..];
+        if below.starts_with(doc.nl)
+            && (free || !joins_prose(&doc.text, &(span.start..span.end + doc.nl.len())))
+        {
             span.end += doc.nl.len();
         } else if span.end == doc.text.len()
             && doc.text[..span.start].ends_with(&format!("{0}{0}", doc.nl))

@@ -260,8 +260,8 @@ pre-release and builds from source.
 - `tyr delete`, also with `--keep-text`, of an item that shares a tag block with the one before
   it took that one's closing tag along; with the one after it, it was refused. Now the others
   keep every byte. It refuses, with what to do, an item with other tags or text on a line with
-  its tags (it deleted them too) and one that another item opens in, and keeps the blank line
-  between the text above and right below the item. `delete`, `obsolete`, `link`, `unlink` and
+  its tags (it deleted them too) and one that another item opens in, and keeps a blank line
+  between the text above and below the item, as `tyr move` does. `delete`, `obsolete`, `link`, `unlink` and
   `set` of a field write nothing if another item of the file would lose its closing tag.
 - A heading in an HTML comment no longer ends a section that `tyr doc --move` moves, or takes
   what goes next to a heading.

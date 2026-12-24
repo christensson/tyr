@@ -651,8 +651,9 @@ fn moves_items_out_of_a_shared_tag_block() {
 /// `tyr delete` takes an item out of a tag block it shares with others (one closed and
 /// the next opened in it, also on one line of it), with and without `--keep-text`, one or
 /// several at once, with LF and CRLF, in a list and in a quote: the neighbours keep every
-/// byte. Without a block, tags or text on a line with the item's tags are refused, as is an
-/// item another one opens in before it is closed, and the file stays as it was.
+/// byte, and prose above and below stays two paragraphs. Without a block, tags or text on a
+/// line with the item's tags are refused with the line in the file, as is an item another
+/// one opens in before it is closed, and the file stays as it was.
 /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
 /// <tyr-link type="verifies" target="73a18650-9ee5-48ca-b049-c1dbdf2340ab"></tyr-link>
 /// </tyr-item>
@@ -779,7 +780,27 @@ fn deletes_items_out_of_a_shared_tag_block() {
         (
             format!("{}\nText 1.\n\n{}\n", open(1), whole(2)),
             one,
-            "another item opens inside item 00000001; close it with </tyr-item> before that one first",
+            "another item opens inside item 00000001; close 00000001 with </tyr-item> before it first",
+        ),
+        (
+            format!("{} <!-- c --> More prose.\n", whole(1)),
+            one,
+            "item 00000001 has text on a line with its tags (line 3)",
+        ),
+        (
+            format!("{} <!-- begin\nmore -->\n", whole(1)),
+            one,
+            "item 00000001 has text on a line with its tags (line 3)",
+        ),
+        // The line as it is in the file, though the block is split first.
+        (
+            format!(
+                "{}\nText 1.\n\n{}\nText 2.\n{end} More.\n",
+                block(&open(1)),
+                block(&format!("{end}\n{}", open(2)))
+            ),
+            two,
+            "item 00000002 has text on a line with its tags (line 13)",
         ),
     ] {
         for more in [&[][..], &["--keep-text"]] {
@@ -789,6 +810,39 @@ fn deletes_items_out_of_a_shared_tag_block() {
             assert!(r.stderr.contains(why), "{}", r.stderr);
             assert_eq!(read(p, f), was);
         }
+    }
+    // Several at once: the line, before the first is gone.
+    let was = format!("{}\n\n{} More.\n", whole(1), whole(2));
+    std::fs::write(p.join(f), &was).unwrap();
+    let r = tyr(p, &["delete", one, two]);
+    assert!(r.stderr.contains("tags (line 7)"), "{}", r.stderr);
+    assert_eq!(read(p, f), was);
+
+    // List markers and comments are no text, a tag only named is no item, and the text
+    // above and below stays apart.
+    let named = "The <tyr-items> element and \\<tyr-item>.";
+    for (was, want) in [
+        (format!("1. {}\n2. Next.\n", whole(1)), "2. Next.\n"),
+        (format!("- [x] {}\n- Next.\n", whole(1)), "- Next.\n"),
+        (format!("{} <!-- c -->\n\nNext.\n", whole(1)), "Next.\n"),
+        (
+            format!("Above.\n\n{}\n{named}\n{end}\n", open(1)),
+            "Above.\n",
+        ),
+        (
+            format!("Above.\n{}\n---\n", run(&[1], "\n")),
+            "Above.\n\n---\n",
+        ),
+        (
+            format!("Above.\n{}---\n", run(&[1], "\n")),
+            "Above.\n\n---\n",
+        ),
+        (
+            format!("Above.\n\n{}---\n", run(&[1], "\n")),
+            "Above.\n\n---\n",
+        ),
+    ] {
+        check(&was, &[one], want);
     }
 }
 

@@ -403,7 +403,7 @@ pub fn prose_to_items(
 /// The item's text in the file: from its first non-blank line that holds no tag to the end
 /// of its last one. `None` for an item without text; refused when a line holds both text
 /// and a tag, or a tag stands between lines of the text, which then cannot stay alone.
-fn text_range(doc: &Doc, raw: &RawItem) -> Result<Option<Range<usize>>> {
+pub(super) fn text_range(doc: &Doc, raw: &RawItem) -> Result<Option<Range<usize>>> {
     let span = doc.item_span(raw);
     let mut tags: Vec<Range<usize>> = raw.tags().collect();
     for b in &doc.tag_blocks {
@@ -479,7 +479,10 @@ pub fn unwrap_item(
             "items in source files are turned into text by editing the comment; this is for Markdown items"
         );
     }
+    // Refused with the file's own line numbers, those before a shared block is split.
+    let as_it_stands = text_range(&doc, doc.item(id)?);
     let doc = on_its_own(model, doc, id)?;
+    as_it_stands?;
     let raw = doc.item(id)?;
     let close = raw.close.clone().expect("terminated");
     let Some(text) = text_range(&doc, raw)? else {

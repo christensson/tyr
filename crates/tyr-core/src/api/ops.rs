@@ -723,7 +723,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items never released (samples, drafts), all or nothing. Refused while an item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`.",
+            description: "Remove items never released (samples, drafts), all or nothing. Refused while an item links to one, or a reference, list or table names one (`force` deletes anyway), or its tags share a line with other tags or text. Retire released items with `obsolete`.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,
