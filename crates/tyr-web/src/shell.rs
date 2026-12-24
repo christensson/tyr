@@ -1759,7 +1759,13 @@ mod tests {
         // (key, why the guide or the help leaves it out)
         const EXCEPTIONS: &[(&str, &str)] = &[];
         // A cell or a key's tokens: `(or X)` read as X, split on `,`, ` or ` and spaces.
+        // Where a key works stands before it in both: `Tree: Home`.
         fn tokens(text: &str) -> Vec<String> {
+            let text = text.trim();
+            let text = ["Search:", "Tree:", "Current:", "Pinned:"]
+                .iter()
+                .find_map(|p| text.strip_prefix(p))
+                .unwrap_or(text);
             let text = text.replace('`', "").replace("(or ", "").replace(')', "");
             (text.split(',').flat_map(|p| p.split(" or ")))
                 .flat_map(|p| p.split_whitespace())
@@ -1787,15 +1793,8 @@ mod tests {
         let in_guide: std::collections::BTreeSet<String> = (table.lines().skip(2))
             .flat_map(|row| tokens(row.trim_start_matches('|').split(" | ").next().unwrap()))
             .collect();
-        let in_help: std::collections::BTreeSet<String> = (KEYS.iter())
-            .flat_map(|(k, _)| {
-                let k = ["Search:", "Tree:", "Current:", "Pinned:"]
-                    .iter()
-                    .find_map(|p| k.strip_prefix(p))
-                    .unwrap_or(k);
-                tokens(k)
-            })
-            .collect();
+        let in_help: std::collections::BTreeSet<String> =
+            (KEYS.iter()).flat_map(|(k, _)| tokens(k)).collect();
         // The rules still find the keys: a change of form would leave nothing to compare.
         assert!(in_help.len() > 30, "{in_help:?}");
         let mut misses = Vec::new();
