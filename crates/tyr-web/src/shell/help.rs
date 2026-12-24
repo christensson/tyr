@@ -144,8 +144,8 @@ pub(super) fn Help() -> impl IntoView {
                     <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { {key_cell(k)}<dd>{*d}</dd> }).collect_view()}</dl>
                     <h3>"Marks"</h3>
                     <ul class="legend">
-                        <li><span class="mark err">{icon(Icon::Error)}</span>"an error"</li>
-                        <li><span class="mark warn">{icon(Icon::Warning)}</span>"a warning or a missing link"</li>
+                        <li><span class="mark err">{icon(Icon::Error)}</span>"an error, or a missing link the model requires"</li>
+                        <li><span class="mark warn">{icon(Icon::Warning)}</span>"a warning, or a missing link the model only wants"</li>
                         <li><span class="mark fresh">{icon(Icon::Changed)}</span>"changed by an agent or on disk since you looked"</li>
                         <li><span class="mark fresh">{icon(Icon::Changed)}</span><b>"Bold"</b>" in Activity: a change by an agent or on disk not opened yet"</li>
                     </ul>

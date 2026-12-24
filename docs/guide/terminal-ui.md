@@ -69,16 +69,17 @@ like items; a file with only references is in the outline with their count,
   move between the box, the matches and the items read, and `Esc` leaves the box (keys typed
   there go into it). A new search keeps chosen what it still finds; the tree is hidden in
   Search (`t` shows it).
-- **`4` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and
-  an item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
-  `Enter` goes on to its links to fix it. `z c` shows the coverage of each rule instead, as
-  `tyr coverage` does: each rule as a sentence, covered/total, ✓ when every item has its
-  link (`none written yet` when it has no items, `not checked` when it lies in an external
-  project that is not available; `no item needs it` when its exceptions excuse all), which
-  [projects that use this one](several-projects.md#coverage-in-the-project-that-others-use)
-  cover its items, in which ones not available a missing link may be, what its exceptions
-  excuse, with the reasons, and the items without it below; `z c` again shows the problems.
-  With paths, Check and Review show only what the paths hold.
+- **`4` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires or
+  wants and an item lacks, see [Coverage](model.md#coverage)), warnings. `↑` `↓` go from
+  problem to problem with the item beside it, and `Enter` goes on to its links to fix it.
+  `z c` shows the coverage of each rule instead, as `tyr coverage` does: each rule as a
+  sentence, covered/total, ✓ when every item has its link (`none written yet` when it has no
+  items, `not checked` when it lies in an external project that is not available;
+  `no item needs it` when its exceptions excuse all), which [projects that use this
+  one](several-projects.md#coverage-in-the-project-that-others-use) cover its items, in
+  which ones not available a missing link may be, what its exceptions excuse, with the
+  reasons, and the items without it below; `z c` again shows the problems. With paths, Check
+  and Review show only what the paths hold.
 - **`5` Review** (only with `review: true` on a link type, see [Reviewed
   links](review-and-history.md#reviewed-links)): the links to review, one decision at a
   time. The left pane groups the suspect links under the target that changed, the unreviewed

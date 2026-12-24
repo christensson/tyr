@@ -96,11 +96,32 @@ pub enum Source {
     Disk,
 }
 
-/// The check's counts after a change.
+/// The check's counts after a change, as the UIs show them: a missing link is a gap
+/// ([`crate::diagnostic::is_gap`]), neither an error nor a warning here.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckCounts {
     pub errors: usize,
+    pub gaps: usize,
     pub warnings: usize,
+}
+
+impl CheckCounts {
+    /// Count problems, each given as its code and whether it is an error.
+    pub fn of<'a>(problems: impl Iterator<Item = (&'a str, bool)>) -> CheckCounts {
+        let mut c = CheckCounts::default();
+        for (code, error) in problems {
+            match error {
+                _ if crate::diagnostic::is_gap(code) => c.gaps += 1,
+                true => c.errors += 1,
+                false => c.warnings += 1,
+            }
+        }
+        c
+    }
+
+    pub fn total(&self) -> usize {
+        self.errors + self.gaps + self.warnings
+    }
 }
 
 pub use super::point::PointRequest;

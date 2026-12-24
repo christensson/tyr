@@ -1863,6 +1863,28 @@ mod tests {
         assert!(bar.contains("position: sticky; top: 0;"));
     }
 
+    /// <tyr-item id="e0a38821-f554-4c4f-a60d-ec04686a17d1" type="unittest">
+    /// Check lists a missing link under Gaps whether the model requires or only wants it,
+    /// other problems under Errors or Warnings by their severity.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn check_groups_missing_links_as_gaps() {
+        let d = |severity: &str, code: &str| crate::state::Diag {
+            file: "a.md".into(),
+            line: 1,
+            col: 1,
+            severity: severity.into(),
+            code: code.into(),
+            message: String::new(),
+            item: None,
+        };
+        assert_eq!(group(&d("error", "missing-incoming-link")), "Gaps");
+        assert_eq!(group(&d("warning", "missing-outgoing-link")), "Gaps");
+        assert_eq!(group(&d("error", "dangling-link")), "Errors");
+        assert_eq!(group(&d("warning", "suspect-link")), "Warnings");
+    }
+
     /// <tyr-item id="ff712509-0b7a-42a9-8fab-2e0167909584" type="unittest">
     /// In Check, only a suspect-link or unreviewed-link row offers Review: its button
     /// stops the row's click and opens Review at the row's item (by id while the index lacks

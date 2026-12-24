@@ -24,6 +24,14 @@ pub struct Diagnostic {
     pub item: Option<String>,
 }
 
+/// Whether `code` is a missing link: a link a rule requires or wants and an item lacks. The
+/// UIs count and list these apart, as gaps, whatever severity the model gives them.
+pub fn is_gap(code: &str) -> bool {
+    [Code::MissingIncomingLink, Code::MissingOutgoingLink]
+        .iter()
+        .any(|c| c.as_str() == code)
+}
+
 pub fn sort_diagnostics(d: &mut [Diagnostic]) {
     d.sort_by(|a, b| (&a.file, a.line, a.col).cmp(&(&b.file, b.line, b.col)));
 }

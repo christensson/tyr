@@ -125,8 +125,8 @@ pub(super) fn TopBar() -> impl IntoView {
             .map(|(n, p)| {
                 let count = move || match p {
                     Persp::Check => {
-                        let c = s.counts.get();
-                        (c.errors + c.warnings > 0).then(|| c.errors + c.warnings)
+                        let n = s.counts.get().total();
+                        (n > 0).then_some(n)
                     }
                     Persp::Review => {
                         let n = s.review_count.get();
@@ -194,8 +194,8 @@ pub(super) fn TopBar() -> impl IntoView {
             </button>
             <div class="top-end">
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
-                title=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }
-                aria-label=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }>
+                title=move || { check_chip_title(&wait.get(), s.counts.get()) }
+                aria-label=move || { check_chip_title(&wait.get(), s.counts.get()) }>
                 {move || {
                     match wait.get() {
                         Wait::Reading => return view! { <span class="loading">{crate::icons::spinner()}<span class="chip-label">"Checking"</span></span> }.into_any(),
@@ -203,11 +203,12 @@ pub(super) fn TopBar() -> impl IntoView {
                         Wait::Done => {}
                     }
                     let c = s.counts.get();
-                    if c.errors + c.warnings == 0 {
+                    if c.total() == 0 {
                         view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span> }.into_any()
                     } else {
                         view! {
                             {(c.errors > 0).then(|| view! { <span class="err">{icon(Icon::Error)}{c.errors}</span> })}
+                            {(c.gaps > 0).then(|| view! { <span class="warn">{icon(Icon::Trace)}{c.gaps}</span> })}
                             {(c.warnings > 0).then(|| view! { <span class="warn">{icon(Icon::Warning)}{c.warnings}</span> })}
                         }.into_any()
                     }

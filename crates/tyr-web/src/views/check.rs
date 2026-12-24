@@ -74,9 +74,8 @@ pub(super) fn check() -> AnyView {
                 if d.is_empty() {
                     return empty_state(Icon::Ok, "No problems", "The check finds nothing to fix.").into_any();
                 }
-                let groups = [("error", "Errors"), ("warning", "Warnings")];
-                groups.into_iter().map(|(sev, label)| {
-                    let list: Vec<_> = d.iter().filter(|x| (x.severity == "error") == (sev == "error")).cloned().collect();
+                ["Errors", "Gaps", "Warnings"].into_iter().map(|label| {
+                    let list: Vec<_> = d.iter().filter(|x| group(x) == label).cloned().collect();
                     (!list.is_empty()).then(|| view! {
                         <section>
                             <h2>{label}<span class="count">{list.len()}</span></h2>
@@ -121,6 +120,16 @@ pub(super) fn check() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// The heading a problem is listed under, as in the terminal UI: a missing link is a gap
+/// whatever its severity, which its icon shows.
+pub(super) fn group(d: &crate::state::Diag) -> &'static str {
+    match d.severity.as_str() {
+        _ if tyr_core::diagnostic::is_gap(&d.code) => "Gaps",
+        "error" => "Errors",
+        _ => "Warnings",
+    }
 }
 
 /// Whether a problem of this code is a link waiting for review, which its row offers to

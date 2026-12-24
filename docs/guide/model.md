@@ -221,6 +221,13 @@ link of its name under any of them; it applies to the items of its own rule (`to
 count too ([ADR 0012](../adr/0012-coverage-by-link-name.md)). Rules can be taken [from another
 project](several-projects.md#item-types-and-link-types-from-another-project).
 
+**A gap** is a link that a rule requires or wants and an item lacks. The rule's `severity`
+decides how much it weighs: `error` (the default) requires the link, and its gap is an
+error of `tyr check`; with `warn` the link is only wanted, and its gap is a warning, which
+fails `tyr check --strict` alone. `tyr check` counts it so. The terminal UI and the web UI
+list and count gaps apart from the other errors and warnings, and mark the item `✗` for an
+error, `!` for a warning.
+
 **Items that need no such link** are named with `except`, a list of queries, each with a
 reason of one line ([ADR 0049](../adr/0049-exceptions-to-a-required-link.md)). Requirements
 often say in a field how they are verified, and one verified by a review never gets a

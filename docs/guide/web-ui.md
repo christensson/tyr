@@ -246,14 +246,22 @@ without your click, and the assistant does not wait for you: it can ask later wh
 did. A terminal UI started with `tyr tui --mcp` gets the same requests beside the web UI,
 and an answer in either counts in both.
 
+**Check** (4) has two views. **Problems** lists what `tyr check` finds in the terminal UI's
+groups: errors, gaps (a link a rule requires or wants and an item lacks, see
+[Coverage](model.md#coverage)) and warnings; the top bar counts them the same way. A click on
+a problem focuses its item. **Fix what tyr can** writes the text tyr keeps up to date (`tyr
+check --fix`). **Coverage** shows each rule as a sentence with how many items have the link,
+and the items without it, as `tyr coverage` does.
+
 **Ctrl+F** in Browse or Document finds text in what the view shows: the item's fields,
 title and text, or the document's items and the text between them (not what **Items
 only** hides). Every match is marked, **Enter** and **Shift+Enter** step through them, and
 **Esc** closes the bar; Ctrl+F again in the bar is the browser's own find.
 
 A click anywhere on a row or card of an item selects it: in the tree, the document, the
-inspector's links, the check and the activity. Items are marked with an icon for an error,
-a warning, or a change by an agent or on disk since you looked (the help lists them). The
+inspector's links, the check and the activity. Items are marked with an icon for an error
+or a missing link the model requires, a warning or a missing link it only wants, or a change
+by an agent or on disk since you looked (the help lists them). The
 item pane always shows the focused item: choosing a row in Review, Impact or Check focuses
 its item, and Review and Impact open on the focused item's row, else on their first row
 (Impact says so when an agent pointed at an item that did not change since that base);

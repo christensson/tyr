@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::api::point::{Answer, PointRequest};
+use tyr_core::api::wire::CheckCounts;
 use wasm_bindgen::JsCast;
 
 use crate::api;
@@ -241,7 +242,8 @@ pub fn copy(text: &str, what: &str) {
     }
 }
 
-/// The item's marks: ✗ an error, ! a warning or gap, ● changed by someone else since you
+/// The item's marks: ✗ an error or a required link missing, ! a warning or a wanted link
+/// missing, ● changed by someone else since you
 /// looked.
 pub fn marks(id: &str) -> AnyView {
     let s = store();
@@ -255,8 +257,8 @@ pub fn marks(id: &str) -> AnyView {
             let mark = s.problems.with(|p| p.get(&id).copied());
             let (e, w) = (mark == Some(true), mark == Some(false));
             view! {
-                {e.then(|| view! { <span class="mark err" title="Has an error" role="img" aria-label="has an error">{icon(Icon::Error)}</span> })}
-                {(!e && w).then(|| view! { <span class="mark warn" title="Has a warning" role="img" aria-label="has a warning">{icon(Icon::Warning)}</span> })}
+                {e.then(|| view! { <span class="mark err" title="Has an error, or lacks a required link" role="img" aria-label="has an error, or lacks a required link">{icon(Icon::Error)}</span> })}
+                {(!e && w).then(|| view! { <span class="mark warn" title="Has a warning, or lacks a wanted link" role="img" aria-label="has a warning, or lacks a wanted link">{icon(Icon::Warning)}</span> })}
             }
         }}
         {move || fresh.get().then(|| view! {
@@ -320,9 +322,9 @@ pub fn check_note(w: &Wait) -> Option<Note> {
 }
 
 /// The check chip's name: the counts once the check is read, else what it waits for.
-pub fn check_chip_title(w: &Wait, errors: usize, warnings: usize) -> String {
+pub fn check_chip_title(w: &Wait, counts: CheckCounts) -> String {
     match w {
-        Wait::Done => check_title(errors, warnings),
+        Wait::Done => check_title(counts),
         Wait::Reading => "The check: checking…".into(),
         Wait::Failed(e) => e.clone(),
     }
@@ -778,12 +780,13 @@ pub fn scroll_to_focus() {
     }
 }
 
-/// The check chip's title: "The check: 1 error, 2 warnings".
-pub fn check_title(errors: usize, warnings: usize) -> String {
+/// The check chip's title: "The check: 1 error, 1 gap, 2 warnings".
+pub fn check_title(c: CheckCounts) -> String {
     format!(
-        "The check: {}, {}",
-        counted(errors, "error", "errors"),
-        counted(warnings, "warning", "warnings")
+        "The check: {}, {}, {}",
+        counted(c.errors, "error", "errors"),
+        counted(c.gaps, "gap", "gaps"),
+        counted(c.warnings, "warning", "warnings")
     )
 }
 
@@ -899,8 +902,22 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn check_chip_named_in_words() {
-        assert_eq!(check_title(1, 1), "The check: 1 error, 1 warning");
-        assert_eq!(check_title(0, 2), "The check: 0 errors, 2 warnings");
+        // A missing link is a gap, whatever its severity.
+        let c = CheckCounts::of(
+            [
+                ("dangling-link", true),
+                ("missing-incoming-link", true),
+                ("missing-outgoing-link", false),
+                ("suspect-link", false),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(check_title(c), "The check: 1 error, 2 gaps, 1 warning");
+        assert_eq!(c.total(), 4);
+        assert_eq!(
+            check_title(CheckCounts::default()),
+            "The check: 0 errors, 0 gaps, 0 warnings"
+        );
     }
 
     /// <tyr-item id="93d61b22-ae11-41d0-93b5-545cbc1f37b3" type="unittest">
@@ -1543,16 +1560,23 @@ mod tests {
         assert!(matches!(check_note(&failed), Some(Note::Failed(_))));
         assert_eq!(check_note(&Wait::Done), None);
         assert_eq!(
-            check_chip_title(&Wait::Reading, 0, 0),
+            check_chip_title(&Wait::Reading, CheckCounts::default()),
             "The check: checking…"
         );
         assert_eq!(
-            check_chip_title(&failed, 0, 0),
+            check_chip_title(&failed, CheckCounts::default()),
             "The items could not be read: gone"
         );
         assert_eq!(
-            check_chip_title(&Wait::Done, 1, 2),
-            "The check: 1 error, 2 warnings"
+            check_chip_title(
+                &Wait::Done,
+                CheckCounts {
+                    errors: 1,
+                    gaps: 1,
+                    warnings: 2
+                }
+            ),
+            "The check: 1 error, 1 gap, 2 warnings"
         );
         // Check and the chip ask before they count; the tree asks before it says none.
         let views = crate::views::SOURCE;

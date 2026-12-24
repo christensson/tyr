@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use tyr_core::api::Workspace;
 use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
 use tyr_core::api::scope::Scope;
-use tyr_core::diagnostic::{Code, Diagnostic, Severity};
+use tyr_core::diagnostic::{Diagnostic, Severity};
 use tyr_core::graph::ItemRef;
 
 /// How bad the worst problem of an item is, for the mark beside it.
@@ -123,10 +123,9 @@ impl Check {
             ..Check::default()
         };
         for d in diags {
-            // A missing link is a gap whatever the model's severity for it.
-            let kind = match (d.severity, d.code) {
-                (_, Code::MissingIncomingLink | Code::MissingOutgoingLink) => Kind::Gap,
-                (Severity::Error, _) => Kind::Error,
+            let kind = match d.severity {
+                _ if tyr_core::diagnostic::is_gap(d.code.as_str()) => Kind::Gap,
+                Severity::Error => Kind::Error,
                 _ => Kind::Warning,
             };
             let item = by_file.get(d.file.as_str()).and_then(|is| {

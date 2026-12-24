@@ -230,6 +230,8 @@ pre-release and builds from source.
 
 ### Changed
 
+- The web UI lists and counts missing links as gaps, apart from errors and warnings, as the
+  terminal UI does. `tyr check` counts them by their severity, as before.
 - The model `tyr init` writes requires the key of `sys_req` and `sw_req` items
   (`required: true`). Models that are there keep what they say.
 - `tyr create` and `tyr move` answer with the place in a Markdown document:

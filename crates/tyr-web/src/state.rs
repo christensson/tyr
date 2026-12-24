@@ -1082,15 +1082,9 @@ impl Store {
                     return;
                 }
             };
-            let errors = c
-                .diagnostics
-                .iter()
-                .filter(|x| x.severity == "error")
-                .count();
-            s.counts.set(CheckCounts {
-                errors,
-                warnings: c.diagnostics.len() - errors,
-            });
+            s.counts.set(CheckCounts::of(
+                (c.diagnostics.iter()).map(|x| (x.code.as_str(), x.severity == "error")),
+            ));
             s.diags.set(c.diagnostics);
             s.checked.set((p, Wait::Done));
         });

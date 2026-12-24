@@ -149,7 +149,10 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   `corner-down-right`, the palette: Search has the magnifier); at the right end
   (`.top-end`) the check chip, the agents' requests (⚑), Live / Offline with the count of
   unseen changes, theme and help, so that a status that changes never moves Go to or the
-  tabs and the settings keep their place at the window's edge. The order on screen is
+  tabs and the settings keep their place at the window's edge. The chip counts errors
+  (`--err`), gaps (missing links, the Trace icon) and warnings (both `--warn`) apart, as the
+  terminal UI's header does, and Check lists them under Errors, Gaps and Warnings; a gap's
+  row and its item's mark take the icon of its severity. The order on screen is
   the page's, and so the Tab order. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
   fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select

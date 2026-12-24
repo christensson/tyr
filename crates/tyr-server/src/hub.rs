@@ -25,6 +25,7 @@ use tyr_core::api::delta::Delta;
 use tyr_core::api::ops::Output;
 use tyr_core::api::wire::{CheckCounts, Event, ServedProject, Source};
 use tyr_core::api::{Access, Workspace};
+use tyr_core::diagnostic::Severity;
 use tyr_core::disk::{DiskState, Entry, Kind};
 use tyr_core::resolver::Locations;
 
@@ -227,10 +228,12 @@ fn vcs_state(ws: &Workspace) -> VcsState {
 fn check_counts(ws: &Workspace) -> CheckCounts {
     let mut ws = ws.clone();
     match tyr_core::api::check::run(&mut ws, &Default::default()) {
-        Ok(r) => CheckCounts {
-            errors: r.errors,
-            warnings: r.warnings,
-        },
+        Ok(r) => CheckCounts::of(
+            r.diagnostics
+                .iter()
+                .flatten()
+                .map(|d| (d.code.as_str(), d.severity == Severity::Error)),
+        ),
         Err(_) => CheckCounts::default(),
     }
 }
