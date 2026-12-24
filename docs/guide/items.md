@@ -238,17 +238,9 @@ split by hand count together. Both UIs say the same.
 
 ### Files without items
 
-A file without items is not a document yet: `tyr doc --all` lists every Markdown file of the
-project ("no items yet" where an item type's paths allow one, "no items" where none may, as
-a README), and `tyr doc FILE` (`--tui` too) opens any Markdown file of the project:
-`tyr doc README.md` shows its text rendered on a terminal as `tyr show` renders text
-(`tyr doc README.md --rendered | less -R` pages it; `--plain` and a pipe give it as
-written), and a file whose real path leaves the project (a link) is refused. Both UIs follow
-a relative link of its text to another Markdown file of the project.
-
-Until its first item, the terminal UI sees a change to it while it shows it (within 2 s) and
-otherwise at its next walk of the files (15 s), and the web UI when the server's watch sees
-it (a hidden or ignored file, which no walk visits: after `r`).
+A Markdown file without items is not a document yet. `tyr doc --all` lists every one of the
+project, and `tyr doc FILE` shows its text ([`tyr doc`](commands.md#tyr-doc)). Both UIs open
+it too, and follow a relative link in its text to another Markdown file of the project.
 
 ## References in text
 

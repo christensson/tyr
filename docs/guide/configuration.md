@@ -6,16 +6,16 @@ items, how tyr writes beside other writers, and the environment variables it rea
 ## Your configuration: `tyr-config.yml`
 
 Settings that belong to you rather than to a project live in `tyr-config.yml`: the editor
-that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's line, whether
-the TUI starts with the mouse on, how often the web UI, `tyr mcp --port` and the TUI walk
-the whole tree, and the web UI's port and browser:
+that `tyr edit`, `tyr create --edit` and `e` in the terminal UI open at the item's line,
+whether the terminal UI starts with the mouse on, how often the web UI, `tyr mcp --port` and
+the terminal UI walk the whole tree, and the web UI's port and browser:
 
 ```yaml
 editor:
   command: code --wait --goto {file}:{line}:{column}   # or: nvim +{line} {file}
   windows_paths: auto      # WSL: Windows editors (.exe) get Windows paths; always | never
 tui:
-  mouse: true              # the TUI starts with the mouse on (M toggles it while it runs)
+  mouse: true              # the terminal UI starts with the mouse on (M toggles it while it runs)
 watch:
   walk_every: 15           # seconds between walks through the whole tree (1 to 86400)
 webui:
@@ -23,12 +23,14 @@ webui:
   browser: firefox --new-tab   # the browser it opens; else $TYR_BROWSER, $BROWSER, the system's
 ```
 
-The UIs that stay open look at the model, the directories and the files with tags every
-2 s, so an edit, or a file added, removed or renamed, shows within 2 s. A file without tags
-that gains its first one in place (appended to, or saved by an editor that writes in place)
-is found by the walk every `walk_every` seconds; `r` in the TUI walks at once, and the web
-UI's file watcher reports most such edits at once. A walk costs one look per file in the
-tree: raise the period for a very large tree on a slow or network drive.
+The UIs that stay open look at the model, the directories and the files with tags every 2 s,
+so an edit, or a file added, removed or renamed, shows within 2 s. A file without tags that
+gains its first one in place (appended to, or saved by an editor that writes in place) is
+found by the walk every `walk_every` seconds; `r` in the terminal UI walks at once, and the
+web UI's file watcher reports most such edits at once. A walk costs one look per file in the
+tree: raise the period for a very large tree on a slow or network drive. The Markdown file
+without items that the terminal UI shows is looked at every 2 s too; a hidden or ignored
+one, which no walk visits, shows a change in the web UI after `r`.
 
 `{file}`, `{line}` and `{column}` are filled in; without `{file}` the file is appended
 (with the line, for editors tyr knows). The command is split into words like a shell
@@ -100,7 +102,7 @@ file atomically (`tyr edit` is the exception: see the known issue below). A link
 the style of the item it is added to: into the tag block of its closing tag, or as a plain
 tag.
 
-Several programs may write at once (an assistant over MCP, the TUI, the command line):
+Several programs may write at once (an assistant over MCP, the terminal UI, the command line):
 each write holds the project's write lock, in the user's runtime directory, never in the
 project, so two writers never take the same key. Editors ignore that lock; for them,
 `show --format json` (and `list --full`) gives each item's `hash`, and `set`, `link`,
@@ -148,12 +150,13 @@ directory yours alone with the `chmod 700` command the error names, or set
 project. Commands that only read work without one; `tyr webui` needs it to start, and
 `tyr mcp --port` for the token it keeps.
 
-Known issue: `tyr edit`, `tyr create --edit` and `e` in the TUI open the whole file in your
-editor, and the editor's save replaces the file. A change written to that file meanwhile (by
-an assistant over MCP, the command line or another window) is lost when you save, and tyr
-does not say so; some editors warn that the file changed on disk. Don't let an assistant
-write to a file you have open in your editor, or reload it there before saving. The web
-UI's editor does not have this problem: it refuses a save over a change made meanwhile.
+Known issue: `tyr edit`, `tyr create --edit` and `e` in the terminal UI open the whole file
+in your editor, and the editor's save replaces the file. A change written to that file
+meanwhile (by an assistant over MCP, the command line or another window) is lost when you
+save, and tyr does not say so; some editors warn that the file changed on disk. Don't let an
+assistant write to a file you have open in your editor, or reload it there before saving.
+The web UI's editor does not have this problem: it refuses a save over a change made
+meanwhile.
 
 ## Environment
 
@@ -167,8 +170,8 @@ UI's editor does not have this problem: it refuses a save over a change made mea
 | `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |
 | `TYR_MCP_TOKEN` | The bearer token of MCP over HTTP when `--token` is not given. |
 | `TYR_WATCH` | `poll` turns the server's file watcher off (`tyr webui`, `tyr mcp --port`, `tyr tui --mcp`): it then looks every 2 s and walks as configured. |
-| `TYR_BROWSER`, `BROWSER` | The program that opens a web address (`tyr webui`, links in the TUI), unless `webui.browser` in your configuration names one. |
-| `VISUAL`, `EDITOR` | Your editor (`tyr edit`, `create --edit`, `e` in the TUI). |
+| `TYR_BROWSER`, `BROWSER` | The program that opens a web address (`tyr webui`, links in the terminal UI), unless `webui.browser` in your configuration names one. |
+| `VISUAL`, `EDITOR` | Your editor (`tyr edit`, `create --edit`, `e` in the terminal UI). |
 | `NO_COLOR` | No colours, as `--color never`. |
 
 `TYR_LOCK_TRACE=FILE` finds out which writers wait for which, and for how long: every tyr

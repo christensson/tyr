@@ -5,42 +5,66 @@ version control (impact, log and diff), and how a report kept as evidence names 
 
 ## Reviewed links
 
-Safety standards want a trace link reviewed again when the item it
-points to changes. This is opt-in per link type: `review: true` turns it on, and without
-it nothing is checked, shown or written. A link of a reviewed type records its target as
-reviewed, with a fingerprint of the target's text and fields:
+Safety standards want a trace link reviewed again when the item it points to changes. This
+is opt-in per link type: `review: true` turns it on, and without it nothing is checked,
+shown or written. A link of a reviewed type records its target as reviewed, with a
+fingerprint of the target's text and fields:
 
 ```xml
 <tyr-link type="refines" target="7712bd70-…" reviewed="v2:sha256:ddcaac33df16733a"/>
 ```
 
+### What the fingerprint covers
+
 Reformatting does not change the fingerprint, and a field with `suspect: false` (a status,
 say) is left out of it, so approving an item does not flag everything below it; a change of
-the target's item type does change it. The fingerprint starts with the version of its
-calculation (`v2:`): one written by an earlier tyr (`sha256:…` alone, which did not count
-the item type) is still compared as it was made. If it still matches, the link stays
-reviewed and `tyr check` warns `old-fingerprint`; `tyr check --fix` writes it in the current
-form. If it no longer matches, the link is suspect as any other. `tyr check` warns about a
-link whose target changed since (`suspect-link`) and one without a fingerprint
-(`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr trace` and the TUI
-mark such links `(suspect)` and `(unreviewed)`. A link the model does not allow, or one to
-an obsolete item, gets neither: `check` reports it on its own, and `tyr review` leaves it
-out (`not reviewed:`), since it is to be removed or retargeted. `tyr link` and `tyr create`
-write the fingerprint, except to an obsolete item (`tyr link --unreviewed` does not: for a
-link brought in from another tool where it needed a review, which then shows as unreviewed);
-after reviewing, `tyr review ITEM` (in the terminal UI `space` `r`, or `R` in Review) writes
-the current one, and `tyr review` alone lists what needs review: with version control, each
-suspect link with the commit it was reviewed against, and the
+the target's item type does change it.
+
+The fingerprint starts with the version of its calculation (`v2:`): one written by an
+earlier tyr (`sha256:…` alone, which did not count the item type) is still compared as it
+was made. If it still matches, the link stays reviewed and `tyr check` warns
+`old-fingerprint`; `tyr check --fix` writes it in the current form. If it no longer matches,
+the link is suspect as any other.
+
+### What check, show and trace say
+
+`tyr check` warns about a link whose target changed since (`suspect-link`) and one without a
+fingerprint (`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr trace`
+and the terminal UI mark such links `(suspect)` and `(unreviewed)`.
+
+A link the model does not allow, or one to an obsolete item, gets neither: `check` reports
+it on its own, and `tyr review` leaves it out (`not reviewed:`), since it is to be removed
+or retargeted.
+
+### Reviewing
+
+After reviewing, `tyr review ITEM` (in the terminal UI `space` `r`, or `R` in Review) writes
+the current fingerprint on its links. `tyr review` alone lists what needs review: with
+version control, each suspect link with the commit it was reviewed against, and the
 `tyr diff TARGET --base COMMIT` that shows what changed since (in JSON, `history` says
-whether the target's history can be read at all). A link an external project writes to an
-item here is reviewed there; the list ends with a line per such project, ``1 link from ID
-waits for review there (`tyr --project ID review --list`)`` (`elsewhere` in JSON), also in a
-project that reviews no link type of its own. There nothing else can wait for review: the
-list says so and how to turn review on (`note` in JSON), and `--strict` passes, while
-marking links reviewed, and `--link`, are refused. The TUI's [Review
-perspective](terminal-ui.md) (`5`) goes through them one link at a time, each beside that
-diff. `check --fix` never writes one: a fingerprint says that someone looked. To adopt it in
-a project:
+whether the target's history can be read at all).
+
+The terminal UI's [Review perspective](terminal-ui.md#review) (`5`) goes through them one
+link at a time, each beside that diff.
+
+`tyr link` and `tyr create` write the fingerprint, except to an obsolete item
+(`tyr link --unreviewed` does not: for a link brought in from another tool where it needed a
+review, which then shows as unreviewed).
+
+`check --fix` never writes one: a fingerprint says that someone looked.
+
+### Links from another project
+
+A link an external project writes to an item here is reviewed there; the list ends with a
+line per such project, ``1 link from ID waits for review there
+(`tyr --project ID review --list`)`` (`elsewhere` in JSON), also in a project that reviews
+no link type of its own. In such a project nothing else can wait for review: the list says
+so and how to turn review on (`note` in JSON), and `--strict` passes, while marking links
+reviewed, and `--link`, are refused.
+
+### Turning it on
+
+It is opt-in per link type:
 
 1. add `review: true` to the link types to review (and `suspect: false` to fields that
    should not count); `tyr check` now lists every such link as unreviewed;
@@ -70,17 +94,82 @@ tyr log reqs/sw --tui        # browse the commits under reqs/sw and what each ch
 
 An item is modified when a changed line is inside it or it moved to another file; one whose
 lines differ only in the review fingerprints `tyr review` wrote is listed as `reviewed` and
-affects nothing. Affected
-items are everything downstream of the changed ones (the direction `tyr trace` shows), plus
-items that link to a removed one. tyr runs the `git` program found on `PATH` (`git.exe` on
-Windows) and never commits. Other version control systems can be added behind the same
-interface (see `docs/architecture.md`).
+affects nothing. Affected items are everything downstream of the changed ones (the direction
+`tyr trace` shows), plus items that link to a removed one. tyr runs the `git` program found
+on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
+added behind the same interface (see `docs/architecture.md`).
 
-## Reports that name their source
+## Evidence reports
+
+`tyr report` writes what a reviewer or an auditor needs to read about the project, as one
+Markdown text to archive or to post on a merge request:
+
+```sh
+tyr report > baseline.md                       # a baseline: everything as it is now
+tyr report --since v1.0 > release.md           # the same, and what changed since v1.0
+tyr report --base main > change.md             # a change: what a branch does to the project
+tyr report --events 'results/*.log' > run.md   # a baseline with a run's test results
+```
+
+It always exits 0, also when it lists errors: it reports, and `tyr check --strict` is the
+gate. A report it cannot make, such as one with `--base` without `vcs: git`, exits 2.
+
+The first line is `<!-- tyr-report -->`; then come the verdict, the manifest (tyr's
+version and build, the model's SHA-256, the commit: the
+[stamp](#reports-that-name-their-source), always there) and each section folded
+(`<details>`) with its counts. `--format json` gives the same as JSON. Without `vcs: git`
+there is only the baseline, without `--since`.
+
+### A baseline
+
+Without `--base`, the report holds:
+
+- every item with its key, type, title, `status` (or the fields `--field` names), place and
+  hash (what `impact` and `expected` compare);
+- a trace matrix per coverage rule both ways (the items each covers and is covered by), with
+  its gaps first;
+- every open finding and suspect or unreviewed link with why (`none open` when there is
+  none).
+
+`--since REV` adds the items added, changed, retired and removed since then, those affected,
+and the model's changes.
+
+`--events PATH` (repeatable, globs allowed) adds what a run's events say, as
+[`tyr events`](events.md) gives it: their verdict with each event type's counts, a section
+per event type headed by its label, and each file with its SHA-256 in the manifest.
+`--group-by` adds the table of `tyr events --group-by` to each.
+
+### A change
+
+With `--base REV` (as in `impact`; CI passes the merge base), the report compares REV with
+the working tree, or with `--head REV`:
+
+- the changed items with their field and link changes and their text as a word diff
+  (`--diff-marks markdown` writes `~~old~~ **new**`); an item changed in more than
+  `--diff-limit` words, 300, is named with its counts and the `tyr diff` command;
+- the items affected, and the links made suspect;
+- the check findings and coverage gaps introduced and closed. The base is checked too, read as
+  it wrote its files and model;
+- the reviews done;
+- the model's changes with the rules made weaker (those tyr detects: a rule or review turned
+  off, a rule set to warn, met by more link names or over fewer types, a field no longer
+  required, unique or suspect, a type or file type removed);
+- the external projects whose version moved, with what here must answer their changes.
+
+A finding is the same at both versions when its code, item and message without places are,
+leaving out what a missing incoming link's message says of other projects. A note names each
+project not available whose links at the base are not known.
+
+### A shorter report
+
+`--summary` gives the counts only (and the table of `--group-by`), `--limit N` at most N
+rows per list, `--section` only those sections.
+
+### Reports that name their source
 
 A report kept as evidence (a CI artifact, a baseline's record) should say which tyr, model
-and commit made it. `--stamp` on `check`, `coverage`, `info` and `review --list` (`stamp`
-over MCP) adds this, and changes nothing else:
+and commit made it. `tyr report` always does. `--stamp` on `check`, `coverage`, `info` and
+`review --list` (`stamp` over MCP) adds this, and changes nothing else:
 
 ```text
 stamp: tyr 0.2.0 (4f2c9a1e07b3), model tyr-model.yaml sha256 3c1f0a2b4c5d, commit 9b0d7e2a1c3f (clean); external acme/regs: model tyr-model.yaml sha256 77e0c1d2a3b4, commit 5a6b7c8d9e0f (clean)
