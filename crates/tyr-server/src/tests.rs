@@ -270,8 +270,8 @@ async fn operations_over_http() {
 /// The web UI reads the places of a document as an operation: its headings with their
 /// lines and what stands under each, from which the browser offers the core's words and
 /// `create`'s arguments. A file that is not there and arguments without one are refused
-/// with the operations' kinds, a link out of the project too; a source file, which has no
-/// headings, gives none; and it is in no registry.
+/// with the operations' kinds, a link out of the project too; a source file gives its code
+/// in place of headings; and it is in no registry.
 /// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -290,7 +290,11 @@ async fn a_documents_places_are_read() {
         std::os::unix::fs::symlink(out.path().join("o.md"), root.join("out.md")).unwrap();
         out
     };
-    std::fs::write(root.join("src/lamp.py"), "def lamp():\n    pass\n").unwrap();
+    std::fs::write(
+        root.join("src/lamp.py"),
+        "def lamp():\n    pass\n\n\ndef test_lamp():\n    lamp()\n",
+    )
+    .unwrap();
     let (port, token, _, hub) = serve(&root).await;
     let bearer = format!("Bearer {token}");
     let places = move |body: &'static str| {
@@ -329,11 +333,14 @@ async fn a_documents_places_are_read() {
     assert_eq!(r.status, 404, "{}", r.body);
     let r = places(r#"{"file":"src/none.cpp"}"#).await;
     assert_eq!(r.status, 404, "{}", r.body);
-    // A source file has no headings: no error.
+    // A source file has code in place of headings.
     let r = places(r#"{"file":"src/lamp.py"}"#).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
-    assert!(v["result"].is_null(), "{}", r.body);
+    let o: Outline = serde_json::from_value(v["result"].clone()).unwrap();
+    let said: Vec<String> = o.places_down().into_iter().map(|(_, p)| p.text).collect();
+    assert_eq!(said, ["above def test_lamp", "at the end of lamp.py"]);
+    assert_eq!(o.args(&At::Line(5)).unwrap().line, Some(5));
     let r = places("{}").await;
     assert_eq!(r.status, 400, "{}", r.body);
     // Nothing of a file outside the project, though a link in it leads there.

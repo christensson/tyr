@@ -264,7 +264,8 @@ The tool descriptions are short; what they leave out is here.
 - **`tyr_assign_ids`** also writes links' target keys as their text (`link_text: true`),
   keys typed as plain text as references (`plain_keys: fix`), self-closing tags in
   documentation comments paired, and a reviewed link's fingerprint of an older form
-  (`old-fingerprint`) that still matches in the current form.
+  (`old-fingerprint`) that still matches in the current form. It answers with what it fixed
+  and the check's counts per code; `tyr_check` lists the findings.
 
 ## Changes and review
 

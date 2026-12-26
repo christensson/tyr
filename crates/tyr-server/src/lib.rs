@@ -470,7 +470,7 @@ async fn run_op(
     answer(out, revision)
 }
 
-/// `POST …/ops/places`: a document's places for an item ([`PlacesArgs`]), for the web UI's
+/// `POST …/ops/places`: a file's places for an item ([`PlacesArgs`]), for the web UI's
 /// forms.
 async fn places(
     State(app): State<App>,
