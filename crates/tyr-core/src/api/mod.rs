@@ -1795,9 +1795,25 @@ pub(crate) fn stale_lines(diags: &[crate::diagnostic::Diagnostic]) -> Vec<String
     .collect()
 }
 
+/// The code and the number of a line of [`stale_lines`].
+fn stale_count(line: &str) -> Option<(&str, usize)> {
+    let (code, rest) = line.strip_prefix("warning[")?.split_once("]: ")?;
+    let n = rest.split_once(' ')?.0.parse().ok()?;
+    (rest.ends_with("out of date (`tyr check --fix`)")).then_some((code, n))
+}
+
 /// The lines of `after` that are not in `before`: what a write changed in its findings.
+/// Fewer texts out of date than before are no news.
 pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {
-    after.into_iter().filter(|l| !before.contains(l)).collect()
+    let fewer = |l: &str| {
+        stale_count(l).is_some_and(|(code, n)| {
+            let was = before.iter().filter_map(|b| stale_count(b));
+            was.into_iter().any(|(c, m)| c == code && m >= n)
+        })
+    };
+    (after.into_iter())
+        .filter(|l| !before.contains(l) && !fewer(l))
+        .collect()
 }
 
 /// Split `name=value`.

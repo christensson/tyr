@@ -117,7 +117,7 @@ impl App {
                 None => format!("{} {} unchanged", e.name, e.field),
                 Some(c) => with_findings(
                     format!(
-                        "{} {}: {} → {}",
+                        "{} {}: {} → {}{}",
                         e.name,
                         c.name,
                         c.old
@@ -126,6 +126,7 @@ impl App {
                         c.new
                             .as_deref()
                             .map_or("(removed)".into(), crate::render::first_line_of),
+                        (r.names.as_ref()).map_or(String::new(), super::wizard::key_named),
                     ),
                     &r.findings,
                 ),

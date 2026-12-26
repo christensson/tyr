@@ -1239,15 +1239,16 @@ pub struct SetCli {
     /// NAME=VALUE (repeatable in one call): an empty VALUE removes the field. In a unique
     /// field a value ending in `#` takes the next free number (`key=SW-ARCH-#`), for several
     /// items one after the other. A multiple field takes NAME=A,B for all its values,
-    /// NAME+=C to add values and NAME-=A to remove them.
+    /// NAME+=C to add values and NAME-=A to remove them. A new key is also written in the
+    /// references, lists and tables that show the old one.
     #[arg(value_name = "ITEM|NAME=VALUE", required_unless_present = "query", add = ArgValueCompleter::new(complete::set_args))]
     pub args: Vec<String>,
     /// Instead of ITEM: every item this CEL query finds, as `tyr list -q` does. Obsolete
     /// ones are left out and counted, unless the query uses `obsolete`.
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
-    /// Write nothing: say which fields would change, in how many files, and how many
-    /// reviewed links would turn suspect.
+    /// Write nothing: say which fields would change, in how many files, how many reviewed
+    /// links would turn suspect, and for a key which references would be rewritten.
     #[arg(long, conflicts_with_all = ["title", "replace", "text", "from"])]
     pub check: bool,
     /// NAME=VALUE as `create` takes it (repeatable): the same as the positional form.

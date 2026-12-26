@@ -210,13 +210,14 @@ tyr review .                     # with `review: true`: the links to the item ar
 
 The references, lists, tables and link texts that show the key get the new one in the same
 write, and the answer says how many, in which files. It is all or nothing: a merge conflict
-in one of those files refuses the change. A reference whose text was out of date already
+in one of those files, or one that cannot be written, refuses the change. A reference whose text was out of date already
 stays so for `tyr check --fix`, and is named.
 
 The answer also lists where the old key stays: in plain words, in a query, in the model.
 Those are yours to change, since a text may mean the old name. For each other project the
 model lists it names the command that writes the new key there. After changing a key in an
-editor, `tyr check --fix` writes the references.
+editor, or one that is [derived](model.md#derived-fields) from the title or a document's
+field, `tyr check --fix` writes the references.
 
 `tyr review .` confirms every link that waits for review, so run it only when nothing else
 does; `tyr review ITEM --to SW-BRK-9` confirms one. Keys written in other places (test

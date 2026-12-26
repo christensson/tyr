@@ -5,7 +5,7 @@ use tyr_core::api::place::{self, At, Place};
 
 /// After a change of a key: how many references have the new one, and where the old one
 /// stays.
-fn key_named(n: &set::KeyNames) -> String {
+pub(super) fn key_named(n: &set::KeyNames) -> String {
     let mut out = String::new();
     if n.shown > 0 {
         let s = if n.shown == 1 { "" } else { "s" };
@@ -14,7 +14,16 @@ fn key_named(n: &set::KeyNames) -> String {
     let places = n.places.len() + n.more;
     if places > 0 {
         let at: Vec<String> = (n.places.iter().take(3))
-            .map(|p| format!("{}:{}", p.file, p.line))
+            .map(|p| {
+                let what = match p.kind.as_str() {
+                    "text" => "",
+                    "stale" => " (out of date before)",
+                    "target" => " (a link not allowed)",
+                    "query" => " (a query)",
+                    _ => " (the model)",
+                };
+                format!("{}:{}{what}", p.file, p.line)
+            })
             .collect();
         out.push_str(&format!("; the old key stays at {}", at.join(", ")));
         if places > at.len() {

@@ -37,8 +37,28 @@ pub(super) struct Changed {
     /// Its place in the project.
     pub item: usize,
     pub old: Option<String>,
+    /// The key and other unique values that find it now and no more after.
+    lost: BTreeSet<String>,
     /// The fields its key is made of, by their place in the plan.
     pub fields: Vec<usize>,
+}
+
+/// The key of `it` and its other unique values: what a target may name it by.
+fn names(project: &crate::scan::Project, it: &Item) -> BTreeSet<String> {
+    let def = project.model.item_type(&it.item_type);
+    (def.iter().flat_map(|d| &d.fields))
+        .filter(|f| f.unique)
+        .filter_map(|f| it.fields.get(&f.name).map(crate::graph::value_text))
+        .chain(item_key(project, it))
+        .collect()
+}
+
+/// What `write` did, and what it left.
+pub(super) struct Outcome {
+    /// The places rewritten.
+    pub done: BTreeSet<Place>,
+    /// Those out of date before, and so left.
+    pub stale: BTreeSet<Place>,
 }
 
 /// The items whose key `plans` change: given itself, or computed of a field that is given.
@@ -56,19 +76,24 @@ pub(super) fn changed<'a>(
             };
         }
         crate::derive::again(project, &mut it);
-        item_key(project, &it)
+        it
     };
+    let key = |it: &Item| item_key(project, it);
     let mut out = Vec::new();
     for (item, plan) in plans {
         let it = ws.item(item);
         let old = item_key(project, it);
         let all: Vec<&Planned> = plan.iter().filter(|p| p.changes()).collect();
-        if all.is_empty() || with(it, &all) == old {
+        if all.is_empty() {
+            continue;
+        }
+        let after = with(it, &all);
+        if key(&after) == old {
             continue;
         }
         let changing = |alone: bool| -> Vec<usize> {
             (plan.iter().enumerate())
-                .filter(|(_, p)| p.changes() && (!alone || with(it, &[p]) != old))
+                .filter(|(_, p)| p.changes() && (!alone || key(&with(it, &[p])) != old))
                 .map(|(n, _)| n)
                 .collect()
         };
@@ -77,7 +102,14 @@ pub(super) fn changed<'a>(
             // Only together.
             fields = changing(false);
         }
-        out.push(Changed { item, old, fields });
+        let now = names(project, &after);
+        let lost = names(project, it).into_iter().filter(|n| !now.contains(n));
+        out.push(Changed {
+            item,
+            old,
+            lost: lost.collect(),
+            fields,
+        });
     }
     out
 }
@@ -89,6 +121,30 @@ struct Stale {
     refs: BTreeMap<String, Vec<RefFix>>,
     queries: BTreeMap<String, Vec<QueryFix>>,
     tables: BTreeMap<String, Vec<TableFix>>,
+}
+
+/// How many times the texts are looked at after a write of them. Rows that depend on each
+/// other could go on for ever.
+const ROUNDS: usize = 4;
+
+impl Stale {
+    fn now(ws: &Workspace) -> Stale {
+        let w = ws.snapshot().world();
+        Stale {
+            links: crate::linktext::fixes(&w),
+            refs: crate::refs::fixes(&w),
+            queries: crate::refs::query_fixes(&w),
+            tables: crate::refs::table_fixes(&w),
+        }
+    }
+
+    fn places(&self) -> BTreeSet<Place> {
+        let mut out = places(&self.links, link_at);
+        out.extend(places(&self.refs, ref_at));
+        out.extend(places(&self.queries, query_at));
+        out.extend(places(&self.tables, table_at));
+        out
+    }
 }
 
 /// The places of `fixes`.
@@ -114,16 +170,16 @@ fn table_at(file: &str, f: &TableFix) -> Place {
     Place::Table(file.into(), f.nth)
 }
 
-/// Write those of `fixes` that `take` takes, a file at a time with `write`, and read the
-/// files again; their places are added to `done`.
-fn write_fixes<F: Clone>(
-    ws: &mut Workspace,
+/// Write those of `fixes` that `take` takes, a file at a time with `write`; their places are
+/// added to `done`. Whether any was.
+fn write_fixes<F>(
+    ws: &Workspace,
     fixes: BTreeMap<String, Vec<F>>,
     at: fn(&str, &F) -> Place,
     take: impl Fn(&Place, &F) -> bool,
     write: fn(&crate::model::Model, &std::path::Path, &[F]) -> Result<usize>,
     done: &mut BTreeSet<Place>,
-) -> Result<()> {
+) -> Result<bool> {
     let mut wrote = false;
     for (file, list) in fixes {
         let mut these = Vec::new();
@@ -150,37 +206,28 @@ fn write_fixes<F: Clone>(
         done.extend(seen);
         wrote = true;
     }
-    match wrote {
-        true => ws.refresh_written(),
-        false => Ok(()),
-    }
+    Ok(wrote)
 }
 
-/// Write the keys of `changed` with `keys`, and with them every text that shows one: the
-/// places rewritten. In memory only: a part that fails leaves what was written before it.
+/// Write the keys of `changed` with `keys`, and with them every text that shows one. In
+/// memory only: a part that fails leaves what was written before it.
 pub(super) fn write(
     ws: &mut Workspace,
     changed: &[Changed],
     keys: impl FnOnce(&mut Workspace) -> Result<()>,
-) -> Result<BTreeSet<Place>> {
+) -> Result<Outcome> {
     let mut done = BTreeSet::new();
-    let w = ws.snapshot().world();
-    let mut before = Stale {
-        links: crate::linktext::fixes(&w),
-        refs: crate::refs::fixes(&w),
-        queries: crate::refs::query_fixes(&w),
-        tables: crate::refs::table_fixes(&w),
-    };
-    drop(w);
+    let mut before = Stale::now(ws);
 
     // Written by the old key: the id, while the key still finds the item.
     {
         let project = ws.project();
-        let olds: BTreeMap<&str, &str> = (changed.iter())
-            .filter_map(|c| Some((project.items[c.item].id.as_str(), c.old.as_deref()?)))
+        let lost: BTreeMap<&str, &BTreeSet<String>> = (changed.iter())
+            .map(|c| (project.items[c.item].id.as_str(), &c.lost))
             .collect();
         let by_old = |id: Option<&str>, target: Option<&str>| {
-            id.and_then(|id| olds.get(id)).copied() == target && target.is_some()
+            let lost = id.and_then(|id| lost.get(id));
+            (lost.zip(target)).is_some_and(|(lost, t)| lost.contains(t))
         };
         let mut links = BTreeMap::new();
         for (file, l) in &mut before.links {
@@ -207,60 +254,154 @@ pub(super) fn write(
             *l = rest;
             refs.insert(file.clone(), by_key);
         }
-        let all = |_: &Place, _: &_| true;
-        write_fixes(
+        let mut wrote = write_fixes(
             ws,
             links,
             link_at,
-            all,
+            |_, _| true,
             crate::edit::update_links,
             &mut done,
         )?;
-        let all = |_: &Place, _: &_| true;
-        write_fixes(ws, refs, ref_at, all, crate::edit::update_refs, &mut done)?;
+        wrote |= write_fixes(
+            ws,
+            refs,
+            ref_at,
+            |_, _| true,
+            crate::edit::update_refs,
+            &mut done,
+        )?;
+        if wrote {
+            ws.refresh_written()?;
+        }
     }
 
     keys(ws)?;
     ws.refresh_written()?;
 
-    // What is out of date now and was not before, in the order `tyr check --fix` writes. A
-    // target written by key that is found only now was broken before.
-    let was = places(&before.links, link_at);
-    let fixes = crate::linktext::fixes(&ws.snapshot().world());
-    let take = |p: &Place, f: &LinkFix| f.target.is_none() && !was.contains(p);
-    write_fixes(
-        ws,
-        fixes,
-        link_at,
-        take,
-        crate::edit::update_links,
-        &mut done,
-    )?;
-    let was = places(&before.refs, ref_at);
-    let fixes = crate::refs::fixes(&ws.snapshot().world());
-    let take = |p: &Place, f: &RefFix| f.target.is_none() && !was.contains(p);
-    write_fixes(ws, fixes, ref_at, take, crate::edit::update_refs, &mut done)?;
-    let was = places(&before.queries, query_at);
-    let fixes = crate::refs::query_fixes(&ws.snapshot().world());
-    let take = |p: &Place, _: &QueryFix| !was.contains(p);
-    write_fixes(
-        ws,
-        fixes,
-        query_at,
-        take,
-        crate::edit::update_queries,
-        &mut done,
-    )?;
-    let was = places(&before.tables, table_at);
-    let fixes = crate::refs::table_fixes(&ws.snapshot().world());
-    let take = |p: &Place, _: &TableFix| !was.contains(p);
-    write_fixes(
-        ws,
-        fixes,
-        table_at,
-        take,
-        crate::edit::update_tables,
-        &mut done,
-    )?;
-    Ok(done)
+    // What is out of date now and was not before. A target written by key that is found
+    // only now was broken before. Again after a write: rows can be of the text of other
+    // items, and a list that grows in a source file moves the lines below it.
+    let stale = before.places();
+    for _ in 0..ROUNDS {
+        let now = Stale::now(ws);
+        let new = |p: &Place| !stale.contains(p);
+        let mut wrote = write_fixes(
+            ws,
+            now.links,
+            link_at,
+            |p, f| f.target.is_none() && new(p),
+            crate::edit::update_links,
+            &mut done,
+        )?;
+        wrote |= write_fixes(
+            ws,
+            now.refs,
+            ref_at,
+            |p, f| f.target.is_none() && new(p),
+            crate::edit::update_refs,
+            &mut done,
+        )?;
+        wrote |= write_fixes(
+            ws,
+            now.queries,
+            query_at,
+            |p, _| new(p),
+            crate::edit::update_queries,
+            &mut done,
+        )?;
+        wrote |= write_fixes(
+            ws,
+            now.tables,
+            table_at,
+            |p, _| new(p),
+            crate::edit::update_tables,
+            &mut done,
+        )?;
+        if !wrote {
+            break;
+        }
+        ws.refresh_written()?;
+    }
+    Ok(Outcome { done, stale })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::api::set::{KeyNames, SetArgs, SetOutput, run};
+    use crate::api::{Access, Workspace};
+
+    /// <tyr-item id="59bc3293-79b3-45d3-9016-19341d62ce7d" type="unittest">
+    /// In a long-running front end, which reads again only the files whose time or length
+    /// changed, a new key is written as anywhere: what is written in memory is read, not
+    /// what it kept of the file on disk, so that the answer reports nothing out of date;
+    /// after it, and after a look, it shows what a new start reads.
+    /// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_key_in_a_watched_workspace() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let id = |n: u32| format!("0000000{n}-0000-4000-8000-0000000000aa");
+        let item = |n: u32| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"req\" key=\"S-{n}\">\n\n# T{n}\n\n</tyr-item>\n\n",
+                id(n)
+            )
+        };
+        let refs = format!(
+            "See <tyr-ref target=\"{}\"/> and <tyr-ref target=\"{}\"/>.\n",
+            id(1),
+            id(2)
+        );
+        for (name, text) in [
+            (
+                "tyr-model.yaml",
+                "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            ),
+            ("a.md", &format!("{}{}", item(1), item(2))),
+            ("b.md", &refs),
+        ] {
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap();
+        crate::api::check::run(
+            &mut ws,
+            &crate::api::check::CheckArgs {
+                fix: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Long enough ago for their parses to be reused.
+        let ago = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        for name in ["a.md", "b.md"] {
+            let f = std::fs::File::options().write(true).open(root.join(name));
+            f.unwrap().set_modified(ago).unwrap();
+        }
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().watched();
+        let mut set = |items: &[&str], key: &str, check: bool| -> (KeyNames, bool) {
+            let args = SetArgs {
+                items: items.iter().map(|i| i.to_string()).collect(),
+                fields: vec![format!("key={key}")],
+                check,
+                ..Default::default()
+            };
+            let out = match run(&mut ws, &args).unwrap() {
+                SetOutput::One(r) => (r.names.unwrap(), r.findings.is_empty()),
+                SetOutput::Many(r) => (r.names.unwrap(), r.findings.is_empty()),
+            };
+            let fresh = Workspace::open(&root, Access::ReadOnly).unwrap();
+            assert_eq!(ws.project().items, fresh.project().items);
+            assert_eq!(ws.project().refs, fresh.project().refs);
+            out
+        };
+        for (items, key, shown) in [(&["S-1"][..], "S-9", 1), (&["S-9", "S-2"], "N-#", 2)] {
+            let (looked, _) = set(items, key, true);
+            let (done, clean) = set(items, key, false);
+            assert_eq!(looked, done);
+            assert_eq!((done.shown, clean), (shown, true));
+        }
+        let b = std::fs::read_to_string(root.join("b.md")).unwrap();
+        assert!(b.contains("[N-1](") && b.contains("[N-2]("), "{b}");
+    }
 }

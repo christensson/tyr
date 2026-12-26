@@ -93,8 +93,11 @@ written apart from the text.
     the change, with `--check` too: tyr writes in such a file only to remove the markers, and
     a key changed in some places only is what this ends. A file that cannot be written puts
     the others back. A reference in a blockquote is written, as `tyr check --fix` does.
-  - A key derived of a field (ADR 0026) counts when `set` changes an item's field; not when
-    it is made of a document's field, whose change can give every item there a new key.
+  - A target by key that found nothing and that the new key makes valid was broken before:
+    it is left, reported, for `tyr check --fix`.
+  - A key derived of a field (ADR 0026) counts when `set` changes that field of the item; not
+    when it is made of the title or of a document's field, whose references wait for
+    `tyr check --fix`.
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 

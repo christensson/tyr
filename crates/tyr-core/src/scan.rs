@@ -1628,7 +1628,10 @@ impl Project {
                 for (f, stamp) in files {
                     let rel = model.rel_path(f);
                     match kept.get(&rel) {
-                        Some(p) if p.reusable(stamp) => found.reuse(rel, p),
+                        // Written in memory, it has the stamp it has on disk.
+                        Some(p) if p.reusable(stamp) && !found.in_memory.contains_key(f) => {
+                            found.reuse(rel, p)
+                        }
                         _ => read.push(f.as_path()),
                     }
                 }

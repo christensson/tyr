@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use super::keys::{Changed, Place};
+use super::keys::{Changed, Outcome, Place};
 use crate::api::Workspace;
 use crate::graph::ItemRef;
 
@@ -67,7 +67,19 @@ type Keys<'a> = HashMap<&'a str, usize>;
 
 /// The first of `keys` in `text`.
 fn held<'k>(keys: &Keys<'k>, text: &str) -> Option<&'k str> {
-    words(text).find_map(|w| keys.get_key_value(w).map(|(k, _)| *k))
+    (words(text).find_map(|w| keys.get_key_value(w).map(|(k, _)| *k))).or_else(|| {
+        // One of several words, such as `1.2`.
+        let one = |k: &str| words(k).next() == Some(k);
+        (keys.keys().copied()).find(|k| !k.is_empty() && !one(k) && stands_in(k, text))
+    })
+}
+
+/// Whether `key` stands in `text` on its own, not inside a longer word or number.
+fn stands_in(key: &str, text: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    text.match_indices(key).any(|(at, _)| {
+        !word(text[..at].chars().next_back()) && !word(text[at + key.len()..].chars().next())
+    })
 }
 
 /// Counts the places of one kind, file by file: the number of each in its file.
@@ -160,12 +172,18 @@ pub(super) struct Named {
 }
 
 impl Named {
-    /// What became of the places, given those `rewritten`.
-    pub fn after(self, rewritten: &BTreeSet<Place>) -> KeyNames {
+    /// What became of the places, given what the write did.
+    pub fn after(self, outcome: &Outcome) -> KeyNames {
+        let rewritten = &outcome.done;
         let files: BTreeSet<&str> = rewritten.iter().map(Place::file).collect();
-        let kept = |p: &Option<Place>| p.as_ref().is_none_or(|p| !rewritten.contains(p));
+        // Text that only happens to hold the word, such as a title in a row, is current.
+        let kept = |p: &Option<Place>, at: &KeyPlace| {
+            p.as_ref().is_none_or(|p| {
+                !rewritten.contains(p) && (at.kind != "stale" || outcome.stale.contains(p))
+            })
+        };
         let places: BTreeSet<KeyPlace> = (self.places.into_iter())
-            .filter(|(p, _)| kept(p))
+            .filter(|(p, at)| kept(p, at))
             .map(|(_, at)| at)
             .collect();
         let more = places.len().saturating_sub(PLACES);

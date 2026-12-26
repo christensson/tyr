@@ -1039,3 +1039,92 @@ fn a_key_with_a_reference_that_cannot_be_written() {
     let z = read(p, "z/z.md");
     assert!(z.contains("[P-7](") && z.contains("[SW-5]("), "{z}");
 }
+
+/// <tyr-item id="3aa12ee4-5423-48e3-9465-d4c58b50ece0" type="integrationtest">
+/// What the answer names is so: a row whose title holds the old key as a word is not
+/// called out of date; a target by another unique value the change takes away gets the id;
+/// a key with a dot is found; a list that gets shorter in a source file leaves no reference
+/// to the lines below it out of date; and repairing one of two references that were out of
+/// date is no new finding.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn what_a_new_key_leaves_is_named_as_it_is() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let write = |name: &str, text: &str| std::fs::write(p.join(name), text).unwrap();
+    write(
+        "tyr-model.yaml",
+        concat!(
+            "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "  - name: part\n    fields:\n      - {name: no, type: int, unique: true}\n",
+            "      - {name: ref, derive: 'P-{no}', unique: true}\n",
+        ),
+    );
+    let id = |n: u32| format!("0000000{n}-0000-4000-8000-0000000000aa");
+    let item = |n: u32, key: &str, title: &str| {
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"{key}\">\n\n# {title}\n\n</tyr-item>\n\n",
+            id(n)
+        )
+    };
+    write(
+        "a.md",
+        &format!(
+            "{}{}{}<tyr-item id=\"{}\" type=\"part\" no=\"1\">\n\n# Part\n\n</tyr-item>\n",
+            item(1, "A-1", "Lamp"),
+            item(2, "A-2", "Works with A-1"),
+            item(3, "1.2", "Dotted"),
+            id(4)
+        ),
+    );
+    write(
+        "s.rs",
+        &format!(
+            "// <tyr-list>\n// <tyr-query q=\"key.startsWith('A-')\"/>\n// </tyr-list>\n\n// <tyr-item id=\"{}\" type=\"req\" key=\"C-4\">\n// Below.\n// </tyr-item>\n",
+            id(5)
+        ),
+    );
+    let rows = format!(
+        "<tyr-table columns=\"title\">\n<tyr-ref target=\"{}\"/>\n<tyr-ref target=\"{}\"/>\n</tyr-table>\n",
+        id(1),
+        id(2)
+    );
+    write("t.md", &rows);
+    write("c.md", &format!("<tyr-ref target=\"{}\"/>\n", id(5)));
+    // Twice: the rows written move the lines below them.
+    for _ in 0..2 {
+        assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    }
+
+    // The table shows titles only, and is as it was.
+    let r = tyr(p, &["set", "A-1", "key=B-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!r.stdout.contains("out of date"), "{}", r.stdout);
+    let check = tyr(p, &["check"]).stdout;
+    assert!(!check.contains("[stale-"), "{check}");
+
+    write("d.md", "<tyr-ref target=\"P-1\"/>\n");
+    let r = tyr(p, &["set", "P-1", "no=7"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, "d.md");
+    assert!(text.contains(&id(4)) && text.contains(">[7]("), "{text}");
+
+    let to = format!("<tyr-ref target=\"{}\">[1.2](zz)</tyr-ref>\n", id(3));
+    write("e.md", &format!("{to}\n{to}"));
+    let r = tyr(p, &["set", "1.2", "key=1.9"]);
+    let line =
+        "stays in references out of date before (`tyr check --fix` writes them): e.md:1, e.md:3";
+    assert!(r.stdout.contains(line), "{}", r.stdout);
+    assert!(!r.stdout.contains("[stale-ref]"), "{}", r.stdout);
+
+    // Fewer out of date than before: the reference by key gets the id.
+    write("e.md", &format!("{to}\n<tyr-ref target=\"1.9\"/>\n"));
+    let r = tyr(p, &["set", "1.9", "key=2.0"]);
+    assert!(
+        r.stdout.contains("1 reference rewritten in 1 file: e.md"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("[stale-ref]"), "{}", r.stdout);
+}

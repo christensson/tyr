@@ -41,6 +41,8 @@ pub struct Key {
     pub says: RwSignal<Says>,
     /// How many times it was asked: only the last answer counts.
     turn: StoredValue<u64>,
+    /// One is asked now: the server finishes each, so the next waits.
+    asking: StoredValue<bool>,
 }
 
 /// The arguments that look at `value` as the key of item `id`, writing nothing.
@@ -62,6 +64,7 @@ impl Key {
             mine,
             says: RwSignal::new(Says::Nothing),
             turn: StoredValue::new(0),
+            asking: StoredValue::new(false),
         }
     }
 
@@ -91,13 +94,26 @@ impl Key {
     }
 
     fn ask(self, turn: u64, value: String) {
+        if self.asking.get_value() {
+            return;
+        }
+        self.asking.set_value(true);
         let p = store().project();
         let args = self
             .item
             .with_value(|(id, _, f)| looked_at(id, &f.name, &value));
         spawn_local(async move {
             let r = api::read(&p, "set", args).await;
-            if self.turn.try_get_value() == Some(turn) {
+            self.asking.try_set_value(false);
+            let now = self.turn.try_get_value();
+            if let (Some(now), Some(mine)) = (now, self.mine.try_get_untracked())
+                && now != turn
+                && Some(&mine) != self.start.try_get_untracked().as_ref()
+            {
+                // Typed on meanwhile.
+                self.ask(now, mine);
+            }
+            if now == Some(turn) {
                 self.says.set(match r {
                     Ok(v) => Says::Affects(affects(&v)),
                     Err(e) => Says::Refused(e.message),
@@ -396,7 +412,7 @@ pub fn left_view(project: String, id: String) -> AnyView {
         lines.get().map(|l| {
             view! {
                 <div class="key-left" role="status">
-                    <p>"The old key stays here, for you to change:"</p>
+                    <p>"The old key stays here:"</p>
                     {lines_view(&l)}
                     <button type="button" class="sm" on:click=move |ev| {
                         crate::shell::focus_in(crate::shell::around(&ev, "section"), ".head-action");

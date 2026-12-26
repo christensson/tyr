@@ -696,3 +696,55 @@ fn moving_says_what_goes_and_the_choice_stays() {
     press(&mut app, KeyCode::Char('3'));
     assert_eq!(chosen(&app), ["A-1", "A-2"]);
 }
+
+/// <tyr-item id="51d82774-6093-4976-815c-31a26265eefc" type="unittest">
+/// A field that the chosen items' key is computed of says, before and after, how many
+/// references are rewritten with the new keys.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_field_that_makes_the_chosen_keys() {
+    let (d, mut app) = example();
+    let model = d.path().join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let part = "\n  - name: part\n    fields:\n      - {name: no, type: string}\n      - {name: side, type: string}\n      - {name: ref, derive: '{side}-{no}', unique: true}\n";
+    assert!(text.contains("\nitems:\n"));
+    std::fs::write(
+        &model,
+        text.replacen("\nitems:", &format!("\nitems:{}", part.trim_end()), 1),
+    )
+    .unwrap();
+    let parts: String = (1..=2)
+        .map(|n| {
+            format!(
+                "<tyr-item id=\"0000000{n}-0000-4000-8000-0000000000aa\" type=\"part\" no=\"{n}\" side=\"L\">\n\n# Part {n}\n\n</tyr-item>\n\n"
+            )
+        })
+        .collect();
+    let file = d.path().join("requirements/parts.md");
+    let refers = "See <tyr-ref target=\"00000001-0000-4000-8000-0000000000aa\"/>.\n";
+    std::fs::write(&file, format!("# Parts\n\n{refers}\n{parts}")).unwrap();
+    let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+    let fix = tyr_core::api::check::CheckArgs {
+        fix: true,
+        ..Default::default()
+    };
+    tyr_core::api::check::run(&mut ws, &fix).unwrap();
+    press(&mut app, KeyCode::Char('r'));
+    choose(&mut app, "type == \"part\"");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('s'));
+    answer(&mut app, "side");
+    answer(&mut app, "R");
+    let (lines, _) = look(&app);
+    let line = "The keys change: 1 reference in 1 file rewritten too.";
+    assert!(lines.iter().any(|l| l == line), "{lines:?}");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.status.contains("; 1 reference rewritten"),
+        "{}",
+        app.status
+    );
+    let now = std::fs::read_to_string(&file).unwrap();
+    assert!(now.contains(">[R-1]("), "{now}");
+}

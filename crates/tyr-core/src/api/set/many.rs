@@ -2,11 +2,11 @@
 //! file is written, each file is written once, and it is all or nothing. With `check` it
 //! says what it would do and writes nothing.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::keys::{Changed, Place};
+use super::keys::{Changed, Outcome};
 use super::names::KeyNames;
 use super::{Batch, Planned, SetArgs, plan_fields};
 use crate::api::Workspace;
@@ -118,7 +118,7 @@ struct Change {
 
 impl Change {
     /// Write the keys, and with them what shows them.
-    fn write_keys(&self, ws: &mut Workspace) -> Result<BTreeSet<Place>> {
+    fn write_keys(&self, ws: &mut Workspace) -> Result<Outcome> {
         super::keys::write(ws, &self.rekeyed, |ws| self.write_fields(ws, true))
     }
 

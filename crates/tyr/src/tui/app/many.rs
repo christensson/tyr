@@ -609,6 +609,17 @@ impl App {
             1 => lines.push((Tone::Warn, "1 reviewed link turns suspect.".into())),
             n => lines.push((Tone::Warn, format!("{n} reviewed links turn suspect."))),
         }
+        // The field makes the items' key.
+        if let Some(n) = r.names.as_ref().filter(|n| n.shown > 0) {
+            let (refs, files) = (
+                counted(n.shown, "reference"),
+                counted(n.files.len(), "file"),
+            );
+            lines.push((
+                Tone::Main,
+                format!("The keys change: {refs} in {files} rewritten too."),
+            ));
+        }
         let go = (r.items > 0).then(|| format!("set {}", counted(r.items, "item")));
         let title = format!("Set {shown} of {}", counted(f.items.len(), "item"));
         Ok(Prompt::Look(Look {
@@ -963,6 +974,9 @@ fn set_many_said(field: &str, r: &SetManyResult) -> String {
             " · {} turned suspect",
             counted(r.suspect, "reviewed link")
         ));
+    }
+    if let Some(n) = &r.names {
+        said.push_str(&super::wizard::key_named(n));
     }
     with_findings(said, &counts(&r.findings))
 }
