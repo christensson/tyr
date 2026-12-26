@@ -1764,7 +1764,7 @@ mod tests {
         let document = crate::views::SOURCE;
         let busy = &document[document.find("fn busy(&self)").unwrap()..];
         assert!(busy[..busy.find("\n    }").unwrap()].contains("crate::itemize::open()"));
-        assert!(document.contains("if !crate::itemize::in_the_way() { draft.set("));
+        assert!(document.contains("on:click=move |_| if !crate::itemize::in_the_way() {"));
         let browse = &document[document.find("pub(super) fn browse()").unwrap()..];
         let page = browse.find("return new_item_page();").unwrap();
         assert!(page < browse.find("x.find(&i).cloned())) else {\n").unwrap());

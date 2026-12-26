@@ -424,3 +424,7 @@ pre-release and builds from source.
 - An error threw away every answer given for a new item in the terminal UI. A key that is
   taken, or a value the model refuses, is now refused at its own question, and any other
   error reopens the last question with the reason, where `Enter` tries again.
+- What is typed in the web UI and not saved stays, in every form, also after a reload,
+  another document or another perspective: the text between items and the model's text were
+  lost without a word. Escape in the model's text asks once more, and a change of the file
+  while it is edited is said at once. A draft nobody goes on with is dropped after 30 days.

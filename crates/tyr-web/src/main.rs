@@ -8,6 +8,7 @@ mod build;
 mod builder;
 mod choice;
 mod current;
+mod drafts;
 mod edit;
 mod effects;
 mod find;
@@ -47,6 +48,7 @@ fn main() {
         let s = Store::new();
         provide_context(s);
         crate::state::set_store(s);
+        drafts::start();
         start(s);
         view! { <shell::App/> }
     });

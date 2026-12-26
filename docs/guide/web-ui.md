@@ -295,8 +295,9 @@ what was left out of a link type, the external project.
 The **Source** is the file as written. **Edit** changes it as text: **Check** validates it
 without writing, and **Save** writes only a valid model, refused when the file changed since
 you opened it, with **Keep mine** and **Use theirs** (`tyr model --replace`). An edit not
-saved stays while you look at the Summary (a dot on **Source** says so). A model left broken
-on disk can be repaired there; the Summary shows the error with a link to it.
+saved stays, wherever you go and after a reload: a dot on **Model** says so, and `8` goes on
+with it. `Escape` asks once more before it drops what you typed. A model left broken on disk
+can be repaired there; the Summary shows the error with a link to it.
 
 ## Everyday tasks
 
@@ -363,7 +364,8 @@ text** does in Browse (its fields and links in the item pane beside it), and **E
 text between items changes it in place (`tyr doc FILE --replace`), in [the same
 editor](#the-text-editor) as an item's text, whose toolbar then offers headings of levels 1
 to 4; while you edit, the document waits with changes made meanwhile, and a save based on
-text an agent changed is refused and offers **Keep mine** or **Use theirs**.
+text an agent changed is refused and offers **Keep mine** or **Use theirs**. Text you left
+unsaved there is behind **Edit (unsaved)**.
 
 Search's **Edit** in the margin of an item read below the matches edits its text in place
 too, and its fields of several lines are edited there as well.
@@ -470,7 +472,14 @@ Where both changed the same lines the editor shows who changed the item, with **
 changed the item while you edited, **Compare** shows word by word what it changed and what
 you changed from the text you both started from.
 
-Text not yet saved is kept in the browser and comes back when the item is opened again.
+### What you typed and did not save
+
+It is kept in the browser until you save or cancel it: an item's text and its Markdown
+fields, the text between items and the model. A reload, another document or another
+perspective takes nothing away; it is there when you open the same text again. What you
+don't go on with for 30 days is dropped. The browser keeps it per address, so after a new
+start of `tyr webui` it is found only on the same port: set one with `--port` or
+[`webui.port`](configuration.md).
 
 ## Changes by others and an agent's requests
 

@@ -779,6 +779,14 @@ shows its error and a link to the Source.
   so it never opens again on its own), so a change elsewhere (the project's revision in `hello`)
   leaves an open editor and its unsaved text alone. A restored draft is never replaced by
   the item's text: it differs from what is on disk, and the banner asks.
+- **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
+  key per item, field, text of a document or model, in the browser's storage) and drops it
+  when it is saved, cancelled or as it was at the start. Opened again it is filled with it
+  and says "Your unsaved text from before is back." (`.notice`), with the form's own choice
+  when what it started from changed. Where it waits, its button says so: "Edit text (unsaved
+  draft)", "Edit (unsaved)" (shown without hovering), a dot (`.mt-dot`) on the Model tab. A
+  draft goes 30 days after it was last typed in; a full or blocked storage is said once,
+  and the draft then lives as long as the page. Escape with something typed asks once more.
 - **Old content is never shown as current.** While the project can't be read any more (a model
   left invalid: `ServedProject::broken`), a bar in the frame, under the header and over
   every perspective (`OldBar`, `--err-soft` with an `--err` edge), says that what is shown

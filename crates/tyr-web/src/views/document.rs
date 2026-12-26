@@ -1,10 +1,13 @@
 use super::*;
+use crate::build::{Prose, ProseEdit};
+use crate::drafts::Of;
 
 pub(super) fn document() -> AnyView {
     let s = store();
     let items_only = RwSignal::new(false);
     let ed = DocEdit {
         editing: RwSignal::new(None),
+        prose: StoredValue::new(None),
         referring: RwSignal::new(false),
         draft: RwSignal::new(String::new()),
     };
@@ -396,6 +399,8 @@ fn doc_fields(v: &Value, file: &str, declared: bool) -> AnyView {
 struct DocEdit {
     /// The prose part being edited, by its line.
     editing: RwSignal<Option<u64>>,
+    /// That edit: where it started, and its draft.
+    prose: StoredValue<Option<crate::build::ProseEdit>>,
     /// The builder is open.
     referring: RwSignal<bool>,
     /// What is typed in the prose editor.
@@ -410,6 +415,45 @@ impl DocEdit {
             || store().text_edit.with(Option::is_some)
             || store().field_edit.with(Option::is_some)
     }
+}
+
+/// The parts of a document's text that are edited in it.
+fn prose_parts(parts: &[Value]) -> Vec<Prose> {
+    (parts.iter())
+        .filter(|p| !is_note(p))
+        .filter_map(|p| {
+            Some(Prose {
+                line: p["line"].as_u64()?,
+                hash: p["hash"].as_str().map(str::to_string),
+                text: p["text"].as_str()?.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The drafts of the text of `file`: each one's name, what it started from, what was typed.
+fn prose_kept(project: &str, file: &str) -> Vec<(String, Prose, String)> {
+    let all = crate::drafts::all(project, crate::drafts::PROSE);
+    (all.into_iter())
+        .filter_map(|(key, d)| {
+            let (name, of) = key.split_once('/')?;
+            let base = serde_json::from_str(&d.base).ok().filter(|_| of == file)?;
+            Some((name.to_string(), base, d.text))
+        })
+        .collect()
+}
+
+/// Said of a draft whose text is no longer in the document: it is there to be copied.
+fn lost_text(of: Of) -> AnyView {
+    let p = store().project();
+    let (p2, of2) = (p.clone(), of.clone());
+    view! {
+        <p class="notice left-form" role="status">"What you typed for this document is kept, but the text it was to change is gone."
+            <button class="sm" on:click=move |_| if let Some(d) = crate::drafts::load(&p, &of) { crate::shell::copy(&d.text, "the text") }>"Copy it"</button>
+            <button class="sm" on:click=move |_| crate::drafts::drop(&p2, &of2)>"Drop it"</button>
+        </p>
+    }
+    .into_any()
 }
 
 /// The document shown and the item focused in it, by id (`None` until the items are
@@ -872,10 +916,22 @@ fn doc_body(
     let editable = !code_file && can_write;
     let DocEdit {
         editing,
+        prose,
         referring,
         draft,
     } = ed;
     let file2 = file.clone();
+    // The texts typed for this document and not saved, at the parts they belong to.
+    let (texts, of_file) = (prose_parts(&parts), file.clone());
+    let unsaved = crate::effects::memo(move || match editable {
+        true => {
+            crate::drafts::follow();
+            crate::build::prose_drafts(&texts, prose_kept(&s.project(), &of_file))
+        }
+        false => Vec::new(),
+    });
+    let file3 = file.clone();
+    let close_prose = Callback::new(move |()| editing.set(None));
     // The headings a new list or table may end the section of.
     let headings: Vec<String> = outline.iter().map(|e| e.text.clone()).collect();
     let written = written_by_line(&parts);
@@ -961,6 +1017,10 @@ fn doc_body(
                     }
                 }}
             </div>
+            {move || {
+                let lost = unsaved.with(|u| u.iter().filter(|(_, at)| at.is_none()).map(|(n, _)| n.clone()).collect::<Vec<_>>());
+                lost.into_iter().map(|n| lost_text(Of::Prose(n, file3.clone()))).collect_view()
+            }}
             {doc_fields(&v, &file, declared)}
             {editable.then(crate::itemize::bar)}
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), None, crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
@@ -1025,12 +1085,23 @@ fn doc_body(
                             return view! {
                                 <div class="prose editable" id=format!("l{line}") class:hidden=move || items_only.get()>
                                     {move || if editing.get() == Some(line) {
-                                        crate::build::prose_editor(f.clone(), line, hash.clone(), t.clone(), draft, move || editing.set(None))
+                                        let part = || Prose { line, hash: hash.clone(), text: t.clone() };
+                                        let e = prose.get_value().unwrap_or_else(|| ProseEdit::open(&s.project(), &f, part(), None));
+                                        crate::build::prose_editor(f.clone(), e, draft, close_prose)
                                     } else {
-                                        let (t, part) = (t.clone(), crate::itemize::part(k, line, &t, can_new));
+                                        let part = crate::itemize::part(k, line, &t, can_new);
+                                        let here = Prose { line, hash: hash.clone(), text: t.clone() };
+                                        let f = f.clone();
+                                        let left = move || unsaved.with(|u| u.iter().find(|(_, at)| *at == Some(line)).map(|(n, _)| n.clone()));
                                         view! {
-                                            <button class="sm ghost edit-prose" title="Edit this text (tyr doc FILE --replace)"
-                                                on:click=move |_| if !crate::itemize::in_the_way() { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
+                                            <button class="sm ghost edit-prose" class:unsaved=move || left().is_some() title="Edit this text (tyr doc FILE --replace)"
+                                                on:click=move |_| if !crate::itemize::in_the_way() {
+                                                    let e = ProseEdit::open(&s.project(), &f, here.clone(), untrack(left));
+                                                    draft.set(e.typed.clone());
+                                                    prose.set_value(Some(e));
+                                                    // Another part's editor open: this one's in its place.
+                                                    editing.set(Some(line));
+                                                }>{icon(Icon::Pencil)}{move || if left().is_some() { "Edit (unsaved)" } else { "Edit" }}</button>
                                             {part}
                                         }.into_any()
                                     }}

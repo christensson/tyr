@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tyr_core::model::WebLink;
 
 use crate::api::{self, ApiError};
+use crate::drafts::{self, Of};
 use crate::icons::{Icon, icon};
 use crate::state::{Persp, Route, Row, save, saved, store};
 
@@ -1295,32 +1296,6 @@ pub fn downstream_file(rows: &[Row], parent: &str, t: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A draft of an item's text: the hash it started from and the text.
-fn draft_key(project: &str, id: &str) -> String {
-    format!("tyr-draft:{project}:{id}")
-}
-
-pub fn load_draft(project: &str, id: &str) -> Option<(String, String)> {
-    let v: Value = serde_json::from_str(&saved(&draft_key(project, id))?).ok()?;
-    Some((
-        v["base"].as_str()?.to_string(),
-        v["text"].as_str()?.to_string(),
-    ))
-}
-
-fn store_draft(project: &str, id: &str, base: &str, text: &str) {
-    save(
-        &draft_key(project, id),
-        &json!({"base": base, "text": text}).to_string(),
-    );
-}
-
-pub fn drop_draft(project: &str, id: &str) {
-    if let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let _ = st.remove_item(&draft_key(project, id));
-    }
-}
-
 /// [`text_editor`] once the item's text is read (at once when it has been): built once,
 /// with "Loading…" until then.
 pub fn text_editor_read(
@@ -1414,9 +1389,9 @@ pub fn text_editor(
     let project = s.project();
     let item_id = row.id.clone();
     // A field's draft is kept apart from the text's.
-    let id = match &field {
-        Some(f) => format!("{item_id}:{f}"),
-        None => item_id.clone(),
+    let of = match &field {
+        Some(f) => Of::Field(item_id.clone(), f.clone()),
+        None => Of::Text(item_id.clone()),
     };
     let name = row.name();
     let fd = StoredValue::new(field.clone());
@@ -1426,8 +1401,8 @@ pub fn text_editor(
         Some(f) => format!("{} of {name}", crate::words::name_text(&row.ty, f)),
         None => format!("Text of {name}"),
     };
-    let (base, text, restored) = match load_draft(&project, &id) {
-        Some((b, t)) if t != start_text => (b, t, true),
+    let (base, text, restored) = match drafts::load(&project, &of) {
+        Some(d) if d.text != start_text => (d.base, d.text, true),
         _ => (start.hash.clone(), start_text.clone(), false),
     };
     // The rich editor unless the user chose Markdown; text with CR is edited as written.
@@ -1490,22 +1465,28 @@ pub fn text_editor(
             }
         }
     });
+    // What is typed is kept, unless it is as it was.
+    let pid = StoredValue::new((project.clone(), of));
+    let kept = move |t: &str| {
+        let same = orig.with_untracked(|o| o == t);
+        pid.with_value(|(p, of)| match same {
+            true => drafts::drop(p, of),
+            false => drafts::keep(p, of, &base.get_untracked(), t),
+        });
+    };
     // A draft follows its base (Keep mine, Use theirs), so a reload offers the same choice.
-    let (p4, i4) = (project.clone(), id.clone());
     crate::effects::effect(move || {
-        let b = base.get();
-        if text.get_untracked() != orig.get_untracked() {
-            store_draft(&p4, &i4, &b, &text.get_untracked());
-        }
+        base.track();
+        text.with_untracked(|t| kept(t));
     });
     let conflict = move || match (now.get(), theirs.get()) {
         (None, _) => Some(None),
         (_, Some(r)) if r.hash != base.get() => Some(Some(r)),
         _ => None,
     };
-    let (p2, i2, item2) = (project.clone(), id.clone(), item_id.clone());
+    let item2 = item_id.clone();
     let do_save = move |expected: String| {
-        let (p, i) = (p2.clone(), i2.clone());
+        let (p, of) = pid.get_value();
         let f2 = file.clone();
         // References, lists and tables added in the editor are tags only: their text is
         // written after the save, as `check --fix` does, in this file. Decided now: the
@@ -1525,7 +1506,7 @@ pub fn text_editor(
             busy.set(false);
             match r {
                 Ok(_) => {
-                    drop_draft(&p, &i);
+                    drafts::drop(&p, &of);
                     if fix_refs {
                         write("assign_ids", json!({"paths": [f2.clone()]}), FILLED, |_| {});
                     }
@@ -1538,7 +1519,6 @@ pub fn text_editor(
         });
     };
     let do_save = StoredValue::new_local(do_save);
-    let pid = StoredValue::new((project.clone(), id.clone()));
     let n4 = StoredValue::new(name.clone());
     let n2 = name.clone();
     let lb = StoredValue::new(label);
@@ -1586,7 +1566,7 @@ pub fn text_editor(
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
                                 <button on:click=move |_| { base.set(r2.hash.clone()); write_in(at); } title=format!("Save yours over theirs. {drops}")>"Keep mine"</button>
-                                <button on:click=move |_| { text.set(pick(&r3)); base.set(r3.hash.clone()); write_in(at); } title="Drop yours and take theirs">"Use theirs"</button>
+                                <button on:click=move |_| { let t = pick(&r3); orig.set(t.clone()); started.set(Some(t.clone())); text.set(t); base.set(r3.hash.clone()); write_in(at); } title="Drop yours and take theirs">"Use theirs"</button>
                             </div>
                         </div>
                     }.into_any()
@@ -1613,12 +1593,11 @@ pub fn text_editor(
             }))}
             {mode_switch(rich, Signal::derive(move || orig.with(|t| t.contains('\r'))))}
             {move || if rich.get() {
-                let pid = pid;
                 crate::wysiwyg::rich_editor(
                     text,
                     lb.get_value(),
                     Callback::new(move |md: String| {
-                        pid.with_value(|(p, i)| store_draft(p, i, &base.get_untracked(), &md));
+                        kept(&md);
                         text.set(md);
                     }),
                     Callback::new(move |()| if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }),
@@ -1632,7 +1611,7 @@ pub fn text_editor(
                         prop:value=move || text.get()
                         on:input=move |ev| {
                             let t = event_target_value(&ev);
-                            pid.with_value(|(p, i)| store_draft(p, i, &base.get_untracked(), &t));
+                            kept(&t);
                             text.set(t);
                         }
                         on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -1648,7 +1627,7 @@ pub fn text_editor(
                 <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
                     title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                <button on:click=move |_| { drop_draft(&project, &id); close.try_run(()); }>"Cancel"</button>
+                <button on:click=move |_| { pid.with_value(|(p, of)| drafts::drop(p, of)); close.try_run(()); }>"Cancel"</button>
                 <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
             </div>
         </div>

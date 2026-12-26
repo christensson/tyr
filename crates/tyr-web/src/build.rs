@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
 use crate::api;
+use crate::drafts::{self, Of};
 use crate::edit::write;
 use crate::icons::{Icon, icon};
 use crate::state::store;
@@ -499,6 +500,91 @@ fn refer_form_built(
     .into_any()
 }
 
+/// A part of a document's text, where it stands: what an edit of it starts from.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Prose {
+    pub line: u64,
+    pub hash: Option<String>,
+    pub text: String,
+}
+
+/// An edit of a document's text, begun now or before.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProseEdit {
+    /// The name of its draft ([`Of::Prose`]).
+    name: String,
+    base: Prose,
+    pub typed: String,
+    /// One from before.
+    restored: bool,
+    /// The part as it is now, where that is not what it started from.
+    now: Option<Prose>,
+}
+
+impl ProseEdit {
+    /// Of `part`, going on with its draft `name` where it has one.
+    pub fn open(project: &str, file: &str, part: Prose, name: Option<String>) -> ProseEdit {
+        let before = name.and_then(|n| {
+            let d = drafts::load(project, &Of::Prose(n.clone(), file.to_string()))?;
+            Some((n, serde_json::from_str::<Prose>(&d.base).ok()?, d.text))
+        });
+        match before {
+            Some((name, base, typed)) => {
+                let same = base.text == part.text;
+                ProseEdit {
+                    name,
+                    typed,
+                    restored: true,
+                    now: (!same).then(|| part.clone()),
+                    base: if same { part } else { base },
+                }
+            }
+            None => ProseEdit {
+                name: drafts::name(),
+                typed: part.text.clone(),
+                base: part,
+                restored: false,
+                now: None,
+            },
+        }
+    }
+}
+
+/// The drafts of a document's text, `(name, what it started from, what was typed)`, at the
+/// lines of its `parts` they belong to now: the part with the text it started from, the
+/// nearest of equal ones; else, that text changed meanwhile, the nearest part left. `None`:
+/// no part is left for it. One that is the document's text already, saved from another
+/// window, is left out.
+pub fn prose_drafts(
+    parts: &[Prose],
+    drafts: Vec<(String, Prose, String)>,
+) -> Vec<(String, Option<u64>)> {
+    let mut out: Vec<(String, Option<u64>)> = Vec::new();
+    let mut free: Vec<&Prose> = parts.iter().collect();
+    let nearest = |free: &mut Vec<&Prose>, line: u64, text: Option<&str>| -> Option<Prose> {
+        let k = (free.iter().enumerate())
+            .filter(|(_, p)| text.is_none_or(|t| p.text == t))
+            .min_by_key(|(_, p)| p.line.abs_diff(line))?
+            .0;
+        Some(free.remove(k).clone())
+    };
+    let mut later = Vec::new();
+    for (name, base, typed) in drafts {
+        match nearest(&mut free, base.line, Some(&base.text)) {
+            Some(p) => out.push((name, Some(p.line))),
+            None => later.push((name, base, typed)),
+        }
+    }
+    for (name, base, typed) in later {
+        if parts.iter().any(|p| p.text == typed) {
+            continue;
+        }
+        let p = nearest(&mut free, base.line, None);
+        out.push((name, p.map(|p| p.line)));
+    }
+    out
+}
+
 /// A prose part of a Markdown document, edited in place with `edit_doc`: the part's text
 /// as read is `replace` (its `line` chooses among repeats), and its hash as read is
 /// `expected`, so a change made to that text meanwhile is refused as a conflict instead
@@ -511,36 +597,58 @@ fn refer_form_built(
 /// items.
 pub fn prose_editor(
     file: String,
-    line: u64,
-    hash: Option<String>,
-    text: String,
+    edit: ProseEdit,
     draft: RwSignal<String>,
-    close: impl Fn() + Copy + Send + Sync + 'static,
+    close: Callback<()>,
 ) -> AnyView {
     let st = store();
+    let ProseEdit {
+        name,
+        base,
+        restored,
+        now,
+        ..
+    } = edit;
+    let of = StoredValue::new((st.project(), Of::Prose(name, file.clone())));
+    // Saved, dropped, or as it was: closed, and no draft left.
+    let done = move || {
+        of.try_with_value(|(p, of)| drafts::drop(p, of));
+        close.try_run(());
+    };
     let busy = RwSignal::new(false);
     // Escape with changes asks once more before dropping them.
     let armed = RwSignal::new(false);
-    let rows = text.lines().count().clamp(2, 30) + 1;
+    let rows = base.text.lines().count().clamp(2, 30) + 1;
     let file = StoredValue::new(file);
     let rich = RwSignal::new(crate::state::saved("tyr-editor").as_deref() != Some("plain"));
     // The text and hash the edit is based on; "Keep mine" moves them to theirs.
-    let base = RwSignal::new((text, hash, line));
-    // After a refused save: the text as it is now (`None` when that part is gone).
-    let theirs = RwSignal::new(None::<Option<(String, Option<String>, u64)>>);
+    let base = RwSignal::new(base);
+    // What is typed is kept, unless it is as it was.
+    let kept = move |t: &str| {
+        base.with_untracked(|b| {
+            of.with_value(|(p, of)| match b.text == t {
+                true => drafts::drop(p, of),
+                false => drafts::keep(p, of, &json!(b).to_string(), t),
+            })
+        });
+    };
+    // After a refused save, or changed since a draft from before: the text as it is now
+    // (`None` when that part is gone).
+    let theirs = RwSignal::new(now.map(Some));
     let save = move || {
         if busy.get_untracked() {
             return;
         }
         let now = draft.get_untracked();
-        let (text, hash, line) = base.get_untracked();
+        let Prose { text, hash, line } = base.get_untracked();
         if now == text {
-            close();
+            done();
             return;
         }
         // Decided now: the editor may be gone when the answer comes.
         let fix = crate::edit::needs_fix(&text, &now);
         let f = file.get_value();
+        let (p, draft_of) = of.get_value();
         busy.set(true);
         write(
             "edit_doc",
@@ -559,7 +667,9 @@ pub fn prose_editor(
                                 |_| {},
                             );
                         }
-                        close()
+                        // The editor may be gone (the user moved on): its draft goes too.
+                        drafts::drop(&p, &draft_of);
+                        close.try_run(());
                     }
                     Err(e) if e.kind == "conflict" || e.kind == "not_found" => {
                         let p = st.project();
@@ -600,6 +710,7 @@ pub fn prose_editor(
     });
     let changed = Callback::new(move |md: String| {
         armed.set(false);
+        kept(&md);
         draft.set(md);
     });
     let saving = Callback::new(move |()| save());
@@ -610,20 +721,21 @@ pub fn prose_editor(
                 if ev.key() == "Escape" {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    if armed.get_untracked() || draft.get_untracked() == base.with_untracked(|b| b.0.clone()) { close(); } else { armed.set(true); }
+                    if armed.get_untracked() || draft.get_untracked() == base.with_untracked(|b| b.text.clone()) { done(); } else { armed.set(true); }
                 }
             }>
+            {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
             {move || theirs.get().map(|t| match t {
-                Some((text, hash, at)) => {
-                    let text2 = text.clone();
+                Some(now) => {
+                    let text = now.text.clone();
                     view! {
                         <div class="banner" role="alert">
                             <strong>"This text was changed meanwhile."</strong>
                             " Theirs is below; yours stays in the editor."
-                            <pre class="theirs">{text.clone()}</pre>
+                            <pre class="theirs">{text}</pre>
                             <div class="form-actions">
-                                <button class="primary" on:click=move |_| { base.set((text2.clone(), hash.clone(), at)); theirs.set(None); save(); }>"Keep mine"</button>
-                                <button on:click=move |_| close()>"Use theirs"</button>
+                                <button class="primary" on:click=move |_| { base.set(now.clone()); theirs.set(None); draft.with_untracked(|t| kept(t)); save(); }>"Keep mine"</button>
+                                <button on:click=move |_| done()>"Use theirs"</button>
                             </div>
                         </div>
                     }.into_any()
@@ -642,7 +754,7 @@ pub fn prose_editor(
             } else {
                 view! {
                     <textarea rows=rows aria-label="Text between items" prop:value=move || draft.get()
-                        on:input=move |ev| { armed.set(false); draft.set(event_target_value(&ev)); }
+                        on:input=move |ev| { armed.set(false); let t = event_target_value(&ev); kept(&t); draft.set(t); }
                         on:keydown=move |ev| {
                             if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); save(); }
                         }></textarea>
@@ -651,7 +763,7 @@ pub fn prose_editor(
             {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
             <div class="form-actions">
                 <button class="primary" prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>
-                <button on:click=move |_| close()>"Cancel"</button>
+                <button on:click=move |_| done()>"Cancel"</button>
                 <span class="muted small">"tyr doc FILE --replace: changes this text where it stands"</span>
             </div>
         </div>
@@ -659,20 +771,20 @@ pub fn prose_editor(
     .into_any()
 }
 
-/// The prose part of a `doc` answer nearest to `line`: its text, hash and line.
-pub fn nearest_prose(v: &Value, line: u64) -> Option<(String, Option<String>, u64)> {
+/// The prose part of a `doc` answer nearest to `line`.
+pub fn nearest_prose(v: &Value, line: u64) -> Option<Prose> {
     v["parts"]
         .as_array()?
         .iter()
         .filter(|p| !p["listed"].as_bool().unwrap_or(false))
         .filter_map(|p| {
-            Some((
-                p["text"].as_str()?.to_string(),
-                p["hash"].as_str().map(str::to_string),
-                p["line"].as_u64()?,
-            ))
+            Some(Prose {
+                text: p["text"].as_str()?.to_string(),
+                hash: p["hash"].as_str().map(str::to_string),
+                line: p["line"].as_u64()?,
+            })
         })
-        .min_by_key(|(_, _, at)| at.abs_diff(line))
+        .min_by_key(|p| p.line.abs_diff(line))
 }
 
 #[cfg(test)]
@@ -780,9 +892,57 @@ mod tests {
         ]});
         assert_eq!(
             nearest_prose(&doc, 8),
-            Some(("## R".into(), Some("b".into()), 9))
+            Some(Prose {
+                text: "## R".into(),
+                hash: Some("b".into()),
+                line: 9
+            })
         );
         assert_eq!(nearest_prose(&json!({}), 8), None);
+    }
+
+    /// <tyr-item id="c2403bb5-a62c-4d60-aca7-e77394eab401" type="unittest">
+    /// A draft of a document's text comes back at the text it started from, wherever that
+    /// stands now, the nearest of equal ones; at the nearest text without a draft when it
+    /// was changed meanwhile, which is then said; with no text left it has no place, and
+    /// one saved from another window is no draft any more.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn drafts_of_prose_find_their_text() {
+        let p = |line, text: &str| Prose {
+            line,
+            hash: Some(format!("h{line}")),
+            text: text.into(),
+        };
+        let d = |n: &str, line, base: &str, typed: &str| {
+            (n.to_string(), p(line, base), typed.to_string())
+        };
+        let at = |parts: &[Prose], drafts| prose_drafts(parts, drafts);
+        let parts = [p(3, "Alpha."), p(20, "Beta."), p(30, "Alpha.")];
+        // Moved down, and equal texts.
+        assert_eq!(
+            at(&parts, vec![d("1", 9, "Beta.", "Beta!")]),
+            [("1".into(), Some(20))]
+        );
+        assert_eq!(
+            at(&parts, vec![d("1", 28, "Alpha.", "A")]),
+            [("1".into(), Some(30))]
+        );
+        // Two drafts never share a text, and one changed meanwhile leaves the others theirs.
+        assert_eq!(
+            at(
+                &parts,
+                vec![d("1", 19, "Old.", "New."), d("2", 20, "Beta.", "B")]
+            ),
+            [("2".into(), Some(20)), ("1".into(), Some(30))]
+        );
+        // Saved in another window; and no text left.
+        assert!(at(&parts, vec![d("1", 20, "Old.", "Beta.")]).is_empty());
+        assert_eq!(
+            at(&[], vec![d("1", 20, "Old.", "New.")]),
+            [("1".into(), None)]
+        );
     }
 
     /// <tyr-item id="21006716-af67-4fe5-a892-0655b35a709b" type="unittest">

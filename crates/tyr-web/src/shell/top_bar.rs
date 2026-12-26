@@ -230,6 +230,12 @@ pub(super) fn TopBar() -> impl IntoView {
         s.hello
             .with(|h| h.as_ref().map(|h| h.projects.clone()).unwrap_or_default())
     };
+    // The model's text typed and not saved, wherever the user went meanwhile.
+    let unsaved = crate::effects::memo(move || {
+        crate::drafts::follow();
+        let p = s.route.with(|r| r.project.clone());
+        crate::drafts::load(&p, &crate::drafts::Of::Model).is_some()
+    });
     let tabs = move || {
         let served = s.served();
         let cur = s.route.with(|r| r.persp);
@@ -255,6 +261,7 @@ pub(super) fn TopBar() -> impl IntoView {
                         {icon(persp_icon(p))}
                         <span class="tab-label">{p.name()}</span>
                         {move || count().map(|c| view! { <span class="count">{c}</span> })}
+                        {move || (p == Persp::Model && unsaved.get()).then(|| view! { <span class="mt-dot" role="img" aria-label="an edit not saved" title="An edit not saved"></span> })}
                     </button>
                 }
             })
