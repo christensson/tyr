@@ -569,18 +569,19 @@ fn attribute_line(line: &str) -> bool {
         || (t.starts_with('[') && t.ends_with(']'))
 }
 
-/// Insert `item` above the code at `line` (1-based) of the source file `path`, and above
-/// the attributes and decorators directly over it. When an item's comment ends directly
-/// above, the new item joins that comment at its end (as `after` that item); otherwise it
-/// gets a comment of its own, indented as the code. Refused: Markdown, a line past the end,
-/// a blank line and a line in a comment.
-fn insert_at_line(
+/// Refuse what [`insert_item`] cannot place an item above: Markdown, a line past the end, a
+/// blank line and a line in a comment or a string of the source file `path`.
+pub fn check_code_line(model: &Model, path: &Path, line: usize) -> Result<()> {
+    code_line(model, &Doc::load(model, path)?, path, line).map(drop)
+}
+
+/// The starts of the lines of `doc` and its comments, when `line` is one of code.
+fn code_line(
     model: &Model,
+    doc: &Doc,
     path: &Path,
     line: usize,
-    item: &NewItem,
-) -> Result<(PathBuf, usize)> {
-    let doc = Doc::load(model, path)?;
+) -> Result<(Vec<usize>, Vec<Range<usize>>)> {
     let rel = model.rel_path(path);
     if doc.layout.markdown {
         bail!(
@@ -616,6 +617,22 @@ fn insert_at_line(
             "line {line} of {rel} is inside a string: give the line of the code the item is about"
         );
     }
+    Ok((starts, comments))
+}
+
+/// Insert `item` above the code at `line` (1-based) of the source file `path`, and above
+/// the attributes and decorators directly over it. When an item's comment ends directly
+/// above, the new item joins that comment at its end (as `after` that item); otherwise it
+/// gets a comment of its own, indented as the code. Refused: Markdown, a line past the end,
+/// a blank line and a line in a comment.
+fn insert_at_line(
+    model: &Model,
+    path: &Path,
+    line: usize,
+    item: &NewItem,
+) -> Result<(PathBuf, usize)> {
+    let doc = Doc::load(model, path)?;
+    let (starts, comments) = code_line(model, &doc, path, line)?;
     // Above the attributes and decorators directly over the line, those of several lines
     // (`@pytest.mark.parametrize(` … `)`) too.
     let code = |j: usize| {

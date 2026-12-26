@@ -77,8 +77,8 @@ pub struct CreateArgs {
     /// With `prose`: its part's `hash` from `doc`; refused if changed.
     #[serde(default)]
     pub expected: Option<String>,
-    /// Several items, in order; `type`, `file` and the place (`under`, `after`, …) outside
-    /// apply to all.
+    /// Several items, in order; `type`, `file` and the place outside apply to all. A `line`
+    /// is as before the call.
     #[serde(default)]
     pub items: Vec<CreateArgs>,
 }
@@ -887,10 +887,11 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             crate::Error::new(e.kind, format!("{of}: {}; none was created", e.message))
         })?;
     }
+    let mut lines = Lines::read(ws, args)?;
     // After `after`, and after the first at `line` or `under` a heading, each item goes
     // after the one before it.
     let mut after = args.after.clone();
-    let mut line = args.line;
+    let mut at_line = args.line.is_some();
     let mut under = args.under.clone();
     let mut list: Option<UnderList> = None;
     for (n, it) in args.items.iter().enumerate() {
@@ -907,20 +908,24 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             || one.before.is_some()
             || one.under.is_some()
             || one.line.is_some();
-        // Its own heading of the file they share.
-        if one.under.is_some() && one.file.is_none() {
+        // Its own heading or line of the file they share.
+        let beside = one.after.is_some() || one.before.is_some();
+        if (one.under.is_some() || one.line.is_some() && !beside) && one.file.is_none() {
             one.file = args.file.clone();
         }
         if !placed {
             one.file = args.file.clone();
             one.after = after.clone();
             one.before = args.before.clone();
-            one.line = line;
+            one.line = args.line.filter(|_| at_line);
             one.under = under.clone();
             one.first = args.first && under.is_some();
             if one.after.is_some() || one.before.is_some() {
                 one.file = None;
             }
+        }
+        if let Some(k) = lines.of(n) {
+            one.line = Some(lines.at[k].line);
         }
         if !placed && one.under.is_some() {
             list = heading_level(ws, &one).map(|level| UnderList {
@@ -929,6 +934,7 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             });
         }
         let of = list.as_ref().filter(|_| !placed);
+        lines.before(n);
         let mut r = run_in_list(ws, &one, of).map_err(|e| {
             let done: Vec<String> = created
                 .iter()
@@ -953,9 +959,10 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             settle(ws, &mut r)?;
             if !placed && (args.after.is_some() || args.line.is_some() || args.under.is_some()) {
                 after = Some(r.id.clone());
-                line = None;
+                at_line = false;
                 under = None;
             }
+            lines.written();
         }
         created.push(r);
     }
@@ -978,6 +985,114 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         }
     }
     Ok(CreateManyResult { created })
+}
+
+/// The `line`s of a call for several items. They mean the files as they are before the call:
+/// each is moved with what the items written before it add above it.
+struct Lines {
+    at: Vec<LineOf>,
+    /// The files that later items name a line of, as they are before the item being written.
+    old: Vec<(PathBuf, String)>,
+}
+
+/// The line item `n` goes to, in the file as it is now.
+struct LineOf {
+    n: usize,
+    path: PathBuf,
+    line: usize,
+}
+
+impl Lines {
+    /// Read them, refusing before the first write a line that no item can go to.
+    fn read(ws: &Workspace, args: &CreateArgs) -> Result<Lines> {
+        let model = &ws.project().model;
+        let mut at = Vec::new();
+        let mut shared = args.line.is_some();
+        for (n, it) in args.items.iter().enumerate() {
+            let placed = it.file.is_some()
+                || it.after.is_some()
+                || it.before.is_some()
+                || it.under.is_some()
+                || it.line.is_some();
+            // The call's own line is the first item's that has no place of its own.
+            let (line, under) = match placed {
+                true => (it.line, &it.under),
+                false => (
+                    args.line.filter(|_| std::mem::take(&mut shared)),
+                    &args.under,
+                ),
+            };
+            let (Some(line), Some(file)) = (line, it.file.as_ref().or(args.file.as_ref())) else {
+                continue;
+            };
+            if it.after.is_some() || it.before.is_some() {
+                // Refused with the place, when its turn comes.
+                continue;
+            }
+            let checked = edit::project_path(model, ws.cwd(), &ws.locate(file)).and_then(|path| {
+                match under {
+                    Some(under) => place::heading(ws, &path, under, Some(line)).map(drop)?,
+                    None => edit::check_code_line(model, &path, line)?,
+                }
+                Ok(path)
+            });
+            let path = checked.map_err(|e| {
+                let of = format!("item {} of {}", n + 1, args.items.len());
+                crate::Error::new(e.kind, format!("{of}: {}; none was created", e.message))
+            })?;
+            at.push(LineOf { n, path, line });
+        }
+        Ok(Lines {
+            at,
+            old: Vec::new(),
+        })
+    }
+
+    /// The entry of item `n`, when it names a line.
+    fn of(&self, n: usize) -> Option<usize> {
+        self.at.iter().position(|l| l.n == n)
+    }
+
+    /// Item `n` is written next: keep the files that later items name a line of.
+    fn before(&mut self, n: usize) {
+        self.at.retain(|l| l.n > n);
+        self.old.clear();
+        for l in &self.at {
+            if !self.old.iter().any(|(p, _)| *p == l.path)
+                && let Ok(text) = crate::store::read_string(&l.path)
+            {
+                self.old.push((l.path.clone(), text));
+            }
+        }
+    }
+
+    /// The item is written: move the lines below what it added.
+    fn written(&mut self) {
+        for (path, old) in std::mem::take(&mut self.old) {
+            let Ok(new) = crate::store::read_string(&path) else {
+                continue;
+            };
+            if old == new {
+                continue;
+            }
+            for l in self.at.iter_mut().filter(|l| l.path == path) {
+                l.line = moved_line(&old, &new, l.line);
+            }
+        }
+    }
+}
+
+/// Where line `n` (from 1) of `old` is in `new`, `old` with lines put in one place: below
+/// them it is as far from the end as before.
+fn moved_line(old: &str, new: &str, n: usize) -> usize {
+    let (old_n, new_n) = (old.lines().count(), new.lines().count());
+    let same = (old.lines().rev().zip(new.lines().rev()))
+        .take_while(|(a, b)| a == b)
+        .count();
+    match n > old_n - same {
+        true => n + new_n - old_n,
+        false => n,
+    }
 }
 
 /// The title's level under the heading `args` names; `None` when there is none such, which
@@ -1067,5 +1182,108 @@ mod tests {
         assert_eq!(p(r"STK-\d"), None);
         assert_eq!(p(r"\d+"), None);
         assert_eq!(fixed_prefix(&FieldKind::String), None);
+    }
+
+    const SOURCE: &str = concat!(
+        "import x\n\n\n",                                  // 1-3
+        "@slow\ndef test_a():\n    pass\n\n\n",            // 4-8
+        "# What b is for.\ndef test_b():\n    pass\n\n\n", // 9-13
+        "@slow\n@twice\ndef test_c():\n    pass\n",        // 14-17
+    );
+
+    fn sources() -> (tempfile::TempDir, Workspace) {
+        let d = tempfile::tempdir().unwrap();
+        let model = "items:\n  - name: test\n  - name: req\n    files: [markdown]\n";
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(d.path().join("t.py"), SOURCE).unwrap();
+        std::fs::write(
+            d.path().join("d.md"),
+            "# D\n\n## Same\n\nA.\n\n## Same\n\nB.\n",
+        )
+        .unwrap();
+        let ws = Workspace::open(d.path(), crate::api::Access::ReadWrite).unwrap();
+        (d, ws)
+    }
+
+    fn call(ws: &mut Workspace, args: serde_json::Value) -> Result<CreateManyResult> {
+        run_many(ws, &serde_json::from_value(args).unwrap())
+    }
+
+    /// <tyr-item id="b60e2f17-9a3d-4c58-8f41-e7c5d2a0b936" type="unittest">
+    /// The lines of a call for several items mean the file as it was before it, in any
+    /// order and with other items of the file between; items at one line are in one comment
+    /// in the order given, and headings that read the same are told apart likewise.
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn lines_mean_the_file_before_the_call() {
+        let (d, mut ws) = sources();
+        let made = call(
+            &mut ws,
+            serde_json::json!({"type": "test", "file": "t.py", "items": [
+                {"title": "Of b.", "line": 10},
+                {"title": "Of c.", "file": "t.py", "line": 16},
+                {"title": "Of a.", "line": 5},
+                {"title": "At the end.", "file": "t.py"},
+                {"title": "Of c too.", "line": 14},
+            ]}),
+        )
+        .unwrap();
+        let below: Vec<_> = made
+            .created
+            .iter()
+            .map(|c| c.code_below.as_deref())
+            .collect();
+        let (a, b, c) = (Some("def test_a"), Some("def test_b"), Some("def test_c"));
+        assert_eq!(below, [b, c, a, None, c]);
+        let text = std::fs::read_to_string(d.path().join("t.py")).unwrap();
+        // Only comment lines and blank ones were added.
+        let code = |t: &str| -> Vec<String> {
+            let code = t.lines().filter(|l| !l.is_empty() && !l.starts_with('#'));
+            code.map(String::from).collect()
+        };
+        assert_eq!(code(&text), code(SOURCE));
+        let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}: {text}"));
+        assert!(at("Of c.") < at("Of c too.") && at("Of c too.") < at("def test_c"));
+        assert!(at("What b is for") < at("Of b.") && at("Of b.") < at("def test_b"));
+
+        call(
+            &mut ws,
+            serde_json::json!({"type": "req", "file": "d.md", "items": [
+                {"title": "Under the first", "under": "Same", "line": 3},
+                {"title": "Under the second", "under": "Same", "line": 7},
+            ]}),
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(d.path().join("d.md")).unwrap();
+        let at = |s: &str| text.find(s).unwrap();
+        assert!(at("Under the first") < at("B."), "{text}");
+        assert!(at("B.") < at("Under the second"), "{text}");
+    }
+
+    /// <tyr-item id="0d9a4e6b-73c2-4f85-a1b8-5e2c96f0d714" type="unittest">
+    /// A line no item can go to is refused, with the item that names it, before any item
+    /// of the call is written.
+    /// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_line_refused_before_the_first_write() {
+        let (d, mut ws) = sources();
+        for (bad, says) in [
+            (7, "is blank"),
+            (9, "is in a comment"),
+            (99, "past the end"),
+        ] {
+            let args = serde_json::json!({"type": "test", "file": "t.py", "items": [
+                {"title": "Good.", "line": 5}, {"title": "Bad.", "line": bad}
+            ]});
+            let e = call(&mut ws, args).err().unwrap().to_string();
+            assert!(e.starts_with("item 2 of 2: line "), "{e}");
+            assert!(e.contains(says) && e.ends_with("; none was created"), "{e}");
+            assert_eq!(
+                std::fs::read_to_string(d.path().join("t.py")).unwrap(),
+                SOURCE
+            );
+        }
     }
 }

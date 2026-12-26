@@ -314,7 +314,8 @@ Around it: `--heading` writes a new section heading before the item; for a new F
 `--doc-title` and `--intro` start the document; `--edit` then opens the item in your editor.
 `--from` creates several items from a JSON list (`-`: standard input), each with its own
 `title`, `text`, `fields` and `link` (`tyr schema create` lists the keys); later ones may
-link to earlier ones.
+link to earlier ones. Every `line` means the file as it is before the command, and a key the
+list may not hold is refused.
 
 ### `tyr set`
 

@@ -718,7 +718,8 @@ fn items_of_a_documents_text_over_mcp() {
 
 /// <tyr-item id="e2b8f05a-6c1d-4a37-9f42-7d3c0b5e8a16" type="integrationtest">
 /// `tyr_create {file, line}` puts an item above the code at that line of a source file and
-/// returns the code below it; with `items`, the later ones follow the first.
+/// returns the code below it; with `items`, the later ones follow the first, and lines of
+/// their own mean the file as it was read before the call.
 /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -747,6 +748,17 @@ fn create_at_a_line_over_mcp() {
         one < two && text.ends_with("# </tyr-item>\n@pytest.mark.slow\ndef test_x():\n    pass\n"),
         "{text}"
     );
+    let py = "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n";
+    std::fs::write(d.path().join("u.py"), py).unwrap();
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "test", "items": [
+            {"title": "A.", "file": "u.py", "line": 1}, {"title": "B.", "file": "u.py", "line": 5}
+        ]}),
+    );
+    let made = &r["structuredContent"]["created"];
+    assert_eq!(made[0]["code_below"], "def test_a", "{r}");
+    assert_eq!(made[1]["code_below"], "def test_b", "{r}");
 }
 
 /// <tyr-item id="9a3e6c1d-2f4b-4c8e-a7d5-6b1f0e2c3d84" type="integrationtest">
