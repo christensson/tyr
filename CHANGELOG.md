@@ -311,6 +311,9 @@ pre-release and builds from source.
 - An id that two items have, as after copying one, is refused, with both places, where an
   item is asked for: `set`, `move`, `obsolete`, `delete` and `show` took the first of the two
   without a word. A write refuses the copy by a key of its own too, also as a link's target.
+- `tyr set --text` and `--replace`, and the web UI's editors, change a text whose lines end
+  in spaces or that has several blank lines in a row: such a text could not be saved. Lines
+  that stay keep their bytes.
 - Creating an item asks for its key wherever it is made. Where the model leaves the key
   optional, the terminal UI and the web UI's Make items wrote none without asking, and the web
   UI's New after and New downstream wrote one without showing it. Now each shows it, filled

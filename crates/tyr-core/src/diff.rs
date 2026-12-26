@@ -107,6 +107,15 @@ pub fn hunks(old: &str, new: &str, opts: &Options) -> Vec<Hunk> {
         .collect()
 }
 
+/// The lines two texts share, as pairs of their places in each, in order.
+pub(crate) fn same_lines(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
+    capture_diff_slices(Algorithm::Myers, old, new)
+        .iter()
+        .filter(|op| op.tag() == DiffTag::Equal)
+        .flat_map(|op| op.old_range().zip(op.new_range()))
+        .collect()
+}
+
 fn hunk(a: &[&str], b: &[&str], group: &[DiffOp]) -> Hunk {
     let mut lines = Vec::new();
     let line = |op, o: Option<usize>, n: Option<usize>, text: &str, segments| Line {

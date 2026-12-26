@@ -209,7 +209,9 @@ fn remove_node(doc: &Doc, out: &mut String, span: Range<usize>) {
 /// of a wrapped sentence, its inline Markdown included), else at its first occurrence. In
 /// a source comment, a line break in
 /// `old` may be given without the comment marker, and a line break in `new` gets the marker
-/// of the line the match starts on. The file is parsed again before it is written, and the
+/// of the line the match starts on. Text not there as given is looked for by its lines, as
+/// the item is read ([`by_lines`]: without trailing spaces, a run of blank lines as one);
+/// the lines `new` keeps then keep their bytes. The file is parsed again before it is written, and the
 /// edit is refused if the item's tags, fields or links, or the other items, would change.
 /// Returns `false` when `old` and `new` are the same. With `dry`, nothing is written.
 pub fn replace_text(
@@ -221,11 +223,30 @@ pub fn replace_text(
     title: bool,
     dry: bool,
 ) -> Result<bool> {
+    let Some((doc, out, check)) = text_replaced(model, path, id, old, new, title)? else {
+        return Ok(false);
+    };
+    if !dry {
+        doc.save_checked(&out, model, check)?;
+    }
+    Ok(true)
+}
+
+/// The file, its text with the replacement made, and that text's parse; `None` when nothing
+/// changes.
+fn text_replaced(
+    model: &Model,
+    path: &Path,
+    id: &str,
+    old: &str,
+    new: &str,
+    title: bool,
+) -> Result<Option<(Doc, String, Doc)>> {
     if old.is_empty() {
         bail!(InvalidInput, "the text to replace is empty");
     }
     if old == new {
-        return Ok(false);
+        return Ok(None);
     }
     if has_structure_tags(old) || has_structure_tags(new) {
         bail!(
@@ -288,12 +309,25 @@ pub fn replace_text(
             }
         }
     }
+    let mut lines = Vec::new();
+    if hits.is_empty() && old.contains('\n') {
+        lines = by_lines(&doc, body.clone(), &tags, old);
+        hits = (lines.iter())
+            .map(|m| m[0].span.start..m[m.len() - 1].span.end)
+            .collect();
+    }
     let at = match hits.len() {
-        0 => bail!(
-            NotFound,
-            "the text to replace is not in the text of {}",
-            crate::scan::short_id(id)
-        ),
+        0 => {
+            let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+            // Its words follow each other in the item as read, so a tag stands in between.
+            let split = !title && !old.trim().is_empty() && words(&raw.data).contains(&words(old));
+            bail!(
+                NotFound,
+                "the text to replace is not in the text of {}{}",
+                crate::scan::short_id(id),
+                if split { ONLY_SPLIT } else { "" }
+            )
+        }
         1 => hits[0].clone(),
         _ if title => hits[0].clone(),
         n => bail!(
@@ -304,18 +338,21 @@ pub fn replace_text(
     // A line break in the new text continues the comment of the line the match starts on.
     let prefix = doc.prefix_at(at.start);
     let blank = prefix.trim_end().to_string();
-    let replacement = new
-        .replace("\r\n", "\n")
-        .split('\n')
-        .enumerate()
-        .map(|(n, line)| match (n, line.is_empty()) {
-            (0, _) => line.to_string(),
-            (_, true) => blank.clone(),
-            _ => format!("{prefix}{line}"),
-        })
-        .collect::<Vec<_>>()
-        .join(nl)
-        + written.as_ref().map_or("", |(_, tail)| tail.as_str());
+    let replacement = if let [found] = lines.as_slice() {
+        keep_lines(&doc, found, &new.replace("\r\n", "\n"), &prefix)
+    } else {
+        new.replace("\r\n", "\n")
+            .split('\n')
+            .enumerate()
+            .map(|(n, line)| match (n, line.is_empty()) {
+                (0, _) => line.to_string(),
+                (_, true) => blank.clone(),
+                _ => format!("{prefix}{line}"),
+            })
+            .collect::<Vec<_>>()
+            .join(nl)
+            + written.as_ref().map_or("", |(_, tail)| tail.as_str())
+    };
     let mut out = doc.text.clone();
     out.replace_range(at, &replacement);
 
@@ -365,10 +402,163 @@ pub fn replace_text(
             );
         }
     }
-    if !dry {
-        doc.save_checked(&out, model, check)?;
+    Ok(Some((doc, out, check)))
+}
+
+/// What [`replace_text`] adds when the text is the item's but tags stand inside it.
+pub const ONLY_SPLIT: &str = ": tags stand between its parts";
+
+/// A line of the text to replace, found in the file.
+struct FoundLine {
+    /// The line as given, without trailing white space.
+    text: String,
+    /// Its bytes in the file, without the line ending: from the line's start (the first:
+    /// from where the text starts) to its end with its trailing spaces (the last: to where
+    /// the text ends); for a blank line, the whole run of blank lines.
+    span: Range<usize>,
+    /// Where its text starts, after the comment marker and the item's indentation.
+    from: usize,
+}
+
+/// Every place in `body` where the lines of `old` stand as the item is read
+/// ([`crate::formats::clean_block`]): without comment markers, the indentation they share
+/// and trailing white space, a run of blank lines as one. The first line may be the end of
+/// a line of the file and the last the start of one; no tag stands between.
+fn by_lines(
+    doc: &Doc,
+    body: Range<usize>,
+    tags: &[Range<usize>],
+    old: &str,
+) -> Vec<Vec<FoundLine>> {
+    let data = doc.format.views(&doc.text).data;
+    // Each line of the body: its bytes without the line ending, and as read.
+    let mut file: Vec<Range<usize>> = Vec::new();
+    let mut ls = body.start;
+    while ls <= body.end {
+        let le = doc.line_end(ls).min(body.end);
+        let end = if doc.text[ls..le].ends_with('\r') {
+            le - 1
+        } else {
+            le
+        };
+        file.push(ls..end);
+        ls = le + 1;
     }
-    Ok(true)
+    let read = |r: &Range<usize>| data[r.clone()].trim_end();
+    let given: Vec<&str> = old.split('\n').collect();
+    let last = given.len() - 1;
+    // Blank lines inside `old` as one.
+    let mut lines: Vec<&str> = Vec::new();
+    for (k, l) in given.iter().enumerate() {
+        let l = if k == last { l } else { l.trim_end() };
+        let inside = k > 1 && k < last;
+        if !(inside && l.is_empty() && lines.last().is_some_and(|p| p.is_empty())) {
+            lines.push(l);
+        }
+    }
+    let last = lines.len() - 1;
+    let at = |first: usize| -> Option<Vec<FoundLine>> {
+        let r = file[first].clone();
+        let t = read(&r);
+        let start = r.start + t.len().checked_sub(lines[0].len())?;
+        if !t.ends_with(lines[0]) {
+            return None;
+        }
+        let mut found = vec![FoundLine {
+            text: lines[0].to_string(),
+            span: start..r.end,
+            from: start,
+        }];
+        let mut i = first + 1;
+        // The indentation of the item's lines, known from the first with text.
+        let mut indent: Option<usize> = None;
+        for (k, &l) in lines.iter().enumerate().skip(1) {
+            let r = file.get(i)?.clone();
+            let t = read(&r);
+            if l.trim().is_empty() && k < last {
+                let run = file[i..].iter().take_while(|r| read(r).is_empty()).count();
+                if run == 0 {
+                    return None;
+                }
+                i += run;
+                found.push(FoundLine {
+                    text: String::new(),
+                    span: r.start..file[i - 1].end,
+                    from: r.start,
+                });
+                continue;
+            }
+            let lead = |s: &str| s.len() - s.trim_start().len();
+            let by = match indent {
+                Some(by) => by,
+                None => lead(t).checked_sub(lead(l))?,
+            };
+            let rest = t.get(by..).filter(|_| lead(t) >= by)?;
+            let whole = rest == l.trim_end();
+            if !(whole || k == last && rest.starts_with(l)) {
+                return None;
+            }
+            indent = Some(by);
+            let end = if whole { r.end } else { r.start + by + l.len() };
+            found.push(FoundLine {
+                text: l.trim_end().to_string(),
+                span: r.start..end,
+                from: r.start + by,
+            });
+            i += 1;
+        }
+        let all = start..found[last].span.end;
+        (!tags.iter().any(|t| t.start < all.end && all.start < t.end)).then_some(found)
+    };
+    (0..file.len()).filter_map(at).collect()
+}
+
+/// `new` in place of the lines `found`: a line that stays keeps its bytes (its trailing
+/// spaces, the length of a run of blank lines, its line ending), another is written after
+/// the comment marker and indentation of the lines around it, or `prefix` when none of
+/// them has text.
+fn keep_lines(doc: &Doc, found: &[FoundLine], new: &str, prefix: &str) -> String {
+    let prefix = (found.iter().skip(1))
+        .find(|l| !l.text.is_empty())
+        .map_or(prefix, |l| &doc.text[l.span.start..l.from]);
+    let old: Vec<&str> = found.iter().map(|l| l.text.as_str()).collect();
+    let new: Vec<&str> = new.split('\n').collect();
+    let mut stays = vec![None; new.len()];
+    for (o, n) in crate::diff::same_lines(&old, &new) {
+        stays[n] = Some(o);
+    }
+    let mut out = String::new();
+    for (n, (line, stays)) in new.iter().zip(stays).enumerate() {
+        let mut nl = doc.nl;
+        match stays.map(|o: usize| (o, &found[o])) {
+            Some((o, l)) => {
+                // The first line of either has no prefix of its own.
+                let at = match (n, o) {
+                    (0, _) => l.from,
+                    (_, 0) => {
+                        out.push_str(prefix);
+                        l.from
+                    }
+                    _ => l.span.start,
+                };
+                out.push_str(&doc.text[at..l.span.end]);
+                if o + 1 < found.len() {
+                    let end = &doc.text[l.span.end..];
+                    nl = if end.starts_with('\r') { "\r\n" } else { "\n" };
+                }
+            }
+            None if n == 0 => out.push_str(line),
+            None if line.is_empty() => out.push_str(prefix.trim_end()),
+            None => {
+                out.push_str(prefix);
+                out.push_str(line);
+            }
+        }
+        if n + 1 < new.len() {
+            out.push_str(nl);
+        }
+    }
+    out
 }
 
 /// Where the title `title` is written in `body`, outside `tags`: on a heading (its text,
@@ -954,4 +1144,165 @@ pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>
 
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().hyphenated().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "11111111-1111-4111-8111-111111111111";
+
+    fn model(dir: &Path) -> Model {
+        let yaml = "items:\n  - name: req\nlinks:\n  - name: refines\n";
+        Model::from_str(yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    /// The file `name` holding `text` after `old` of its item became `new`.
+    fn replaced(name: &str, text: &str, old: &str, new: &str) -> Result<String> {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let f = d.path().join(name);
+        std::fs::write(&f, text).unwrap();
+        replace_text(&m, &f, ID, old, new, false, false)?;
+        Ok(std::fs::read_to_string(&f).unwrap())
+    }
+
+    /// The text of the item as it is read.
+    fn as_read(name: &str, text: &str) -> String {
+        let d = tempfile::tempdir().unwrap();
+        let doc = Doc::from_text(&model(d.path()), &d.path().join(name), text.into()).unwrap();
+        doc.item(ID).unwrap().data.clone()
+    }
+
+    /// <tyr-item id="4a7d3f58-35d9-4faf-9b5e-1b88c40f6127" type="unittest">
+    /// A text whose lines end in spaces, or that holds several blank lines in a row or a line
+    /// of spaces, is replaced as it is read (without them): the lines the new text keeps keep
+    /// their bytes, in Markdown, with CRLF and in a source comment, and only the changed ones
+    /// are written anew.
+    /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn text_with_trailing_spaces_and_blank_lines() {
+        let md = format!(
+            "<tyr-item id=\"{ID}\" type=\"req\">\n\n# Water  \n\n\n\nOne line  \nand two.\n   \nLast one. \n\n</tyr-item>\n"
+        );
+        let rs = format!(
+            "    /// <tyr-item id=\"{ID}\" type=\"req\">\n    /// Water  \n    ///\n    ///\n    ///   indented \n    /// last\n    /// </tyr-item>\n    fn x() {{}}\n"
+        );
+        for (name, text, from, to) in [
+            ("a.md", md.clone(), "two", "2"),
+            ("a.md", md.replace('\n', "\r\n"), "two", "2"),
+            ("a.rs", rs.clone(), "last", "end"),
+            ("a.rs", rs.replace('\n', "\r\n"), "last", "end"),
+        ] {
+            let old = as_read(name, &text);
+            let got = replaced(name, &text, &old, &old.replace(from, to)).unwrap();
+            assert_eq!(got, text.replace(from, to), "{name}");
+        }
+        // A line added, one taken out; the hard break elsewhere stays.
+        let old = as_read("a.md", &md);
+        let new = old
+            .replace("Last one.", "New.\n\nLast one.")
+            .replace("# Water", "# Tea");
+        assert_eq!(
+            replaced("a.md", &md, &old, &new).unwrap(),
+            md.replace("Last one. \n", "New.\n\nLast one. \n")
+                .replace("# Water  \n", "# Tea\n")
+        );
+        let old = as_read("a.rs", &rs);
+        assert_eq!(
+            replaced("a.rs", &rs, &old, &old.replace("last", "a\n\n  b\nlast")).unwrap(),
+            rs.replace(
+                "    /// last",
+                "    /// a\n    ///\n    ///   b\n    /// last"
+            )
+        );
+        // A part copied from the text as read, from inside a line to inside another.
+        assert_eq!(
+            replaced("a.md", &md, "line\nand", "row\nplus").unwrap(),
+            md.replace("line  \nand", "row\nplus")
+        );
+    }
+
+    /// <tyr-item id="86cb910a-ef32-4b35-a343-9a641b37b22a" type="unittest">
+    /// Text looked for by its lines is refused as other text is: when it stands twice in the
+    /// item, and when a tag stands between its parts, which the message says; text that is
+    /// not there at all is told as before.
+    /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn text_by_lines_is_refused_when_unclear() {
+        let text =
+            |body: &str| format!("<tyr-item id=\"{ID}\" type=\"req\">\n{body}\n</tyr-item>\n");
+        let refused = |body: &str, old: &str| replaced("a.md", &text(body), old, "x").unwrap_err();
+        let e = refused("T\n\na  \nb\n\nc\n\na \nb", "a\nb");
+        assert_eq!(e.kind, crate::ErrorKind::Ambiguous, "{}", e.message);
+        let split = "T  \n\n<tyr-field name=\"note\">n</tyr-field>\n\nBody.";
+        let e = refused(split, &as_read("a.md", &text(split)));
+        assert!(e.message.ends_with(ONLY_SPLIT), "{}", e.message);
+        let e = refused("T  \nBody.", "T\nOther.");
+        assert_eq!(e.kind, crate::ErrorKind::NotFound);
+        assert!(!e.message.contains(ONLY_SPLIT), "{}", e.message);
+    }
+
+    /// <tyr-item id="7ecb0276-8583-45b8-bff8-af6140f44dab" type="unittest">
+    /// In every item of the examples, and one in ten of tyr's own, a word added at the end of
+    /// a line of its text, the whole text given as it is read, changes that line of the file
+    /// and no other; looked for by its lines, the text is found once and written the same.
+    /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn one_word_changes_one_line_of_every_item() {
+        let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut roots = vec![(top.clone(), 10)];
+        for e in std::fs::read_dir(top.join("examples")).unwrap() {
+            let p = e.unwrap().path();
+            if p.join("tyr-model.yaml").is_file() {
+                roots.push((p, 1));
+            }
+        }
+        let mut tried = 0;
+        for (root, step) in roots {
+            let root = std::fs::canonicalize(&root).unwrap();
+            let project = crate::scan::Project::load(&root).unwrap();
+            for it in project.items.iter().step_by(step) {
+                let lines: Vec<&str> = it.data.lines().collect();
+                let Some(k) = lines.iter().rposition(|l| l.ends_with('.')) else {
+                    continue;
+                };
+                let mut new: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+                new[k].push_str(" Added.");
+                let new = new.join("\n");
+                // Text that names a tag of tyr's is not for `set`.
+                if has_structure_tags(&it.data) {
+                    continue;
+                }
+                let r = text_replaced(&project.model, &it.path, &it.id, &it.data, &new, false);
+                let (doc, out, _) = match r {
+                    Ok(Some(r)) => r,
+                    Err(e) if e.message.ends_with(ONLY_SPLIT) => continue,
+                    r => panic!("{}: {:?}", it.location(), r.err().map(|e| e.message)),
+                };
+                let (a, b): (Vec<_>, Vec<_>) =
+                    (doc.text.split('\n').collect(), out.split('\n').collect());
+                assert_eq!(a.len(), b.len(), "{}", it.location());
+                let n = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+                assert_eq!(n, 1, "{}", it.location());
+                // Looked for by its lines, it is written the same.
+                if lines.len() > 1 {
+                    let raw = doc.item(&it.id).unwrap();
+                    let body = raw.open.end..raw.close.clone().unwrap().start;
+                    let found = by_lines(&doc, body, &raw.tag_spans(), &it.data);
+                    assert_eq!(found.len(), 1, "{}", it.location());
+                    let f = &found[0];
+                    let mut kept = doc.text.clone();
+                    let at = f[0].span.start..f[f.len() - 1].span.end;
+                    kept.replace_range(at, &keep_lines(&doc, f, &new, "?"));
+                    assert_eq!(kept, out, "{}", it.location());
+                }
+                tried += 1;
+            }
+        }
+        assert!(tried > 200, "{tried}");
+    }
 }

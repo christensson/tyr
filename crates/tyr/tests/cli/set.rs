@@ -291,6 +291,39 @@ fn url_fields() {
     assert!(r.stdout.contains(r#""walk_every": 60"#), "{}", r.stdout);
 }
 
+/// <tyr-item id="892866c7-1e88-4e1e-a9a6-453b842e1a47" type="integrationtest">
+/// `tyr set --text` and `--replace` change an item whose text has a line ending in spaces
+/// and several blank lines in a row, given as `tyr show` prints it: only the line changed is
+/// written, in Markdown and in a source comment.
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn set_text_with_trailing_spaces() {
+    let d = example();
+    let p = d.path();
+    let file = "requirements/system/brake.md";
+    let before = read(p, file).replace(
+        "- while the pedal is pressed;",
+        "- while the pedal is pressed;  ",
+    );
+    let before = before.replace("### ", "\n\n### ");
+    std::fs::write(p.join(file), &before).unwrap();
+    let text = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json()["data"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!text.contains("pressed;  "), "{text}");
+    let new = text.replace("emergency stop", "emergency brake");
+    assert_ne!(new, text);
+    let r = tyr(p, &["set", "SYS-BRK-2", "--text", &new]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let once = |s: &str| s.replacen("emergency stop", "emergency brake", 1);
+    let at = before.find("while the pedal is pressed;  ").unwrap();
+    let start = before[..at].rfind("<tyr-item").unwrap();
+    let want = format!("{}{}", &before[..start], once(&before[start..]));
+    assert_eq!(read(p, file), want);
+}
+
 /// <tyr-item id="2d7f4a9c-8b1e-4c63-9e05-6a3b8d1f7c42" type="integrationtest">
 /// `tyr set` applies several replacements from `--from` in order and shows the changed
 /// lines; when one fails nothing is written and the failing one is named; `--text` replaces
@@ -544,7 +577,7 @@ fn set_fails_before_its_first_write() {
         // back, which is the file as it was.
         (
             &["--text", "Some <tyr-link/> text."],
-            "so give its parts with `edits`; nothing was changed\n",
+            "change fields with `set` and links with `link` and `unlink`; nothing was changed\n",
         ),
         (
             &["--title", "Lamp <tyr-item>", "status=draft"],

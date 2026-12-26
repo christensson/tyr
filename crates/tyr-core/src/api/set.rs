@@ -101,6 +101,13 @@ fn not_in_text(ws: &Workspace, it: &crate::scan::Item, old: &str, e: crate::Erro
         return e;
     }
     let name = crate::graph::unique_name(ws.project(), ws.graph(), it);
+    if e.message.ends_with(crate::edit::ONLY_SPLIT) {
+        return crate::err!(
+            NotFound,
+            "the text to replace is split by tags of {name} (visible fields or links); give \
+             the parts between them, each as a replacement in `edits`"
+        );
+    }
     let old = old.trim();
     let field = (it.raw_fields.iter()).find(|f| !old.is_empty() && f.value.contains(old));
     match field {
@@ -639,21 +646,6 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         edits.push((old.to_string(), t.trim().to_string()));
         names.push("`text`".into());
     }
-    // How the first edit's failure is told before anything is written.
-    let first_failed = |old: &str, e: crate::Error| {
-        let e = not_in_text(ws, &it, old, e);
-        if args.text.is_some() {
-            crate::Error::new(
-                e.kind,
-                format!(
-                    "{}; the item's text is split by tags (visible fields), so give its parts with `edits`",
-                    e.message
-                ),
-            )
-        } else {
-            e
-        }
-    };
     // With a title and text edits, the title and the first edit are tried before anything
     // is written, so that the title's failure is told before the edit's and the edit is
     // tried on the text as it is. Otherwise the first write is tried by making it: it
@@ -664,7 +656,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         crate::edit::replace_text(model, &path, &it.id, &it.title, title.trim(), true, true)?;
         let (old, new) = &edits[0];
         crate::edit::replace_text(model, &path, &it.id, old, new, false, true)
-            .map_err(|e| first_failed(old, e))?;
+            .map_err(|e| not_in_text(ws, &it, old, e))?;
     }
     // The file as it was, put back when a later part cannot be written: all or nothing.
     let before =
@@ -688,7 +680,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {
             Ok(done) => text_changed |= done,
             // The first write: nothing to put back.
-            Err(e) if n == 0 && args.title.is_none() => return Err(first_failed(old, e)),
+            Err(e) if n == 0 && args.title.is_none() => return Err(not_in_text(ws, &it, old, e)),
             Err(e) => {
                 let e = not_in_text(ws, &it, old, e);
                 return Err(put_back(&path, &before, &names[n], e));
