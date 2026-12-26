@@ -331,3 +331,18 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 <tyr-link type="refines" target="b7ff2d46-23e3-473f-bc2f-b548faed99f3"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="58ff7428-8335-4887-8029-5e37216aa9f4" type="sw-req" status="implemented">
+```
+
+### A refusal names the command that answers
+
+When an argument shows what was meant, the refusal shall name the command that answers it: an item given where paths are taken (`tyr list`, `tyr check` and the others name `tyr show ITEM`; `tyr impact`, which follows changes already made, `tyr trace ITEM --down`), and words given to `tyr list` as a path or as its query (`tyr list --search WORDS`). A query with a single `=` shall be refused saying that equality is written `==`. On the command line, an error of an operation shall name its arguments as the flags of the command that was run (`--before`, not `before`), but for the entries of a `--from` list, which are JSON.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-24</tyr-field>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```

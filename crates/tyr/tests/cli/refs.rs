@@ -877,7 +877,7 @@ fn references_written() {
     );
     let r = run(&["ref", "SW-BRK-1", "SW-BRK-2", "SYS-BRK-1"]);
     assert!(
-        r.code != 0 && r.stderr.contains("give one item, or `list`"),
+        r.code != 0 && r.stderr.contains("give one item, or `--list`"),
         "{}",
         r.stderr
     );

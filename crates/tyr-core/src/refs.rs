@@ -2035,7 +2035,22 @@ fn dangling_message(w: &World, r: &Ref) -> String {
     };
     let there = match &r.project {
         Some(p) => format!(" in project '{p}', which does not exist there"),
-        None => ", which does not exist".to_string(),
+        None => {
+            // Written without the project that has it.
+            let has: Vec<&str> = (own.project.model.externals.iter())
+                .map(|x| x.id.as_str())
+                .filter(|p| matches!(target_of(w, &r.target, Some(p)), Target::Found { .. }))
+                .collect();
+            if let [first, ..] = has.as_slice() {
+                return format!(
+                    "reference to {}{reads}, which this project does not have but {} does: \
+                     add project=\"{first}\" to its tag",
+                    r.target,
+                    has.join(" and "),
+                );
+            }
+            ", which does not exist".to_string()
+        }
     };
     format!(
         "reference to {}{reads}{there}: point it at the item meant or remove it \

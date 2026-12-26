@@ -214,6 +214,20 @@ impl Graph {
         false
     }
 
+    /// The key (or other unique value) that `reference`, which names no item, was probably
+    /// meant to be: the same but for upper and lower case, else at most two letters away.
+    /// One with another number is another item, not a slip, and is never offered.
+    pub fn near(&self, reference: &str) -> Option<&str> {
+        let digits = |s: &str| -> Vec<char> { s.chars().filter(char::is_ascii_digit).collect() };
+        let (number, long) = (digits(reference), reference.chars().count());
+        let mut keys: Vec<&str> = (self.unique_values.keys())
+            .map(String::as_str)
+            .filter(|k| k.chars().count().abs_diff(long) <= 2 && digits(k) == number)
+            .collect();
+        keys.sort_unstable();
+        crate::diagnostic::did_you_mean(reference, &keys)
+    }
+
     /// Resolve a reference given on the command line: full id, value of a unique field, or a
     /// unique id prefix; an id that several items have is refused ([`Graph::shared_id`]).
     pub fn resolve(&self, items: &[Item], reference: &str) -> Result<usize> {
@@ -248,7 +262,11 @@ impl Graph {
             .map(|(_, &i)| i)
             .collect();
         match matches.len() {
-            0 => bail!(NotFound, "no item matches '{r}'"),
+            0 => bail!(
+                NotFound,
+                "no item matches '{r}'{}",
+                (self.near(r)).map_or(String::new(), |k| format!("; did you mean '{k}'?"))
+            ),
             1 => one(matches[0]),
             n => {
                 let mut m = matches;

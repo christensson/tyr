@@ -70,6 +70,34 @@ impl Scope {
     /// Resolve `paths` against the workspace's directory. Fails for a path outside the
     /// project (`InvalidInput`) and for one that does not exist (`NotFound`).
     pub fn resolve(ws: &Workspace, paths: &[String]) -> Result<Scope> {
+        Scope::resolve_or(ws, paths, |name| {
+            Some(format!("{name} is an item: `tyr show {name}`"))
+        })
+    }
+
+    /// [`Scope::resolve`] for an operation that answers what is meant by an item's name
+    /// given as a path in another way: `instead(name)` says how, as `; …` after the refusal.
+    pub fn resolve_or(
+        ws: &Workspace,
+        paths: &[String],
+        instead: impl Fn(&str) -> Option<String>,
+    ) -> Result<Scope> {
+        Scope::resolve_raw(ws, paths).map_err(|mut e| {
+            // The first path that is not there, as the refusal is about that one.
+            let item = (paths.iter())
+                .find(|p| e.message.contains(&format!("directory '{p}'")))
+                .and_then(|p| ws.resolve_any(p).ok())
+                .map(|r| ws.name_across(r));
+            if let (crate::ErrorKind::NotFound, Some(how)) =
+                (e.kind, item.as_deref().and_then(instead))
+            {
+                e.message.push_str(&format!("; {how}"));
+            }
+            e
+        })
+    }
+
+    fn resolve_raw(ws: &Workspace, paths: &[String]) -> Result<Scope> {
         let root = &ws.project().model.root;
         Scope::resolve_in(root, &ws.bases(), paths)
     }

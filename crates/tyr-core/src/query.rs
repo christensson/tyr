@@ -293,15 +293,56 @@ pub fn check_syntax(source: &str) -> Result<()> {
         .enable_optional_syntax(true)
         .parse(source)
         .map(|_| ())
-        .map_err(|e| err!(InvalidInput, "invalid query: {e}"))
+        .map_err(|e| not_a_query(source, e))
+}
+
+/// That `source` is no query by the grammar: what `e` says of it, but for a single `=`,
+/// the usual slip, how equality is written.
+fn not_a_query(source: &str, e: impl std::fmt::Display) -> crate::Error {
+    let bytes = source.as_bytes();
+    let mut quote = None;
+    let mut escaped = false;
+    let single = (0..bytes.len()).any(|i| {
+        let c = bytes[i];
+        match quote {
+            Some(_) if escaped => escaped = false,
+            Some(_) if c == b'\\' => escaped = true,
+            Some(q) if q == c => quote = None,
+            Some(_) => {}
+            None if matches!(c, b'"' | b'\'') => quote = Some(c),
+            None => {
+                let before = i.checked_sub(1).map(|j| bytes[j]);
+                return c == b'='
+                    && !matches!(before, Some(b'=' | b'!' | b'<' | b'>'))
+                    && bytes.get(i + 1) != Some(&b'=');
+            }
+        }
+        false
+    });
+    match single {
+        true => err!(
+            InvalidInput,
+            "invalid query: equality is written `==`, not `=`"
+        ),
+        false => err!(InvalidInput, "invalid query: {e}"),
+    }
+}
+
+/// The words a query that failed was probably meant to search for: it is nothing but words
+/// (`frost`, `"frost sensor"`), with no comparison, call or field.
+pub(crate) fn only_words(source: &str) -> Option<&str> {
+    let s = source.trim();
+    let bare = (['"', '\''].iter())
+        .find_map(|q| s.strip_prefix(*q)?.strip_suffix(*q))
+        .unwrap_or(s);
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_' || c == ' ';
+    (!bare.trim().is_empty() && bare.chars().all(word)).then_some(bare)
 }
 
 impl Query {
     pub fn compile(source: &str) -> Result<Query> {
         let env = Arc::new(Env::stdlib());
-        let program = env
-            .compile(source)
-            .map_err(|e| err!(InvalidInput, "invalid query: {e}"))?;
+        let program = env.compile(source).map_err(|e| not_a_query(source, e))?;
         Ok(Query {
             env,
             program,

@@ -685,7 +685,7 @@ fn repeated_prose_chosen_by_line() {
     let r = edit(None);
     assert_eq!(r.code, 2, "{}", r.stdout);
     assert!(
-        r.stderr.contains("occurs 2 times") && r.stderr.contains("(`line`)"),
+        r.stderr.contains("occurs 2 times") && r.stderr.contains("(`--line`)"),
         "{}",
         r.stderr
     );

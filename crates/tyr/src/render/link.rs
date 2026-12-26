@@ -16,8 +16,9 @@ impl LinkText for LinkResult {
         } else {
             String::new()
         };
+        let hint = (self.hint.as_deref()).map_or(String::new(), |h| format!("  {}\n", s.cmd(h)));
         format!(
-            "{what}: {}\n  {} → {}{reviewed}\n{}",
+            "{what}: {}\n  {} → {}{reviewed}\n{hint}{}",
             self.from.one_line(s),
             s.link(&self.link_types.join(",")),
             self.to.one_line(s),

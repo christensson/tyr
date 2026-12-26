@@ -195,7 +195,7 @@ In a Markdown document, a new item's title shall be one level below the heading 
 
 ### Add links
 
-`tyr link FROM [LINKTYPE] TO` shall write a link into FROM when the model allows it, inferring LINKTYPE when only one, or only one specific, link type fits, and do nothing if the link exists. A link the model does not allow shall be refused naming the link types allowed between the two types, or when there are none, what the source type may link to (`satisfies → stk`), and `check` shall say the same of such a link in a file. When the model allows the link only the other way round, the refusal shall give the command that writes that one. A link from an item to itself shall be refused.
+`tyr link FROM [LINKTYPE] TO` shall write a link into FROM when the model allows it, inferring LINKTYPE when only one, or only one specific, link type fits, and do nothing if the link exists. A link the model does not allow shall be refused naming the link types allowed between the two types, or when there are none, what the source type may link to (`satisfies → stk`), and `check` shall say the same of such a link in a file. When the model allows the link only the other way round, the refusal shall give the command that writes that one; so shall the answer (`hint` in JSON), with the one that takes the link back, when no LINKTYPE was given and the link written is of a type open to all types while a type that names these two goes the other way. A link from an item to itself shall be refused.
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-1</tyr-field>

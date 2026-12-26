@@ -1159,7 +1159,13 @@ impl Model {
                             }
                         }
                         None if !items.iter().any(|i| i.name == *t) => {
-                            bail!(Model, "{what}: unknown item type '{t}'");
+                            let of = (!broken.contains(t))
+                                .then(|| defined_by(t, &externals, root, sources))
+                                .flatten()
+                                .map_or(String::new(), |p| {
+                                    format!("; project '{p}' has it: write \"{p}:{t}\"")
+                                });
+                            bail!(Model, "{what}: unknown item type '{t}'{of}");
                         }
                         None => {}
                     }
@@ -1442,6 +1448,26 @@ struct FieldContext<'a> {
     autolinks: Option<&'a Autolinks>,
     display: &'a Display,
     names_set: bool,
+}
+
+/// The first of `externals` whose own model defines the item type `name`, for a refusal to
+/// name: read only then.
+fn defined_by<'a>(
+    name: &str,
+    externals: &'a [ExternalDecl],
+    root: &Path,
+    sources: &dyn super::shared::Sources,
+) -> Option<&'a str> {
+    let opts = serde_saphyr::options! { strict_booleans: true };
+    (externals.iter())
+        .find(|e| {
+            (sources.read(root, e).ok())
+                .and_then(|s| {
+                    serde_saphyr::from_str_with_options::<RawModel>(&s.text, opts.clone()).ok()
+                })
+                .is_some_and(|m| m.items.iter().any(|i| i.name == name))
+        })
+        .map(|e| e.id.as_str())
 }
 
 /// The fields of an event source or event type, checked: one line each (they are

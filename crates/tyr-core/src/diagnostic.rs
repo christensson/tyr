@@ -191,13 +191,15 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 /// The candidate `word` was probably meant to be: the nearest by edit distance, at most 2
-/// edits away and fewer than the word's length, or `None`.
+/// edits away and fewer than the word's length (none away: it differs in upper and lower
+/// case only), or `None`.
 pub fn did_you_mean<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
     let w = word.to_lowercase();
     candidates
         .iter()
+        .filter(|c| **c != word)
         .map(|c| (edit_distance(&w, &c.to_lowercase()), *c))
-        .filter(|&(d, _)| d > 0 && d <= 2 && d < w.chars().count())
+        .filter(|&(d, _)| d <= 2 && d < w.chars().count())
         .min_by_key(|&(d, _)| d)
         .map(|(_, c)| c)
 }

@@ -344,7 +344,7 @@ fn groups_of(
 /// order; without pages.
 pub(crate) fn found(ws: &Workspace, args: &ListArgs) -> Result<Vec<usize>> {
     let w = ws.snapshot().world();
-    Ok(matching(ws, &w, 0, &Scope::resolve(ws, &args.paths)?, args)?.0)
+    Ok(matching(ws, &w, 0, &scope_of(ws, &args.paths)?, args)?.0)
 }
 
 /// The items of project `k` that `args` finds: by type, field, link, words and query; and
@@ -378,7 +378,9 @@ fn matching(
         None => None,
     };
     let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
-    let compiled = match query.map(|q| possible(w, k, false, q)).transpose()? {
+    let compiled =
+        (query.map(|q| possible(w, k, false, q)).transpose()).map_err(|e| searched(e, query))?;
+    let compiled = match compiled {
         Some((q, more)) => {
             dropped.extend(
                 more.into_iter()
@@ -430,9 +432,44 @@ fn matching(
             0 => &snap.graph,
             k => &snap.externals[k - 1].loaded().expect("checked above").graph,
         };
-        candidates = q.filter(w, k, graph, &candidates)?;
+        candidates = (q.filter(w, k, graph, &candidates)).map_err(|e| searched(e, query))?;
     }
     Ok((candidates, dropped))
+}
+
+/// The refusal `e` of a query that is only words, with the search that finds items by them;
+/// the variables there are would hide it, unless one is near.
+fn searched(mut e: crate::Error, query: Option<&str>) -> crate::Error {
+    let words = query.and_then(crate::query::only_words);
+    if let Some(words) = words.filter(|_| !e.message.contains("did you mean")) {
+        if let Some(at) = e.message.find(" (variables: ") {
+            e.message.truncate(at);
+        }
+        e.message.push_str(&format!("; {}", by_words(words)));
+    }
+    e
+}
+
+/// The search for items by `words`, as a hint names it.
+fn by_words(words: &str) -> String {
+    match words.trim().contains(' ') {
+        true => format!("to find items by words: `tyr list --search \"{words}\"`"),
+        false => format!("to find items by words: `tyr list --search {words}`"),
+    }
+}
+
+/// The scope of `paths`; the refusal of one that is not there says how to find an item, or
+/// items by their words.
+fn scope_of(ws: &Workspace, paths: &[String]) -> Result<Scope> {
+    Scope::resolve(ws, paths).map_err(|mut e| {
+        let words = (paths.iter())
+            .find(|p| e.message.contains(&format!("directory '{p}'")))
+            .and_then(|p| crate::query::only_words(p));
+        if let Some(words) = words.filter(|_| !e.message.contains("is an item")) {
+            e.message.push_str(&format!("; {}", by_words(words)));
+        }
+        e
+    })
 }
 
 pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
@@ -472,7 +509,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     if args.types.iter().any(|t| t == DOC_TYPE) {
         return list_documents(ws, &w, k, args);
     }
-    let scope = Scope::resolve(ws, &args.paths)?;
+    let scope = scope_of(ws, &args.paths)?;
     let (mut candidates, dropped) = matching(ws, &w, k, &scope, args)?;
     let notes: Vec<String> = dropped.iter().map(Dropped::note).collect();
     let at = |i: usize| ItemRef {
@@ -823,7 +860,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
     )?;
     let fields = field_args(args);
     refuse_fields(w, k, true, &fields)?;
-    let scope = Scope::resolve(ws, &args.paths)?;
+    let scope = scope_of(ws, &args.paths)?;
     let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let values = |d: &crate::scan::Document| {
         let mut have = d.fields.clone();

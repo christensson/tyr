@@ -274,7 +274,12 @@ fn reviewed_only(before: &str, b: &Item, now: &str, it: &Item) -> bool {
 pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let project = ws.project();
     let model = &project.model;
-    let scope = Scope::resolve(ws, &args.paths)?;
+    let scope = Scope::resolve_or(ws, &args.paths, |name| {
+        Some(format!(
+            "{name} is an item, and impact follows changes already made: \
+             `tyr trace {name} --down` shows what a change of it would reach"
+        ))
+    })?;
     let vcs = ws.vcs()?;
     let base = args.base.as_deref().unwrap_or(vcs.head());
     let head = args.head.as_deref();

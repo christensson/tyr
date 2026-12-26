@@ -136,6 +136,10 @@ pub struct LinkResult {
     /// `unreviewed` asked: it needs `tyr review`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreviewed: bool,
+    /// No link type was given and the one chosen links anything to anything, while another
+    /// goes the other way between these two: the command that writes that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
     /// What `check --strict` now reports about the item the link is written in
     /// (`code: message`), such as a link to an obsolete item or a missing required link.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -276,6 +280,31 @@ fn check_link(ws: &Workspace, f: usize, to: &Target, given: Option<&str>) -> Res
     })
 }
 
+/// With no link type given and `lt` chosen: how to write the link the other way round, when
+/// `lt` is open to all types and a rule that names these two goes from `to` to item `f`.
+/// `SYS-1 TC-1` is then more likely `TC-1 verifies SYS-1` turned round than a `relates`.
+fn turned_round(ws: &Workspace, f: usize, to: &Target, lt: &str) -> Option<String> {
+    let model = &ws.project().model;
+    let from = &ws.item(f).item_type;
+    let named = |name: &str, a: &str, b: &str| {
+        (model.links.iter()).any(|l| {
+            l.name == name
+                && (l.allows_from(a) && l.allows_to(b))
+                && !(l.from.is_empty() && l.to.is_empty())
+        })
+    };
+    if !to.item.is_local() || named(lt, from, &to.type_name) {
+        return None;
+    }
+    let back = (model.links_between(&to.type_name, from).into_iter())
+        .find(|t| named(t, &to.type_name, from))?;
+    let (a, b) = (ws.name_across(ItemRef::local(f)), ws.name_across(to.item));
+    Some(format!(
+        "'{back}' goes the other way: `tyr link {b} {back} {a}`; `tyr unlink {a} {lt} {b}` takes \
+         this one back"
+    ))
+}
+
 /// The links `args` would add, to show before they are written; the project stays as it is.
 pub fn look(ws: &Workspace, args: &LinkArgs) -> Result<LinkManyResult> {
     let many = many::Many {
@@ -345,6 +374,9 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
     let model = &ws.project().model;
     let lt = check_link(ws, f, &to, args.link_type.as_deref())?;
     let exists = has_link(from, &lt, &to);
+    let hint = (args.link_type.is_none() && !args.quiet)
+        .then(|| turned_round(ws, f, &to, &lt))
+        .flatten();
     // A link to an obsolete item is not reviewed, as `tyr review` does not review one: it
     // gets no fingerprint, and `check` warns `link-to-obsolete` instead.
     let obsolete = ws.snapshot().world().item(to.item).obsolete;
@@ -400,6 +432,7 @@ pub fn link(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         changed: !exists,
         reviewed: born_reviewed,
         unreviewed: born_unreviewed,
+        hint,
         findings,
     })
 }
@@ -493,6 +526,7 @@ pub fn unlink(ws: &Workspace, args: &LinkOne) -> Result<LinkResult> {
         to: to_summary,
         reviewed: false,
         unreviewed: false,
+        hint: None,
         findings,
     })
 }

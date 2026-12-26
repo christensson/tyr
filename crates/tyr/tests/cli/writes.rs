@@ -1194,7 +1194,7 @@ fn one_of_two_equal_headings() {
         ),
         (
             &["doc", f, "--add", "New.", "--line", "3"],
-            "`line` goes with",
+            "`--line` goes with",
         ),
         (
             &[

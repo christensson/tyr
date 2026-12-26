@@ -213,6 +213,20 @@ An item's key shall be its field called `key`, else its first unique field; a fi
 ```
 
 ```xml tyr
+<tyr-item id="a9bdcaae-969d-4d03-a558-f1b07483fdec" type="sw-req" status="implemented">
+```
+
+### A key that nearly matches
+
+When an item reference matches nothing, the refusal shall offer the key it was probably meant to be (`did you mean 'SYS-1'?`): the same but for upper and lower case, else one at most two letters away, of this project, else of a loaded external one as `PROJECT:KEY`. A key with another number is another item and shall not be offered. A query that names a field in the wrong case shall be answered with the field in the same words.
+
+```xml tyr
+<tyr-field name="key">SW-REF-3</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="caa36905-40d6-4f87-8f99-8dde42ceb3e5" type="sw-req" status="implemented">
 ```
 

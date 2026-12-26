@@ -286,17 +286,48 @@ fn tyr_main() -> ExitCode {
         ColorArg::Always => anstream::ColorChoice::Always,
         ColorArg::Never => anstream::ColorChoice::Never,
     });
-    match run(cli) {
+    let failed = run(cli);
+    match failed {
         Ok(code) => code,
         Err(e) => {
             let s = Styles {
                 color: true,
                 tools: false,
             };
-            let _ = writeln!(anstream::stderr(), "{} {e:#}", s.err("error:"));
+            let said = arguments_as_flags(&format!("{e:#}"), &matches);
+            let _ = writeln!(anstream::stderr(), "{} {said}", s.err("error:"));
             ExitCode::from(2)
         }
     }
+}
+
+/// An error of the operations, which name their arguments as JSON and MCP do
+/// (`` `before` ``), with the flags of the command that was run (`` `--before` ``). A list
+/// given with `--from` is JSON, so there the names stay.
+fn arguments_as_flags(message: &str, matches: &clap::ArgMatches) -> String {
+    let Some((name, given)) = matches.subcommand() else {
+        return message.to_string();
+    };
+    let command = Cli::command();
+    let Some(command) = command.find_subcommand(name) else {
+        return message.to_string();
+    };
+    let from_list = command.get_arguments().any(|a| {
+        a.get_long() == Some("from")
+            && given.value_source(a.get_id().as_str())
+                == Some(clap::parser::ValueSource::CommandLine)
+    });
+    if from_list {
+        return message.to_string();
+    }
+    (command.get_arguments())
+        .filter_map(clap::Arg::get_long)
+        .fold(message.to_string(), |m, long| {
+            m.replace(
+                &format!("`{}`", long.replace('-', "_")),
+                &format!("`--{long}`"),
+            )
+        })
 }
 
 fn out(text: &str) -> Result<()> {

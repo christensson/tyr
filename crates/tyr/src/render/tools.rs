@@ -31,6 +31,17 @@ pub fn error_for_tools(msg: &str) -> String {
     for_tools(&tyr_core::api::flags_as_arguments(msg))
 }
 
+/// The words of a command, `"in quotes"` kept together.
+fn words_of(cmd: &str) -> Vec<&str> {
+    let mut quoted = false;
+    cmd.split(|c: char| {
+        quoted ^= c == '"';
+        c.is_whitespace() && !quoted
+    })
+    .filter(|w| !w.is_empty())
+    .collect()
+}
+
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
 fn as_tool(cmd: &str) -> Option<String> {
     // `-C DIR COMMAND` runs in another directory: over MCP, the tool of a server started
@@ -55,7 +66,7 @@ fn as_tool(cmd: &str) -> Option<String> {
     {
         return None;
     }
-    let mut words: Vec<&str> = cmd.split_whitespace().collect();
+    let mut words: Vec<&str> = words_of(cmd);
     // The global `--project ID` before the command is the tool's `project` argument.
     let project = match words.as_slice() {
         ["--project", id, ..] => {

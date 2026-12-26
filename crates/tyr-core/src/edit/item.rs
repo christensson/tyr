@@ -924,8 +924,7 @@ fn written<'a>(
     if it.links.len() > item.links.len() {
         bail!(
             InvalidInput,
-            "the item's text holds a <tyr-link> tag; give links with `link` (`--link` on the \
-             command line), or write the tag as code, between backticks"
+            "the item's text holds a <tyr-link> tag; give links with `link`, or write the tag as code, between backticks"
         );
     }
     if parse_problems(check) > before || it.links.len() != item.links.len() {

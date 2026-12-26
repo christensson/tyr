@@ -290,6 +290,15 @@ pre-release and builds from source.
 
 ### Changed
 
+- Refusals name what was meant: a key in the wrong case or a letter off (`did you mean
+  'SW-BRK-1'?`, also one of another project), an item given where paths are taken (`tyr show`,
+  and for `tyr impact` `tyr trace ITEM --down`), words given to `tyr list` as a path or a
+  query (`--search`), a single `=` in a query, and a link rule's `to` naming a type that a
+  listed project defines (`PROJECT:TYPE`). On the command line an argument is named as its
+  flag (`--before`).
+- `tyr link` says when the type for these two items goes the other way round and it wrote a
+  link of a type open to all (`hint` in JSON), with the command for the one and to undo the
+  other.
 - `tyr log` and the Log of both UIs list a merge that changed items itself, such as a
   conflict resolved by hand, with those items; before, such a change was in no entry. The
   merges looked at count for `--depth`.

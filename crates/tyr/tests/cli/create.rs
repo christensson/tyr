@@ -678,7 +678,11 @@ fn create_title_from_heading_and_placeholders() {
         r.stderr
     );
     let r = new("See <tyr-link type=\"x\" target=\"R-1\"/> here.");
-    assert!(r.stderr.contains("give links with `link`"), "{}", r.stderr);
+    assert!(
+        r.stderr.contains("give links with `--link`"),
+        "{}",
+        r.stderr
+    );
     assert_eq!(new("Close it with `</tyr-item>` here.").code, 0);
     assert!(read(p, "reqs.md").contains("Close it with `</tyr-item>` here."));
 }

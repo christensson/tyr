@@ -188,7 +188,7 @@ fn set_title_and_text() {
                 "x",
             ],
             "the text to replace is not in the text of SYS-BRK-1; it is in field 'standard', \
-             which `replace` does not change (`tyr set SYS-BRK-1 --field standard=VALUE`)",
+             which `--replace` does not change (`tyr set SYS-BRK-1 --field standard=VALUE`)",
         ),
         (
             &["set", "4a31d54d", "--replace", "verifies", "--with", "x"],

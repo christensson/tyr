@@ -405,6 +405,21 @@ Where a model takes an event type and an item type it targets, by the project th
 ```
 
 ```xml tyr
+<tyr-item id="7f5d6db4-29f2-4c76-9086-19e8b0bea757" type="sw-req" status="implemented">
+```
+
+### A type that another project has
+
+When the `to` of a link names an item type that this model does not define but the model of a project under `externals` does, the refusal shall name that project and how the type is written (`PROJECT:TYPE`).
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-30</tyr-field>
+<tyr-link type="refines" target="3ec3b435-c1b2-49ae-9ed8-da56c434db2e"/>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="0c8b0838-a380-405e-8246-924c98c1b538" type="sw-req"
   status="implemented"
   uses="U3, U7">

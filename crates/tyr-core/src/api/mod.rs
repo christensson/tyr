@@ -1319,7 +1319,22 @@ impl Workspace {
             }
         }
         match found.as_slice() {
-            [] => Err(local),
+            [] => {
+                // A slip in a key of another project's: when no key here is near, or that one
+                // is the same but for upper and lower case and the one here is not.
+                let here = self.graph().near(r);
+                let same_letters = |k: &str| k.to_lowercase() == r.to_lowercase();
+                let near = (1..w.members.len()).find_map(|k| {
+                    let (id, m) = (w.ids[k]?, w.member(k)?);
+                    let key = m.graph.near(r)?;
+                    (here.is_none_or(|h| same_letters(key) && !same_letters(h)))
+                        .then(|| format!("{id}:{key}"))
+                });
+                match near {
+                    Some(k) => bail!(NotFound, "no item matches '{r}'; did you mean '{k}'?"),
+                    None => Err(local),
+                }
+            }
             [one] => Ok(*one),
             many => bail!(
                 Ambiguous,
