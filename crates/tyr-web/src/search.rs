@@ -1129,8 +1129,7 @@ fn search_bar() -> AnyView {
                 .results
                 .with(|r| r.query != st.text.get() || r.mode != Some(QueryMode::Cel))
     });
-    let on_input = move |ev: web_sys::Event| {
-        let v = event_target_value(&ev);
+    let type_in = move |v: String| {
         if v.trim().is_empty() {
             st.forced.set(None);
         }
@@ -1140,6 +1139,7 @@ fn search_bar() -> AnyView {
             later(80, typed, run);
         }
     };
+    let on_input = move |ev: web_sys::Event| type_in(event_target_value(&ev));
     let on_key = move |ev: web_sys::KeyboardEvent| match ev.key().as_str() {
         "Enter" => {
             ev.prevent_default();
@@ -1162,6 +1162,11 @@ fn search_bar() -> AnyView {
                     let _ = el.focus();
                 }
             }
+        }
+        // Its words go first, as a change of them; then the box is left.
+        "Escape" if st.text.with_untracked(|t| !t.is_empty()) => {
+            ev.prevent_default();
+            type_in(String::new());
         }
         "Escape" => {
             if let Some(el) = ev

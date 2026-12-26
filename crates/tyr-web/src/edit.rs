@@ -6,7 +6,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
-use wasm_bindgen::JsCast;
 
 use tyr_core::model::WebLink;
 
@@ -272,6 +271,7 @@ fn write_boxed(
     let elsewhere = elsewhere();
     spawn_local(async move {
         let r = api::read(&p, name, args).await;
+        s.waited();
         match &r {
             Ok(v) => {
                 let (t, warn) = told(v, done, elsewhere.as_deref());
@@ -510,6 +510,16 @@ fn write_in(at: NodeRef<leptos::html::Div>) {
     );
 }
 
+/// Whether text typed for item `id` (of this project) is kept unsaved while no editor is
+/// open on it; tracked.
+pub fn unsaved_text(id: &str) -> bool {
+    drafts::follow();
+    if store().text_edit.with(|e| e.as_deref() == Some(id)) {
+        return false;
+    }
+    drafts::load(&store().project(), &Of::Text(id.to_string())).is_some()
+}
+
 /// Open the editor of a Markdown field in the main pane: where the item is in Browse,
 /// Document and Search, else in Browse.
 pub fn open_field_editor(id: &str, field: &str) {
@@ -599,12 +609,14 @@ impl InPlace {
     }
 
     /// The Edit in the item's margin, named `name`: it focuses the item and opens the
-    /// editor of its text in place; hidden while it is open, `edit-text` while focused.
+    /// editor of its text in place; hidden while it is open, `edit-text` while focused. It
+    /// says when text typed there before was not saved.
     pub fn button(self, name: String, focused: Signal<bool>) -> AnyView {
         let text = self.text;
         let id = self.id;
+        let unsaved = crate::effects::memo(move || id.with_value(|id| unsaved_text(id)));
         view! {
-            <button class="sm ghost edit-item" id=move || (focused.get() && !text.get()).then_some("edit-text")
+            <button class="sm ghost edit-item" class:unsaved=move || unsaved.get() id=move || (focused.get() && !text.get()).then_some("edit-text")
                 class:invisible=move || text.get()
                 title="Edit the item's text as written (e)"
                 on:click=move |ev| {
@@ -612,7 +624,7 @@ impl InPlace {
                     crate::shell::focus_in_place(&name);
                     open_text_editor(&id.get_value());
                 }>
-                {icon(Icon::Pencil)}"Edit"
+                {icon(Icon::Pencil)}{move || if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}
             </button>
         }
         .into_any()
@@ -958,6 +970,21 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     });
     // Escape with something typed asks once more.
     let armed = RwSignal::new(false);
+    let section = NodeRef::<leptos::html::Section>::new();
+    // The form goes: the keyboard, in it or nowhere (a button pressed is disabled while it
+    // saves), to its Edit button. On the page the next letters would run as shortcuts.
+    let to_edit = move || {
+        let Some(Some(e)) = section.try_get_untracked() else {
+            return;
+        };
+        let e: web_sys::Element = e.into();
+        let at = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.active_element());
+        if at.is_none_or(|a| a.tag_name() == "BODY" || e.contains(Some(&a))) {
+            crate::shell::focus_in(Some(e), ".head-action");
+        }
+    };
     let done = move || {
         armed.set(false);
         set_editing(false);
@@ -1024,6 +1051,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                 });
                 if more != Some(true) {
                     open_form(&draft.1, false);
+                    to_edit();
                 }
             }
             busy.try_set(false);
@@ -1082,7 +1110,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         view! { <div class="key-field">{key.input()}</div>{clash}{why}{key.view()} }.into_any()
     };
     view! {
-        <section>
+        <section node_ref=section>
             <h3>"Fields"
                 {move || (ours && writable() && !editing.get()).then(|| view! {
                     <button class="sm ghost head-action" on:click=move |ev| {
@@ -1102,11 +1130,8 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                             ev.prevent_default();
                             ev.stop_propagation();
                             if armed.get_untracked() || !typed.with_value(|t| t.iter().any(|t| untrack(|| t.touched()))) {
-                                let section = (ev.current_target())
-                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                                    .and_then(|e| e.closest("section").ok().flatten());
                                 done();
-                                crate::shell::focus_in(section, ".head-action");
+                                to_edit();
                             } else {
                                 armed.set(true);
                             }
@@ -1124,7 +1149,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         {move || refused.with(|r| (r.as_ref()).filter(|(at, ..)| at.is_none()).map(|(_, _, why)| refused_view(why)))}
                         <div class="form-actions">
                             <button type="submit" class="primary" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                            <button type="button" on:click=move |_| done()>"Cancel"</button>
+                            <button type="button" on:click=move |_| { done(); to_edit(); }>"Cancel"</button>
                             {move || waiting().then(|| view! { <span class="muted small">"Choose where both changed a field"</span> })}
                         </div>
                     </form>

@@ -141,6 +141,14 @@ pub struct Store {
     /// Raised for a document (by [`doc_key`]) when a change concerns it: the Document
     /// view reads it again then, not on every change.
     pub doc_versions: RwSignal<HashMap<String, u64>>,
+    /// The revision at which each file's items or document last changed (their title, the
+    /// document's fields), "" for a read of the whole project. Set before the index, which
+    /// is told of with it: what follows the index reads this too.
+    pub file_revs: StoredValue<HashMap<String, u64>>,
+    /// The document open last, with its project: Document goes back to it.
+    last_doc: StoredValue<Option<(String, Option<String>)>>,
+    /// The items whose key this window is changing, which it tells of itself.
+    pub renaming: StoredValue<std::collections::HashSet<String>>,
     seq: StoredValue<u64>,
     model_for: StoredValue<String>,
     /// Raised when the model is to be read again: one read before that is not kept as read.
@@ -345,6 +353,9 @@ impl Store {
             renamed: StoredValue::new(HashMap::new()),
             docs: StoredValue::new_local(Vec::new()),
             doc_versions: RwSignal::new(HashMap::new()),
+            file_revs: StoredValue::new(HashMap::new()),
+            last_doc: StoredValue::new(None),
+            renaming: StoredValue::new(Default::default()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
             model_asked: StoredValue::new(0),
@@ -390,15 +401,29 @@ impl Store {
     }
 
     pub fn toast(&self, text: impl Into<String>, error: bool) {
-        self.notice(text.into(), error, false);
+        self.notice(text.into(), error, false, false);
     }
 
     /// A write done, with what the check now finds about it: a warning, not an error.
     pub fn toast_warn(&self, text: impl Into<String>) {
-        self.notice(text.into(), false, true);
+        self.notice(text.into(), false, true, false);
     }
 
-    fn notice(&self, text: String, error: bool, warn: bool) {
+    /// A write of this server waits for another writer: one notice, until the write has
+    /// been written or refused ([`Store::waited`]).
+    fn toast_waiting(&self, text: String) {
+        self.waited();
+        self.notice(text, false, true, true);
+    }
+
+    /// No write waits for another writer any more, as far as this window knows.
+    pub fn waited(&self) {
+        if self.toasts.with_untracked(|t| t.iter().any(|x| x.waiting)) {
+            self.toasts.update(|t| t.retain(|x| !x.waiting));
+        }
+    }
+
+    fn notice(&self, text: String, error: bool, warn: bool, waiting: bool) {
         let n = self.next();
         self.toasts.update(|t| {
             t.push(Toast {
@@ -406,6 +431,7 @@ impl Store {
                 text,
                 error,
                 warn,
+                waiting,
             })
         });
         let toasts = self.toasts;
@@ -415,7 +441,7 @@ impl Store {
         if let Some(w) = web_sys::window() {
             let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
                 close.unchecked_ref(),
-                if error || warn { 9000 } else { 5000 },
+                toast_time(error || warn, waiting),
             );
         }
     }
@@ -428,6 +454,14 @@ impl Store {
         }
         if self.route.with_untracked(|cur| *cur == r) {
             return;
+        }
+        if r.persp != Persp::Document {
+            self.route.with_untracked(|cur| {
+                if cur.persp == Persp::Document {
+                    self.last_doc
+                        .set_value(Some((cur.project.clone(), cur.file.clone())));
+                }
+            });
         }
         if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
             let _ = h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
@@ -576,6 +610,10 @@ impl Store {
                 self.index
                     .with_untracked(|x| x.find(i).map(|r| r.file.clone()))
             });
+            // No item to go by: the document that was open.
+            if r.item.is_none() {
+                r.file = self.document_left(&r.project);
+            }
         }
         if p != Persp::Document {
             r.file = None;
@@ -589,6 +627,12 @@ impl Store {
             (None, None)
         };
         self.go(r);
+    }
+
+    /// The document of `project` open when Document was left, while the project has it.
+    fn document_left(&self, project: &str) -> Option<String> {
+        let (p, file) = self.last_doc.get_value()?;
+        file.filter(|f| p == project && self.index.with_untracked(|i| i.docs.contains(f)))
     }
 
     /// The text and fields of item `id` (key, id or prefix) as the index has it now, at
@@ -912,6 +956,7 @@ impl Store {
             return;
         }
         let t1 = api::perf::now();
+        s.file_revs.set_value([(String::new(), rev)].into());
         let mut idx = Index::new(rows.into_rows(), down, rev);
         idx.types = s.model.with_untracked(|m| {
             (m["items"].as_array().into_iter().flatten())
@@ -980,7 +1025,16 @@ impl Store {
         };
         crate::current::renamed(project, &now);
         crate::itemize::page_renamed(&now);
-        if let Some(k) = (self.route.with_untracked(|r| r.item.clone())).and_then(|n| now(&n)) {
+        let named = self.route.with_untracked(|r| r.item.clone());
+        if let Some((n, k)) = named.and_then(|n| Some((now(&n)?, n))).map(|(k, n)| (n, k)) {
+            // Said, or the item seems to be another one; not of this window's own change,
+            // which says so itself.
+            let row = (self.index).with_untracked(|i| i.find(&k).map(|r| (r.id.clone(), r.name())));
+            if let Some((id, name)) = row
+                && self.renaming.try_update_value(|r| r.remove(&id)) != Some(true)
+            {
+                self.toast(format!("{n} is now {name}"), false);
+            }
             let mut r = self.route.get_untracked();
             r.item = Some(k);
             self.go_replace(r);
@@ -1046,6 +1100,8 @@ impl Store {
             if s.project() != project {
                 return true;
             }
+            s.file_revs
+                .update_value(|v| v.extend(files.iter().map(|f| (f.clone(), last))));
             let mut idx = s
                 .index
                 .with_untracked(|i| i.apply(&removed, &files, rows.into_rows(), last));
@@ -1226,6 +1282,10 @@ impl Store {
                     f.forget(&items.removed);
                 });
                 if mine {
+                    // What the write waited for was another writer's: a change on disk.
+                    if By::from(source) != By::Disk {
+                        self.waited();
+                    }
                     if source != Source::Web {
                         let summary = self.activity.with_untracked(|f| {
                             self.index.with_untracked(|i| {
@@ -1277,10 +1337,11 @@ impl Store {
             // this one, in its own repository): any history read again.
             Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),
             // A write of this server waits for another writer: a notice, in every window of
-            // the project, that goes after a while.
+            // the project, that goes when a change by this server comes or this window's
+            // write is answered.
             Event::Waiting { project, message } => {
                 if project == self.project() {
-                    self.toast_warn(crate::views::sentence(&message));
+                    self.toast_waiting(crate::views::sentence(&message));
                 }
             }
             // The pins changed: in another window, the terminal UI or by `tyr pin`.
@@ -1339,8 +1400,15 @@ impl Store {
             .map_or((false, false), |p| (p.vcs, p.review));
         // The index is the shown project's: another project's places are named as given.
         let here = self.project() == r.project;
+        let ids = self.served_ids();
+        let there = match &t.place {
+            tyr_core::api::point::Place::Item { item, .. } => in_other(item, &r.project, &ids),
+            _ => None,
+        };
         let (route, pick, note) = self.index.with_untracked(|i| {
-            if here {
+            if let Some((p, name)) = there {
+                (crate::shell::other_route(p, name), None, None)
+            } else if here {
                 place_route(&t.place, &r.project, i, vcs, review)
             } else {
                 place_route(&t.place, &r.project, &Index::default(), vcs, review)
@@ -1379,6 +1447,16 @@ impl Store {
 }
 
 use wasm_bindgen::JsCast;
+
+/// How long a message stays (ms): one that asks for a look longer; one that a write waits
+/// until the write has given up at the latest, should nothing tell of its end.
+fn toast_time(look: bool, waiting: bool) -> i32 {
+    match (waiting, look) {
+        (true, _) => tyr_core::lock::WAIT.as_millis() as i32 + 5000,
+        (_, true) => 9000,
+        _ => 5000,
+    }
+}
 
 /// What a model (as the `model` operation gives it) turns on, as the server's hello says
 /// it: Review (a link type with `review: true`) and Impact and Log (`vcs:`).
@@ -1707,6 +1785,34 @@ mod tests {
         );
         let (_, _, note) = go(Place::Unknown, true, true);
         assert!(note.is_some());
+    }
+
+    /// <tyr-item id="bdf22bdd-92d5-4bc2-b89c-aa745dd93da7" type="unittest">
+    /// An item of a request that names another served project is found there by its name; one of
+    /// the request's own project, of a project not served, or a key that only looks so is not.
+    /// <tyr-link type="verifies" target="1272fa10-0145-45ed-927c-01ffd8ca78a4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_place_in_another_project_opens_there() {
+        let served = ["demo/a".to_string(), "demo/lib".to_string()];
+        let at = |item| in_other(item, "demo/a", &served);
+        assert_eq!(at("demo/lib:L-7"), Some(("demo/lib", "L-7")));
+        assert_eq!(at("demo/a:R-1"), None);
+        assert_eq!(at("demo/library:L-7"), None);
+        assert_eq!(at("R-1"), None);
+    }
+
+    /// <tyr-item id="84747002-7581-4e7e-a471-ec955bec2854" type="unittest">
+    /// A notice that a write waits for another writer outlasts the longest wait for the lock; other
+    /// messages go after a while, those that ask for a look later.
+    /// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_wait_is_said_until_it_ends() {
+        let limit = tyr_core::lock::WAIT.as_millis() as i32;
+        assert!(toast_time(true, true) > limit);
+        assert!(toast_time(false, false) < toast_time(true, false));
+        assert!(toast_time(true, false) < limit);
     }
 
     /// <tyr-item id="0b6f3a51-9d2e-4c47-8e15-6a3c2f7d9e01" type="unittest">

@@ -394,7 +394,7 @@ pub fn merge(base: &str, mine: &str, theirs: &str) -> Result<Merged, Conflict> {
             }
         };
         if group.iter().any(|(theirs, _)| *theirs) {
-            theirs_lines += (one.to - one.from).max(1);
+            theirs_lines += (one.to - one.from).max(one.with.len());
         }
         out.extend(b[at..one.from].iter().copied());
         out.extend(one.with.iter().copied());
@@ -570,5 +570,14 @@ mod tests {
         let m = merge(crlf, "A\r\nb\r\nc\r\n", "a\r\nb\r\nc\r\nd\r\n").unwrap();
         assert_eq!(m.text, "A\r\nb\r\nc\r\nd\r\n");
         assert_eq!(m.theirs_lines, 1);
+        // Every line counts, of one change too: four added after one, two for one, two gone.
+        let lines = |theirs| {
+            merge("a\nb\nc\n", "a\nb\nc\n", theirs)
+                .unwrap()
+                .theirs_lines
+        };
+        assert_eq!(lines("a\n1\n2\n3\n4\nb\nc\n"), 4);
+        assert_eq!(lines("a\nB\nB2\nc\n"), 2);
+        assert_eq!(lines("a\n"), 2);
     }
 }

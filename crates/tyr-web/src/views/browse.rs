@@ -62,6 +62,31 @@ fn new_item_page() -> AnyView {
     .into_any()
 }
 
+/// Browse with the text editor on `row`'s text, or on its Markdown field (ADR 0027).
+fn editor_page(row: &Row, field: Option<String>) -> AnyView {
+    let s = store();
+    let (id, was) = (row.id.clone(), row.name());
+    let name =
+        move || (s.index.with(|x| x.find(&id).map(Row::name))).unwrap_or_else(|| was.clone());
+    let what = (field.as_ref()).map_or("Editing the text as written".to_string(), |f| {
+        format!("Editing {f}")
+    });
+    let close = if field.is_some() {
+        Callback::new(move |()| s.field_edit.set(None))
+    } else {
+        Callback::new(move |()| s.text_edit.set(None))
+    };
+    view! {
+        <div class="browse">
+            <article class="item-page">
+                <div class="item-meta"><span class="key">{name}</span><span class="type">{row.ty.clone()}</span><span class="muted">{what}</span></div>
+                {crate::edit::text_editor_read(row, field, move || close.run(()))}
+            </article>
+        </div>
+    }
+    .into_any()
+}
+
 pub(super) fn browse() -> AnyView {
     let s = store();
     // An editor on another item than the focused one closes (its draft is kept): it does
@@ -85,41 +110,27 @@ pub(super) fn browse() -> AnyView {
         }
     });
     let item = crate::effects::memo(move || s.route.with(|r| r.item.clone()));
+    // The focused item's editor: its id, and the Markdown field edited, if not its text.
+    let editing = crate::effects::memo(move || {
+        let item = item.get()?;
+        let id = s.index.with(|x| x.find(&item).map(|r| r.id.clone()))?;
+        let field = s
+            .field_edit
+            .with(|e| (e.as_ref().filter(|(i, _)| *i == id)).map(|(_, f)| f.clone()));
+        let text = s.text_edit.with(|e| e.as_ref() == Some(&id));
+        (text || field.is_some()).then_some((id, field))
+    });
     view! {
         {crate::itemize::unfinished()}
         {move || {
-            let item = item.get();
-            let focused_id = item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone())));
-            // A Markdown field edited with the text editor, as the text is (ADR 0027).
-            if let Some((fid, field)) = s.field_edit.get()
-                && focused_id.as_deref() == Some(fid.as_str())
-                && let Some(row) = s.index.with_untracked(|x| x.find(&fid).cloned())
-            {
-                return view! {
-                    <div class="browse">
-                        <article class="item-page">
-                            <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">{format!("Editing {field}")}</span></div>
-                            {crate::edit::text_editor_read(&row, Some(field.clone()), move || s.field_edit.set(None))}
-                        </article>
-                    </div>
-                }.into_any();
-            }
             // The editor is built once: changes to the project reach it through its own
-            // signals (the conflict banner), not by building it again.
-            if let Some(eid) = s.text_edit.get()
-                && item.is_some()
-                && let Some(row) = s.index.with_untracked(|x| x.find(&eid).cloned())
-                && item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone()))) == Some(eid)
+            // signals (the conflict banner), a key changed meanwhile through its heading.
+            if let Some((id, field)) = editing.get()
+                && let Some(row) = s.index.with_untracked(|x| x.find(&id).cloned())
             {
-                return view! {
-                    <div class="browse">
-                        <article class="item-page">
-                            <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">"Editing the text as written"</span></div>
-                            {crate::edit::text_editor_read(&row, None, move || s.text_edit.set(None))}
-                        </article>
-                    </div>
-                }.into_any();
+                return editor_page(&row, field);
             }
+            let item = item.get();
             // The form of a new item after or downstream of this one: built once, below the
             // item's text, so that a change to the project takes nothing typed away. The
             // item may be gone meanwhile.

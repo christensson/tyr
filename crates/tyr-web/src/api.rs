@@ -250,6 +250,28 @@ pub async fn hello() -> Result<Hello, ApiError> {
     serde_json::from_str(&text).map_err(|e| err("io", e.to_string()))
 }
 
+thread_local! {
+    /// The event stream, open or being opened.
+    static OPEN: std::cell::RefCell<Option<web_sys::WebSocket>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A page left may be kept by the browser for going back to it, its stream open: the server
+/// would count it as a window. Closed, it comes back by the timer of `onclose`, which runs
+/// again with the page.
+fn close_when_left() {
+    let leave = Closure::<dyn FnMut()>::new(|| {
+        OPEN.with(|o| {
+            if let Some(ws) = &*o.borrow() {
+                let _ = ws.close();
+            }
+        });
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.add_event_listener_with_callback("pagehide", leave.as_ref().unchecked_ref());
+    }
+    leave.forget();
+}
+
 /// Connect to the event stream; `on_event` gets each event, `on_state` whether it is
 /// connected. Reconnects after a second when the connection drops.
 pub fn connect(on_event: std::rc::Rc<dyn Fn(Event)>, on_state: std::rc::Rc<dyn Fn(bool)>) {
@@ -295,4 +317,8 @@ pub fn connect(on_event: std::rc::Rc<dyn Fn(Event)>, on_state: std::rc::Rc<dyn F
     });
     ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
     onclose.forget();
+    // The page's one stream now; the first also has it closed when the page is left.
+    if OPEN.with(|o| o.borrow_mut().replace(ws)).is_none() {
+        close_when_left();
+    }
 }

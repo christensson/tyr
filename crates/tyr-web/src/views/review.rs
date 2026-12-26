@@ -114,6 +114,13 @@ pub fn elsewhere(v: &Value, served: &[ServedProject]) -> Vec<Elsewhere> {
         .collect()
 }
 
+/// Whether `name` (`PROJECT:KEY`) names `item`, one of another project.
+fn named_there(item: &Value, name: &str) -> bool {
+    item["project"]
+        .as_str()
+        .is_some_and(|p| name == format!("{p}:{}", name_of(item)))
+}
+
 /// Review in `project` with `item` focused.
 pub(crate) fn review_at(project: &str, item: String) -> crate::state::Route {
     crate::state::Route {
@@ -225,7 +232,7 @@ pub(super) fn review() -> AnyView {
                 .find(|l| {
                     l["item"]["id"] == from.as_str()
                         && l["type"] == link_type.as_str()
-                        && l["target"]["id"] == to.as_str()
+                        && (l["target"]["id"] == to.as_str() || named_there(&l["target"], &target))
                 })
                 .cloned()
         });

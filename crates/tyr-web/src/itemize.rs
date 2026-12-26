@@ -476,7 +476,7 @@ pub fn part(k: usize, line: u64, text: &str, can_new: bool) -> AnyView {
 }
 
 /// `html` with `data-b="k"` on its first element and the handle in it (before a table or a
-/// rule, which hold no button).
+/// rule, which hold no button: the box a table scrolls in would cut it off).
 fn marked(html: &str, line: u64, k: usize) -> String {
     let handle = format!(
         "<button type=\"button\" class=\"blk-h\" data-b=\"{k}\" data-part=\"{line}\" tabindex=\"-1\" title=\"Choose this text to make an item of it (V)\" aria-label=\"Choose this text to make an item of it\"><svg class=\"i\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">{}</svg></button>",
@@ -496,6 +496,9 @@ fn marked(html: &str, line: u64, k: usize) -> String {
         .take_while(|c| c.is_ascii_alphanumeric())
         .collect();
     match name.as_str() {
+        _ if html.starts_with("<div class=\"table-wrap\"") => {
+            format!("{handle}{}{attr}{}", &html[..tag_end], &html[tag_end..])
+        }
         "table" | "hr" => format!("{handle}{}{attr}{}", &html[..tag_end], &html[tag_end..]),
         _ => format!(
             "{}{attr}{}{handle}{}",
@@ -990,6 +993,13 @@ mod tests {
         assert!(
             t.starts_with("<button") && t.contains("<table data-b=\"0\">"),
             "{t}"
+        );
+        // The box a table scrolls in would cut the handle off.
+        let w = marked("<div class=\"table-wrap\"><table></table></div>", 1, 3);
+        assert!(
+            w.starts_with("<button")
+                && w.contains("<div class=\"table-wrap\" data-b=\"3\"><table>"),
+            "{w}"
         );
         let h = marked("<hr>", 1, 2);
         assert!(h.ends_with("<hr data-b=\"2\">"), "{h}");

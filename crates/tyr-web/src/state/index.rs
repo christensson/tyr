@@ -355,6 +355,8 @@ pub struct Toast {
     pub error: bool,
     /// Done, with something to look at (what the check now finds).
     pub warn: bool,
+    /// A write waits for another writer: until it has been written or refused.
+    pub waiting: bool,
 }
 
 /// The project's items, indexed.

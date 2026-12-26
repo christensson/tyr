@@ -73,6 +73,21 @@ pub enum Pick {
     },
 }
 
+/// The project and the name there of an item that a request names as another project's
+/// (`PROJECT:KEY`), when that one of `served` is not the request's `project`.
+pub fn in_other<'a>(
+    item: &'a str,
+    project: &str,
+    served: &'a [String],
+) -> Option<(&'a str, &'a str)> {
+    (served.iter().filter(|p| *p != project)).find_map(|p| {
+        Some((
+            p.as_str(),
+            item.strip_prefix(p.as_str())?.strip_prefix(':')?,
+        ))
+    })
+}
+
 /// Where a place is shown, what the view then picks, and why it is shown elsewhere when
 /// this project cannot show it (no version control, no reviewed links).
 pub fn place_route(

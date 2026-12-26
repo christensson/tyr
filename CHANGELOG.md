@@ -508,3 +508,16 @@ pre-release and builds from source.
   the item or the model changed: they stay open, and a field changed on both sides is asked
   about. Escape in the model's text asks once more, and a change of the file
   while it is edited is said at once. A draft nobody goes on with is dropped after 30 days.
+- The web UI shows what is there now in more places: the item pane names the document an item was
+  moved to and that document's changed fields; a key changed elsewhere is said (R-2 is now R-20)
+  and leaves an open text editor alone; `2` with no item selected opens the document that was open;
+  Esc empties Search's matches with its box; an item's unsaved text shows in Document and Search
+  too; **Keep mine** counts every line it drops; a save that waits for another tyr says so until
+  it is done.
+- `tyr point` at an item of another project opens it there in the web UI, and no longer counts
+  windows the browser only keeps for going back.
+- The web UI gives the keyboard back to **Edit** after the fields are saved or cancelled, shows
+  typed values as text rather than as placeholders, and offers the handle for **Make items…** at
+  tables too.
+- Errors in the web UI no longer name `tyr doc … --outline` and other commands that are of no use
+  in a browser.

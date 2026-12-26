@@ -573,7 +573,8 @@ shows its error and a link to the Source.
   `--muted`, in the margin 32 px left of the text, so that it and its focus ring stay
   clear of the chosen blocks' bar, the document's left padding (16 px; 8 px and a 24 px
   gutter in one column) leaving room for it; shown on hover, focus and while chosen,
-  always under `hover: none`).
+  always under `hover: none`). A table's stands before the box the table scrolls in, which
+  would cut it off.
   Chosen blocks (`.chosen`) are tinted `--accent-soft` with a 3 px `--accent` bar on the
   left, set on the drawn elements, not by redrawing. The bar under the document bar
   (`.choose-bar`, sticky, `--accent-soft`) says what is chosen ("2 paragraphs, 1 heading
@@ -836,7 +837,7 @@ shows its error and a link to the Source.
   (`drafts::drop`), a save only the draft it sent (`drafts::saved`): what is typed while it
   is on its way stays, and the form goes on. **Drop it**, for a draft not shown, asks once
   more in its own words ("Really drop it"). Where it waits, its button says so: "Edit text (unsaved
-  draft)", "Edit (unsaved)" (shown without hovering), "Add link (unfinished)", a dot (`.mt-dot`) on the Model tab. A
+  draft)", "Edit (unsaved)" (also in a document's margin, `.edit-item.unsaved`; shown without hovering), "Add link (unfinished)", a dot (`.mt-dot`) on the Model tab. A
   draft goes 30 days after it was last typed in; a full or blocked storage is said once,
   and the draft then lives as long as the page. Escape with something typed asks once more.
 - **Old content is never shown as current.** While the project can't be read any more (a model

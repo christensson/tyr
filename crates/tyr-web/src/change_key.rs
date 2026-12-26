@@ -432,6 +432,9 @@ pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<V
     let (id, field) = key
         .item
         .with_value(|(id, _, f)| (id.clone(), f.name.clone()));
+    s.renaming.update_value(|r| {
+        r.insert(id.clone());
+    });
     spawn_local(async move {
         let (mut files, ready) = ids_first(&p, &mut args, &was).await;
         let wrote = match ready {
@@ -441,6 +444,9 @@ pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<V
         let v = match wrote {
             Ok(v) => v,
             Err(e) => {
+                s.renaming.update_value(|r| {
+                    r.remove(&id);
+                });
                 if !files.is_empty() {
                     let n = count(files.len() as u64, "file");
                     s.toast(

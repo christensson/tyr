@@ -5,8 +5,8 @@ use crate::drafts::Of;
 #[component]
 pub(super) fn Inspector() -> impl IntoView {
     let s = store();
-    // Fetched again when the item or an item linking to it changed, not on every change
-    // of the project: an open form keeps what the user typed.
+    // Fetched again when the item, an item linking to it or its document changed, not on
+    // every change of the project: an open form keeps what the user typed.
     // What the address names and the id it had when it was read: a key may change while a
     // form of the item is open, which is not the item gone.
     let read = StoredValue::new((String::new(), String::new()));
@@ -15,7 +15,11 @@ pub(super) fn Inspector() -> impl IntoView {
         let item = s.route.with(|r| r.item.clone())?;
         s.index.with(|i| {
             let row = (i.find(&item)).or_else(|| i.find(&was(&item)?))?;
-            let mut sig = row.hash.clone();
+            // Moved, or its document given other fields: neither changes its hash.
+            let at = s
+                .file_revs
+                .with_value(|v| [v.get(&row.file).copied(), v.get("").copied()]);
+            let mut sig = format!("{} {} {at:?} ", row.hash, row.file);
             for r in &i.rows {
                 if r.links.iter().any(|l| l.target == row.id) {
                     sig.push_str(&r.hash);
@@ -489,12 +493,13 @@ fn insp_head(v: Value) -> AnyView {
                     // project, not a document.
                     let id_e = id.clone();
                     let ours = crate::effects::memo(move || s.index.with(|i| i.find(&id_e).is_some()));
-                    let id_e = id.clone();
+                    let (id_e, id_u) = (id.clone(), id.clone());
+                    let unsaved = crate::effects::memo(move || crate::edit::unsaved_text(&id_u));
                     (crate::edit::writable() && ty_pin != tyr_core::model::DOC_TYPE).then(|| view! {
                         <Show when=move || ours.get()>
                             <button class="sm ghost" aria-keyshortcuts="e" on:click={let id = id_e.clone(); move |_| crate::edit::open_text_editor(&id)}
                                 title="Edit the item's text as written: in place in Browse, Document and Search, else in Browse (e)">
-                                {icon(Icon::Pencil)}"Edit text"
+                                {icon(Icon::Pencil)}{move || if unsaved.get() { "Edit text (unsaved draft)" } else { "Edit text" }}
                             </button>
                         </Show>
                     })

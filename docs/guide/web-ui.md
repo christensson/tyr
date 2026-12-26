@@ -151,6 +151,9 @@ it is. While the selected item is out of view, the document bar shows its key an
 its right end; a click on it, or `L`, scrolls it back into view, a third down. Below 760 px
 the document bar stays at the top of the window.
 
+`2` opens the selected item's document, or with no item selected the document you had open
+last.
+
 A document's id, layout and fields show below its bar in the Document perspective; when the
 model declares fields for documents, **Edit** there sets them (`tyr set FILE`). The item
 pane names the item's document with the document's fields.
@@ -164,7 +167,7 @@ is never loaded, and front matter shows as written.
 
 Search finds items by words from their titles, keys or text (the text's matches after the
 others), matched as you type, or by a query as in `tyr list -q`, run with Enter; a chip says
-which it took and switches it.
+which it took and switches it. `Esc` empties the box, and again leaves it.
 
 The matches are listed with the columns you add; choose several (a click one alone, Ctrl or
 Space adds, Shift a range, Ctrl+A all) and read them below as their documents show them. A
@@ -537,20 +540,23 @@ form open, to copy from.
 It is kept in the browser until you save or cancel it: an item's text and fields, a link
 you were adding, a change of many items, the text between items, a [new item](#add-an-item) and the model. A
 reload, another document or another perspective takes nothing away; it is there when you
-open the same form again, whose button says so (**Edit (unsaved)**, **Add link
-(unfinished)**). What you don't go on with for 30 days is dropped. The browser keeps it per
+open the same form again, whose button says so (**Edit text (unsaved draft)**, **Edit
+(unsaved)** also in an item's margin in Document, **Add link (unfinished)**). What you don't go on with for 30 days is dropped. The browser keeps it per
 address, so after a new start of `tyr webui` it is found only on the same port: set one
 with `--port` or [`webui.port`](configuration.md).
 
 ## Changes by others and an agent's requests
 
 A change by an agent, on disk or in another window shows as it happens; **Activity** (`A`)
-lists the last 100, with who made each and which items it changed.
+lists the last 100, with who made each and which items it changed. When the item you look at
+gets another key, a notice says both (R-2 is now R-20) and the page stays on it. A save that
+has to wait for another tyr writing to the project says so until it is done.
 
 An assistant can point you at what it did with `tyr_point` (or `tyr point` on the command
 line): every open window shows a card with its message and the places, in order (an item,
 a document, a link to review, an item's changes, the problems in a file). **Start** and
-**Next** take you to each place in turn and tick it, in every window; **Later** keeps the
+**Next** take you to each place in turn and tick it, in every window, an item of another
+project in that project; **Later** keeps the
 request behind the flag and count in the header, **Dismiss** drops it and **Done** closes
 it. A place that changed since, or a link someone already reviewed, says so. Nothing moves
 without your click, and the assistant does not wait for you: it can ask later what you

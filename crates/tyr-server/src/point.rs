@@ -142,7 +142,11 @@ async fn check_target(
             v["id"].as_str().unwrap_or_default().to_string(),
             v["hash"].as_str().unwrap_or_default().to_string(),
         ));
-        name_of(v)
+        // An item of another project keeps its project, or its key would be looked for here.
+        match v["project"].as_str() {
+            Some(p) => format!("{p}:{}", name_of(v)),
+            None => name_of(v),
+        }
     };
     let mut suspect = false;
     match &mut t.place {
