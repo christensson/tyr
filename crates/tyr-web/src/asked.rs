@@ -51,9 +51,16 @@ pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
     asked_and_key(m, ty).0
 }
 
-/// The field that holds the key of an item of type `ty`, where it can be typed.
+/// The field that holds the key of an item of type `ty`, where it can be typed: none where
+/// a derived field, or one with fixed values, is what tyr names the items by.
 pub fn key_field(m: &Value, ty: &str) -> Option<Asked> {
     let (mut fields, key) = asked_and_key(m, ty);
+    let all = (m["items"].as_array()?.iter()).find(|t| t["name"] == ty)?["fields"].as_array()?;
+    let names_it = (all.iter().find(|f| f["name"] == "key"))
+        .or_else(|| all.iter().find(|f| f["unique"] == true))?;
+    if names_it["name"].as_str() != key.as_deref() {
+        return None;
+    }
     let at = fields.iter().position(|f| Some(&f.name) == key.as_ref())?;
     Some(fields.swap_remove(at))
 }
@@ -197,6 +204,9 @@ mod tests {
         assert_eq!(f[2].values, ["true", "false"]);
         assert!(asked(&m, "note").iter().all(|f| f.optional));
         assert!(asked(&m, "other").is_empty());
+        // tyr names the items of sw_req by the derived field: none to change.
+        assert_eq!(key_field(&m, "sw_req"), None);
+        assert_eq!(key_field(&m, "note"), None);
     }
 
     /// <tyr-item id="ceac7045-af18-440b-bf3b-bdd3604e4662" type="unittest">

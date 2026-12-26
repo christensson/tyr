@@ -110,6 +110,7 @@ impl Key {
     fn next_free(self) {
         let s = store();
         let p = s.project();
+        let turn = self.turn.get_value();
         let before = self.mine.get_untracked();
         let (id, field, tries) = self.item.with_value(|(id, ty, f)| {
             let offered = || {
@@ -152,13 +153,26 @@ impl Key {
             if why.is_empty() {
                 why = "No free key can be worked out: type one.".into();
             }
-            self.says.try_set(Says::Refused(why));
+            // Of what stands in the field now, as asked last, or of nothing.
+            if self.turn.try_get_value() == Some(turn) {
+                self.says.set(Says::Refused(why));
+            }
         });
     }
 
-    /// **Next free**, beside the key's input.
-    pub fn button(self) -> AnyView {
+    /// The key's input and **Next free** beside it.
+    pub fn input(self) -> AnyView {
+        let label = self
+            .item
+            .with_value(|(_, ty, f)| crate::words::name_label(ty, &f.name));
+        let refused = move || {
+            self.says
+                .with(|s| matches!(s, Says::Refused(_)))
+                .to_string()
+        };
         view! {
+            <label>{label}<input type="text" spellcheck="false" autocomplete="off" aria-describedby="key-says" aria-invalid=refused
+                prop:value=move || self.mine.get() on:input=move |ev| self.mine.set(event_target_value(&ev))/></label>
             <button type="button" class="next-free" title="The next free number: of the prefix typed, else of the item's key"
                 on:click=move |_| self.next_free()>"Next free"</button>
         }
@@ -168,7 +182,7 @@ impl Key {
     /// Below it: what the key typed affects, or why it is refused.
     pub fn view(self) -> AnyView {
         view! {
-            <div class="key-says" role="status">{move || match self.says.get() {
+            <div class="key-says" id="key-says" role="status">{move || match self.says.get() {
                 Says::Nothing => ().into_any(),
                 Says::Refused(why) => view! { <p class="error-text">{crate::shell::said(&why)}</p> }.into_any(),
                 Says::Affects(lines) => lines_view(&lines),
@@ -230,8 +244,13 @@ fn places(names: &Value, kind: &str) -> Vec<String> {
 /// What `set` with `check` says a new key affects.
 fn affects(v: &Value) -> Vec<String> {
     let n = &v["names"];
+    let suspect = v["suspect"].as_u64().filter(|n| *n > 0).map(|k| {
+        let turn = if k == 1 { "turns" } else { "turn" };
+        format!("{} {turn} suspect.", count(k, "reviewed link"))
+    });
+    // It had no key before.
     if n.is_null() {
-        return Vec::new();
+        return suspect.into_iter().collect();
     }
     // Emptied: nothing names it but its id.
     let to = match (v["changed"].as_array().into_iter().flatten()).any(|c| c["new"].is_string()) {
@@ -249,9 +268,8 @@ fn affects(v: &Value) -> Vec<String> {
             files.join(", ")
         ));
     }
-    if let Some(k) = v["suspect"].as_u64().filter(|n| *n > 0) {
-        let turn = if k == 1 { "turns" } else { "turn" };
-        first.push_str(&format!(" {} {turn} suspect.", count(k, "reviewed link")));
+    if let Some(s) = suspect {
+        first.push_str(&format!(" {s}"));
     }
     let mut out = vec![first];
     let by_key = places(n, "target");
@@ -261,19 +279,27 @@ fn affects(v: &Value) -> Vec<String> {
             by_key.join(", ")
         ));
     }
-    out.extend(by_hand(v));
+    out.extend(by_hand(v, false));
     out.push("Reports and commits made before keep the old key.".into());
     out
 }
 
 /// What keeps the old key and is the user's to change: words, queries and the model, and
-/// what other projects show.
-fn by_hand(v: &Value) -> Vec<String> {
+/// what other projects show; with `written`, also what was written by key and could not be
+/// given the id.
+fn by_hand(v: &Value, written: bool) -> Vec<String> {
     let n = &v["names"];
     let old = (n["places"].as_array().and_then(|p| p.first()))
         .and_then(|p| p["key"].as_str())
         .unwrap_or("");
     let mut out = Vec::new();
+    let lost = places(n, "target");
+    if written && !lost.is_empty() {
+        out.push(format!(
+            "Written by key ({old}), these lead nowhere now: {}.",
+            lost.join(", ")
+        ));
+    }
     for (kind, keep) in [
         ("text", "Plain words keep"),
         ("query", "Queries keep"),
@@ -337,7 +363,7 @@ fn saved(
                 t.push_str(&format!(", also in {}", count(shown, "reference")));
             }
             if let Some(f) = findings.as_array_mut() {
-                f.retain(|f| !f.as_str().is_some_and(|f| f.contains("[stale]")));
+                f.retain(|f| !f.as_str().is_some_and(|f| f.contains("[stale")));
             }
         }
         Some(Err(why)) => {
@@ -351,47 +377,141 @@ fn saved(
     crate::edit::told(&json!({"findings": findings}), &t, project)
 }
 
-/// Run `set` with `args`, which give the item's key the value `value`: links and references
-/// written by key get the id before, and what tyr writes from the key is written after. Tells
-/// how it went, except a refusal: `then` gets that, else what stays to be done by hand.
-pub fn save(
-    key: Key,
-    args: Value,
-    value: String,
-    then: Box<dyn FnOnce(Result<Vec<String>, ApiError>)>,
-) {
+/// What the item is, besides its text and hash: `show`'s answer, compared.
+fn same_item(a: &Value, b: &Value) -> bool {
+    a["title"] == b["title"] && a["fields"] == b["fields"]
+}
+
+/// Links and references written by key get the item's id, which they would lose with the
+/// key: a round at a time, as `set` names only so many. `args` then has the item's hash
+/// after it, when nothing else of the item (`was`, as `show` gave it) has changed. Whether
+/// anything was written.
+async fn ids_first(p: &str, args: &mut Value, was: &Value) -> (Vec<String>, Result<(), ApiError>) {
+    let mut look = args.clone();
+    look["check"] = json!(true);
+    // `check` looks at fields only.
+    if let Some(o) = look.as_object_mut() {
+        o.remove("title");
+    }
+    let mut fixed: Vec<String> = Vec::new();
+    loop {
+        let v = match api::read(p, "set", look.clone()).await {
+            Ok(v) => v,
+            Err(e) => return (fixed, Err(e)),
+        };
+        // One that stays written by key after its file was fixed is told with the answer.
+        let mut files = by_key_files(&v["names"]);
+        files.retain(|f| !fixed.contains(f));
+        if files.is_empty() {
+            return (fixed, Ok(()));
+        }
+        if let Err(e) = api::read(p, "assign_ids", json!({"paths": files})).await {
+            return (fixed, Err(e));
+        }
+        fixed.extend(files);
+        match api::read(p, "show", json!({"item": args["item"]})).await {
+            Ok(now) if same_item(&now, was) => {
+                args["expected"] = now["hash"].clone();
+                look["expected"] = now["hash"].clone();
+            }
+            // The hash from before stays: `set` says that it changed.
+            Ok(_) => {}
+            Err(e) => return (fixed, Err(e)),
+        }
+    }
+}
+
+/// Run `set` with `args`, which give the item (`was`, as `show` gave it) another key: links
+/// and references written by key get the id before, and what tyr writes from the key is
+/// written after. Tells how it went, except a refusal: `then` gets that. What stays to be
+/// changed by hand is kept ([`left_view`]).
+pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<Value, ApiError>)>) {
     let s = store();
     let p = s.project();
     let elsewhere = crate::edit::elsewhere();
-    let (look, field) = key
+    let (id, field) = key
         .item
-        .with_value(|(id, _, f)| (looked_at(id, &f.name, &value), f.name.clone()));
+        .with_value(|(id, _, f)| (id.clone(), f.name.clone()));
     spawn_local(async move {
-        let fix = |paths: Vec<String>| api::read(&p, "assign_ids", json!({"paths": paths}));
-        let wrote = async {
-            let mut files = by_key_files(&api::read(&p, "set", look).await?["names"]);
-            if !files.is_empty() {
-                fix(files.clone()).await?;
+        let (mut files, ready) = ids_first(&p, &mut args, &was).await;
+        let wrote = match ready {
+            Ok(()) => api::read(&p, "set", args).await,
+            Err(e) => Err(e),
+        };
+        let v = match wrote {
+            Ok(v) => v,
+            Err(e) => {
+                if !files.is_empty() {
+                    let n = count(files.len() as u64, "file");
+                    s.toast(
+                        format!(
+                            "Not saved, but the links and references by key in {n} name the id now"
+                        ),
+                        true,
+                    );
+                    s.written();
+                }
+                return then(Err(e));
             }
-            let v = api::read(&p, "set", args).await?;
-            files.extend(texts(&v["names"]["files"]).into_iter().map(str::to_string));
-            let fixed = match files.is_empty() {
-                true => None,
-                false => Some(fix(files).await.map(|_| ()).map_err(|e| e.message)),
-            };
-            Ok((v, fixed))
+        };
+        files.extend(texts(&v["names"]["files"]).into_iter().map(str::to_string));
+        let fixed = match files.is_empty() {
+            true => None,
+            false => Some(
+                (api::read(&p, "assign_ids", json!({"paths": files})).await)
+                    .map(|_| ())
+                    .map_err(|e| e.message),
+            ),
+        };
+        let (t, warn) = saved(&v, &field, fixed, elsewhere.as_deref());
+        match warn {
+            true => s.toast_warn(t),
+            false => s.toast(t, false),
         }
-        .await;
-        then(wrote.map(|(v, fixed)| {
-            let (t, warn) = saved(&v, &field, fixed, elsewhere.as_deref());
-            match warn {
-                true => s.toast_warn(t),
-                false => s.toast(t, false),
-            }
-            s.written();
-            by_hand(&v)
-        }));
+        s.written();
+        leave(&p, &id, by_hand(&v, true));
+        then(Ok(v));
     });
+}
+
+/// What key changes left to be changed by hand, by project and item.
+type Left = std::collections::HashMap<(String, String), Vec<String>>;
+
+thread_local! {
+    /// Kept while the page is open: the user goes to the places and comes back.
+    static LEFT: ArcRwSignal<Left> = ArcRwSignal::new(Left::new());
+}
+
+/// Keep `lines` for the item, after those of a key it had before.
+fn leave(project: &str, id: &str, lines: Vec<String>) {
+    if lines.is_empty() {
+        return;
+    }
+    let at = (project.to_string(), id.to_string());
+    LEFT.with(|l| l.update(|l| l.entry(at).or_default().extend(lines)));
+}
+
+/// What the item's key changes left to be changed by hand, until **Done**.
+pub fn left_view(project: String, id: String) -> AnyView {
+    let at = StoredValue::new((project, id));
+    let lines = crate::effects::memo(move || {
+        at.with_value(|at| LEFT.with(|l| l.with(|l| l.get(at).cloned())))
+    });
+    (move || {
+        lines.get().map(|l| {
+            view! {
+                <div class="key-left" role="status">
+                    <p>"The old key stays here, for you to change:"</p>
+                    {lines_view(&l)}
+                    <button type="button" class="sm" on:click=move |ev| {
+                        crate::shell::focus_in(crate::shell::around(&ev, "section"), ".head-action");
+                        at.with_value(|at| LEFT.with(|l| l.update(|l| { l.remove(at); })));
+                    }>"Done"</button>
+                </div>
+            }
+        })
+    })
+    .into_any()
 }
 
 #[cfg(test)]
@@ -472,7 +592,7 @@ mod tests {
                 "projects": [{"project": "demo/app", "shown": 1, "command": "tyr x"}]}});
         assert_eq!(affects(&v)[0], "Links stay. 2 reviewed links turn suspect.");
         assert_eq!(
-            by_hand(&v),
+            by_hand(&v, true),
             [
                 "Queries keep A-1: q.md:5.",
                 "The model keeps A-1: m.yaml:3.",
@@ -503,7 +623,7 @@ mod tests {
         assert!(tries(any, "", "").is_empty());
 
         let v = json!({"changed": [{"name": "key", "old": "A-1", "new": "A-2"}],
-            "names": {"shown": 2}, "findings": ["warning[stale]: 2 references are out of date"]});
+            "names": {"shown": 2}, "findings": ["warning[stale-ref]: it reads A-1"]});
         let (t, warn) = saved(&v, "key", Some(Err("no access".into())), None);
         assert!(warn && t.starts_with("A-1 is now A-2.") && t.contains("`tyr check --fix`"));
         let done = saved(&v, "key", Some(Ok(())), None);

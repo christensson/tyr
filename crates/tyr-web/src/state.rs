@@ -134,6 +134,8 @@ pub struct Store {
     check_asked: StoredValue<u64>,
     /// The project the index holds.
     index_of: StoredValue<String>,
+    /// The keys items had since the page was opened, per project ([`Index::remember_keys`]).
+    renamed: StoredValue<HashMap<String, HashMap<String, String>>>,
     /// Documents read lately, newest last ([`Store::doc_cached`]).
     docs: StoredValue<Vec<CachedDoc>, LocalStorage>,
     /// Raised for a document (by [`doc_key`]) when a change concerns it: the Document
@@ -340,6 +342,7 @@ impl Store {
             checked: RwSignal::new((String::new(), Wait::Reading)),
             check_asked: StoredValue::new(0),
             index_of: StoredValue::new(String::new()),
+            renamed: StoredValue::new(HashMap::new()),
             docs: StoredValue::new_local(Vec::new()),
             doc_versions: RwSignal::new(HashMap::new()),
             seq: StoredValue::new(0),
@@ -937,7 +940,7 @@ impl Store {
         // Whose it is, then the index: an effect it wakes finds both in place, whenever
         // it runs.
         s.index_of.set_value(project.to_string());
-        s.put_index(idx, same);
+        s.put_index(project, idx, same);
         s.read_others();
         // Documents read before this revision may have changed unseen.
         s.docs_forget(project, |c| c.revision >= rev);
@@ -954,14 +957,28 @@ impl Store {
     /// item shown is then named as people read addresses: by its key, also when the address
     /// named it by id (a row chosen on entering a list, before the index was in) or by a
     /// key that has changed. The open form of a new item goes with its page.
-    fn put_index(&self, mut idx: Index, same: bool) {
-        if same {
-            self.index.with_untracked(|old| idx.remember_keys(old));
+    fn put_index(&self, project: &str, mut idx: Index, same: bool) {
+        match same {
+            true => self.index.with_untracked(|old| idx.remember_keys(old)),
+            // Shown before, another project meanwhile.
+            false => {
+                idx.renamed = (self.renamed)
+                    .with_value(|r| r.get(project).cloned())
+                    .unwrap_or_default();
+            }
+        }
+        if !idx.renamed.is_empty() {
+            self.renamed.update_value(|r| {
+                r.insert(project.to_string(), idx.renamed.clone());
+            });
         }
         let old = (self.index).try_update_untracked(|i| std::mem::replace(i, idx));
         self.index.notify();
         let old = old.filter(|_| same).unwrap_or_default();
-        let now = |n: &str| self.index.with_untracked(|i| i.renamed_from(&old, n));
+        let now = |n: &str| {
+            (self.index).with_untracked(|i| i.renamed_from(&old, n).or_else(|| i.renamed_to(n)))
+        };
+        crate::current::renamed(project, &now);
         crate::itemize::page_renamed(&now);
         if let Some(k) = (self.route.with_untracked(|r| r.item.clone())).and_then(|n| now(&n)) {
             let mut r = self.route.get_untracked();
@@ -971,7 +988,7 @@ impl Store {
     }
 
     /// The name now of the item that `name` named in `project` by a key it had before.
-    pub fn renamed(&self, project: &str, name: &str) -> Option<String> {
+    pub fn renamed_item(&self, project: &str, name: &str) -> Option<String> {
         (self.index_of.with_value(|p| p == project))
             .then(|| self.index.with_untracked(|i| i.renamed_to(name)))?
     }
@@ -1035,7 +1052,7 @@ impl Store {
             if let Ok((d, _)) = docs {
                 idx.docs = d.files();
             }
-            s.put_index(idx, true);
+            s.put_index(project, idx, true);
         } else {
             s.index.update(|i| i.revision = last);
         }

@@ -381,7 +381,7 @@ pub struct Index {
     ids: tyr_core::autolink::Ids,
     /// Keys items had since the page was opened, each with its item's id: what named one
     /// (the browser's history, a list on its way) still finds it ([`Index::find`]).
-    renamed: HashMap<String, String>,
+    pub(super) renamed: HashMap<String, String>,
 }
 
 impl Index {

@@ -383,7 +383,7 @@ key differs from the item's, the form says what it affects:
   key are counted, with their files: **Save** writes the new key there, as `tyr check --fix`
   does;
 - plain words, queries and the model keep the old key. They are listed, for you to change,
-  and stay below the fields after **Save** until you press **Done**;
+  and stay below the item's fields after **Save** until you press **Done**;
 - another project that shows the key is named with the command that writes the new one there.
 
 A key that is taken, or that the model does not allow, is refused there with the reason, as

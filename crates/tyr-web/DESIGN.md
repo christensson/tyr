@@ -817,7 +817,8 @@ shows its error and a link to the Source.
   status, says what the key typed affects once typing has rested for 250 ms (`change_key.rs`,
   `set` with `check`), or in `--err` why it is refused; Save is never off for that, the
   server decides. What stays to be done by hand is a box below the fields after the save
-  (`.key-left`: `--warn-soft`, a 2 px `--warn` edge) until **Done**. The index remembers the
+  (`.key-left`: `--warn-soft`, a 2 px `--warn` edge) until **Done**, also after other items
+  were shown. The index remembers the
   keys items had since the page was opened (`Index::find`): the address takes the new key in
   place, no entry added, and the history finds the item; rendered text does not
   (`Index::named`), as such a reference is broken.

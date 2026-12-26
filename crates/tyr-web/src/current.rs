@@ -59,6 +59,10 @@ const KEPT: usize = 24;
 struct State {
     root: RwSignal<Option<Root>>,
     open: RwSignal<bool>,
+    /// The focus that the next move goes to, which the trace does not follow.
+    inside: StoredValue<Option<(String, Option<String>)>>,
+    /// The root only has another name: the trace is the same.
+    renamed: StoredValue<bool>,
 }
 
 thread_local! {
@@ -90,6 +94,26 @@ pub fn trace_here() {
     let shown = untrack(|| crate::panes::is_open(Pane::Nav) || crate::panes::is_drawer(Pane::Nav));
     if !shown {
         crate::panes::toggle(Pane::Nav);
+    }
+}
+
+/// Items of `project` have other names (`now` gives an item's): the trace keeps its root,
+/// its folds and the keyboard's row.
+pub fn renamed(project: &str, now: &dyn Fn(&str) -> Option<String>) {
+    let Some(st) = STATE.with(std::cell::Cell::get) else {
+        return;
+    };
+    let (shown, item) = (store().route).with_untracked(|r| (r.project.clone(), r.item.clone()));
+    if shown == project
+        && let Some(k) = item.and_then(|i| now(&i))
+    {
+        st.inside.set_value(Some((shown, Some(k))));
+    }
+    let root = st.root.get_untracked().filter(|r| r.project == project);
+    if let Some(item) = root.and_then(|r| now(&r.item)) {
+        st.renamed.set_value(true);
+        let project = project.to_string();
+        st.root.set(Some(Root { project, item }));
     }
 }
 
@@ -161,7 +185,15 @@ pub fn CurrentSection() -> impl IntoView {
     let root = RwSignal::new(None::<Root>);
     let open = RwSignal::new(saved(OPEN_KEY).as_deref() != Some("0"));
     let inside = StoredValue::new(None::<(String, Option<String>)>);
-    STATE.with(|c| c.set(Some(State { root, open })));
+    let renamed = StoredValue::new(false);
+    STATE.with(|c| {
+        c.set(Some(State {
+            root,
+            open,
+            inside,
+            renamed,
+        }))
+    });
     let shown = RwSignal::new(None::<Shown>);
     // The 200 ms after the root changed: the rows before stay, then the loading icon, at
     // once rather than after its own delay.
@@ -197,7 +229,9 @@ pub fn CurrentSection() -> impl IntoView {
     // A new root: its own folds, and the rows before kept 200 ms at most.
     Effect::new(move |was: Option<Option<Root>>| {
         let now = root.get();
-        if was.as_ref().is_some_and(|w| *w != now) {
+        let same = renamed.get_value();
+        renamed.set_value(false);
+        if !same && was.as_ref().is_some_and(|w| *w != now) {
             folds.set(Folds::default());
             grafts.set(HashMap::new());
             asked.set_value(HashSet::new());

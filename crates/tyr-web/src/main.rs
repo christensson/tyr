@@ -86,7 +86,7 @@ fn route_from_location(s: Store) {
     let (path, search) = location();
     let mut r = Route::parse(&path, &search, &ids, &home);
     // Back to an item by a key it had before.
-    if let Some(k) = (r.item.as_ref()).and_then(|n| s.renamed(&r.project, n)) {
+    if let Some(k) = (r.item.as_ref()).and_then(|n| s.renamed_item(&r.project, n)) {
         r.item = Some(k);
     }
     // Show the canonical address (an item's address becomes Browse's), keeping a line it

@@ -862,6 +862,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     let set_editing = move |open| {
         of.try_with_value(|(_, of)| open_form(of, open));
     };
+    let item_id = item.clone();
     let busy = RwSignal::new(false);
     let restored = RwSignal::new(false);
     let model = StoredValue::new(type_fields(&ty));
@@ -897,8 +898,6 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
     let typed = StoredValue::new(typed);
     // Why the last save was refused: the field it is about, its value then, and the reason.
     let refused = RwSignal::new(None::<(Option<usize>, String, String)>);
-    // What a new key left to be changed by hand.
-    let left = RwSignal::new(Vec::<String>::new());
     // The item as followed last.
     let seen = StoredValue::new(first.clone());
     // Which of them wait for a choice.
@@ -929,7 +928,6 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         });
         seen.set_value(v.get_untracked());
         refused.set(None);
-        left.set(Vec::new());
         untrack(follow);
     };
     if editing.get_untracked() {
@@ -972,7 +970,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         }
         let mut args = json!({"item": item});
         let mut pairs = Vec::new();
-        let mut new_key = None;
+        let mut new_key = false;
         v.with_untracked(|v| {
             typed.with_value(|t| {
                 for (n, t) in t.iter().enumerate() {
@@ -981,7 +979,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
                         continue;
                     }
                     if n == 0 {
-                        new_key = key.map(|k| (k, mine.clone()));
+                        new_key = key.is_some();
                     }
                     match &t.spec {
                         Some(f) => pairs.push(format!("{}={mine}", f.name)),
@@ -1006,12 +1004,11 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             typed.with_value(|t| t.iter().map(|t| t.mine.get_untracked()).collect::<Vec<_>>());
         busy.set(true);
         refused.try_set(None);
-        let then = move |r: Result<Vec<String>, ApiError>| {
+        let then = move |r: Result<Value, ApiError>| {
             if let Err(e) = &r {
                 refused.try_set(typed.try_with_value(|t| refusal(t, e)));
             }
-            if let Ok(by_hand) = r {
-                left.try_set(by_hand);
+            if r.is_ok() {
                 // The user may have gone on to another item: the draft goes all the same.
                 drafts::saved(&draft.0, &draft.1, sent.as_ref());
                 // More was typed meanwhile: it goes on, from what was just written.
@@ -1031,9 +1028,9 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             }
             busy.try_set(false);
         };
-        match new_key {
-            Some((k, value)) => crate::change_key::save(k, args, value, Box::new(then)),
-            None => write_in_form("set", args, "Saved", move |r| then(r.map(|_| Vec::new()))),
+        match key.filter(|_| new_key) {
+            Some(k) => crate::change_key::save(k, args, v.get_untracked(), Box::new(then)),
+            None => write_in_form("set", args, "Saved", then),
         }
     };
     let save_fields = StoredValue::new(save_fields);
@@ -1082,8 +1079,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
         let Some(key) = key.filter(|_| k == 0) else {
             return view! { {input}{clash}{why} }.into_any();
         };
-        view! { <div class="key-field">{input}{key.button()}</div>{clash}{why}{key.view()} }
-            .into_any()
+        view! { <div class="key-field">{key.input()}</div>{clash}{why}{key.view()} }.into_any()
     };
     view! {
         <section>
@@ -1136,16 +1132,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             } else {
                 v.with(|v| ty.with_value(|ty| model.with_value(|m| fields_read(v, ty, m))))
             }}
-            {move || left.with(|l| (!l.is_empty()).then(|| view! {
-                <div class="key-left" role="status">
-                    <p>"The old key stays here, for you to change:"</p>
-                    {crate::change_key::lines_view(l)}
-                    <button type="button" class="sm" on:click=move |ev| {
-                        crate::shell::focus_in(crate::shell::around(&ev, "section"), ".head-action");
-                        left.set(Vec::new());
-                    }>"Done"</button>
-                </div>
-            }))}
+            {(!is_doc).then(|| of.with_value(|(p, _)| crate::change_key::left_view(p.clone(), item_id)))}
         </section>
     }
     .into_any()

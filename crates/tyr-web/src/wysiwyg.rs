@@ -75,7 +75,7 @@ fn label(target: &str) -> String {
         };
     }
     s.index.with_untracked(|i| {
-        i.find(target)
+        i.named(target)
             .map(|r| r.name())
             .unwrap_or_else(|| target.chars().take(8).collect())
     })
