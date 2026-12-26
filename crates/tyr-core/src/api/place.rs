@@ -9,7 +9,18 @@ use super::Workspace;
 use crate::{Error, ErrorKind, Result, bail};
 
 /// The Markdown document `file` (as an argument names it) as the places an item can go to:
-/// its headings with what stands under each, their words, and [`Outline::places`].
+/// its headings with what stands under each, their words, and [`Outline::places`]; `None`
+/// for a source file, which has no headings.
+pub fn outline_if_any(ws: &Workspace, file: &str) -> Result<Option<Outline>> {
+    let (path, _) = super::document::rel_file(ws, file)?;
+    let source = (ws.project().model.file_type_for(&path)).is_some_and(|f| !f.is_markdown());
+    match source && crate::store::exists(&path) {
+        true => Ok(None),
+        false => outline(ws, file).map(Some),
+    }
+}
+
+/// [`outline_if_any`] of a Markdown document; refused for another file.
 pub fn outline(ws: &Workspace, file: &str) -> Result<Outline> {
     let (path, rel) = super::document::rel_file(ws, file)?;
     // Refused as `doc` refuses it: a link to a file outside the project.

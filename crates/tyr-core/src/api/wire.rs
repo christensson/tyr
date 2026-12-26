@@ -24,7 +24,7 @@ pub struct OpAnswer {
 /// What `POST /api/v1/projects/{project}/ops/places` takes: a read for the web UI alone, in
 /// no registry (over MCP and on the command line `create` and `move` take the place in
 /// words). It answers as an operation does, with the document's
-/// [`Outline`](super::place::Outline): every place in it, for a new item or, with
+/// [`Outline`](super::place::Outline) (null for a source file): every place in it, for a new item or, with
 /// [`Outline::without`](super::place::Outline::without), for items being moved.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

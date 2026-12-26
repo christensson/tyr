@@ -246,6 +246,17 @@ pub fn found(keys: &[String], limit: Option<usize>) -> String {
     t
 }
 
+/// The box an item is chosen in: where the builder's keys go first.
+pub const REFER_FIRST: &str = "form.builder .picks .choice-btn";
+
+/// Insert reference… pressed: the builder opens with the keyboard in it, or closes.
+pub fn toggle_refer(open: RwSignal<bool>) {
+    open.update(|o| *o = !*o);
+    if open.get_untracked() {
+        crate::shell::focus_in(None, REFER_FIRST);
+    }
+}
+
 /// The builder, writing into `from` (an item, or a Markdown file for its text outside
 /// items). `close` is called after a write.
 ///

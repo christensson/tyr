@@ -319,8 +319,8 @@ pre-release and builds from source.
 - In the web UI's Document, **Edit** on the text between items can be clicked (the text lay
   over it), the text of a new item wraps, and the lists at the caret stay inside the editor.
 - The web UI's forms open with the keyboard in them, so that letters typed at once are
-  text, not shortcuts: an item's text and fields, a link, the query builder and the model's
-  text. On a form's buttons letters are no shortcuts either, and a refusal about a new
+  text, not shortcuts: an item's text and fields, a link, the query builder, **Insert
+  reference…** and the model's text. On a form's buttons letters are no shortcuts either, and a refusal about a new
   item's file puts the keyboard there.
 - The web UI's **Rich text** keeps what it damaged when saving: the paragraphs of a quote
   (written as one, without a space between them), a list item's second paragraph and a list

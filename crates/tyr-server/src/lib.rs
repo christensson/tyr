@@ -484,7 +484,7 @@ async fn places(
     let read = |ws: &tyr_core::api::Workspace| {
         let args: PlacesArgs = serde_json::from_value(args)
             .map_err(|e| tyr_core::err!(InvalidInput, "places: {e}"))?;
-        let outline = tyr_core::api::place::outline(ws, &args.file)?;
+        let outline = tyr_core::api::place::outline_if_any(ws, &args.file)?;
         serde_json::to_value(outline).map_err(|e| tyr_core::err!(Internal, "{e}"))
     };
     let (out, revision) = app.hub.read(&project, read).await;

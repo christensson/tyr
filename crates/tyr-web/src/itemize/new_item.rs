@@ -684,9 +684,10 @@ pub(crate) async fn places(file: &str) -> Result<Places, crate::api::ApiError> {
     };
     let args = serde_json::to_value(args).unwrap_or_default();
     match crate::api::op_as(&store().project(), "places", args).await {
-        Ok((o, _)) => out.outline = Some(o),
+        // None of a source file: it has no headings.
+        Ok((o, _)) => out.outline = o,
         Err(e) if e.kind == "not-found" => out.fresh = true,
-        // A source file: it has no headings.
+        // One the model has no type for, or outside the project: `create` says so.
         Err(_) if !is_markdown(file) => {}
         Err(e) => return Err(e),
     }

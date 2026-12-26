@@ -942,7 +942,7 @@ fn doc_body(
                         on:click=move |_| crate::itemize::open_new(None)>{icon(Icon::Plus)}"New item"</button>
                 })}
                 {(editable).then(|| view! {
-                    <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
+                    <button class="sm" on:click=move |_| crate::build::toggle_refer(referring) aria-expanded=move || referring.get().to_string()
                         title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
                 {move || {

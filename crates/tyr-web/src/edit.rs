@@ -1070,7 +1070,7 @@ pub fn add_link(v: &Value) -> AnyView {
             view! { <button class="sm ghost" on:click=move |ev| {
                 let form = crate::shell::around(&ev, "section");
                 open.set(true);
-                crate::shell::focus_in(form, ".edit-form input");
+                crate::shell::focus_in(form, ".edit-form .choice-btn");
             } title="Add a link (tyr link)">{icon(Icon::Plus)}"Add link"</button> }.into_any()
         }}
     }
@@ -1175,7 +1175,7 @@ pub fn item_actions(v: &Value) -> AnyView {
                 title=no_way.unwrap_or("New item downstream, linked to this one (tyr create --link)")>{icon(Icon::Down)}"New downstream"</button>
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
-            <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
+            <button class="sm" on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             <button on:click=move |_| {
                 write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
             } class="sm" title="tyr obsolete">{icon(if obsolete { Icon::Undo } else { Icon::Archive })}{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>

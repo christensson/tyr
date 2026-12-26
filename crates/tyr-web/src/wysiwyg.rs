@@ -1010,7 +1010,9 @@ pub fn rich_editor(
                         if let Some(i) = wrap
                             .try_get_untracked()
                             .flatten()
-                            .and_then(|w| w.query_selector("form.builder input").ok().flatten())
+                            .and_then(|w| {
+                                w.query_selector(crate::build::REFER_FIRST).ok().flatten()
+                            })
                             .and_then(|e| e.dyn_into::<HtmlElement>().ok())
                         {
                             let _ = i.focus();
