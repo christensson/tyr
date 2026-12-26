@@ -505,290 +505,6 @@ fn widen(views: &Views, text: &str, start: usize, end: usize) -> (usize, usize) 
     (from, to.max(from))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::graph::Graph;
-    use std::sync::Arc;
-
-    fn project(files: &[(&str, &str)], model: &str) -> (tempfile::TempDir, Project) {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
-        for (f, t) in files {
-            let p = d.path().join(f);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, t).unwrap();
-        }
-        let p = Project::load(d.path()).unwrap();
-        (d, p)
-    }
-
-    const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: status, type: {type: enum, values: [draft, done]}}\nlayouts:\n  - name: spec\n    paths: [specs/**]\n    items:\n      req: {left: [key], after: [status]}\n  - name: other\n    items:\n      \"*\": {right: [key]}\n";
-
-    const DOC: &str = "# Spec\n\nIntro text.\n\n```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n## Part\n\n```xml tyr\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"R-1\">\n```\n\n### First\n\nThe system shall work.\n\n```xml tyr\n</tyr-item>\n```\n\nBetween.\n\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"req\" key=\"R-2\">\n\n### Second\n\n</tyr-item>\n\nEnd.\n";
-
-    /// <tyr-item id="5f0e8a3e-6b8c-4f5e-9a51-2d7f3c1b9e40" type="unittest">
-    /// A document is its text outside items and its items, in file order, with no tag, no
-    /// tag block and no `<tyr-doc>` left; its layout is the one its tag names, else the
-    /// first whose paths match, else the built-in one. An item gives a layout its fields
-    /// and its id, type, file and line.
-    /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"></tyr-link>
-    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn parts_and_layout() {
-        let (_d, p) = project(
-            &[
-                ("specs/a.md", DOC),
-                (
-                    "other/b.md",
-                    &DOC.replace("```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n", ""),
-                ),
-            ],
-            MODEL,
-        );
-        let d = document(
-            &World::single(&p, &Arc::new(Graph::new(&p))),
-            0,
-            "specs/a.md",
-        )
-        .unwrap();
-        assert_eq!(d.layout, LayoutChoice::Tag("other".into()));
-        assert!(d.markdown);
-        let shown: Vec<String> = d
-            .parts
-            .iter()
-            .map(|x| match x {
-                Part::Text { line, text } => format!("{line}: {text}"),
-                Part::Item { index } => format!("item {}", p.items[*index].fields["key"]),
-                Part::Listed { r } => format!("listed {}", p.refs[*r].target),
-                Part::Found { item, .. } => format!("found {}", p.items[item.item].title),
-                Part::QueryNote { text, .. } => format!("query: {text}"),
-                Part::Table { rows, .. } => format!("table of {}", rows.len()),
-            })
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                "1: # Spec\n\nIntro text.",
-                "9: ## Part",
-                "item \"R-1\"",
-                "23: Between.",
-                "item \"R-2\"",
-                "31: End."
-            ]
-        );
-        // The values a layout can name: fields and the built-in properties.
-        let r1 = &p.items[0];
-        assert_eq!(
-            ["id", "type", "file", "line", "key", "nope"].map(|n| r1.value(n)),
-            [
-                Some("11111111-1111-4111-8111-111111111111".into()),
-                Some("req".into()),
-                Some("other/b.md".into()),
-                Some(8.into()),
-                Some("R-1".into()),
-                None
-            ]
-        );
-        let all = format!("{shown:?}");
-        assert!(!all.contains("tyr-") && !all.contains("```"), "{all}");
-
-        // Without a tag: the paths decide; elsewhere: the built-in layout.
-        let (_d, p) = project(
-            &[
-                (
-                    "specs/a.md",
-                    &DOC.replace("```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n", ""),
-                ),
-                ("other/b.md", "Text.\n"),
-            ],
-            MODEL,
-        );
-        assert_eq!(
-            document(
-                &World::single(&p, &Arc::new(Graph::new(&p))),
-                0,
-                "specs/a.md"
-            )
-            .unwrap()
-            .layout,
-            LayoutChoice::Paths("spec".into())
-        );
-        let b = document(
-            &World::single(&p, &Arc::new(Graph::new(&p))),
-            0,
-            "other/b.md",
-        )
-        .unwrap();
-        assert_eq!(b.layout, LayoutChoice::Builtin);
-        assert_eq!(
-            b.parts,
-            [Part::Text {
-                line: 1,
-                text: "Text.".into()
-            }]
-        );
-        assert!(
-            document(
-                &World::single(&p, &Arc::new(Graph::new(&p))),
-                0,
-                "missing.md"
-            )
-            .is_err()
-        );
-
-        // The rules for an item type under each choice.
-        let m = &p.model;
-        let spec = m.item_layout(&LayoutChoice::Paths("spec".into()), "req");
-        assert_eq!(
-            (spec.left, spec.after),
-            (vec!["key".to_string()], vec!["status".to_string()])
-        );
-        let other = m.item_layout(&LayoutChoice::Tag("other".into()), "req");
-        assert_eq!(other.right, ["key"]);
-        let builtin = m.item_layout(&LayoutChoice::Builtin, "req");
-        assert_eq!(
-            (builtin.left, builtin.right),
-            (vec!["key".to_string()], vec!["status".to_string()])
-        );
-    }
-
-    /// <tyr-item id="2c5394ea-2adf-42bb-b7ca-245d158ec855" type="unittest">
-    /// An item's values as its layout places them: by place, a missing value left out, the
-    /// short id in the margin only when nothing is there and the id is placed nowhere; a
-    /// file's layout from its tag, else its paths, else the built-in one.
-    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn items_laid_out() {
-        let model = format!(
-            "{MODEL}  - name: ids\n    items:\n      req: {{before: [id, key], right: [status], after: [nope_free]}}\n"
-        )
-        .replace("nope_free", "type");
-        let (_d, p) = project(
-            &[
-                ("specs/a.md", DOC),
-                (
-                    "specs/b.md",
-                    &DOC.replace("tyr-layout=\"other\"", "tyr-layout=\"ids\""),
-                ),
-                ("c.md", "Text.\n"),
-            ],
-            &model,
-        );
-        assert_eq!(
-            layout_of_file(&p, "specs/a.md").unwrap(),
-            LayoutChoice::Tag("other".into())
-        );
-        assert_eq!(layout_of_file(&p, "c.md").unwrap(), LayoutChoice::Builtin);
-        let r1 = p
-            .items
-            .iter()
-            .find(|it| it.file == "specs/b.md" && it.fields["key"] == "R-1")
-            .unwrap();
-        let ids = lay_item(&p.model, &layout_of_file(&p, "specs/b.md").unwrap(), r1);
-        assert_eq!(
-            ids,
-            LaidItem {
-                left: vec![],
-                right: vec![],
-                before: vec![
-                    ("id".into(), Value::from(r1.id.clone())),
-                    ("key".into(), Value::from("R-1"))
-                ],
-                after: vec![("type".into(), Value::from("req"))],
-                margin_id: false,
-            }
-        );
-        let spec = lay_item(&p.model, &LayoutChoice::Tag("spec".into()), r1);
-        assert_eq!(
-            (spec.left, spec.margin_id),
-            (vec![Value::from("R-1")], false)
-        );
-        // Nothing on the left and the id not placed: the margin shows the short id.
-        let other = lay_item(&p.model, &LayoutChoice::Tag("other".into()), r1);
-        assert_eq!(
-            (other.right, other.margin_id),
-            (vec![Value::from("R-1")], true)
-        );
-    }
-
-    /// <tyr-item id="646fd365-64f4-4050-be93-f5b2ad55e772" type="unittest">
-    /// The documents of a scope: each file with items once, in path order, with its count
-    /// of items and of obsolete ones; files outside the scope are left out.
-    /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn documents_with_counts() {
-        let old = DOC.replace("key=\"R-2\"", "key=\"R-3\" obsolete=\"true\"");
-        let (_d, p) = project(
-            &[
-                ("specs/a.md", DOC),
-                ("specs/b.md", &old.replace("R-1", "R-4")),
-                ("c.md", "Text.\n"),
-            ],
-            MODEL,
-        );
-        let all = crate::api::scope::Scope::default();
-        let docs = documents(&p, &all);
-        let row = |f: &str, items, obsolete| DocCount {
-            file: f.into(),
-            items,
-            obsolete,
-            refs: 0,
-            lists: 0,
-            tables: 0,
-            project: None,
-            id: None,
-            fields: BTreeMap::new(),
-            item_types: None,
-        };
-        assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
-        let a = crate::api::scope::Scope::resolve_in(
-            &p.model.root,
-            &[&p.model.root],
-            &["specs/a.md".to_string()],
-        )
-        .unwrap();
-        assert_eq!(documents(&p, &a), [row("specs/a.md", 2, 0)]);
-        assert_eq!(document_of(&p, "specs/b.md"), Some(row("specs/b.md", 2, 1)));
-        assert_eq!(document_of(&p, "c.md"), None);
-    }
-
-    /// <tyr-item id="0b6f1d52-7a43-4c8e-9e1f-5d2a8c3b7e91" type="unittest" runs_on="linux, macos">
-    /// A document is read by name only when its real path lies inside the project: a link
-    /// to a file outside is refused as not allowed, one to a file inside is read.
-    /// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>
-    /// </tyr-item>
-    #[cfg(unix)]
-    #[test]
-    fn document_refuses_a_link_out_of_the_project() {
-        let (d, p) = project(&[("notes.md", "Inside.\n")], MODEL);
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("secret.md"), "Secret.\n").unwrap();
-        let root = d.path();
-        std::os::unix::fs::symlink(outside.path().join("secret.md"), root.join("out.md")).unwrap();
-        std::os::unix::fs::symlink(root.join("notes.md"), root.join("in.md")).unwrap();
-        let g = Arc::new(Graph::new(&p));
-        let w = World::single(&p, &g);
-        let e = document(&w, 0, "out.md").unwrap_err();
-        assert_eq!(e.kind, crate::ErrorKind::NotAllowed, "{e}");
-        assert!(
-            e.to_string()
-                .contains("'out.md' is a link to a file outside the project"),
-            "{e}"
-        );
-        assert!(!e.to_string().contains("Secret"), "{e}");
-        let inside = document(&w, 0, "in.md").unwrap();
-        assert!(
-            matches!(&inside.parts[..], [Part::Text { text, .. }] if text == "Inside."),
-            "{:?}",
-            inside.parts
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // The `doc` and `edit_doc` operations: a document as an outline, and its prose changed.
 
@@ -1611,4 +1327,288 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         files_removed: Vec::new(),
         findings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::Graph;
+    use std::sync::Arc;
+
+    fn project(files: &[(&str, &str)], model: &str) -> (tempfile::TempDir, Project) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        for (f, t) in files {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        let p = Project::load(d.path()).unwrap();
+        (d, p)
+    }
+
+    const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: status, type: {type: enum, values: [draft, done]}}\nlayouts:\n  - name: spec\n    paths: [specs/**]\n    items:\n      req: {left: [key], after: [status]}\n  - name: other\n    items:\n      \"*\": {right: [key]}\n";
+
+    const DOC: &str = "# Spec\n\nIntro text.\n\n```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n## Part\n\n```xml tyr\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"R-1\">\n```\n\n### First\n\nThe system shall work.\n\n```xml tyr\n</tyr-item>\n```\n\nBetween.\n\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"req\" key=\"R-2\">\n\n### Second\n\n</tyr-item>\n\nEnd.\n";
+
+    /// <tyr-item id="5f0e8a3e-6b8c-4f5e-9a51-2d7f3c1b9e40" type="unittest">
+    /// A document is its text outside items and its items, in file order, with no tag, no
+    /// tag block and no `<tyr-doc>` left; its layout is the one its tag names, else the
+    /// first whose paths match, else the built-in one. An item gives a layout its fields
+    /// and its id, type, file and line.
+    /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"></tyr-link>
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn parts_and_layout() {
+        let (_d, p) = project(
+            &[
+                ("specs/a.md", DOC),
+                (
+                    "other/b.md",
+                    &DOC.replace("```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n", ""),
+                ),
+            ],
+            MODEL,
+        );
+        let d = document(
+            &World::single(&p, &Arc::new(Graph::new(&p))),
+            0,
+            "specs/a.md",
+        )
+        .unwrap();
+        assert_eq!(d.layout, LayoutChoice::Tag("other".into()));
+        assert!(d.markdown);
+        let shown: Vec<String> = d
+            .parts
+            .iter()
+            .map(|x| match x {
+                Part::Text { line, text } => format!("{line}: {text}"),
+                Part::Item { index } => format!("item {}", p.items[*index].fields["key"]),
+                Part::Listed { r } => format!("listed {}", p.refs[*r].target),
+                Part::Found { item, .. } => format!("found {}", p.items[item.item].title),
+                Part::QueryNote { text, .. } => format!("query: {text}"),
+                Part::Table { rows, .. } => format!("table of {}", rows.len()),
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "1: # Spec\n\nIntro text.",
+                "9: ## Part",
+                "item \"R-1\"",
+                "23: Between.",
+                "item \"R-2\"",
+                "31: End."
+            ]
+        );
+        // The values a layout can name: fields and the built-in properties.
+        let r1 = &p.items[0];
+        assert_eq!(
+            ["id", "type", "file", "line", "key", "nope"].map(|n| r1.value(n)),
+            [
+                Some("11111111-1111-4111-8111-111111111111".into()),
+                Some("req".into()),
+                Some("other/b.md".into()),
+                Some(8.into()),
+                Some("R-1".into()),
+                None
+            ]
+        );
+        let all = format!("{shown:?}");
+        assert!(!all.contains("tyr-") && !all.contains("```"), "{all}");
+
+        // Without a tag: the paths decide; elsewhere: the built-in layout.
+        let (_d, p) = project(
+            &[
+                (
+                    "specs/a.md",
+                    &DOC.replace("```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n", ""),
+                ),
+                ("other/b.md", "Text.\n"),
+            ],
+            MODEL,
+        );
+        assert_eq!(
+            document(
+                &World::single(&p, &Arc::new(Graph::new(&p))),
+                0,
+                "specs/a.md"
+            )
+            .unwrap()
+            .layout,
+            LayoutChoice::Paths("spec".into())
+        );
+        let b = document(
+            &World::single(&p, &Arc::new(Graph::new(&p))),
+            0,
+            "other/b.md",
+        )
+        .unwrap();
+        assert_eq!(b.layout, LayoutChoice::Builtin);
+        assert_eq!(
+            b.parts,
+            [Part::Text {
+                line: 1,
+                text: "Text.".into()
+            }]
+        );
+        assert!(
+            document(
+                &World::single(&p, &Arc::new(Graph::new(&p))),
+                0,
+                "missing.md"
+            )
+            .is_err()
+        );
+
+        // The rules for an item type under each choice.
+        let m = &p.model;
+        let spec = m.item_layout(&LayoutChoice::Paths("spec".into()), "req");
+        assert_eq!(
+            (spec.left, spec.after),
+            (vec!["key".to_string()], vec!["status".to_string()])
+        );
+        let other = m.item_layout(&LayoutChoice::Tag("other".into()), "req");
+        assert_eq!(other.right, ["key"]);
+        let builtin = m.item_layout(&LayoutChoice::Builtin, "req");
+        assert_eq!(
+            (builtin.left, builtin.right),
+            (vec!["key".to_string()], vec!["status".to_string()])
+        );
+    }
+
+    /// <tyr-item id="2c5394ea-2adf-42bb-b7ca-245d158ec855" type="unittest">
+    /// An item's values as its layout places them: by place, a missing value left out, the
+    /// short id in the margin only when nothing is there and the id is placed nowhere; a
+    /// file's layout from its tag, else its paths, else the built-in one.
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_laid_out() {
+        let model = format!(
+            "{MODEL}  - name: ids\n    items:\n      req: {{before: [id, key], right: [status], after: [nope_free]}}\n"
+        )
+        .replace("nope_free", "type");
+        let (_d, p) = project(
+            &[
+                ("specs/a.md", DOC),
+                (
+                    "specs/b.md",
+                    &DOC.replace("tyr-layout=\"other\"", "tyr-layout=\"ids\""),
+                ),
+                ("c.md", "Text.\n"),
+            ],
+            &model,
+        );
+        assert_eq!(
+            layout_of_file(&p, "specs/a.md").unwrap(),
+            LayoutChoice::Tag("other".into())
+        );
+        assert_eq!(layout_of_file(&p, "c.md").unwrap(), LayoutChoice::Builtin);
+        let r1 = p
+            .items
+            .iter()
+            .find(|it| it.file == "specs/b.md" && it.fields["key"] == "R-1")
+            .unwrap();
+        let ids = lay_item(&p.model, &layout_of_file(&p, "specs/b.md").unwrap(), r1);
+        assert_eq!(
+            ids,
+            LaidItem {
+                left: vec![],
+                right: vec![],
+                before: vec![
+                    ("id".into(), Value::from(r1.id.clone())),
+                    ("key".into(), Value::from("R-1"))
+                ],
+                after: vec![("type".into(), Value::from("req"))],
+                margin_id: false,
+            }
+        );
+        let spec = lay_item(&p.model, &LayoutChoice::Tag("spec".into()), r1);
+        assert_eq!(
+            (spec.left, spec.margin_id),
+            (vec![Value::from("R-1")], false)
+        );
+        // Nothing on the left and the id not placed: the margin shows the short id.
+        let other = lay_item(&p.model, &LayoutChoice::Tag("other".into()), r1);
+        assert_eq!(
+            (other.right, other.margin_id),
+            (vec![Value::from("R-1")], true)
+        );
+    }
+
+    /// <tyr-item id="646fd365-64f4-4050-be93-f5b2ad55e772" type="unittest">
+    /// The documents of a scope: each file with items once, in path order, with its count
+    /// of items and of obsolete ones; files outside the scope are left out.
+    /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn documents_with_counts() {
+        let old = DOC.replace("key=\"R-2\"", "key=\"R-3\" obsolete=\"true\"");
+        let (_d, p) = project(
+            &[
+                ("specs/a.md", DOC),
+                ("specs/b.md", &old.replace("R-1", "R-4")),
+                ("c.md", "Text.\n"),
+            ],
+            MODEL,
+        );
+        let all = crate::api::scope::Scope::default();
+        let docs = documents(&p, &all);
+        let row = |f: &str, items, obsolete| DocCount {
+            file: f.into(),
+            items,
+            obsolete,
+            refs: 0,
+            lists: 0,
+            tables: 0,
+            project: None,
+            id: None,
+            fields: BTreeMap::new(),
+            item_types: None,
+        };
+        assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
+        let a = crate::api::scope::Scope::resolve_in(
+            &p.model.root,
+            &[&p.model.root],
+            &["specs/a.md".to_string()],
+        )
+        .unwrap();
+        assert_eq!(documents(&p, &a), [row("specs/a.md", 2, 0)]);
+        assert_eq!(document_of(&p, "specs/b.md"), Some(row("specs/b.md", 2, 1)));
+        assert_eq!(document_of(&p, "c.md"), None);
+    }
+
+    /// <tyr-item id="0b6f1d52-7a43-4c8e-9e1f-5d2a8c3b7e91" type="unittest" runs_on="linux, macos">
+    /// A document is read by name only when its real path lies inside the project: a link
+    /// to a file outside is refused as not allowed, one to a file inside is read.
+    /// <tyr-link type="verifies" target="77f1ed84-59fe-4617-95ba-c5dcceadd85c"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn document_refuses_a_link_out_of_the_project() {
+        let (d, p) = project(&[("notes.md", "Inside.\n")], MODEL);
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.md"), "Secret.\n").unwrap();
+        let root = d.path();
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), root.join("out.md")).unwrap();
+        std::os::unix::fs::symlink(root.join("notes.md"), root.join("in.md")).unwrap();
+        let g = Arc::new(Graph::new(&p));
+        let w = World::single(&p, &g);
+        let e = document(&w, 0, "out.md").unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::NotAllowed, "{e}");
+        assert!(
+            e.to_string()
+                .contains("'out.md' is a link to a file outside the project"),
+            "{e}"
+        );
+        assert!(!e.to_string().contains("Secret"), "{e}");
+        let inside = document(&w, 0, "in.md").unwrap();
+        assert!(
+            matches!(&inside.parts[..], [Part::Text { text, .. }] if text == "Inside."),
+            "{:?}",
+            inside.parts
+        );
+    }
 }
