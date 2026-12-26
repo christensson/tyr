@@ -162,9 +162,17 @@ impl TyrServer {
                         );
                     }
                 }
+                let arguments: Vec<String> = (schema.get("properties"))
+                    .and_then(Value::as_object)
+                    .map_or(Vec::new(), |p| p.keys().cloned().collect());
+                let mut schema = Value::Object(schema);
+                name_tools(&mut schema, &arguments);
+                let Value::Object(schema) = schema else {
+                    unreachable!("an object above")
+                };
                 Tool::new(
                     format!("{PREFIX}{}", o.name),
-                    o.description,
+                    as_tools(o.description, &arguments),
                     Arc::new(schema),
                 )
                 .annotate(ann)
@@ -541,6 +549,44 @@ fn compact(v: Value) -> Value {
         ),
         Value::Array(a) => Value::Array(a.into_iter().map(compact).collect()),
         x => x,
+    }
+}
+
+/// `text` with each operation it names in backticks as its tool: `` `obsolete` `` as
+/// `` `tyr_obsolete` ``, the name an agent can call. One that is among the tool's own
+/// `arguments` stays (`list`'s `obsolete`).
+fn as_tools(text: &str, arguments: &[String]) -> String {
+    let mut out = String::new();
+    for (k, part) in text.split('`').enumerate() {
+        if k > 0 {
+            out.push('`');
+        }
+        if k % 2 == 1 && !arguments.iter().any(|a| a == part) && is_tool(part) {
+            out.push_str(PREFIX);
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+/// Whether `name` is an operation offered as a tool, or `point`.
+fn is_tool(name: &str) -> bool {
+    name == "point" || ops::find(name).is_ok_and(|o| offered(&o))
+}
+
+/// [`as_tools`] of every description in `schema`.
+fn name_tools(schema: &mut Value, arguments: &[String]) {
+    match schema {
+        Value::Object(m) => {
+            for (k, v) in m {
+                match v {
+                    Value::String(d) if k == "description" => *d = as_tools(d, arguments),
+                    v => name_tools(v, arguments),
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| name_tools(v, arguments)),
+        _ => {}
     }
 }
 

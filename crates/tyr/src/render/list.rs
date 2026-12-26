@@ -51,7 +51,7 @@ fn listed(list: &ListResult, s: &Styles) -> String {
             out.push_str(&cells.join("\t"));
             out.push('\n');
         }
-        if let Some(n) = list.count {
+        if let Some(n) = list.count.filter(|&n| n > rows.len()) {
             out.push_str(&s.dim(&format!("{} of {n} item{}\n", rows.len(), plural(n))));
         }
         return out;

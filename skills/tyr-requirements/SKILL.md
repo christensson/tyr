@@ -419,7 +419,8 @@ The controller shall command the actuator within 10 ms of a pedal press.
   with `--files` gives it as `file:line-end`, the lines from the opening to the closing
   tag; in Markdown the ```` ```xml tyr ```` fences lie just outside them. Read those lines,
   edit them, and keep the tags' order: the opening tag, the text, then fields, links and
-  the closing tag.
+  the closing tag. tyr reads fields and links in any order and reports none; this one is
+  how it writes them.
 - A new item goes in a file its type allows (the model's `files` and `paths` for it), with
   an extension the model reads: an item in any other file is ignored without a word.
   `tyr check --unscanned` names the files tyr skipped that hold a tag.

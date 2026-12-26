@@ -814,6 +814,52 @@ fn messages_an_assistant_can_act_on() {
     );
 }
 
+/// <tyr-item id="77879186-8f96-49cc-9c35-7e375564ba6f" type="integrationtest">
+/// A tool's description names the other tools as they are called, and its own arguments as
+/// they are; an empty `items` creates nothing and is refused; a list with `select` says how
+/// many items it found.
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn answers_that_do_not_mislead() {
+    let d = example();
+    let mut c = Client::start(d.path(), false);
+    let list = c.request("tools/list", json!({}));
+    let tools = list["tools"].as_array().unwrap();
+    let names: Vec<&str> = (tools.iter()).filter_map(|t| t["name"].as_str()).collect();
+    for t in tools {
+        let own = t["inputSchema"]["properties"].as_object().unwrap();
+        let said = t["description"].as_str().unwrap();
+        for word in said.split('`').skip(1).step_by(2) {
+            assert!(
+                own.contains_key(word) || !names.contains(&format!("tyr_{word}").as_str()),
+                "{}: `{word}` is a tool: {said}",
+                t["name"]
+            );
+        }
+    }
+    let delete = tools.iter().find(|t| t["name"] == "tyr_delete").unwrap();
+    assert!(
+        delete["description"]
+            .as_str()
+            .unwrap()
+            .contains("source file"),
+        "{delete}"
+    );
+
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "sw_req", "file": "r.md", "items": []}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(r.to_string().contains("nothing was created"), "{r}");
+
+    let r = c.call("tyr_list", json!({"type": ["sw_req"], "select": ["key"]}));
+    assert_eq!(r["structuredContent"]["count"], 2, "{r}");
+}
+
 /// <tyr-item id="5d8b2f3a-7c1e-4a9d-b6e0-3f4a2c1d9e57" type="integrationtest">
 /// The server's instructions name the order of work, the batch create, text changes, small
 /// answers, review and the longer guide, in under 300 words; `tyr guide` prints the skill

@@ -70,7 +70,7 @@ pub struct ListArgs {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ListResult {
-    /// The matching items; empty with `select`, `count` or `group_by`.
+    /// The matching items; empty with `select` (they are in `rows`), `count` or `group_by`.
     pub items: Vec<ListItem>,
     /// With `select`: the names of the properties, in the order of `rows`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -79,8 +79,8 @@ pub struct ListResult {
     /// for a field the item lacks, `[]` for a multiple one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Vec<serde_json::Value>>>,
-    /// How many items match: with `count` or `group_by`, and when `limit` or `offset` cut
-    /// the list.
+    /// How many items match: with `count`, `group_by` or `select`, and when `limit` or
+    /// `offset` cut the list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<usize>,
     /// With `group_by`: each combination of values that occurs, with its count, by count.
@@ -587,7 +587,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
-        let rows = candidates
+        let rows: Vec<Vec<serde_json::Value>> = candidates
             .iter()
             .map(|&i| {
                 let it = &p.items[i];
@@ -680,8 +680,9 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         return Ok(ListResult {
             items: Vec::new(),
             columns: Some(args.select.clone()),
+            // How many: `items` is empty, and must not read as nothing found.
+            count: count.or(Some(rows.len())),
             rows: Some(rows),
-            count,
             groups: None,
             groups_overlap: false,
             scope: scope_labels,
@@ -910,7 +911,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
     page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
-        let rows = candidates
+        let rows: Vec<Vec<serde_json::Value>> = candidates
             .iter()
             .map(|&i| {
                 let d = &p.docs[i];
@@ -933,8 +934,9 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         return Ok(ListResult {
             items: Vec::new(),
             columns: Some(args.select.clone()),
+            // How many: `items` is empty, and must not read as nothing found.
+            count: count.or(Some(rows.len())),
             rows: Some(rows),
-            count,
             groups: None,
             groups_overlap: false,
             scope: scope_labels,

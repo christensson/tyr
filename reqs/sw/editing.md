@@ -67,7 +67,7 @@ An item `tyr create` writes without a key, its type leaving it optional, shall s
 
 ### Create many in one call
 
-`create` shall accept a list of items in one call, each with its own title, text, fields and links, inheriting the call's type and file, and write them in order, each seeing the ones before it so that next free keys count up and links may name them; on an error it shall keep the items before it and name them. A `line` of an item shall mean the file as it is before the call, whatever the items written before it add, so that several places read once can be given in one call; a line that no item can go to shall be refused before anything is written. On the command line, `--from FILE` (or `-`) shall read the list as JSON. Fields shall also be accepted as an object of names and values, and every result shall carry the new item's key.
+`create` shall accept a list of items in one call, each with its own title, text, fields and links, inheriting the call's type and file, and write them in order, each seeing the ones before it so that next free keys count up and links may name them; on an error it shall keep the items before it and name them. A `line` of an item shall mean the file as it is before the call, whatever the items written before it add, so that several places read once can be given in one call; a line that no item can go to shall be refused before anything is written. An empty list shall be refused, and nothing created. On the command line, `--from FILE` (or `-`) shall read the list as JSON. Fields shall also be accepted as an object of names and values, and every result shall carry the new item's key.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-5</tyr-field>

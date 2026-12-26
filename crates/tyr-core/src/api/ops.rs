@@ -712,7 +712,17 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
-            run: Runner::Project(|ws, a| Ok(Output::Create(create::run_any(ws, &args(a)?)?))),
+            run: Runner::Project(|ws, a| {
+                // An empty list is a script's that found nothing: no item, and not the one
+                // the other arguments would make.
+                if a.get("items")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    bail!(InvalidInput, "`items` is empty: nothing was created");
+                }
+                Ok(Output::Create(create::run_any(ws, &args(a)?)?))
+            }),
         },
         Operation {
             name: "set",
@@ -776,7 +786,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items never released (samples, drafts), all or nothing. Refused while an item links to one, or a reference, list or table names one (`force` deletes anyway), or its tags share a line with other tags or text. Retire released items with `obsolete`.",
+            description: "Remove items never released (samples, drafts), all or nothing. Refused in a source file, on a line shared with other text, and while a link, reference, list or table names one (`force` deletes these). Retire released items with `obsolete`.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,
@@ -785,7 +795,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "move",
             title: "Move items",
-            description: "Move `items`, or all a `query` finds, `before`/`after` an item, `under` a heading or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc` `move`.",
+            description: "Move `items`, or all a `query` finds, `before`/`after` an item, `under` a heading or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc`.",
             kind: Kind::Write,
             args_schema: schema::<super::moving::MoveArgs>,
             result_schema: schema::<super::moving::MoveResult>,

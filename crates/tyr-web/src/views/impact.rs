@@ -314,7 +314,7 @@ pub(super) fn impact() -> AnyView {
                         view! {
                             <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
                             {move || missed.get().map(|(_, m)| view! { <p class="muted" role="status">{m}</p> })}
-                            {changed.is_empty().then(|| view! { <p class="muted">"No item changed."</p> })}
+                            {changed.is_empty().then(|| view! { <p class="muted">"No item changed. What a change of an item would reach stands under Downstream in Browse."</p> })}
                             {impact_groups(&changed).into_iter().map(|(title, list)| {
                                 (!list.is_empty()).then(|| view! {
                                     <h3>{title}</h3>

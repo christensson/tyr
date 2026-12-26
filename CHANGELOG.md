@@ -314,6 +314,8 @@ pre-release and builds from source.
   how to give a title to a new file that has none.
 - `tyr review --list` ends with one hint for the changes since the reviewed versions, not one
   for each target.
+- `tyr list --select --format json` gives the number of items as `count`. MCP: descriptions
+  name the other tools as they are called, and `tyr_create` refuses an empty `items`.
 - `tyr log` and the Log of both UIs list a merge that changed items itself, such as a
   conflict resolved by hand, with those items; before, such a change was in no entry. The
   merges looked at count for `--depth`.

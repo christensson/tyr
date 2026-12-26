@@ -224,7 +224,8 @@ fn list_answers_sized_to_the_question() {
     assert_eq!(rows[0], json!(["SW-BRK-1", "D", 10.0]));
     assert!(rows.iter().any(|r| r[2].is_null()), "{j}");
     assert_eq!(j["items"].as_array().unwrap().len(), 0);
-    assert!(j.get("count").is_none());
+    // `items` is empty: how many there are says that something was found.
+    assert_eq!(j["count"], rows.len(), "{j}");
     // Outgoing links by key, as a column.
     let j = tyr(
         p,
