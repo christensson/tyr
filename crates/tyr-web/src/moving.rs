@@ -96,8 +96,7 @@ impl Moving {
                 continue;
             }
             let label = match heads.iter().find(|h| Some(h.line) == c) {
-                // No-break spaces: a list's rows keep no others.
-                Some(h) => "\u{a0}\u{a0}\u{a0}".repeat(h.level - top) + &h.label(),
+                Some(h) => stepped(h.level, top, &h.label()),
                 None if heads.is_empty() => String::new(),
                 None => "above the first heading".to_string(),
             };
@@ -263,7 +262,7 @@ fn file_of(ids: &[String]) -> Option<String> {
 }
 
 /// The types of `ids`, each once.
-fn types_of(ids: &[String]) -> Vec<String> {
+pub(crate) fn types_of(ids: &[String]) -> Vec<String> {
     let mut t: Vec<String> = (store().index)
         .with_untracked(|i| (ids.iter().filter_map(|id| Some(i.find(id)?.ty.clone()))).collect());
     crate::sort::plain(&mut t);
@@ -511,16 +510,51 @@ pub fn is_open(id: &str) -> bool {
 }
 
 /// Whether the model lets items of every one of `types` be in `file`.
-fn may_hold(file: &str, types: &[String]) -> bool {
+pub(crate) fn may_hold(file: &str, types: &[String]) -> bool {
     let may = (store().model).with_untracked(|m| crate::itemize::types_for(m, file));
     (types.iter()).all(|ty| may.iter().any(|(t, _)| t == ty))
 }
 
+/// `words` of a list's row, stepped in by its `level` from `top`: no-break spaces, since a
+/// row keeps no others.
+pub(crate) fn stepped(level: usize, top: usize, words: &str) -> String {
+    "\u{a0}\u{a0}\u{a0}".repeat(level.saturating_sub(top)) + words
+}
+
+/// The project's files, those without items too once they are read.
+pub(crate) fn all_files() -> RwSignal<Vec<String>> {
+    let s = store();
+    let files = RwSignal::new(s.index.with_untracked(|i| i.files()));
+    let project = s.project();
+    leptos::task::spawn_local(async move {
+        let Some(mut more) = crate::shell::unitemized_files(&project).await else {
+            return;
+        };
+        if !more.is_empty() {
+            files.try_update(|f| {
+                f.append(&mut more);
+                crate::sort::plain(f);
+                f.dedup();
+            });
+        }
+    });
+    files
+}
+
+/// The box for the path of a new file, `making`, while that is chosen.
+pub(crate) fn path_box(shown: Memo<bool>, making: Memo<Option<String>>) -> AnyView {
+    (move || shown.get().then(|| view! {
+        <label class="row"><span class="label">"Its path"</span>
+            <input type="text" data-new-file placeholder="reqs/new.md" prop:value=move || making.get().unwrap_or_default()/></label>
+    }))
+    .into_any()
+}
+
 /// The last of the files offered: one named in a box of its own.
-const NEW_FILE: &str = "a new file…";
+pub(crate) const NEW_FILE: &str = "a new file…";
 
 /// The options of a list, `now` chosen, or nothing yet.
-fn select(attr: &str, label: &str, options: &[String], now: Option<usize>) -> String {
+pub(crate) fn select(attr: &str, label: &str, options: &[String], now: Option<usize>) -> String {
     let mut h = format!(
         "<label class=\"row\"><span class=\"label\">{label}</span><select {attr}{}>",
         if now.is_none() {
@@ -578,21 +612,10 @@ pub fn form(name: Signal<String>) -> AnyView {
     let making = crate::effects::memo(move || moving.with(|m| m.as_ref()?.making.clone()));
     let is_new = move || moving.with_untracked(|m| m.as_ref().is_some_and(|m| m.making.is_some()));
     let own = moving.with_untracked(|x| x.as_ref().map(|x| x.from.clone()));
-    let files = RwSignal::new(s.index.with_untracked(|i| i.files()));
-    files.update_untracked(|f| f.retain(|f| Some(f) == own.as_ref() || may_hold(f, &types)));
-    let project = s.project();
-    leptos::task::spawn_local(async move {
-        let Some(mut more) = crate::shell::unitemized_files(&project).await else {
-            return;
-        };
-        more.retain(|f| may_hold(f, &types));
-        if !more.is_empty() {
-            files.try_update(|f| {
-                f.append(&mut more);
-                crate::sort::plain(f);
-                f.dedup();
-            });
-        }
+    let all = all_files();
+    let files = crate::effects::memo(move || {
+        let fits = |f: &&String| Some(*f) == own.as_ref() || may_hold(f, &types);
+        all.with(|a| a.iter().filter(fits).cloned().collect::<Vec<_>>())
     });
     // Each list is set again only when others are offered: choosing keeps the keyboard.
     let file = crate::effects::memo(move || moving.with(|m| m.as_ref().map(|m| m.to.file.clone())));
@@ -860,10 +883,7 @@ pub fn form(name: Signal<String>) -> AnyView {
             }>
             {(!many).then(|| view! { <h4>{format!("Move {}", name.get())}</h4> })}
             <div class="asked" inner_html=file_row></div>
-            {move || making_new.get().then(|| view! {
-                <label class="row"><span class="label">"Its path"</span>
-                    <input type="text" data-new-file placeholder="reqs/new.md" prop:value=move || making.get().unwrap_or_default()/></label>
-            })}
+            {path_box(making_new, making)}
             <div class="asked" inner_html=chapter_row></div>
             <div class="asked" inner_html=place_row></div>
             <pre class="cmd" hidden=move || stands.get() || args().is_none()>{move || {
