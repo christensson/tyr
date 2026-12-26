@@ -271,6 +271,10 @@ pre-release and builds from source.
 ### Fixed
 
 - Enter in the web UI's Go to no longer also presses the button that was used before it.
+- The web UI's Add link, the links in the form of a new item and the builder of references,
+  lists and tables offer the items of other projects the model lists. Add link offered none
+  for a link into another project and cut off a `PROJECT:KEY` typed in full, and the form
+  said "no item to link to yet".
 - The terminal UI's pickers no longer choose something you did not name: a key typed for an
   item that is not offered (obsolete, say) says why instead of choosing another item, and a
   new item's required choice, `Set field` and Search's builder open on the value there is, or

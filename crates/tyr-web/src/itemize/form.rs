@@ -3,6 +3,7 @@
 
 use super::*;
 use tyr_core::api::heading_and_rest;
+use tyr_core::api::wire::FindArgs;
 
 /// The splits offered, the one taken, and the items it makes.
 #[derive(Clone)]
@@ -201,7 +202,7 @@ pub fn form_body() -> AnyView {
     // Each required link: what it may reach, and the target the nearest item of the type has
     // for it, first; without one nothing is chosen (a wrong trace is worse than a question).
     let link_choices = move |t: &str| -> Vec<LinkChoice> {
-        let mut rules = model.with_value(|m| required_links(m, t));
+        let mut rules = model.with_value(|m| link_rules(m, t));
         // Downstream: the link to the item it was asked for from, required or not.
         let to = st()
             .new
@@ -210,10 +211,15 @@ pub fn form_body() -> AnyView {
                 _ => None,
             });
         if let Some((link, _)) = &to
-            && !rules.iter().any(|(n, _)| n == link)
+            && !rules.iter().any(|r| r.name == *link)
         {
             let types = model.with_value(|m| crate::edit::link_types_in(m, t));
-            rules.extend(types.into_iter().filter(|(n, _)| n == link));
+            let asked = types.into_iter().filter(|(n, _)| n == link);
+            rules.extend(asked.map(|(name, to)| LinkRule {
+                name,
+                to,
+                optional: false,
+            }));
         }
         s.index.with_untracked(|i| {
             nearest.with_value(|n| {
@@ -226,6 +232,54 @@ pub fn form_body() -> AnyView {
                 c
             })
         })
+    };
+    // Of the links that may go to other projects: those with nothing to choose, and the
+    // projects that could not be looked in. The index holds this project's items only, so
+    // the server is asked, and with `suggest` whether the target the nearest item has there
+    // can still be linked to.
+    let nothing = RwSignal::new(Vec::<(String, Vec<String>)>::new());
+    let look = move |t: String, suggest: bool| {
+        let far: Vec<LinkChoice> = (link_choices(&t).into_iter()).filter(|l| l.far).collect();
+        nothing.set(Vec::new());
+        let form = st().gone.get_untracked();
+        leptos::task::spawn_local(async move {
+            for l in far {
+                let near = l.near.filter(|n| suggest && n.contains(':'));
+                let ask = |words: String| FindArgs {
+                    words,
+                    from: Some(t.clone()),
+                    link: Some(l.name.clone()),
+                    limit: Some(1),
+                    ..Default::default()
+                };
+                let any = crate::finder::ask(ask(String::new())).await;
+                let found = match &near {
+                    Some(n) => crate::finder::ask(ask(n.clone())).await.ok(),
+                    None => None,
+                };
+                // Another type or another form meanwhile, or none.
+                if ty.try_get_untracked().as_ref() != Some(&t) || st().gone.get_untracked() != form
+                {
+                    return;
+                }
+                if let Ok(any) = any
+                    && any.items.is_empty()
+                {
+                    nothing.try_update(|n| n.push((l.name.clone(), any.unavailable)));
+                }
+                if let (Some(n), Some(f)) = (near, found)
+                    && f.items
+                        .first()
+                        .is_some_and(|i| crate::finder::value(i) == n)
+                {
+                    links.try_update(|x| {
+                        if !x.iter().any(|(m, _)| *m == l.name) {
+                            x.push((l.name.clone(), n));
+                        }
+                    });
+                }
+            }
+        });
     };
     let model2 = s.model;
     let fields = crate::effects::memo(move || model2.with(|m| asked(m, &ty.get())));
@@ -283,25 +337,30 @@ pub fn form_body() -> AnyView {
             link_choices(&t)
                 .into_iter()
                 .filter_map(|l| {
-                    let kept = (had.iter())
-                        .find(|(n, x)| *n == l.name && l.targets.iter().any(|(t, _)| t == x));
-                    let to = kept.map(|(_, x)| x.clone()).or(l.near)?;
+                    let kept = had.iter().find(|(n, x)| *n == l.name && l.reaches(x));
+                    let to = kept.map(|(_, x)| x.clone());
+                    // One in another project is suggested once it is found there (`look`).
+                    let to = to.or(l.near.filter(|n| !n.contains(':')))?;
                     Some((l.name, to))
                 })
                 .collect(),
         );
-        ty.set(t);
+        ty.set(t.clone());
+        look(t, true);
     };
-    if ty.with_untracked(String::is_empty) {
-        take(start);
+    match ty.get_untracked() {
+        t if t.is_empty() => take(start),
+        t => look(t, false),
     }
     // A link's target deleted meanwhile: to be chosen again.
     let lost = crate::effects::memo(move || {
         s.index.with(|i| {
             links.with(|l| {
-                (l.iter().filter(|(_, t)| i.find(t).is_none()))
-                    .cloned()
-                    .collect::<Vec<_>>()
+                // Those of other projects are not in the index.
+                (l.iter()
+                    .filter(|(_, t)| !t.contains(':') && i.find(t).is_none()))
+                .cloned()
+                .collect::<Vec<_>>()
             })
         })
     });
@@ -409,7 +468,11 @@ pub fn form_body() -> AnyView {
         links.with(|given| {
             let unchosen = link_choices(&t)
                 .into_iter()
-                .filter(|l| !l.targets.is_empty() && !given.iter().any(|(n, _)| *n == l.name));
+                .filter(|l| !l.optional && !given.iter().any(|(n, _)| *n == l.name))
+                .filter(|l| match l.far {
+                    true => !nothing.with(|x| x.iter().any(|(n, _)| *n == l.name)),
+                    false => !l.targets.is_empty(),
+                });
             out.extend(unchosen.map(|l| l.name));
         });
         out
@@ -481,8 +544,7 @@ pub fn form_body() -> AnyView {
             );
         }
         let name = |id: &str| {
-            s.index
-                .with_untracked(|i| i.find(id).map_or_else(|| id.to_string(), |r| r.name()))
+            crate::finder::known(id).map_or_else(|| id.to_string(), |i| crate::finder::name(&i))
         };
         new_item::command(&a, &name)
     };
@@ -728,17 +790,47 @@ pub fn form_body() -> AnyView {
             }
         }
         let chosen_links = links.get_untracked();
-        for l in link_choices(&t) {
+        for l in link_choices(&t).into_iter().filter(|l| !l.far) {
             let now = (chosen_links.iter().find(|(n, _)| *n == l.name)).map(|(_, v)| v);
             h.push_str(&link_row(&l, now.map(String::as_str)));
         }
+        h
+    };
+    let set_link = move |name: &str, to: Option<String>| {
+        armed.set(false);
+        st().said.set(String::new());
+        st().answered.set(true);
+        links.update(|l| {
+            l.retain(|(n, _)| n != name);
+            l.extend(to.map(|t| (name.to_string(), t)));
+        });
+    };
+    // The links that may go to other projects, whose items the server finds.
+    let far_rows = move || {
+        let t = ty.get();
+        let far = link_choices(&t).into_iter().filter(|l| l.far);
+        far.map(|l| {
+            far_row(
+                &t,
+                l,
+                nothing,
+                links,
+                Callback::new(move |(n, to): (String, _)| set_link(&n, to)),
+            )
+        })
+        .collect_view()
+    };
+    // The items the text makes, below the answers.
+    let preview = move || -> String {
+        let t = ty.get();
+        let p = plan();
+        let f = fields.get();
+        redraw.track();
         let asked: Vec<&str> = (f.iter())
             .filter(|n| n.values.is_empty() && !n.unique)
             .map(|n| n.name.as_str())
             .collect();
-        if is_new {
-            return h;
-        }
+        let mut h = String::new();
         h.push_str(
             "<table class=\"items-preview\"><thead><tr><th>#</th><th>Title</th><th>First line</th>",
         );
@@ -780,7 +872,12 @@ pub fn form_body() -> AnyView {
             return;
         }
         // The text's editor has fields of its own, and says itself what it holds.
-        if e.closest(".rich-wrap, .seg").ok().flatten().is_some() {
+        // Nor is what is typed to find a link's target an answer.
+        if e.closest(".rich-wrap, .seg, .choice")
+            .ok()
+            .flatten()
+            .is_some()
+        {
             return;
         }
         let value = match (
@@ -863,11 +960,9 @@ pub fn form_body() -> AnyView {
             }
             set_value(name, value);
         } else if let Some(name) = e.get_attribute("data-link") {
-            mark_unchosen(&e, value.is_empty());
-            links.update(|l| match l.iter_mut().find(|(x, _)| *x == name) {
-                Some(x) => x.1 = value,
-                None => l.push((name, value)),
-            });
+            // Emptied again where the link is not needed.
+            set_link(&name, Some(value).filter(|v| !v.is_empty()));
+            mark_unchosen(&e, false);
         }
     };
     view! {
@@ -895,6 +990,8 @@ pub fn form_body() -> AnyView {
             on:change=given>
             {head}
             <div class="asked" inner_html=controls></div>
+            {far_rows}
+            {(!is_new).then(|| view! { <div class="asked" inner_html=preview></div> })}
             <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{command}</pre>
             {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
             <div class="form-actions"
@@ -981,12 +1078,38 @@ struct LinkChoice {
     name: String,
     targets: Vec<(String, String)>,
     near: Option<String>,
+    /// The types it may reach.
+    to: Vec<String>,
+    /// Some of them are another project's: the server finds the targets (`targets` is
+    /// empty), written `PROJECT:ID` there.
+    far: bool,
+    /// Not every item needs it.
+    optional: bool,
 }
 
 impl LinkChoice {
+    /// Whether the target `x` (its id, `PROJECT:ID` in another project), chosen for another
+    /// type, is one of this link too.
+    fn reaches(&self, x: &str) -> bool {
+        if !self.far {
+            return self.targets.iter().any(|(t, _)| t == x);
+        }
+        untrack(|| crate::finder::known(x)).is_some_and(|i| {
+            let ty = match &i.project {
+                // Any type of that project, or this one.
+                Some(p) if self.to.contains(&format!("{p}:*")) => return true,
+                Some(p) => format!("{p}:{}", i.item_type),
+                None => i.item_type,
+            };
+            self.to.contains(&ty)
+        })
+    }
+
     /// Start on the target `id`, first, where the link may reach it.
     fn prefer(&mut self, id: &str) {
-        if let Some(k) = self.targets.iter().position(|(t, _)| t == id) {
+        if self.far {
+            self.near = Some(id.to_string());
+        } else if let Some(k) = self.targets.iter().position(|(t, _)| t == id) {
             let one = self.targets.remove(k);
             self.targets.insert(0, one);
             self.near = Some(id.to_string());
@@ -994,33 +1117,65 @@ impl LinkChoice {
     }
 }
 
-/// The link types an item of type `t` must have one of, with the types each may reach.
-fn required_links(m: &Value, t: &str) -> Vec<(String, Vec<String>)> {
+/// A link a new item is asked for: the types it may reach, and whether an item can do
+/// without it.
+struct LinkRule {
+    name: String,
+    to: Vec<String>,
+    optional: bool,
+}
+
+/// The links an item of type `t` must have by the model `m`, an error without: each one's
+/// name and the types it may reach. One the rule excuses some items from (`except`), or
+/// that another link can stand in for (`any_of`), is offered and may be left out.
+fn link_rules(m: &Value, t: &str) -> Vec<LinkRule> {
     let list = |v: &Value| -> Vec<String> {
         (v.as_array().into_iter().flatten())
             .filter_map(|x| x.as_str().map(str::to_string))
             .collect()
     };
     (m["links"].as_array().into_iter().flatten())
-        .filter(|l| l["require_outgoing"].as_bool() == Some(true))
+        .filter(|l| l["require_outgoing"] == true || l["require_outgoing"]["severity"] == "error")
         .filter(|l| {
             let from = list(&l["from"]);
             from.is_empty() || from.iter().any(|f| f == t)
         })
-        .map(|l| (l["name"].as_str().unwrap_or("").to_string(), list(&l["to"])))
+        .map(|l| LinkRule {
+            name: l["name"].as_str().unwrap_or("").to_string(),
+            to: list(&l["to"]),
+            optional: l["require_outgoing"].is_object(),
+        })
         .collect()
 }
 
-/// What each of `rules` ([`required_links`]) may reach in `idx`. One is suggested, and
-/// first, only where an item of type `t` in the document has it (`near`: the document's
-/// items, nearest first).
+/// What each of `rules` ([`link_rules`]) may reach in `idx`; of one that may go to another
+/// project, only the suggestion. One is suggested, and first, only where an item of type
+/// `t` in the document has it (`near`: the document's items, nearest first).
 fn link_choices_in(
     idx: &crate::state::Index,
     near: &[(String, String)],
     t: &str,
-    rules: Vec<(String, Vec<String>)>,
+    rules: Vec<LinkRule>,
 ) -> Vec<LinkChoice> {
-    let choice = |(name, to): (String, Vec<String>)| {
+    let choice = |LinkRule { name, to, optional }: LinkRule| {
+        let far = to.iter().any(|t| t.contains(':'));
+        if far {
+            let near = (near.iter().filter(|(_, x)| x == t))
+                .filter_map(|(id, _)| idx.find(id))
+                .flat_map(|r| r.links.iter().filter(|l| l.ty == name))
+                .find_map(|l| match &l.project {
+                    Some(p) => Some(format!("{p}:{}", l.target)),
+                    None => idx.find(&l.target).map(|r| r.id.clone()),
+                });
+            return LinkChoice {
+                name,
+                targets: Vec::new(),
+                near,
+                to,
+                far,
+                optional,
+            };
+        }
         let mut targets: Vec<(String, String)> = (idx.rows.iter())
             .filter(|r| to.is_empty() || to.contains(&r.ty))
             .map(|r| {
@@ -1045,9 +1200,79 @@ fn link_choices_in(
             name,
             targets,
             near,
+            to,
+            far,
+            optional,
         }
     };
     rules.into_iter().map(choice).collect()
+}
+
+/// The row of a link that may go to other projects: a box that finds its targets; where
+/// there is none, that is said, and which projects could not be looked in.
+fn far_row(
+    t: &str,
+    l: LinkChoice,
+    nothing: RwSignal<Vec<(String, Vec<String>)>>,
+    links: RwSignal<Vec<(String, String)>>,
+    set: Callback<(String, Option<String>)>,
+) -> AnyView {
+    let name = StoredValue::new(l.name.clone());
+    let ask = FindArgs {
+        from: Some(t.to_string()),
+        link: Some(l.name.clone()),
+        ..Default::default()
+    };
+    let ask = Signal::stored(ask);
+    let now = crate::effects::memo(move || {
+        let n = name.get_value();
+        links.with(|l| {
+            (l.iter().find(|(x, _)| *x == n)).map_or_else(String::new, |(_, t)| t.clone())
+        })
+    });
+    let none = crate::effects::memo(move || {
+        let n = name.get_value();
+        nothing.with(|x| {
+            x.iter()
+                .find(|(m, _)| *m == n)
+                .map(|(_, u)| none_to_link(u))
+        })
+    });
+    let pick = Callback::new(move |i: tyr_core::api::ItemSummary| {
+        set.run((name.get_value(), Some(crate::finder::value(&i))));
+    });
+    let optional = l.optional;
+    let label = l.name;
+    view! {
+        <div class="row far"><span class="label" aria-hidden="true">{label.clone()}</span>
+            {move || match none.get() {
+                Some(none) => view! { <span class="muted">{none}</span> }.into_any(),
+                None => view! {
+                    {crate::finder::target_box(&label, ask, now.into(), pick)}
+                    {optional.then(|| view! {
+                        {move || now.with(|n| !n.is_empty()).then(|| view! {
+                            <button type="button" class="icon sm" title="Leave the link out" aria-label="Leave the link out"
+                                on:click=move |_| set.run((name.get_value(), None))>{crate::icons::icon(crate::icons::Icon::X)}</button>
+                        })}
+                        <span class="muted hint">{NOT_NEEDED}</span>
+                    })}
+                }.into_any(),
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+/// Beside a link the model does not ask of every item.
+const NOT_NEEDED: &str = "not every item needs it";
+
+/// What stands in place of a choice when no item can be linked to; `unavailable`: the
+/// projects that could not be looked in.
+fn none_to_link(unavailable: &[String]) -> String {
+    match unavailable {
+        [] => "no item to link to yet: link it later".to_string(),
+        u => format!("not available: {}; link it later", u.join(", ")),
+    }
 }
 
 /// A required link's row: its targets, `now` chosen, or nothing yet.
@@ -1055,7 +1280,8 @@ fn link_row(l: &LinkChoice, now: Option<&str>) -> String {
     let name = escape(&l.name);
     if l.targets.is_empty() {
         return format!(
-            "<p class=\"row\"><span class=\"label\">{name}</span><span class=\"muted\">no item to link to yet: link it later</span></p>"
+            "<p class=\"row\"><span class=\"label\">{name}</span><span class=\"muted\">{}</span></p>",
+            none_to_link(&[])
         );
     }
     let mut opts = String::new();
@@ -1066,6 +1292,11 @@ fn link_row(l: &LinkChoice, now: Option<&str>) -> String {
             if now == Some(id) { " selected" } else { "" },
             escape(label)
         ));
+    }
+    if l.optional {
+        return format!(
+            "<label class=\"row\"><span class=\"label\">{name}</span><select data-link=\"{name}\"><option value=\"\">None</option>{opts}</select><span class=\"muted hint\">{NOT_NEEDED}</span></label>"
+        );
     }
     let (class, sel) = match now {
         None => (UNCHOSEN, " selected"),
@@ -1357,13 +1588,13 @@ mod tests {
             {"name": "about", "from": ["req"], "to": ["plan"], "require_outgoing": true},
             {"name": "relates", "from": [], "to": []}
         ]});
-        assert!(required_links(&m, "sys").is_empty());
+        assert!(link_rules(&m, "sys").is_empty());
         let near = |ids: &[(&str, &str)]| -> LinkChoice {
             let near: Vec<(String, String)> = ids
                 .iter()
                 .map(|(i, t)| (i.to_string(), t.to_string()))
                 .collect();
-            let mut c = link_choices_in(&idx, &near, "req", required_links(&m, "req"));
+            let mut c = link_choices_in(&idx, &near, "req", link_rules(&m, "req"));
             assert_eq!((c.len(), c[1].targets.len()), (2, 0));
             assert!(link_row(&c[1], None).contains("no item to link to yet"));
             c.remove(0)
@@ -1387,6 +1618,68 @@ mod tests {
         let ids: Vec<&str> = n.iter().map(|(i, _)| i.as_str()).collect();
         assert_eq!((ids, above), (vec!["b", "a", "c"], true));
         assert!(!nearest(&items[2..], 0).1);
+    }
+
+    /// <tyr-item id="d8e13b12-7a16-48a1-93c8-50692d371f50" type="unittest">
+    /// A required link whose rule reaches another project's types is asked for with a box
+    /// that finds its items there, starting on what the nearest item of the type links to,
+    /// its project kept; a rule that excuses some items is offered and may stay empty. A
+    /// target in another project is not taken for a deleted one, and where none can be
+    /// found the form says why.
+    /// <tyr-link type="verifies" target="2d463d5b-b358-4fad-a13b-e273b1a51261"></tyr-link>
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_link_into_another_project_is_asked() {
+        use crate::state::{Index, Row, RowLink};
+        let mut r1 = Row::test("r1", "R-1", "a.md", 1, &[]);
+        r1.links = vec![RowLink {
+            ty: "satisfies".into(),
+            target: "p1".into(),
+            project: Some("demo/pump".into()),
+        }];
+        let mut r2 = Row::test("r2", "R-2", "a.md", 9, &[("mixed", "r1")]);
+        r2.links.push(RowLink {
+            ty: "mixed".into(),
+            target: "p2".into(),
+            project: Some("demo/pump".into()),
+        });
+        let idx = Index::new(vec![r1, r2], Default::default(), 1);
+        let except = json!({"severity": "error", "except": [{"items": "x", "reason": "y"}]});
+        let m = json!({"links": [
+            {"name": "satisfies", "from": ["req"], "to": ["demo/pump:prd"], "require_outgoing": true},
+            {"name": "mixed", "from": ["req"], "to": ["req", "demo/pump:*"], "require_outgoing": except},
+            {"name": "refines", "from": ["req"], "to": ["req"], "require_outgoing": except},
+            {"name": "wanted", "from": ["req"], "to": ["demo/pump:prd"], "require_outgoing": "warn"},
+            {"name": "asked", "from": ["req"], "to": ["demo/pump:prd"],
+              "require_outgoing": {"severity": "warn", "except": []}}
+        ]});
+        let near = [("r1", "req"), ("r2", "req")].map(|(i, t)| (i.to_string(), t.to_string()));
+        let c = link_choices_in(&idx, &near, "req", link_rules(&m, "req"));
+        let short: Vec<(&str, bool, bool, Option<&str>)> = (c.iter())
+            .map(|l| (l.name.as_str(), l.far, l.optional, l.near.as_deref()))
+            .collect();
+        assert_eq!(
+            short,
+            [
+                ("satisfies", true, false, Some("demo/pump:p1")),
+                ("mixed", true, true, Some("r1")),
+                ("refines", false, true, None),
+            ]
+        );
+        let row = link_row(&c[2], None);
+        assert!(row.contains("<option value=\"\">None</option>") && row.contains(NOT_NEEDED));
+        assert!(
+            !row.contains("required") && !row.contains("unchosen"),
+            "{row}"
+        );
+        assert_eq!(none_to_link(&[]), "no item to link to yet: link it later");
+        assert_eq!(
+            none_to_link(&["demo/pump".into()]),
+            "not available: demo/pump; link it later"
+        );
+        let code = include_str!("form.rs");
+        assert!(code.contains("!t.contains(':') && i.find(t).is_none()"));
     }
 
     /// <tyr-item id="3372fb46-1385-45ee-a341-b7c1dbe914f2" type="unittest">

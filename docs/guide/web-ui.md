@@ -346,7 +346,10 @@ In the item pane, or in Browse:
 - **Edit text** (`e`) changes the text as written. It is at the top right of the item in
   Browse, above its title and fields, and in the item pane beside **Key** and **Id** in
   every perspective, where it opens the editor where the item is shown, else in Browse;
-- **Add link** adds a link, and × beside a link removes it, which asks first;
+- **Add link** adds a link: choose its type, then the item, by its key or words of it, among
+  those the type may reach, in this project or in another one the model lists (its id stands
+  after the title). The list says when more items match than it shows, and which projects are
+  not available. × beside a link removes it, which asks first;
 - **New after** and **New downstream** make an item ([Add an item](#add-an-item)), and
   **Move…** moves one ([Move an item](#move-an-item));
 - the item is marked obsolete, or deleted: the confirm lists the references, lists and

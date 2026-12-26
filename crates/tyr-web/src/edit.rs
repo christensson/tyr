@@ -975,62 +975,59 @@ pub fn removable(l: &Value) -> bool {
     l["outgoing"] != false || l["item"]["project"].is_null()
 }
 
-/// Add a link from the item: the link types its type may have, then the target by key.
+/// Add a link from the item: the link types its type may have, then the target, in this
+/// project or in another one the type reaches.
 pub fn add_link(v: &Value) -> AnyView {
     if !writable() || v["project"].is_string() {
         return ().into_any();
     }
-    let s = store();
     let from = v["id"].as_str().unwrap_or("").to_string();
     let hash = v["hash"].as_str().unwrap_or("").to_string();
-    let types = link_types(v["type"].as_str().unwrap_or(""));
+    let item_type = v["type"].as_str().unwrap_or("").to_string();
+    let types = link_types(&item_type);
     if types.is_empty() {
         return ().into_any();
     }
     let open = RwSignal::new(false);
     let ty = RwSignal::new(types[0].0.clone());
     let target = RwSignal::new(String::new());
-    let types2 = types.clone();
-    let options = move || {
-        let t = ty.get();
-        let reach: Vec<String> = types2
-            .iter()
-            .find(|(n, _)| *n == t)
-            .map(|(_, r)| r.clone())
-            .unwrap_or_default();
-        s.index.with(|i| {
-            i.rows
-                .iter()
-                .filter(|r| r.id != from && (reach.is_empty() || reach.contains(&r.ty)))
-                .map(|r| (r.name(), r.title()))
-                .collect::<Vec<_>>()
-        })
-    };
-    let from2 = v["id"].as_str().unwrap_or("").to_string();
+    let from2 = from.clone();
+    let ask = crate::effects::memo(move || tyr_core::api::wire::FindArgs {
+        from: Some(item_type.clone()),
+        link: Some(ty.get()),
+        without: Some(from2.clone()),
+        ..Default::default()
+    });
+    let submit = NodeRef::<leptos::html::Button>::new();
+    // The target chosen, the next Enter links.
+    let picked = Callback::new(move |i: tyr_core::api::ItemSummary| {
+        target.set(crate::finder::value(&i));
+        request_animation_frame(move || {
+            if let Some(Some(b)) = submit.try_get_untracked() {
+                let _ = b.focus();
+            }
+        });
+    });
     view! {
         {move || if open.get() {
-            let options = options.clone();
-            let from = from2.clone();
+            let from = from.clone();
             let hash = hash.clone();
             view! {
                 <form class="edit-form inline" on:submit=move |ev| {
                     ev.prevent_default();
                     let to = target.get_untracked();
-                    let to = to.split(':').next().unwrap_or("").trim().to_string();
                     if to.is_empty() { return; }
                     write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash}), "Linked", move |r| {
                         if r.is_ok() { open.set(false); target.set(String::new()); }
                     });
                 }>
-                    <select aria-label="Link type" prop:value=move || ty.get() on:change=move |ev| ty.set(event_target_value(&ev))>
+                    <select aria-label="Link type" prop:value=move || ty.get()
+                        on:change=move |ev| { ty.set(event_target_value(&ev)); target.set(String::new()); }>
                         {types.iter().map(|(n, _)| view! { <option value=n.clone()>{n.clone()}</option> }).collect_view()}
                     </select>
-                    <input type="text" list="link-targets" placeholder="Key of the item to link to" aria-label="Target"
-                        prop:value=move || target.get() on:input=move |ev| target.set(event_target_value(&ev))/>
-                    <datalist id="link-targets">
-                        {move || options().into_iter().map(|(n, t)| view! { <option value=n>{t}</option> }).collect_view()}
-                    </datalist>
-                    <button type="submit" class="primary">"Link"</button>
+                    {crate::finder::target_box("Target", ask.into(), target.into(), picked)}
+                    <button type="submit" class="primary" node_ref=submit
+                        prop:disabled=move || target.with(String::is_empty)>"Link"</button>
                     <button type="button" on:click=move |_| open.set(false)>"Cancel"</button>
                 </form>
             }.into_any()
