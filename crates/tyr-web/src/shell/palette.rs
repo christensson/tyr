@@ -330,7 +330,12 @@ pub(super) fn Palette() -> impl IntoView {
                             match ev.key().as_str() {
                                 "ArrowDown" => { ev.prevent_default(); sel.update(|x| *x = (*x + 1).min(n.saturating_sub(1))); }
                                 "ArrowUp" => { ev.prevent_default(); sel.update(|x| *x = x.saturating_sub(1)); }
-                                "Enter" => { if let Some(c) = results.with(|r| r.get(sel.get_untracked()).cloned()) { run(c); } }
+                                "Enter" => {
+                                    // Before the palette closes and gives the focus back: the
+                                    // browser would press the button focused then.
+                                    ev.prevent_default();
+                                    if let Some(c) = results.with(|r| r.get(sel.get_untracked()).cloned()) { run(c); }
+                                }
                                 _ => {}
                             }
                         }/>

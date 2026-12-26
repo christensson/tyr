@@ -215,6 +215,20 @@ Every control of the web UI shall have an accessible name, and the keys of the h
 ```
 
 ```xml tyr
+<tyr-item id="3d5bc707-93fa-47c1-97ad-f61df4b60144" type="sw-req" status="implemented">
+```
+
+### Enter in Go to runs the choice only
+
+Enter in Go to shall run the chosen row and nothing else: the control that had the focus before Go to opened, and gets it back, shall not be pressed by the same key.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-51</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="7d348254-1b51-4055-bcef-460d2086f97b" type="sw-req" status="implemented">
 ```
 

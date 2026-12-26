@@ -1340,6 +1340,19 @@ mod tests {
         assert!(code.contains("\"p\" => crate::pins::toggle_focused(),"));
     }
 
+    /// <tyr-item id="f3c0b7a4-5d1e-4c86-9a27-6e8b1d40c3f5" type="unittest">
+    /// Enter in Go to prevents the browser's own action before it runs the choice, which
+    /// gives the focus back: the button focused before is not pressed too.
+    /// <tyr-link type="verifies" target="3d5bc707-93fa-47c1-97ad-f61df4b60144"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn enter_in_go_to_presses_nothing_else() {
+        let code = include_str!("shell/palette.rs");
+        let arm = code.split("\"Enter\" => {").nth(1).unwrap();
+        let (prevents, runs) = (arm.find("ev.prevent_default();"), arm.find("run(c);"));
+        assert!(prevents.is_some() && prevents < runs, "{arm}");
+    }
+
     /// <tyr-item id="7b62db94-b510-4cff-8dcf-d79dd33ded50" type="unittest">
     /// Under 760 px the panes stack in one column that no row wider than the window (a
     /// Log commit, say) can widen: the column is `minmax(0, 1fr)`, not `1fr`.
