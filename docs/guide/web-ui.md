@@ -474,14 +474,20 @@ Where both changed the same lines the editor shows who changed the item, with **
 changed the item while you edited, **Compare** shows word by word what it changed and what
 you changed from the text you both started from.
 
+The form of the fields stays open and follows the item: a field you did not type in shows
+the new value, and below one you both changed stands what it is now, with **Keep mine** and
+**Use theirs**; **Save** waits until you chose. An item deleted while you type leaves its
+form open, to copy from.
+
 ### What you typed and did not save
 
-It is kept in the browser until you save or cancel it: an item's text and its Markdown
-fields, the text between items, a [new item](#add-an-item) and the model. A reload, another document or another
-perspective takes nothing away; it is there when you open the same text again. What you
-don't go on with for 30 days is dropped. The browser keeps it per address, so after a new
-start of `tyr webui` it is found only on the same port: set one with `--port` or
-[`webui.port`](configuration.md).
+It is kept in the browser until you save or cancel it: an item's text and fields, a link
+you were adding, the text between items, a [new item](#add-an-item) and the model. A
+reload, another document or another perspective takes nothing away; it is there when you
+open the same form again, whose button says so (**Edit (unsaved)**, **Add link
+(unfinished)**). What you don't go on with for 30 days is dropped. The browser keeps it per
+address, so after a new start of `tyr webui` it is found only on the same port: set one
+with `--port` or [`webui.port`](configuration.md).
 
 ## Changes by others and an agent's requests
 

@@ -1103,8 +1103,9 @@ mod tests {
     }
 
     /// <tyr-item id="bae3c199-49bd-456a-8c87-ecb0609b83b0" type="unittest">
-    /// The item pane's body tracks nothing itself: a write elsewhere in the project, which
-    /// moves its revision, leaves a form open in the pane with what is typed in it.
+    /// The item pane's body is built once per item and tracks nothing itself: a write
+    /// elsewhere in the project, which moves its revision, or to the item leaves a form open
+    /// in the pane with what is typed in it and the caret. What shows the item follows it.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1112,8 +1113,21 @@ mod tests {
         let shell = crate::shell::SOURCE;
         let pane = &shell[shell.find("fn Inspector()").unwrap()..];
         let pane = &pane[..pane.find("\n}\n").unwrap()];
-        assert_eq!(pane.matches("inspector_body(v)").count(), 1);
-        assert!(pane.contains("untrack(|| inspector_body(v))"));
+        assert_eq!(pane.matches("inspector_body(").count(), 1);
+        assert!(pane.contains("untrack(|| inspector_body(id, now, gone))"));
+        let body = &shell[shell.find("fn inspector_body(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        for form in ["fields_editor(", "add_link(", "refer_to("] {
+            assert!(
+                body.contains(&format!("{{crate::edit::{form}v.into(), ")),
+                "{form}"
+            );
+        }
+        for follows in ["insp_head(", "links_list(", "item_actions(", "references"] {
+            let at = body.find(follows).unwrap();
+            let line = &body[body[..at].rfind('\n').unwrap()..at];
+            assert!(line.contains("{move || "), "{follows}");
+        }
     }
 
     /// <tyr-item id="0c014a2e-0d7c-482e-994e-831906bb899b" type="unittest">

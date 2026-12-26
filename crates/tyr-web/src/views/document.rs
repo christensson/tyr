@@ -10,6 +10,7 @@ pub(super) fn document() -> AnyView {
         prose: StoredValue::new(None),
         referring: RwSignal::new(false),
         draft: RwSignal::new(String::new()),
+        about: RwSignal::new(Value::Null),
     };
     // The document shown: another item focused in it reads nothing again and keeps an
     // editor open.
@@ -28,6 +29,37 @@ pub(super) fn document() -> AnyView {
         Some(p) if ed.busy() => *p,
         _ => version.get(),
     });
+    // The document waits while the form of its own fields is open; the form does not: it
+    // follows them.
+    crate::effects::effect(move || {
+        if !doc_form_open() || version.get() == shown_rev.get() {
+            return;
+        }
+        let (p, Some(f)) = place.get_untracked() else {
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            let r = api::read(&p, "doc", json!({"file": f})).await;
+            if let Ok(v) = r
+                && place.try_get_untracked() == Some((p, Some(f.clone())))
+            {
+                ed.about.try_set(doc_about(&v, &f));
+            }
+        });
+    });
+    // The form of the fields of a document left is closed; its draft is kept.
+    let drawn = StoredValue::new(None::<String>);
+    let leave = move || {
+        if let Some(Some(f)) = drawn.try_get_value() {
+            crate::edit::leave_forms(&f);
+        }
+    };
+    crate::effects::effect(move || {
+        let (_, file) = place.get();
+        leave();
+        drawn.set_value(file);
+    });
+    on_cleanup(leave);
     // Another document, or another project: nothing stays open.
     crate::effects::effect(move || {
         place.track();
@@ -369,18 +401,23 @@ pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool, id: &str) -> 
     .into_any()
 }
 
+/// The document `file`, read as `v`, as the item its field form sets.
+fn doc_about(v: &Value, file: &str) -> Value {
+    json!({"id": file, "type": crate::edit::DOC_TYPE, "fields": v["fields"]})
+}
+
 /// The document's own id, layout and fields, below its bar: the fields editable as an
 /// item's when the model declares fields for documents. Nothing when it has none of them.
 /// The document's id, layout and fields; `declared`: the model declares fields for
 /// documents.
-fn doc_fields(v: &Value, file: &str, declared: bool) -> AnyView {
+fn doc_fields(v: &Value, file: &str, declared: bool, about: RwSignal<Value>) -> AnyView {
     let id = v["id"].as_str().map(str::to_string);
     let layout = v["layout"].as_str().map(str::to_string);
     // Fields the model does not declare are reported by check, not shown here.
     if !declared && id.is_none() && layout.is_none() {
         return ().into_any();
     }
-    let me = json!({"id": file, "type": crate::edit::DOC_TYPE, "fields": v["fields"]});
+    about.set(doc_about(v, file));
     view! {
         <div class="doc-about">
             {(id.is_some() || layout.is_some()).then(|| view! {
@@ -389,7 +426,7 @@ fn doc_fields(v: &Value, file: &str, declared: bool) -> AnyView {
                     {layout.map(|l| view! { <dt>"tyr-layout"</dt><dd>{l}</dd> })}
                 </dl>
             })}
-            {declared.then(|| crate::edit::fields_editor(&me))}
+            {declared.then(|| crate::edit::fields_editor(about.into(), Signal::stored(false)))}
         </div>
     }
     .into_any()
@@ -406,6 +443,14 @@ struct DocEdit {
     referring: RwSignal<bool>,
     /// What is typed in the prose editor.
     draft: RwSignal<String>,
+    /// The document's own fields, as its form follows them while it is open.
+    about: RwSignal<Value>,
+}
+
+/// Whether the form of the fields of the document shown is open.
+fn doc_form_open() -> bool {
+    let file = store().route.with(|r| r.file.clone());
+    file.is_some_and(|f| crate::edit::form_open(&Of::Fields(f)))
 }
 
 impl DocEdit {
@@ -413,6 +458,7 @@ impl DocEdit {
         self.editing.with(Option::is_some)
             || self.referring.get()
             || crate::itemize::open()
+            || doc_form_open()
             || store().text_edit.with(Option::is_some)
             || store().field_edit.with(Option::is_some)
     }
@@ -920,6 +966,7 @@ fn doc_body(
         prose,
         referring,
         draft,
+        about,
     } = ed;
     let file2 = file.clone();
     // The texts typed for this document and not saved, at the parts they belong to.
@@ -1022,9 +1069,9 @@ fn doc_body(
                 let lost = unsaved.with(|u| u.iter().filter(|(_, at)| at.is_none()).map(|(n, _)| n.clone()).collect::<Vec<_>>());
                 lost.into_iter().map(|n| lost_text(Of::Prose(n, file3.clone()))).collect_view()
             }}
-            {doc_fields(&v, &file, declared)}
+            {doc_fields(&v, &file, declared, about)}
             {editable.then(crate::itemize::bar)}
-            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), None, crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
+            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), Signal::stored(None), crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
                     class:drawer=move || crate::panes::is_drawer(Pane::Outline)>

@@ -781,12 +781,20 @@ shows its error and a link to the Source.
   so it never opens again on its own), so a change elsewhere (the project's revision in `hello`)
   leaves an open editor and its unsaved text alone. A restored draft is never replaced by
   the item's text: it differs from what is on disk, and the banner asks.
+- **A form follows its item, it is not drawn again.** The item pane's body is built once per
+  item, type and model (`Shows`); its head, lists and actions are drawn again with each
+  answer, the forms get it as a signal. The field form follows field by field
+  (`follow_field`): an untouched one takes the new value, one changed on both sides gets a
+  row below it (`.field-clash`: `--warn-soft`, a 2 px `--warn` edge; "Changed meanwhile to
+  *X*." **Keep mine** **Use theirs**) and Save waits, saying why beside it. When the body has
+  to be built again (another model), the field with the keyboard gets it back at the same
+  letter. An item deleted meanwhile leaves its open form, with an alert and Save off.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
-  key per item, field, text of a document or model, in the browser's storage) and drops it
+  key per item, field, form, text of a document or model, in the browser's storage) and drops it
   when it is saved, cancelled or as it was at the start. Opened again it is filled with it
   and says "Your unsaved text from before is back." (`.notice`), with the form's own choice
   when what it started from changed. Where it waits, its button says so: "Edit text (unsaved
-  draft)", "Edit (unsaved)" (shown without hovering), a dot (`.mt-dot`) on the Model tab. A
+  draft)", "Edit (unsaved)" (shown without hovering), "Add link (unfinished)", a dot (`.mt-dot`) on the Model tab. A
   draft goes 30 days after it was last typed in; a full or blocked storage is said once,
   and the draft then lives as long as the page. Escape with something typed asks once more.
 - **Old content is never shown as current.** While the project can't be read any more (a model

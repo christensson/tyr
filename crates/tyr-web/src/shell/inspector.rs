@@ -1,4 +1,5 @@
 use super::*;
+use crate::drafts::Of;
 
 /// The item inspector: what `tyr show` gives, read as the TUI reads it.
 #[component]
@@ -58,23 +59,124 @@ pub(super) fn Inspector() -> impl IntoView {
                 .collect::<String>()
         })
     });
+    // The item as read last, and what the body is built for: the item, its type and the
+    // above. The body follows the item itself; built again, it would take the caret, and
+    // the next letters would be shortcuts. One deleted meanwhile stays while a form of it
+    // is open.
+    let now = Memo::new(move |prev: Option<&Value>| match shown.get() {
+        Some(Some(Ok(v))) => v,
+        _ => prev.cloned().unwrap_or_default(),
+    });
+    let gone = crate::effects::memo(move || matches!(shown.get(), Some(Some(Err(_)))));
+    let what = Memo::new(move |prev: Option<&Shows>| match shown.get() {
+        None => Shows::Nothing(true),
+        Some(None) => Shows::Nothing(false),
+        Some(Some(Err(e))) => match prev {
+            Some(Shows::Item { id, asked, .. })
+                if s.route.with(|r| r.item == *asked) && has_form(id) =>
+            {
+                prev.cloned().unwrap_or(Shows::Nothing(true))
+            }
+            _ => Shows::Failed(e.message),
+        },
+        Some(Some(Ok(v))) => Shows::Item {
+            id: v["id"].as_str().unwrap_or("").to_string(),
+            asked: s.route.with_untracked(|r| r.item.clone()),
+            of: format!("{} {}\n{}", v["project"], v["type"], served.get()),
+            model: s.model.get(),
+        },
+    });
+    // The forms of an item left are closed, their drafts kept.
+    let left = StoredValue::new(String::new());
+    crate::effects::effect(move || {
+        let id = what.with(|w| match w {
+            Shows::Item { id, .. } => id.clone(),
+            _ => String::new(),
+        });
+        let before = left.get_value();
+        if before != id {
+            crate::edit::leave_forms(&before);
+            left.set_value(id);
+        }
+    });
     view! {
         <aside class="inspector" id="inspector" aria-label="Item" class:closed=move || !crate::panes::is_open(Pane::Inspector)
             class:drawer=move || crate::panes::is_drawer(Pane::Inspector)>
             {crate::panes::rail(Pane::Inspector)}
             {crate::panes::close_button(Pane::Inspector)}
-            {move || match shown.get() {
-                None => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
-                Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
-                Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{said(&e.message)}</p></div> }.into_any(),
-                Some(Some(Ok(v))) => {
-                    served.track();
-                    s.model.track();
-                    untrack(|| inspector_body(v))
+            {move || match what.get() {
+                Shows::Nothing(true) => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
+                Shows::Nothing(false) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
+                Shows::Failed(e) => view! { <div class="pad"><p class="error-text">{said(&e)}</p></div> }.into_any(),
+                Shows::Item { id, .. } => {
+                    keep_keyboard();
+                    untrack(|| inspector_body(id, now, gone))
                 }
             }}
         </aside>
     }
+}
+
+/// What the item pane shows, as far as its body is built again for it.
+#[derive(Clone, PartialEq)]
+enum Shows {
+    /// Nothing yet (`true`), or no item is selected.
+    Nothing(bool),
+    Failed(String),
+    Item {
+        id: String,
+        /// The item the address named.
+        asked: Option<String>,
+        /// Its project and type, and the projects served.
+        of: String,
+        model: Value,
+    },
+}
+
+/// The pane is drawn again, for another model say: a field of its forms that has the
+/// keyboard has it again, at the same letter, or what is typed next would run as shortcuts.
+fn keep_keyboard() {
+    const FIELDS: &str = ".inspector .edit-form :is(input, textarea, select, button)";
+    let page = || web_sys::window().and_then(|w| w.document());
+    let Some(e) = page()
+        .and_then(|d| d.active_element())
+        .filter(|e| e.matches(FIELDS).unwrap_or(false))
+    else {
+        return;
+    };
+    let name = |e: &web_sys::Element| (e.tag_name(), e.get_attribute("aria-label"));
+    let had = name(&e);
+    let caret = match (
+        e.dyn_ref::<web_sys::HtmlInputElement>(),
+        e.dyn_ref::<web_sys::HtmlTextAreaElement>(),
+    ) {
+        (Some(i), _) => i.selection_start().ok().flatten(),
+        (_, Some(t)) => t.selection_start().ok().flatten(),
+        _ => None,
+    };
+    request_animation_frame(move || {
+        let Some(list) = page().and_then(|d| d.query_selector_all(FIELDS).ok()) else {
+            return;
+        };
+        let all = (0..list.length())
+            .filter_map(|k| list.item(k)?.dyn_into::<web_sys::HtmlElement>().ok());
+        if let Some(e) = all.into_iter().find(|e| name(e) == had) {
+            let _ = e.focus();
+            if let Some(at) = caret {
+                if let Some(i) = e.dyn_ref::<web_sys::HtmlInputElement>() {
+                    let _ = i.set_selection_range(at, at);
+                } else if let Some(t) = e.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+                    let _ = t.set_selection_range(at, at);
+                }
+            }
+        }
+    });
+}
+
+/// Whether a form of the item `id` is open in the pane.
+fn has_form(id: &str) -> bool {
+    let id = id.to_string();
+    crate::edit::form_open(&Of::Fields(id.clone())) || crate::edit::form_open(&Of::Link(id))
 }
 
 fn link_row(this: &Value, l: &Value) -> AnyView {
@@ -213,7 +315,59 @@ fn doc_about(v: &Value) -> Option<AnyView> {
     )
 }
 
-fn inspector_body(v: Value) -> AnyView {
+/// The body for the item `id`, built once: `now` is the item as read last, `gone` that it
+/// was deleted meanwhile. What shows it is drawn again when it changes; its forms are not.
+fn inspector_body(id: String, now: Memo<Value>, gone: Memo<bool>) -> AnyView {
+    // Another item read has a body of its own: nothing of it comes in here.
+    let v = Memo::new(move |prev: Option<&Value>| {
+        now.with(|n| match prev {
+            Some(p) if n["id"] != id.as_str() => p.clone(),
+            _ => n.clone(),
+        })
+    });
+    let referring = RwSignal::new(false);
+    let gone = Signal::from(gone);
+    view! {
+        <div class="insp">
+            {move || insp_head(v.get())}
+            {crate::edit::fields_editor(v.into(), gone)}
+            <section>
+                {move || v.with(|v| links_list(v, true))}
+                {crate::edit::add_link(v.into(), gone)}
+            </section>
+            <section>{move || v.with(|v| links_list(v, false))}</section>
+            <section><h3>"Actions"</h3>
+                {move || v.with(|v| crate::edit::item_actions(v, referring))}
+                {crate::edit::refer_to(v.into(), referring)}
+            </section>
+            {move || v.with(references)}
+        </div>
+    }
+    .into_any()
+}
+
+/// The links of `v` up or down, headed with how many.
+fn links_list(v: &Value, up: bool) -> AnyView {
+    let links: Vec<AnyView> = (v["links_out"].as_array().into_iter())
+        .chain(v["links_in"].as_array())
+        .flatten()
+        .filter(|l| (l["direction"] == "up") == up)
+        .map(|l| link_row(v, l))
+        .collect();
+    let (i, name) = match up {
+        true => (Icon::Up, "Upstream"),
+        false => (Icon::Down, "Downstream"),
+    };
+    view! {
+        <h3>{icon(i)}{name}<span class="count">{links.len()}</span></h3>
+        <ul class="links">{links}</ul>
+    }
+    .into_any()
+}
+
+/// The top of the pane: the item's key, title and place, what to do with its text, and its
+/// problems.
+fn insp_head(v: Value) -> AnyView {
     let s = store();
     let name = v["key"]
         .as_str()
@@ -226,26 +380,6 @@ fn inspector_body(v: Value) -> AnyView {
     let ty_pin = ty.clone();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let line = v["line"].as_u64().unwrap_or(0);
-    let all: Vec<Value> = v["links_out"]
-        .as_array()
-        .into_iter()
-        .chain(v["links_in"].as_array())
-        .flatten()
-        .cloned()
-        .collect();
-    let up: Vec<Value> = all
-        .iter()
-        .filter(|l| l["direction"] == "up")
-        .cloned()
-        .collect();
-    let down: Vec<Value> = all
-        .iter()
-        .filter(|l| l["direction"] != "up")
-        .cloned()
-        .collect();
-    let refs = v["refs"].as_array().cloned().unwrap_or_default();
-    let by = v["referenced_by"].as_array().cloned().unwrap_or_default();
-    let listed = v["listed_by"].as_array().cloned().unwrap_or_default();
     let id_d = id.clone();
     let diags = move || -> Vec<crate::state::Diag> {
         // Named by key or short id: matched against the item's row.
@@ -270,7 +404,6 @@ fn inspector_body(v: Value) -> AnyView {
         row.unwrap_or_else(|| read_at.clone())
     });
     view! {
-        <div class="insp">
             <div class="insp-head">
                 <div class="insp-key">
                     <span class="key">{name.clone()}</span>
@@ -347,17 +480,17 @@ fn inspector_body(v: Value) -> AnyView {
                     }).collect_view()}
                 </ul></section>
             })}}
-            {crate::edit::fields_editor(&v)}
-            <section>
-                <h3>{icon(Icon::Up)}"Upstream"<span class="count">{up.len()}</span></h3>
-                <ul class="links">{up.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
-                {crate::edit::add_link(&v)}
-            </section>
-            <section>
-                <h3>{icon(Icon::Down)}"Downstream"<span class="count">{down.len()}</span></h3>
-                <ul class="links">{down.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
-            </section>
-            <section><h3>"Actions"</h3>{crate::edit::item_actions(&v)}</section>
+    }
+    .into_any()
+}
+
+/// What `v` refers to, and what refers to it.
+fn references(v: &Value) -> AnyView {
+    let refs = v["refs"].as_array().cloned().unwrap_or_default();
+    let by = v["referenced_by"].as_array().cloned().unwrap_or_default();
+    let listed = v["listed_by"].as_array().cloned().unwrap_or_default();
+    let s = store();
+    view! {
             {(!refs.is_empty() || !by.is_empty() || !listed.is_empty()).then(|| view! {
                 <section>
                     <h3>"References"</h3>
@@ -384,7 +517,6 @@ fn inspector_body(v: Value) -> AnyView {
                     </ul>
                 </section>
             })}
-        </div>
     }
     .into_any()
 }

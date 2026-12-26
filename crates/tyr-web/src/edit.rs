@@ -713,98 +713,280 @@ pub fn field_view(v: &Value) -> AnyView {
     view! { <span>{value_text(v)}</span> }.into_any()
 }
 
-/// The inspector's fields, with an editor: a widget per field from the model.
 /// The built-in type of documents.
 pub const DOC_TYPE: &str = "tyr-doc";
 
-/// The fields of an item, or of a document (`type` [`DOC_TYPE`], `id` its path: no title
-/// to set, it is the file's).
-pub fn fields_editor(v: &Value) -> AnyView {
-    // Another project's item is edited in its project.
-    let ours = v["project"].is_null();
-    let item = v["id"].as_str().unwrap_or("").to_string();
-    let hash = v["hash"].as_str().unwrap_or("").to_string();
-    let ty = v["type"].as_str().unwrap_or("").to_string();
-    let ty_read = ty.clone();
-    let ty_form = ty.clone();
-    let title = v["title"].as_str().unwrap_or("").to_string();
-    let is_doc = ty == DOC_TYPE;
-    let current = v["fields"].as_object().cloned().unwrap_or_default();
-    let editing = RwSignal::new(false);
-    let busy = RwSignal::new(false);
-    let model = type_fields(&ty);
-    let spec = |k: &str| model.iter().find(|f| f.name == k).cloned();
-    // The values, then the derived fields without one, which say what they need.
-    let mut shown: Vec<(String, Option<Value>, Option<FieldSpec>)> = current
-        .iter()
-        .filter(|(k, _)| k.as_str() != "key")
-        .map(|(k, v)| (k.clone(), Some(v.clone()), spec(k)))
-        .collect();
-    for f in model
-        .iter()
-        .filter(|f| f.derive.is_some() && f.name != "key")
-    {
-        if !current.contains_key(&f.name) {
-            shown.push((f.name.clone(), None, Some(f.clone())));
+thread_local! {
+    /// The forms of the item pane and of a document's fields that are open, by what they
+    /// write: one drawn again, with another model say, is open again.
+    static FORMS: ArcRwSignal<Vec<Of>> = ArcRwSignal::new(Vec::new());
+}
+
+/// Whether the form `of` is open (followed).
+pub fn form_open(of: &Of) -> bool {
+    FORMS.with(|f| f.with(|f| f.contains(of)))
+}
+
+fn open_form(of: &Of, open: bool) {
+    if untrack(|| form_open(of)) != open {
+        FORMS.with(|f| {
+            f.update(|f| match open {
+                true => f.push(of.clone()),
+                false => f.retain(|x| x != of),
+            })
+        });
+    }
+}
+
+/// The forms of `id`, an item or a document's path, are left: closed, their drafts kept.
+pub fn leave_forms(id: &str) {
+    for of in [Of::Fields(id.to_string()), Of::Link(id.to_string())] {
+        open_form(&of, false);
+    }
+}
+
+/// How a field of an open form follows the item.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum FieldFollow {
+    /// Not touched here: theirs is taken.
+    Take,
+    /// Not changed there, or to the same: what is typed stands.
+    Stand,
+    /// Changed in both, to different values: the user chooses.
+    Choose,
+}
+
+/// How a field follows: `start` its value when the typing started, `mine` as typed, `now`
+/// as written; a `list` compares by its values (`a,b` is `a, b`).
+fn follow_field(start: &str, mine: &str, now: &str, list: bool) -> FieldFollow {
+    if same_value(start, now, list) {
+        FieldFollow::Stand
+    } else if same_value(mine, start, list) {
+        FieldFollow::Take
+    } else if same_value(mine, now, list) {
+        FieldFollow::Stand
+    } else {
+        FieldFollow::Choose
+    }
+}
+
+fn same_value(a: &str, b: &str, list: bool) -> bool {
+    a == b || list && a.split(',').map(str::trim).eq(b.split(',').map(str::trim))
+}
+
+/// A field of the open form, or the title (no `spec`).
+#[derive(Clone)]
+struct Typed {
+    spec: Option<FieldSpec>,
+    /// Its value when the typing started, moved on as the item is followed.
+    start: RwSignal<String>,
+    mine: RwSignal<String>,
+}
+
+impl Typed {
+    /// Its name in the draft; the title, which is no field, has none.
+    fn name(&self) -> &str {
+        self.spec.as_ref().map_or("", |f| &f.name)
+    }
+
+    fn list(&self) -> bool {
+        self.spec.as_ref().is_some_and(|f| f.multiple)
+    }
+
+    /// Its value in `v`, an item as `show` gives it.
+    fn written(&self, v: &Value) -> String {
+        match &self.spec {
+            Some(f) => value_text(&v["fields"][&f.name]),
+            None => v["title"].as_str().unwrap_or("").to_string(),
         }
     }
-    let derived: Vec<FieldSpec> = model
-        .iter()
-        .filter(|f| f.derive.is_some())
-        .cloned()
-        .collect();
-    let values: Vec<(FieldSpec, RwSignal<String>)> = model
-        .iter()
-        .filter(|f| f.derive.is_none())
-        .map(|f| {
-            let cur = current.get(&f.name).map(value_text).unwrap_or_default();
-            (f.clone(), RwSignal::new(cur))
+
+    /// Follow `v`; whether it waits for a choice.
+    fn follow(&self, v: &Value) -> bool {
+        let now = self.written(v);
+        let (start, mine) = (self.start.get_untracked(), self.mine.get_untracked());
+        let how = follow_field(&start, &mine, &now, self.list());
+        if how == FieldFollow::Take {
+            self.mine.set(now.clone());
+        }
+        if how != FieldFollow::Choose && start != now {
+            self.start.set(now);
+        }
+        how == FieldFollow::Choose
+    }
+
+    fn touched(&self) -> bool {
+        let start = self.start.get();
+        self.mine.with(|m| !same_value(m, &start, self.list()))
+    }
+}
+
+/// The fields of an item, or of a document (`type` [`DOC_TYPE`], `id` its path: no title
+/// to set, it is the file's), with a form to change them: a widget per field from the
+/// model. Built once per item: `v`, the item as read last, is followed in it, field by
+/// field while the form is open; `gone`: it was deleted meanwhile.
+pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
+    let first = v.get_untracked();
+    // Another project's item is edited in its project.
+    let ours = first["project"].is_null();
+    let item = first["id"].as_str().unwrap_or("").to_string();
+    let ty = first["type"].as_str().unwrap_or("").to_string();
+    let is_doc = ty == DOC_TYPE;
+    let project = store().project();
+    let of = StoredValue::new((project, Of::Fields(item.clone())));
+    let editing = crate::effects::memo(move || of.with_value(|(_, of)| form_open(of)));
+    let set_editing = move |open| {
+        of.try_with_value(|(_, of)| open_form(of, open));
+    };
+    let busy = RwSignal::new(false);
+    let restored = RwSignal::new(false);
+    let model = StoredValue::new(type_fields(&ty));
+    let ty = StoredValue::new(ty);
+    let title = (!is_doc).then_some(None);
+    let own = model.with_value(|m| {
+        (m.iter().filter(|f| f.derive.is_none() && f.name != "key"))
+            .map(|f| Some(f.clone()))
+            .collect::<Vec<_>>()
+    });
+    let typed: Vec<Typed> = (title.into_iter().chain(own))
+        .map(|spec| {
+            let t = Typed {
+                spec,
+                start: RwSignal::new(String::new()),
+                mine: RwSignal::new(String::new()),
+            };
+            t.start.set(t.written(&first));
+            t.mine.set(t.written(&first));
+            t
         })
         .collect();
-    let title_sig = RwSignal::new(title.clone());
-    let values2 = values.clone();
-    let current2 = current.clone();
-    let save_fields = move || {
-        let mut pairs = Vec::new();
-        for (f, sig) in &values2 {
-            let new = sig.get_untracked();
-            let old = current2.get(&f.name).map(value_text).unwrap_or_default();
-            // A list compares by its values: `a,b` is `a, b`.
-            let parts =
-                |t: &str| -> Vec<String> { t.split(',').map(|x| x.trim().to_string()).collect() };
-            if new != old && !(f.multiple && parts(&new) == parts(&old)) {
-                pairs.push(format!("{}={new}", f.name));
-            }
+    let typed = StoredValue::new(typed);
+    // Which of them wait for a choice.
+    let choose = RwSignal::new(Vec::<bool>::new());
+    let follow = move || {
+        let waits = v.with(|v| typed.with_value(|t| t.iter().map(|t| t.follow(v)).collect()));
+        choose.maybe_update(|c| {
+            let other = *c != waits;
+            *c = waits;
+            other
+        });
+    };
+    // Opened: as the item is, with what was typed before.
+    let start = move || {
+        let d = of.with_value(|(p, of)| drafts::load(p, of));
+        let d: Option<Value> = d.and_then(|d| serde_json::from_str(&d.text).ok());
+        restored.set(d.is_some());
+        v.with_untracked(|v| {
+            typed.with_value(|t| {
+                for t in t {
+                    let now = t.written(v);
+                    let before = d.as_ref().map(|d| &d[t.name()]);
+                    let of = |k: usize| before.and_then(|b| b[k].as_str()).map(str::to_string);
+                    t.start.set(of(0).unwrap_or_else(|| now.clone()));
+                    t.mine.set(of(1).unwrap_or(now));
+                }
+            })
+        });
+        untrack(follow);
+    };
+    if editing.get_untracked() {
+        start();
+    }
+    crate::effects::effect(move || {
+        if editing.get() {
+            follow();
         }
-        let new_title = title_sig.get_untracked();
-        if pairs.is_empty() && new_title == title {
-            editing.set(false);
+    });
+    // What is typed is kept: of each field touched, where it started and what it is.
+    crate::effects::effect(move || {
+        if !editing.get() {
             return;
         }
-        let mut args = if is_doc {
-            json!({"item": item})
-        } else {
-            json!({"item": item, "expected": hash})
-        };
+        let mut kept = serde_json::Map::new();
+        typed.with_value(|t| {
+            for t in t.iter().filter(|t| t.touched()) {
+                kept.insert(t.name().into(), json!([t.start.get(), t.mine.get()]));
+            }
+        });
+        of.with_value(|(p, of)| match kept.is_empty() {
+            true => drafts::drop(p, of),
+            false => drafts::keep(p, of, "", &Value::Object(kept).to_string()),
+        });
+    });
+    let done = move || {
+        set_editing(false);
+        of.try_with_value(|(p, of)| drafts::drop(p, of));
+    };
+    let waiting = move || choose.with(|c| c.contains(&true));
+    let save_fields = move || {
+        if busy.get_untracked() || gone.get_untracked() || untrack(waiting) {
+            return;
+        }
+        let mut args = json!({"item": item});
+        let mut pairs = Vec::new();
+        v.with_untracked(|v| {
+            typed.with_value(|t| {
+                for t in t {
+                    let mine = t.mine.get_untracked();
+                    if same_value(&mine, &t.written(v), t.list()) {
+                        continue;
+                    }
+                    match &t.spec {
+                        Some(f) => pairs.push(format!("{}={mine}", f.name)),
+                        None => args["title"] = json!(mine),
+                    }
+                }
+            });
+            if !is_doc {
+                args["expected"] = v["hash"].clone();
+            }
+        });
+        if pairs.is_empty() && args.get("title").is_none() {
+            done();
+            return;
+        }
         if !pairs.is_empty() {
             args["fields"] = json!(pairs);
         }
-        if new_title != title {
-            args["title"] = json!(new_title);
-        }
+        let draft = of.get_value();
         busy.set(true);
         write("set", args, "Saved", move |r| {
-            busy.set(false);
+            busy.try_set(false);
             if r.is_ok() {
-                editing.set(false);
+                // The user may have gone on to another item: the draft goes all the same.
+                open_form(&draft.1, false);
+                drafts::drop(&draft.0, &draft.1);
             }
         });
     };
     let save_fields = StoredValue::new(save_fields);
-    let id = if is_doc {
-        String::new()
-    } else {
-        v["id"].as_str().unwrap_or("").to_string()
+    let unsaved = crate::effects::memo(move || {
+        drafts::follow();
+        of.with_value(|(p, of)| drafts::load(p, of)).is_some()
+    });
+    let field = move |k: usize, t: &Typed| {
+        let t2 = t.clone();
+        let input = match &t.spec {
+            None => {
+                let sig = t.mine;
+                let name = ty.with_value(|ty| crate::words::name_text(ty, "title"));
+                view! { <label>{name}<input type="text" prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/></label> }.into_any()
+            }
+            Some(f) => ty.with_value(|ty| field_input(ty, f, t.mine)),
+        };
+        let clash = move || {
+            choose
+                .with(|c| c.get(k).copied().unwrap_or(false))
+                .then(|| {
+                    clash_row(
+                        t2.written(&v.get()),
+                        t2.start,
+                        t2.mine,
+                        Callback::new(move |()| follow()),
+                    )
+                })
+        };
+        view! { {input}{clash} }.into_any()
     };
     view! {
         <section>
@@ -812,36 +994,92 @@ pub fn fields_editor(v: &Value) -> AnyView {
                 {move || (ours && writable() && !editing.get()).then(|| view! {
                     <button class="sm ghost head-action" on:click=move |ev| {
                         let form = crate::shell::around(&ev, "section");
-                        editing.set(true);
+                        start();
+                        set_editing(true);
                         crate::shell::focus_in(form, ".edit-form :is(input, textarea, select, button)");
-                    } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}"Edit"</button>
+                    } title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}{if unsaved.get() { "Edit (unsaved)" } else { "Edit" }}</button>
                 })}
             </h3>
             {move || if editing.get() {
+                let derived: Vec<FieldSpec> = model.with_value(|m| m.iter().filter(|f| f.derive.is_some()).cloned().collect());
                 view! {
                     <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }>
-                        {(!is_doc).then(|| view! { <label>{crate::words::name_text(&ty_form, "title")}<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label> })}
-                        {values.iter().filter(|(f, _)| f.name != "key").map(|(f, sig)| field_input(&ty_form, f, *sig)).collect_view()}
+                        {move || restored.get().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
+                        {move || gone.get().then(|| view! { <p class="error-text" role="alert">"It was deleted meanwhile. What you typed is kept here for copying; Cancel drops it."</p> })}
+                        {typed.with_value(|t| t.iter().enumerate().map(|(k, t)| field(k, t)).collect_view())}
                         {(!derived.is_empty()).then(|| view! {
                             <p class="muted small derived-note">
                                 {icon(Icon::Sigma)}"Derived, never set: "
-                                {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{crate::words::name_label(&ty_form, &f.name)}</span> }).collect_view()}
+                                {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{ty.with_value(|ty| crate::words::name_label(ty, &f.name))}</span> }).collect_view()}
                             </p>
                         })}
                         <div class="form-actions">
-                            <button type="submit" class="primary" disabled=move || busy.get() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
-                            <button type="button" on:click=move |_| editing.set(false)>"Cancel"</button>
+                            <button type="submit" class="primary" disabled=move || busy.get() || gone.get() || waiting() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
+                            <button type="button" on:click=move |_| done()>"Cancel"</button>
+                            {move || waiting().then(|| view! { <span class="muted small">"Choose where both changed a field"</span> })}
                         </div>
                     </form>
                 }.into_any()
-            } else if shown.is_empty() {
-                view! { <p class="muted">"No fields."</p> }.into_any()
             } else {
-                view! { <dl class="fields">{shown.iter().map(|(k, v, f)| field_row(&ty_read, k, v.as_ref(), f.as_ref(), &model, &current, &id)).collect_view()}</dl> }.into_any()
+                v.with(|v| ty.with_value(|ty| model.with_value(|m| fields_read(v, ty, m))))
             }}
         </section>
     }
     .into_any()
+}
+
+/// Below a field changed here and meanwhile there, to `now`: which one stands. `follow`
+/// looks again which fields wait.
+fn clash_row(
+    now: String,
+    start: RwSignal<String>,
+    mine: RwSignal<String>,
+    follow: Callback<()>,
+) -> AnyView {
+    let theirs = match now.trim().is_empty() {
+        true => view! { <span>"It was emptied meanwhile."</span> }.into_any(),
+        false if now.contains('\n') || now.chars().count() > 80 => {
+            view! { <span>"Changed meanwhile to:"</span><pre class="theirs">{now.clone()}</pre> }
+                .into_any()
+        }
+        false => view! { <span>"Changed meanwhile to "<em>{now.clone()}</em>"."</span> }.into_any(),
+    };
+    let (keep, take) = (now.clone(), now);
+    view! {
+        <div class="field-clash" role="status">{theirs}
+            <span class="btns">
+                <button type="button" class="sm" title="Save yours over theirs"
+                    on:click=move |_| { start.set(keep.clone()); follow.run(()); }>"Keep mine"</button>
+                <button type="button" class="sm" title="Drop yours and take theirs"
+                    on:click=move |_| { start.set(take.clone()); mine.set(take.clone()); follow.run(()); }>"Use theirs"</button>
+            </span>
+        </div>
+    }
+    .into_any()
+}
+
+/// The fields of `v`, of type `ty` with the fields `model`, to read: the values, then the
+/// derived fields without one, which say what they need.
+fn fields_read(v: &Value, ty: &str, model: &[FieldSpec]) -> AnyView {
+    let id = match ty == DOC_TYPE {
+        true => "",
+        false => v["id"].as_str().unwrap_or(""),
+    };
+    let none = serde_json::Map::new();
+    let current = v["fields"].as_object().unwrap_or(&none);
+    let spec = |k: &str| model.iter().find(|f| f.name == k);
+    let written = (current.iter()).map(|(k, v)| (k.as_str(), Some(v), spec(k)));
+    let without = (model.iter())
+        .filter(|f| f.derive.is_some() && !current.contains_key(&f.name))
+        .map(|f| (f.name.as_str(), None, Some(f)));
+    let rows: Vec<AnyView> = (written.chain(without))
+        .filter(|(k, ..)| *k != "key")
+        .map(|(k, v, f)| field_row(ty, k, v, f, model, current, id))
+        .collect();
+    match rows.is_empty() {
+        true => view! { <p class="muted">"No fields."</p> }.into_any(),
+        false => view! { <dl class="fields">{rows}</dl> }.into_any(),
+    }
 }
 
 /// A field's input in the edit form, labelled with its name as the model shows it: a fixed
@@ -1013,20 +1251,68 @@ pub fn removable(l: &Value) -> bool {
 
 /// Add a link from the item: the link types its type may have, then the target, in this
 /// project or in another one the type reaches.
-pub fn add_link(v: &Value) -> AnyView {
+///
+/// Built once per item, as [`fields_editor`]: a change to the item takes nothing away.
+pub fn add_link(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
+    let hash = move || v.with_untracked(|v| v["hash"].clone());
+    let v = v.get_untracked();
     if !writable() || v["project"].is_string() {
         return ().into_any();
     }
     let from = v["id"].as_str().unwrap_or("").to_string();
-    let hash = v["hash"].as_str().unwrap_or("").to_string();
     let item_type = v["type"].as_str().unwrap_or("").to_string();
     let types = link_types(&item_type);
     if types.is_empty() {
         return ().into_any();
     }
-    let open = RwSignal::new(false);
+    let of = StoredValue::new((store().project(), Of::Link(from.clone())));
+    let open = crate::effects::memo(move || of.with_value(|(_, of)| form_open(of)));
     let ty = RwSignal::new(types[0].0.clone());
     let target = RwSignal::new(String::new());
+    // Opened with the link chosen before and not made.
+    let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
+    let start = StoredValue::new(move || {
+        let d = of.with_value(|(p, of)| drafts::load(p, of));
+        let Some(d) = d.and_then(|d| serde_json::from_str::<Value>(&d.text).ok()) else {
+            return;
+        };
+        let known = |n: &&str| names.iter().any(|x| x == n);
+        if let (Some(t), Some(to)) = (d["type"].as_str().filter(known), d["to"].as_str()) {
+            if let Ok(i) = serde_json::from_value(d["item"].clone()) {
+                crate::finder::remember(&[i]);
+            }
+            ty.set(t.to_string());
+            target.set(to.to_string());
+        }
+    });
+    if open.get_untracked() {
+        start.with_value(|f| f());
+    }
+    crate::effects::effect(move || {
+        if !open.get() {
+            return;
+        }
+        let (t, to) = (ty.get(), target.get());
+        of.with_value(|(p, of)| match to.is_empty() {
+            true => drafts::drop(p, of),
+            false => {
+                let item = untrack(|| crate::finder::known(&to));
+                let d = json!({"type": t, "to": to, "item": item});
+                drafts::keep(p, of, "", &d.to_string());
+            }
+        });
+    });
+    let done = move || {
+        of.try_with_value(|(p, of)| {
+            open_form(of, false);
+            drafts::drop(p, of);
+        });
+        target.try_set(String::new());
+    };
+    let unsaved = crate::effects::memo(move || {
+        drafts::follow();
+        of.with_value(|(p, of)| drafts::load(p, of)).is_some()
+    });
     let from2 = from.clone();
     let ask = crate::effects::memo(move || tyr_core::api::wire::FindArgs {
         from: Some(item_type.clone()),
@@ -1047,14 +1333,13 @@ pub fn add_link(v: &Value) -> AnyView {
     view! {
         {move || if open.get() {
             let from = from.clone();
-            let hash = hash.clone();
             view! {
                 <form class="edit-form inline" on:submit=move |ev| {
                     ev.prevent_default();
                     let to = target.get_untracked();
                     if to.is_empty() { return; }
-                    write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash}), "Linked", move |r| {
-                        if r.is_ok() { open.set(false); target.set(String::new()); }
+                    write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash()}), "Linked", move |r| {
+                        if r.is_ok() { done(); }
                     });
                 }>
                     <select aria-label="Link type" prop:value=move || ty.get()
@@ -1063,16 +1348,17 @@ pub fn add_link(v: &Value) -> AnyView {
                     </select>
                     {crate::finder::target_box("Target", ask.into(), target.into(), picked)}
                     <button type="submit" class="primary" node_ref=submit
-                        prop:disabled=move || target.with(String::is_empty)>"Link"</button>
-                    <button type="button" on:click=move |_| open.set(false)>"Cancel"</button>
+                        prop:disabled=move || gone.get() || target.with(String::is_empty)>"Link"</button>
+                    <button type="button" on:click=move |_| done()>"Cancel"</button>
                 </form>
             }.into_any()
         } else {
             view! { <button class="sm ghost" on:click=move |ev| {
                 let form = crate::shell::around(&ev, "section");
-                open.set(true);
+                start.with_value(|f| f());
+                of.with_value(|(_, of)| open_form(of, true));
                 crate::shell::focus_in(form, ".edit-form .choice-btn");
-            } title="Add a link (tyr link)">{icon(Icon::Plus)}"Add link"</button> }.into_any()
+            } title="Add a link (tyr link)">{icon(Icon::Plus)}{if unsaved.get() { "Add link (unfinished)" } else { "Add link" }}</button> }.into_any()
         }}
     }
     .into_any()
@@ -1128,8 +1414,29 @@ pub fn elsewhere_words(
     }
 }
 
-/// The inspector's actions that write: new items, obsolete, delete.
-pub fn item_actions(v: &Value) -> AnyView {
+/// Insert reference… of an item, open while `referring`: beside its actions, which are drawn
+/// again with every change of the item, as this is not.
+pub fn refer_to(v: Signal<Value>, referring: RwSignal<bool>) -> AnyView {
+    let name = v.with_untracked(|v| {
+        (v["key"].as_str().or(v["short_id"].as_str()))
+            .unwrap_or("")
+            .to_string()
+    });
+    let hash = Signal::derive(move || v.with(|v| v["hash"].as_str().map(str::to_string)));
+    (move || {
+        referring.get().then(|| {
+            let place = format!("Write into the text of {name}");
+            let kind = crate::build::Kind::Reference;
+            let close = move || referring.set(false);
+            crate::build::refer_form(name.clone(), place, hash, kind, Vec::new(), close)
+        })
+    })
+    .into_any()
+}
+
+/// The inspector's actions that write: new items, obsolete, delete; `referring`: whether
+/// [`refer_to`] is open.
+pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
     if let Some(p) = v["project"].as_str() {
         return elsewhere_note(v, p);
     }
@@ -1159,9 +1466,7 @@ pub fn item_actions(v: &Value) -> AnyView {
     // with every change.
     let no_way = (crate::itemize::ways(&ty).is_empty())
         .then_some("No link type in the model reaches this item's type from another");
-    let referring = RwSignal::new(false);
     let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
-    let (h3, n3) = (hash.clone(), name.clone());
     // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
     let back = crate::itemize::turn_back_blocked(v);
     let id3 = id.clone();
@@ -1208,7 +1513,6 @@ pub fn item_actions(v: &Value) -> AnyView {
             }}
         </div>
         {move || is_moving.get().then(|| new_from.with_value(|(i, n)| crate::moving::form(i, n, &ty)))}
-        {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, Vec::new(), move || referring.set(false)))}
     }
     .into_any()
 }
@@ -2225,5 +2529,45 @@ mod tests {
         let src = include_str!("edit.rs");
         let editor = &src[src.find("pub fn text_editor(").unwrap()..];
         assert!(!editor[..editor.find("pub fn mark_reviewed(").unwrap()].contains("refer_form"));
+    }
+
+    /// <tyr-item id="25ff581a-cdc3-449c-a2f3-02952c0db776" type="unittest">
+    /// An open field form follows its item field by field: a value nobody typed over is
+    /// taken as it is now, what is typed stands where the field did not change or changed to
+    /// the same, and where both changed it the user chooses. A list's values compare
+    /// without their spaces.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_field_form_follows_its_item() {
+        use FieldFollow::*;
+        for (start, mine, now, how) in [
+            ("a", "a", "a", Stand),
+            ("a", "a", "b", Take),
+            ("a", "a", "", Take),
+            ("a", "x", "a", Stand),
+            ("a", "b", "b", Stand),
+            ("a", "x", "b", Choose),
+            ("a", "", "b", Choose),
+            ("a", " a", "b", Choose),
+        ] {
+            assert_eq!(
+                follow_field(start, mine, now, false),
+                how,
+                "{start} {mine} {now}"
+            );
+        }
+        assert_eq!(follow_field("a,b", "a, b", "a,b,c", true), Take);
+        assert_eq!(follow_field("a", "a,b", "a, b", true), Stand);
+        assert_eq!(follow_field("a", "a,b", "a, c", true), Choose);
+        // Save waits for the choice, and both answers are there.
+        let edit = include_str!("edit.rs");
+        let form = &edit[edit.find("pub fn fields_editor(").unwrap()..];
+        let form = &form[..form.find("\n}\n").unwrap()];
+        assert!(form.contains("|| untrack(waiting)"));
+        assert!(form.contains("drafts::keep(") && form.contains("drafts::drop("));
+        let clash = &edit[edit.find("fn clash_row(").unwrap()..];
+        let clash = &clash[..clash.find("\n}\n").unwrap()];
+        assert!(clash.contains("\"Keep mine\"") && clash.contains("\"Use theirs\""));
     }
 }

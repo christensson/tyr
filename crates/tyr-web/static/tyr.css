@@ -955,6 +955,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); padding: 10px var(--s3); resize: vertical; tab-size: 4; }
 .banner { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--r); padding: var(--s2) var(--s3); margin: var(--s2) 0; }
 .banner.err { border-color: var(--err); background: var(--err-soft); }
+.field-clash { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: 0 0 var(--s2); padding: var(--s1) var(--s2); background: var(--warn-soft); border-left: 2px solid var(--warn); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.field-clash .btns { display: flex; gap: var(--s1); }
+.field-clash .theirs { flex-basis: 100%; margin: 0; max-height: 12em; overflow: auto; white-space: pre-wrap; }
 .notice { color: var(--accent); font-size: var(--t-sm); margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: var(--s2) 0; }
 .compare pre { white-space: pre-wrap; font: var(--t-sm)/1.5 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s2); max-height: 300px; overflow: auto; margin: 0; }

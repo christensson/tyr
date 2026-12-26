@@ -266,7 +266,7 @@ pub fn toggle_refer(open: RwSignal<bool>) {
 pub fn refer_form(
     from: String,
     place: String,
-    expected: Option<String>,
+    expected: Signal<Option<String>>,
     start: Kind,
     headings: Vec<String>,
     close: impl Fn() + Send + Sync + 'static,
@@ -293,7 +293,7 @@ pub fn insert_form(
     refer_form_built(
         file,
         place.into(),
-        None,
+        Signal::stored(None),
         start,
         Vec::new(),
         Some(insert),
@@ -304,7 +304,7 @@ pub fn insert_form(
 fn refer_form_built(
     from: String,
     place: String,
-    expected: Option<String>,
+    expected: Signal<Option<String>>,
     start: Kind,
     headings: Vec<String>,
     insert: Option<Callback<String>>,
@@ -320,7 +320,7 @@ fn refer_form_built(
     });
     let from_c = from.clone();
     let args = crate::effects::memo(move || {
-        spec.with(|sp| ref_args(kind.get(), &from_c, expected.as_deref(), sp))
+        spec.with(|sp| ref_args(kind.get(), &from_c, expected.get().as_deref(), sp))
     });
     // In insert mode: the tags it inserts, or what is wrong.
     let source = crate::effects::memo(move || {

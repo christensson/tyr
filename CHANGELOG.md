@@ -427,5 +427,7 @@ pre-release and builds from source.
 - What is typed in the web UI and not saved stays, in every form, also after a reload,
   another document or another perspective: the text between items, a new item and the
   model's text were lost, mostly without a word. A new item not finished is offered with
-  **Continue** over Browse and Document. Escape in the model's text asks once more, and a change of the file
+  **Continue** over Browse and Document. The form of the fields and Add link closed when
+  the item or the model changed: they stay open, and a field changed on both sides is asked
+  about. Escape in the model's text asks once more, and a change of the file
   while it is edited is said at once. A draft nobody goes on with is dropped after 30 days.
