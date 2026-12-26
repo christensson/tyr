@@ -761,6 +761,7 @@ impl App {
             &mut self.ws,
             &tyr_core::api::moving::MoveArgs {
                 items: vec![w.origin.clone()],
+                query: None,
                 before: at.before,
                 after: at.after,
                 under: at.under,

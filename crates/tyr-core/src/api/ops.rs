@@ -782,7 +782,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "move",
             title: "Move items",
-            description: "Move items `before`/`after` an item, `under` a heading or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc` `move`.",
+            description: "Move `items`, or all a `query` finds, `before`/`after` an item, `under` a heading or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc` `move`.",
             kind: Kind::Write,
             args_schema: schema::<super::moving::MoveArgs>,
             result_schema: schema::<super::moving::MoveResult>,

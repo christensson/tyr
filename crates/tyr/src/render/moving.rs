@@ -13,6 +13,13 @@ impl Text for tyr_core::api::moving::MoveResult {
                 (None, _) => format!("moved {name} to {at}\n"),
             });
         }
+        if self.more > 0 {
+            out.push_str(&format!("and {} more\n", self.more));
+        }
+        if self.obsolete > 0 {
+            let left = count_of(self.obsolete, "obsolete item");
+            out.push_str(&format!("{left} left out\n"));
+        }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }

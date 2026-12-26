@@ -13,13 +13,19 @@ use super::{ItemSummary, Workspace};
 use crate::edit::MoveTo;
 use crate::{Result, bail};
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+/// How many of the items a query found the answer lists.
+const LISTED: usize = 20;
+
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MoveArgs {
-    /// The items, one or a list, kept in that order.
-    #[serde(alias = "item", deserialize_with = "super::one_or_many")]
+    /// The items, kept in that order.
+    #[serde(default, alias = "item", deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
+    /// Instead of `items`: all this CEL query finds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
     /// Just before this item (Markdown only).
     #[serde(default)]
     pub before: Option<String>,
@@ -55,8 +61,14 @@ pub struct Moved {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct MoveResult {
-    /// The items where they are now, in the order given.
+    /// The items where they are now, in the order given; of a query's, the first 20.
     pub moved: Vec<Moved>,
+    /// How many more a query found and moved.
+    #[serde(default, skip_serializing_if = "super::set::is_zero")]
+    pub more: usize,
+    /// How many obsolete items the query finds that were left out.
+    #[serde(default, skip_serializing_if = "super::set::is_zero")]
+    pub obsolete: usize,
     /// They stood there already, in that order: nothing was written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unchanged: bool,
@@ -71,9 +83,6 @@ pub struct MoveResult {
 
 pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     ws.require_write("move items")?;
-    if args.items.is_empty() {
-        bail!(InvalidInput, "name the items to move");
-    }
     place::check_args(
         args.under.as_deref(),
         args.first,
@@ -107,31 +116,42 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         }
         (None, None) => None,
     };
-    if !args.expected.is_empty() && args.expected.len() != args.items.len() {
-        bail!(
-            InvalidInput,
-            "expected has {} hashes for {} items: give one per item, in order",
-            args.expected.len(),
-            args.items.len()
-        );
+    let chosen = super::chosen::chosen(
+        ws,
+        &args.items,
+        args.query.as_deref(),
+        &args.expected,
+        "move",
+    )?;
+    let total = chosen.items.len() + chosen.refused.len();
+    let (set, obsolete) = (chosen.items, chosen.obsolete);
+    let mut refused = chosen.refused;
+    if let ([_], [], None) = (args.items.as_slice(), set.as_slice(), &args.query) {
+        // The one item named: its own error, as other operations say it.
+        return Err(refused.remove(0).1);
     }
-    let mut set: Vec<usize> = Vec::new();
-    for (n, r) in args.items.iter().enumerate() {
-        let i = ws.resolve_own(r, "move")?;
-        ws.check_expected(i, args.expected.get(n).map(String::as_str))?;
+    if !refused.is_empty() {
+        return Err(super::chosen::in_the_way(total, refused));
+    }
+    for &i in &set {
+        let name = || super::chosen::name(ws, i);
         if ws.item(i).id.is_empty() {
             bail!(
                 InvalidInput,
-                "{r} has no id; assign ids first (`tyr check --fix`)"
+                "{} has no id; assign ids first (`tyr check --fix`)",
+                name()
             );
         }
         if Some(i) == anchor {
-            bail!(InvalidInput, "{r} cannot be moved next to itself");
-        }
-        if !set.contains(&i) {
-            set.push(i);
+            bail!(InvalidInput, "{} cannot be moved next to itself", name());
         }
     }
+    // Of a query's items the answer lists the first, whoever named the items knows them.
+    let listed = match args.query {
+        Some(_) => set.len().min(LISTED),
+        None => set.len(),
+    };
+    let more = set.len() - listed;
     let model = ws.project().model.clone();
     let (to, place_of) = match (&args.to, anchor) {
         (Some(f), a) => {
@@ -187,7 +207,9 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         && crate::edit::places::outline(&model, &to)?.stand_at(&ids, &at)
     {
         return Ok(MoveResult {
-            moved: moved(ws, &model, &ids, &to, &at)?,
+            moved: moved(ws, &model, &ids, &to, &at, listed)?,
+            more,
+            obsolete,
             unchanged: true,
             files_removed: Vec::new(),
             findings: Vec::new(),
@@ -232,18 +254,8 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     // In order: after the anchor or under the heading, each after the one before; before
     // the anchor, each before it.
     let mut prev = anchor_id.clone();
-    for id in &ids {
-        let from = match ws.project().items.iter().find(|it| &it.id == id) {
-            Some(it) => it.path.clone(),
-            None => {
-                restore(ws, &saved);
-                bail!(
-                    Internal,
-                    "item {} was lost while moving",
-                    crate::scan::short_id(id)
-                );
-            }
-        };
+    let paths: Vec<std::path::PathBuf> = set.iter().map(|&i| ws.item(i).path.clone()).collect();
+    for (id, from) in ids.iter().zip(&paths) {
         let place = match (&args.before, &prev) {
             (Some(_), _) => MoveTo::Before(anchor_id.clone().expect("an anchor")),
             (None, Some(p)) => MoveTo::After(p.clone()),
@@ -255,21 +267,21 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                 _ => MoveTo::End,
             },
         };
-        if let Err(e) = crate::edit::move_item(&model, &from, id, &to, &place) {
+        if let Err(e) = crate::edit::move_item(&model, from, id, &to, &place) {
             restore(ws, &saved);
             return Err(e);
         }
         if args.after.is_some() || args.under.is_some() {
             prev = Some(id.clone());
         }
-        if let Err(e) = ws.refresh_written() {
-            restore(ws, &saved);
-            return Err(e);
-        }
+    }
+    if let Err(e) = ws.refresh_written() {
+        restore(ws, &saved);
+        return Err(e);
     }
     // Each item reads where it lands as it did: text, fields, links, fingerprint.
     for (id, was) in ids.iter().zip(&before) {
-        let now = ws.project().items.iter().position(|it| &it.id == id);
+        let now = ws.graph().by_id.get(id).copied();
         if now.map(|i| shape(ws, i)).as_ref() != Some(was) {
             restore(ws, &saved);
             bail!(
@@ -279,7 +291,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
             );
         }
     }
-    let moved = moved(ws, &model, &ids, &to, &at)?;
+    let moved = moved(ws, &model, &ids, &to, &at, listed)?;
     let files_removed = saved
         .iter()
         .filter(|(p, t)| t.is_some() && !crate::store::exists(p))
@@ -289,13 +301,15 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
     let findings = super::new_findings(&checked, ws.findings(&id_refs, false, false)?);
     Ok(MoveResult {
         moved,
+        more,
+        obsolete,
         unchanged: false,
         files_removed,
         findings,
     })
 }
 
-/// The items `ids` in the file at `to`, where they were asked to go `at`; each one's place in
+/// The first `listed` of the items `ids` in the file at `to`, where they were asked to go `at`; each one's place in
 /// a Markdown document as if those after it were not there yet.
 fn moved(
     ws: &Workspace,
@@ -303,6 +317,7 @@ fn moved(
     ids: &[String],
     to: &std::path::Path,
     at: &At,
+    listed: usize,
 ) -> Result<Vec<Moved>> {
     let markdown = (model.file_type_for(to)).is_some_and(crate::model::FileType::is_markdown);
     let outline = match markdown {
@@ -310,8 +325,8 @@ fn moved(
         false => None,
     };
     let mut out = Vec::new();
-    for (n, id) in ids.iter().enumerate() {
-        let Some(i) = ws.project().items.iter().position(|it| &it.id == id) else {
+    for (n, id) in ids.iter().enumerate().take(listed) {
+        let Some(&i) = ws.graph().by_id.get(id) else {
             continue;
         };
         // Each after the one before it, but for those put before an item.

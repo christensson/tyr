@@ -1291,8 +1291,12 @@ pub struct DeleteCli {
 #[derive(Args, Debug)]
 pub struct MoveCli {
     /// Item ids, unique id prefixes, or unique field values, in the order they land.
-    #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
+    #[arg(required_unless_present = "query", conflicts_with = "query", add = ArgValueCompleter::new(complete::items))]
     pub item: Vec<String>,
+    /// Instead of ITEM: every item this CEL query finds, in the order `tyr list -q` gives
+    /// them. Obsolete ones are left out and counted, unless the query uses `obsolete`.
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
     /// Put them just before this item (in a Markdown file).
     #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,

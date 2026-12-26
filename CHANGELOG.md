@@ -261,6 +261,7 @@ pre-release and builds from source.
 - `tyr link` and `tyr unlink` take several targets, `tyr link -q QUERY` its sources from a query
   (MCP `from`, `to`, `query`), all or nothing. A link that the model allows only the other
   way round is refused with the command for that one.
+- `tyr move -q QUERY` moves all that a query finds.
 
 ### Changed
 
@@ -287,6 +288,7 @@ pre-release and builds from source.
   archives carry it.
 - `tyr link` refuses a link from an item to itself; it was written and then reported as a
   `link-cycle`. `tyr check` still reports one written by hand.
+- `tyr move` of many items scans the project once, not after every item.
 
 ### Fixed
 

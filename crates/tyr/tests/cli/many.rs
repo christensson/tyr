@@ -586,3 +586,59 @@ fn refused_links_say_the_way() {
     assert_eq!(files(p), was);
     assert_eq!(tyr(p, &["link", "SW-1", "refines", "SYS-2"]).code, 0);
 }
+
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a08" type="integrationtest">
+/// `tyr move -q` moves what the query finds in the project's order, naming the first 20
+/// and counting the others and the obsolete ones it left out; when one item cannot go
+/// there after others went, every file is as it was, CRLF line endings included.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_what_a_query_finds() {
+    let d = lamps(23);
+    let p = d.path();
+    assert_eq!(tyr(p, &["obsolete", "SYS-5"]).code, 0);
+    let was = files(p);
+    let sys = "type == \"sys\"";
+    let r = tyr(p, &["move", "-q", sys, "--to", "c.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.stdout.matches("moved SYS-").count(), 20, "{}", r.stdout);
+    assert!(
+        r.stdout.contains("and 2 more\n1 obsolete item left out\n"),
+        "{}",
+        r.stdout
+    );
+    let keys = |file: &str| -> Vec<String> {
+        (read(p, file).split("key=\"").skip(1))
+            .map(|t| t.split('"').next().unwrap().to_string())
+            .collect()
+    };
+    let want: Vec<String> = (1..=23)
+        .filter(|n| *n != 5)
+        .map(|n| format!("SYS-{n}"))
+        .collect();
+    assert_eq!(keys("c.md"), want);
+    assert_eq!(keys("a.md"), ["SYS-5"]);
+    assert_eq!(tyr(p, &["check"]).code, 0);
+    // Back where they were: the obsolete one last, moved with a query that asks for it.
+    let q = format!("{sys} && !obsolete");
+    assert_eq!(tyr(p, &["move", "-q", &q, "--before", "SYS-5"]).code, 0);
+    assert_eq!(
+        tyr(p, &["move", "-q", "obsolete", "--after", "SYS-4"]).code,
+        0
+    );
+    assert_eq!(files(p).len(), was.len());
+    assert_eq!(files(p), was);
+
+    // The last one is not terminated: found only when its turn comes.
+    let a = read(p, "a.md");
+    let at = a.rfind("```xml tyr\r\n</tyr-item>").unwrap();
+    std::fs::write(p.join("a.md"), &a[..at]).unwrap();
+    let was = files(p);
+    let r = tyr(p, &["move", "-q", sys, "--to", "c.md"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(r.stderr.contains("not terminated"), "{}", r.stderr);
+    assert_eq!(files(p), was);
+    let r = tyr(p, &["move", "-q", "false", "--to", "c.md"]);
+    assert!(r.stderr.contains("finds no item"), "{}", r.stderr);
+}

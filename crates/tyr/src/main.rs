@@ -2082,6 +2082,7 @@ fn run_project(
         }
         Command::Move(MoveCli {
             item,
+            query,
             before,
             after,
             under,
@@ -2094,6 +2095,7 @@ fn run_project(
                 ws,
                 &api::moving::MoveArgs {
                     items: item,
+                    query,
                     before,
                     after,
                     under,
