@@ -343,6 +343,10 @@ pre-release and builds from source.
   question for a title says what an empty one becomes (`TODO: title`).
 - Terminal UI: when the item a new one goes after is deleted meanwhile, the new item goes to
   the end of that chapter after another Enter, instead of `item not found`.
+- Terminal UI: when the item in focus is gone from the disk (a branch switched for a moment),
+  the focus goes to the next item of its document instead of the first of the project, the
+  status says so, and it returns when the item comes back. An open Move list follows the
+  files.
 - Terminal UI: a link that an item writes to an obsolete item was missing from its links while
   obsolete items are hidden. It is listed, faint and `(obsolete)`, and the pickers say so too.
 - Terminal UI: Go to and the other pickers of items say how many obsolete items that are not

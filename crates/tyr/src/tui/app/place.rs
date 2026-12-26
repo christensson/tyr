@@ -220,6 +220,22 @@ pub(super) fn title_hint() -> String {
     format!("empty: written as \"{empty}\"")
 }
 
+/// Whether two spots of a document read twice are one place: beside the same item, or first
+/// or last under the same heading, whatever its line.
+fn same_place(a: &Spot, b: &Spot) -> bool {
+    let heading = |s: &Spot, line: usize| {
+        let o = s.outline.as_ref()?;
+        let h = o.headings().find(|h| h.line == line)?;
+        Some((h.whole.clone(), headings_around(o, line)))
+    };
+    match (&a.at, &b.at) {
+        (At::Under { line, first }, At::Under { line: l, first: f }) => {
+            first == f && heading(a, *line) == heading(b, *l)
+        }
+        (a, b) => a == b,
+    }
+}
+
 /// The lines of the headings of `o` written as `h`.
 fn equals(o: &Outline, h: &place::Heading) -> Vec<usize> {
     (o.headings().filter(|x| x.whole == h.whole))
@@ -887,6 +903,63 @@ impl App {
                 ..Opt::new(f.clone(), f)
             })
             .collect()
+    }
+
+    /// Whether the places or the files a move can go to are listed.
+    pub(super) fn moving_open(&self) -> bool {
+        let Mode::Wizard(w) = &self.mode else {
+            return false;
+        };
+        matches!(w.kind, WizardKind::Move | WizardKind::MoveMany)
+            && matches!(w.prompt, Prompt::Pick(_))
+    }
+
+    /// After a rescan: the open list of a move shows the places and files there are now, with
+    /// what was typed and the place chosen, found again though its line is another. A chosen
+    /// place that is gone leaves nothing chosen, and an item that is gone closes it.
+    pub(super) fn follow_move(&mut self) {
+        if !self.moving_open() {
+            return;
+        }
+        let Mode::Wizard(mut w) = std::mem::replace(&mut self.mode, Mode::Browse) else {
+            return;
+        };
+        if self.origin_gone(&w) {
+            self.status = format!("{} is gone: nothing moved", w.name);
+            return;
+        }
+        let now = match self.next_prompt(&w) {
+            Ok(now) => now,
+            Err(e) => {
+                self.status = format!("error: {e:#}");
+                return;
+            }
+        };
+        if let (Prompt::Pick(old), Some(Prompt::Pick(mut p))) = (&w.prompt, now) {
+            if !old.input.is_empty() {
+                p.input = old.input.clone();
+                p.refilter();
+            }
+            let row = old.chosen_place();
+            let same = |i: usize, o: &Opt| match (row, p.place(i)) {
+                (Some(was), Some(now)) if was.here => now.here,
+                (Some(was), Some(now)) => same_place(&was.spot, &now.spot),
+                (None, None) => old.current().is_some_and(|was| was.value == o.value),
+                _ => false,
+            };
+            let at = (p.filtered.iter()).position(|&i| same(i, &p.options[i]));
+            match at {
+                Some(k) => (p.selected, p.unchosen) = (k, false),
+                None => {
+                    if old.current().is_some() {
+                        w.error = Some("the place chosen is gone: choose another".into());
+                    }
+                    p.unchosen = true;
+                }
+            }
+            w.prompt = Prompt::Pick(p);
+        }
+        self.mode = Mode::Wizard(w);
     }
 
     /// Move the item the wizard started from to the place chosen: `tyr move`.

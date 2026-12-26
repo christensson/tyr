@@ -164,7 +164,7 @@ impl App {
 
     /// Whether the item `w` started from is gone, which no answer mends; a new item after it
     /// has another place ([`App::beside_gone`]).
-    fn origin_gone(&self, w: &Wizard) -> bool {
+    pub(super) fn origin_gone(&self, w: &Wizard) -> bool {
         !w.name.is_empty() && w.kind != WizardKind::Sibling && self.origin(w).is_none()
     }
 

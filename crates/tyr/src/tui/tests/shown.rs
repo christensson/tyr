@@ -81,3 +81,134 @@ fn go_to_counts_the_obsolete_items_it_leaves_out() {
     assert!(!s.contains(said), "{s}");
     assert!(s.contains("Brake light (obsolete)"), "{s}");
 }
+
+/// `text` without the item whose key is `key`, its fences included.
+fn without(text: &str, key: &str) -> String {
+    let at = text.find(&format!(">{key}</tyr-field>")).unwrap();
+    let start = text[..at].rfind("```xml tyr\n<tyr-item").unwrap();
+    let end = text[at..].find("</tyr-item>\n```\n").unwrap() + at + 16;
+    format!("{}{}", &text[..start], &text[end..])
+}
+
+/// <tyr-item id="4a0cb3a4-36d6-487e-801c-7e69995bfe79" type="unittest">
+/// When the item in focus is gone from the disk, the next one of its document is in focus
+/// and the status says so; when it comes back it is in focus again, also after the item in
+/// its place went too, but not when the user moved on meanwhile.
+/// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_focus_stays_near_an_item_that_is_gone() {
+    let (d, mut app) = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let whole = std::fs::read_to_string(&file).unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    let one = without(&whole, "SW-BRK-1");
+    write_later(&file, &one);
+    assert!(app.files_changed());
+    assert_eq!(focused_key(&app), "SW-BRK-2");
+    assert!(
+        app.status
+            .starts_with("SW-BRK-1 is gone: SW-BRK-2 is in focus · "),
+        "{}",
+        app.status
+    );
+    // A key that does not move the focus changes nothing of it.
+    press(&mut app, KeyCode::Char('v'));
+    write_later(&file, &without(&one, "SW-BRK-2"));
+    assert!(app.files_changed());
+    assert!(
+        app.status.starts_with("SW-BRK-2 is gone: "),
+        "{}",
+        app.status
+    );
+    write_later(&file, &whole);
+    assert!(app.files_changed());
+    assert_eq!(focused_key(&app), "SW-BRK-1");
+    assert!(app.status.starts_with("SW-BRK-1 is back"), "{}", app.status);
+
+    write_later(&file, &one);
+    assert!(app.files_changed());
+    app.handle_key(key(KeyCode::Left));
+    let on = focused_key(&app);
+    assert_ne!(on, "SW-BRK-2");
+    write_later(&file, &whole);
+    assert!(app.files_changed());
+    assert_eq!(focused_key(&app), on);
+}
+
+/// <tyr-item id="7b38e833-b81a-413e-8c55-c3250571177f" type="unittest">
+/// The open list of Move follows the files: a new item gives a new place, what was typed and
+/// the place chosen stay, a chosen place that is gone leaves nothing chosen and says so, and
+/// the item itself gone closes the list with nothing written.
+/// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_open_move_follows_the_files() {
+    let (d, mut app) = example();
+    let file = d.path().join("requirements/software/brake-sw.md");
+    let whole = std::fs::read_to_string(&file).unwrap();
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char(' '));
+    press(&mut app, KeyCode::Char('m'));
+    typed(&mut app, "brake light");
+    let chosen = picker(&app).current().unwrap().label.clone();
+    assert!(chosen.contains("SW-BRK-2"), "{chosen}");
+    let count = picker(&app).counts().1;
+    let more = format!(
+        "# A line above\n\n{}",
+        whole.replace(
+            "```xml tyr\n<tyr-item id=\"224333b9",
+            "```xml tyr\n<tyr-item id=\"224333b8-bdf5-41b8-bbc1-6192cb586315\" type=\"note\">\n```\n\n### Another note\n\nText.\n\n```xml tyr\n</tyr-item>\n```\n\n```xml tyr\n<tyr-item id=\"224333b9"
+        )
+    );
+    write_later(&file, &more);
+    assert!(app.files_changed());
+    assert!(picker(&app).counts().1 > count);
+    assert_eq!(picker(&app).input, "brake light");
+    assert_eq!(picker(&app).current().unwrap().label, chosen);
+    write_later(&file, &without(&whole, "SW-BRK-2"));
+    assert!(app.files_changed());
+    assert!(picker(&app).current().is_none());
+    let error = question(&app).2;
+    assert_eq!(
+        error.as_deref(),
+        Some("the place chosen is gone: choose another")
+    );
+    write_later(&file, &without(&whole, "SW-BRK-1"));
+    assert!(app.files_changed());
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.status, "SW-BRK-1 is gone: nothing moved");
+}
+
+/// <tyr-item id="59be77c8-088d-40a0-bb37-0bdcb9812202" type="unittest">
+/// The Log open on an item stays as it was read while the item is gone, and is read again
+/// once it is back.
+/// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_log_of_an_item_that_is_gone_stays() {
+    let Some((d, mut app)) = with_history() else {
+        return;
+    };
+    let file = d.path().join("requirements/system/brake.md");
+    let whole = std::fs::read_to_string(&file).unwrap();
+    app.focus_key_for_test("SYS-BRK-1");
+    press(&mut app, KeyCode::Char('7'));
+    app.load();
+    let read = app.history().unwrap().log.rows.len();
+    assert!(read > 1, "{read}");
+    write_later(&file, &without(&whole, "SYS-BRK-1"));
+    assert!(app.files_changed());
+    assert!(!app.pending());
+    assert_eq!(app.perspective, app::Perspective::Log);
+    assert!(
+        app.status.starts_with("SYS-BRK-1 is gone: SYS-BRK-2 "),
+        "{}",
+        app.status
+    );
+    write_later(&file, &whole);
+    assert!(app.files_changed());
+    assert!(app.pending());
+    app.load();
+    assert_eq!(app.history().unwrap().log.rows.len(), read);
+}

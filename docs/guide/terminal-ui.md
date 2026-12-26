@@ -363,7 +363,8 @@ document in their order, under its headings, and opens on the one the item has:
 of a heading (`limits`, or `diag tests` for one of two called Tests), a key or a title to
 get there faster. The last row (`End`), **another document…**, leads to the other files the
 item may be in, last **a new file…**, and then to the places of the one you choose. In a source file only the
-comment that holds the item moves, not the code below it. There is no undo: move the item
+comment that holds the item moves, not the code below it. While the list is open it follows
+the files: a place another program adds shows in it. There is no undo: move the item
 back, or use version control.
 
 ### Change fields, text and links
@@ -449,6 +450,11 @@ whole tree, every 15 s (`watch.walk_every` in [your
 configuration](configuration.md#your-configuration-tyr-configyml)), at once on `r`, and
 before every write, so that a key written there is not given again. With version control it
 notices a commit, checkout or pull too, and reads the Log, Impact and Review again.
+
+When the focused item is gone (a branch switched for a moment, a file half saved), the next
+item of its document is focused and the status line says so; when the item comes back, it
+is focused again, unless you went on to another meanwhile. The Log of an item that is gone
+stays as it was read.
 
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
 web UI's activity does and by the same rules: who made each (you, an agent, or on disk), how

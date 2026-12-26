@@ -842,7 +842,10 @@ pub struct App {
     walked: std::time::Instant,
     /// The ids of the item in focus and of Search's chosen items and row, taken before a
     /// write ([`App::locked`]) for the rescan after it.
-    before_write: Option<(Option<String>, search::Ids)>,
+    before_write: Option<(Option<Kept>, search::Ids)>,
+    /// The item that was in focus and is gone, and the one focused in its place: it is
+    /// focused again when it comes back, unless the focus moved meanwhile.
+    lost: Option<Lost>,
     /// Where the files written by the write under way start ([`App::write_lock`]).
     write_from: Option<tyr_core::edit::Mark>,
     /// What the write under way found changed outside when it took the lock, said after
@@ -891,6 +894,25 @@ pub struct App {
     pub activity: super::activity::Tracker,
     /// The user's pinned items in this project (`p`, `'`; ADR 0032).
     pub pins: super::pins::State,
+}
+
+/// The item in focus as [`App::reread`] finds it again.
+#[derive(Debug, Clone)]
+struct Kept {
+    id: String,
+    name: String,
+    /// The other items of its file, those after it first, then those before it, the nearest
+    /// first: one of them is focused when it is gone.
+    near: Vec<String>,
+}
+
+/// An item that was in focus and is gone ([`App::lost`]).
+#[derive(Debug, Clone)]
+struct Lost {
+    id: String,
+    name: String,
+    /// The id of the item focused in its place.
+    instead: String,
 }
 
 /// What [`App::reread`] reads.
@@ -1100,6 +1122,7 @@ impl App {
             walked: std::time::Instant::now(),
             write_from: None,
             before_write: None,
+            lost: None,
             said: None,
             on_screen: false,
             repaint: false,
@@ -1218,11 +1241,6 @@ impl App {
         } else {
             "obsolete items hidden (z o shows them)".into()
         };
-    }
-
-    /// Focus item `i` of this project, and show it in the tree.
-    pub fn set_focus(&mut self, i: usize, record: bool) {
-        self.set_focus_ref(ItemRef::local(i), record);
     }
 
     /// Focus an item of this project or of an external one, and show it in the tree (under
@@ -1403,7 +1421,7 @@ impl App {
     fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
         // A write may have read the project again itself: items have other indices then.
         let (keep, chosen) =
-            (self.before_write.take()).unwrap_or_else(|| (self.focused_id(), self.search_ids()));
+            (self.before_write.take()).unwrap_or_else(|| (self.kept_focus(), self.search_ids()));
         // A document's row stays selected (focusing the item again would reveal it).
         let doc_row = (self.tree_doc().is_some())
             .then(|| self.tree.selected().map(|r| r.key.clone()))
@@ -1447,9 +1465,8 @@ impl App {
             if self.perspective == Perspective::Log {
                 self.perspective = Perspective::Browse;
             }
-        } else if let Some(h) = &mut self.hist {
-            h.log.loading = true;
-            h.diff.loading = true;
+        } else {
+            self.reread_log();
         }
         // The links to review are listed again; without a reviewed link type there are none.
         if !self.reviews_links() {
@@ -1476,15 +1493,11 @@ impl App {
             d.stamp.1 = super::document::file_stamp(&d.stamp.0);
             said = Some(format!("{e:#}"));
         }
-        match keep.and_then(|id| self.by_id(&id)) {
-            Some(r) => self.set_focus_ref(r, false),
-            None => {
-                self.up.clear();
-                self.down.clear();
-                if !self.ws.project().items.is_empty() {
-                    self.set_focus(0, false);
-                }
-            }
+        if let Some(moved) = self.focus_kept(keep) {
+            said = Some(match said {
+                Some(said) => format!("{moved} · {said}"),
+                None => moved,
+            });
         }
         if let Some(k) = doc_row {
             self.tree.select_row(&k);
@@ -1495,6 +1508,68 @@ impl App {
         }
         self.rerun_search(chosen);
         Ok(said)
+    }
+
+    /// The item in focus, to be found again after a rescan.
+    fn kept_focus(&self) -> Option<Kept> {
+        let f = self.focus?;
+        let it = self.ws.item_ref(f);
+        let snap = self.ws.snapshot();
+        let items = &snap.world().member(f.project)?.project.items;
+        let id = |i: usize| (items[i].file == it.file).then(|| items[i].id.clone());
+        Some(Kept {
+            id: it.id.clone(),
+            name: self.ws.summary_ref(f).name(),
+            near: (f.item + 1..items.len())
+                .filter_map(id)
+                .chain((0..f.item).rev().filter_map(id))
+                .collect(),
+        })
+    }
+
+    /// Focus the item kept over a rescan, else its neighbour in the document until it comes
+    /// back (a branch switched for a moment); what to say of that.
+    fn focus_kept(&mut self, keep: Option<Kept>) -> Option<String> {
+        let back = (self.lost.as_ref())
+            .filter(|l| keep.as_ref().is_some_and(|k| k.id == l.instead))
+            .and_then(|l| Some((self.by_id(&l.id)?, l.name.clone())));
+        if let Some((r, name)) = back {
+            self.lost = None;
+            self.set_focus_ref(r, false);
+            return Some(format!("{name} is back"));
+        }
+        if let Some(r) = keep.as_ref().and_then(|k| self.by_id(&k.id)) {
+            self.set_focus_ref(r, false);
+            return None;
+        }
+        self.up.clear();
+        self.down.clear();
+        let first = (!self.ws.project().items.is_empty()).then_some(ItemRef::local(0));
+        let near = (keep.iter().flat_map(|k| &k.near)).find_map(|id| self.by_id(id));
+        let instead = near.or(first);
+        if let Some(r) = instead {
+            self.set_focus_ref(r, false);
+        }
+        let keep = keep?;
+        // Gone with the one that stood in its place: still the first is waited for.
+        let (id, name) = match self.lost.take() {
+            Some(l) if l.instead == keep.id => (l.id, l.name),
+            _ => (keep.id, keep.name.clone()),
+        };
+        let gone = format!("{} is gone", keep.name);
+        let Some(r) = instead else {
+            return Some(gone);
+        };
+        self.lost = Some(Lost {
+            id,
+            name,
+            instead: self.ws.item_ref(r).id.clone(),
+        });
+        // By its title rather than an id nobody knows.
+        let s = self.ws.summary_ref(r);
+        let title = Some(s.title).filter(|t| !t.is_empty());
+        let on = s.key.or(title).unwrap_or(s.short_id);
+        Some(format!("{gone}: {on} is in focus"))
     }
 
     fn list_mut(&mut self) -> (&Vec<Entry>, &mut usize) {
@@ -2471,6 +2546,19 @@ impl App {
         self.vcs_paths = paths;
     }
 
+    /// The log and its diff are read again; those of an item that is gone stay as they were
+    /// read, until it is back.
+    fn reread_log(&mut self) {
+        let there = match self.hist.as_ref().map(|h| &h.log.subject) {
+            Some(Subject::Item(id)) => self.by_id(id).is_some(),
+            _ => true,
+        };
+        if let Some(h) = self.hist.as_mut().filter(|_| there) {
+            h.log.loading = true;
+            h.diff.loading = true;
+        }
+    }
+
     /// The history changed (a commit, checkout or pull) while no item file did: Impact,
     /// the Log, its diff and the links to review are read again. Unless a dialog is open
     /// or nothing has version control; true when it read them.
@@ -2483,10 +2571,7 @@ impl App {
         if matches!(self.quick, Some(Quick::Changed)) {
             let _ = self.refilter();
         }
-        if let Some(h) = &mut self.hist {
-            h.log.loading = true;
-            h.diff.loading = true;
-        }
+        self.reread_log();
         if let Some(r) = &mut self.rev {
             r.loading = true;
         }
@@ -2541,7 +2626,7 @@ impl App {
         let _lock = self.write_lock()?;
         // The edit takes the parse of a file it wrote before, while the file holds it.
         let offered = self.ws.offer_parses();
-        self.before_write = Some((self.focused_id(), self.search_ids()));
+        self.before_write = Some((self.kept_focus(), self.search_ids()));
         let done = op(self);
         drop(offered);
         let read = self.reload_unread();
@@ -2585,7 +2670,8 @@ impl App {
         let changes = self.disk.changes(&now);
         match self.reread(true, Reread::Changed(now, changes)) {
             Ok(said) => {
-                self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into())
+                self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into());
+                self.follow_move();
             }
             Err(e) => self.status = format!("rescan failed: {e:#}"),
         }
@@ -2593,14 +2679,18 @@ impl App {
     }
 
     /// Whether a rescan may come now: no dialog is open, or only the list of changes,
-    /// which shows them as they come.
+    /// which shows them as they come, or the places or files of a move, which follow them.
     pub fn may_rescan(&self) -> bool {
-        matches!(self.mode, Mode::Browse | Mode::Activity(_))
+        matches!(self.mode, Mode::Browse | Mode::Activity(_)) || self.moving_open()
     }
 
     /// After a key or a click: the item focused now, if another than `before`, was looked
     /// at, and loses its mark of a change. A rescan keeping the focus is no look.
     fn looked_at(&mut self, before: Option<String>) {
+        // Gone on from the item that stood in for one that is gone: that is not waited for.
+        if (self.lost.as_ref()).is_some_and(|l| Some(&l.instead) != self.focused_id().as_ref()) {
+            self.lost = None;
+        }
         if let Some(f) = self.focus.filter(|f| f.is_local()) {
             let id = self.ws.item_ref(f).id.clone();
             if before.as_ref() != Some(&id) {
