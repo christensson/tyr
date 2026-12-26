@@ -1,6 +1,7 @@
 //! Changing an item's key in its field form: **Next free**, what the new key affects before
-//! it is saved, and the save, which writes the new key where tyr writes keys. The core's
-//! `set` with `check` says all of it (`KeyNames`).
+//! it is saved, and what a save tells and leaves to be changed by hand. The core's `set`
+//! writes the new key in the references too, and says all of it (`KeyNames`), with `check`
+//! before.
 
 use std::time::Duration;
 
@@ -272,35 +273,25 @@ fn affects(v: &Value) -> Vec<String> {
         first.push_str(&format!(" {s}"));
     }
     let mut out = vec![first];
-    let by_key = places(n, "target");
-    if !by_key.is_empty() {
-        out.push(format!(
-            "Written by key, these get the item's id instead: {}.",
-            by_key.join(", ")
-        ));
-    }
-    out.extend(by_hand(v, false));
+    out.extend(by_hand(v));
     out.push("Reports and commits made before keep the old key.".into());
     out
 }
 
-/// What keeps the old key and is the user's to change: words, queries and the model, and
-/// what other projects show; with `written`, also what was written by key and could not be
-/// given the id.
-fn by_hand(v: &Value, written: bool) -> Vec<String> {
+/// What keeps the old key and is the user's to change: words, queries and the model, what
+/// was wrong before, and what other projects show.
+fn by_hand(v: &Value) -> Vec<String> {
     let n = &v["names"];
     let old = (n["places"].as_array().and_then(|p| p.first()))
         .and_then(|p| p["key"].as_str())
         .unwrap_or("");
     let mut out = Vec::new();
-    let lost = places(n, "target");
-    if written && !lost.is_empty() {
-        out.push(format!(
-            "Written by key ({old}), these lead nowhere now: {}.",
-            lost.join(", ")
-        ));
-    }
     for (kind, keep) in [
+        ("target", "Links by key that the model does not allow keep"),
+        (
+            "stale",
+            "References out of date before (`tyr check --fix`) keep",
+        ),
         ("text", "Plain words keep"),
         ("query", "Queries keep"),
         ("model", "The model keeps"),
@@ -328,24 +319,9 @@ fn by_hand(v: &Value, written: bool) -> Vec<String> {
     out
 }
 
-/// The files of links and references written by key: they get the id before the key goes.
-fn by_key_files(names: &Value) -> Vec<String> {
-    let mut f: Vec<String> = (names["places"].as_array().into_iter().flatten())
-        .filter(|p| p["kind"] == "target")
-        .filter_map(|p| p["file"].as_str().map(str::to_string))
-        .collect();
-    f.dedup();
-    f
-}
-
-/// What a save tells: the old key and the new one, what was written with it and what the
-/// check finds now, or that the references wait for `tyr check --fix`.
-fn saved(
-    v: &Value,
-    field: &str,
-    rewritten: Option<Result<(), String>>,
-    project: Option<&str>,
-) -> (String, bool) {
+/// What a save tells: the old key and the new one, how many references were written with
+/// it, and what the check finds now.
+fn saved(v: &Value, field: &str, project: Option<&str>) -> (String, bool) {
     let c = (v["changed"].as_array().into_iter().flatten()).find(|c| c["name"] == field);
     let key = |k: &str| c.and_then(|c| c[k].as_str()).filter(|k| !k.is_empty());
     let mut t = match (key("old"), key("new")) {
@@ -354,78 +330,15 @@ fn saved(
         (None, Some(b)) => format!("Saved: {b}"),
         (None, None) => "Saved".into(),
     };
-    let shown = v["names"]["shown"].as_u64().unwrap_or(0);
-    let mut findings = v["findings"].clone();
-    match &rewritten {
-        // What the second write put right is no finding any more.
-        Some(Ok(())) => {
-            if shown > 0 {
-                t.push_str(&format!(", also in {}", count(shown, "reference")));
-            }
-            if let Some(f) = findings.as_array_mut() {
-                f.retain(|f| !f.as_str().is_some_and(|f| f.contains("[stale")));
-            }
-        }
-        Some(Err(why)) => {
-            t.push_str(&format!(
-                ". Its references still show the old key: run `tyr check --fix` ({why})"
-            ));
-            return (t, true);
-        }
-        None => {}
+    if let Some(shown) = v["names"]["shown"].as_u64().filter(|n| *n > 0) {
+        t.push_str(&format!(", also in {}", count(shown, "reference")));
     }
-    crate::edit::told(&json!({"findings": findings}), &t, project)
+    crate::edit::told(&json!({"findings": v["findings"]}), &t, project)
 }
 
-/// What the item is, besides its text and hash: `show`'s answer, compared.
-fn same_item(a: &Value, b: &Value) -> bool {
-    a["title"] == b["title"] && a["fields"] == b["fields"]
-}
-
-/// Links and references written by key get the item's id, which they would lose with the
-/// key: a round at a time, as `set` names only so many. `args` then has the item's hash
-/// after it, when nothing else of the item (`was`, as `show` gave it) has changed. Whether
-/// anything was written.
-async fn ids_first(p: &str, args: &mut Value, was: &Value) -> (Vec<String>, Result<(), ApiError>) {
-    let mut look = args.clone();
-    look["check"] = json!(true);
-    // `check` looks at fields only.
-    if let Some(o) = look.as_object_mut() {
-        o.remove("title");
-    }
-    let mut fixed: Vec<String> = Vec::new();
-    loop {
-        let v = match api::read(p, "set", look.clone()).await {
-            Ok(v) => v,
-            Err(e) => return (fixed, Err(e)),
-        };
-        // One that stays written by key after its file was fixed is told with the answer.
-        let mut files = by_key_files(&v["names"]);
-        files.retain(|f| !fixed.contains(f));
-        if files.is_empty() {
-            return (fixed, Ok(()));
-        }
-        if let Err(e) = api::read(p, "assign_ids", json!({"paths": files})).await {
-            return (fixed, Err(e));
-        }
-        fixed.extend(files);
-        match api::read(p, "show", json!({"item": args["item"]})).await {
-            Ok(now) if same_item(&now, was) => {
-                args["expected"] = now["hash"].clone();
-                look["expected"] = now["hash"].clone();
-            }
-            // The hash from before stays: `set` says that it changed.
-            Ok(_) => {}
-            Err(e) => return (fixed, Err(e)),
-        }
-    }
-}
-
-/// Run `set` with `args`, which give the item (`was`, as `show` gave it) another key: links
-/// and references written by key get the id before, and what tyr writes from the key is
-/// written after. Tells how it went, except a refusal: `then` gets that. What stays to be
-/// changed by hand is kept ([`left_view`]).
-pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<Value, ApiError>)>) {
+/// Run `set` with `args`, which give the item another key. Tells how it went, except a
+/// refusal: `then` gets that. What stays to be changed by hand is kept ([`left_view`]).
+pub fn save(key: Key, args: Value, then: Box<dyn FnOnce(Result<Value, ApiError>)>) {
     let s = store();
     let p = s.project();
     let elsewhere = crate::edit::elsewhere();
@@ -436,49 +349,23 @@ pub fn save(key: Key, mut args: Value, was: Value, then: Box<dyn FnOnce(Result<V
         r.insert(id.clone());
     });
     spawn_local(async move {
-        let (mut files, ready) = ids_first(&p, &mut args, &was).await;
-        let wrote = match ready {
-            Ok(()) => api::read(&p, "set", args).await,
-            Err(e) => Err(e),
-        };
+        let wrote = api::read(&p, "set", args).await;
         s.waited();
-        let v = match wrote {
-            Ok(v) => v,
-            Err(e) => {
-                s.renaming.update_value(|r| {
-                    r.remove(&id);
-                });
-                if !files.is_empty() {
-                    let n = count(files.len() as u64, "file");
-                    s.toast(
-                        format!(
-                            "Not saved, but the links and references by key in {n} name the id now"
-                        ),
-                        true,
-                    );
-                    s.written();
+        match &wrote {
+            Ok(v) => {
+                let (t, warn) = saved(v, &field, elsewhere.as_deref());
+                match warn {
+                    true => s.toast_warn(t),
+                    false => s.toast(t, false),
                 }
-                return then(Err(e));
+                s.written();
+                leave(&p, &id, by_hand(v));
             }
-        };
-        files.extend(texts(&v["names"]["files"]).into_iter().map(str::to_string));
-        let fixed = match files.is_empty() {
-            true => None,
-            false => Some(
-                (api::read(&p, "assign_ids", json!({"paths": files})).await)
-                    .map(|_| ())
-                    .map_err(|e| e.message),
-            ),
-        };
-        s.waited();
-        let (t, warn) = saved(&v, &field, fixed, elsewhere.as_deref());
-        match warn {
-            true => s.toast_warn(t),
-            false => s.toast(t, false),
+            Err(_) => s.renaming.update_value(|r| {
+                r.remove(&id);
+            }),
         }
-        s.written();
-        leave(&p, &id, by_hand(&v, true));
-        then(Ok(v));
+        then(wrote);
     });
 }
 
@@ -529,7 +416,7 @@ mod tests {
 
     /// <tyr-item id="0afabcd0-db23-4fa7-93ee-61f9f8e942ca" type="unittest">
     /// What a new key affects is said from what `set` with `check` answers: the references
-    /// counted with their files, those written by key, the reviewed links that turn suspect,
+    /// counted with their files, those written by key among them, the reviewed links that turn suspect,
     /// and what keeps the old key, which a save leaves behind to be read. A key like the one
     /// the item has says nothing.
     /// <tyr-link type="verifies" target="4fbc1aad-ac08-4b9d-b31b-002678b3fe08"></tyr-link>
@@ -579,29 +466,24 @@ mod tests {
         let said = affects(&v);
         assert_eq!(
             said[0],
-            "Links stay. 1 reference in 1 file gets the new key: b.md."
+            "Links stay. 2 references in 1 file get the new key: b.md."
         );
-        assert_eq!(
-            said[1..3],
-            [
-                "Written by key, these get the item's id instead: b.md:4.",
-                "Plain words keep LMP-1: b.md:1."
-            ]
-        );
-        assert_eq!(by_key_files(&v["names"]), ["b.md"]);
+        assert_eq!(said[1], "Plain words keep LMP-1: b.md:1.");
         assert!(affects(&look("LMP-1").unwrap()).is_empty());
-        assert!(affects(&look("").unwrap())[0].contains("gets its short id"));
+        assert!(affects(&look("").unwrap())[0].contains("get its short id"));
         assert!(look("lamp").is_err());
 
         let v = json!({"changed": [{"name": "ref", "old": "A-1", "new": "A-2"}], "suspect": 2,
             "names": {"shown": 0, "more": 3,
                 "places": [{"file": "m.yaml", "line": 3, "key": "A-1", "kind": "model"},
-                    {"file": "q.md", "line": 5, "key": "A-1", "kind": "query"}],
+                    {"file": "q.md", "line": 5, "key": "A-1", "kind": "query"},
+                    {"file": "r.md", "line": 7, "key": "A-1", "kind": "stale"}],
                 "projects": [{"project": "demo/app", "shown": 1, "command": "tyr x"}]}});
         assert_eq!(affects(&v)[0], "Links stay. 2 reviewed links turn suspect.");
         assert_eq!(
-            by_hand(&v, true),
+            by_hand(&v),
             [
+                "References out of date before (`tyr check --fix`) keep A-1: r.md:7.",
                 "Queries keep A-1: q.md:5.",
                 "The model keeps A-1: m.yaml:3.",
                 "And 3 places more: search for A-1.",
@@ -613,9 +495,8 @@ mod tests {
 
     /// <tyr-item id="7ed49bfe-607c-4e8e-b6f6-e05a6fd1f3c4" type="unittest">
     /// Next free counts up from the prefix typed, else from the item's key; where the
-    /// project's pattern fixes the prefix, from that alone, whatever the item had. When the
-    /// references could not be written after the key, the save says so with the command, and
-    /// what it wrote is no finding.
+    /// project's pattern fixes the prefix, from that alone, whatever the item had. The save
+    /// says both keys and how many references were written with the new one.
     /// <tyr-link type="verifies" target="4fbc1aad-ac08-4b9d-b31b-002678b3fe08"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -631,10 +512,8 @@ mod tests {
         assert!(tries(any, "", "").is_empty());
 
         let v = json!({"changed": [{"name": "key", "old": "A-1", "new": "A-2"}],
-            "names": {"shown": 2}, "findings": ["warning[stale-ref]: it reads A-1"]});
-        let (t, warn) = saved(&v, "key", Some(Err("no access".into())), None);
-        assert!(warn && t.starts_with("A-1 is now A-2.") && t.contains("`tyr check --fix`"));
-        let done = saved(&v, "key", Some(Ok(())), None);
+            "names": {"shown": 2}, "findings": []});
+        let done = saved(&v, "key", None);
         assert_eq!(done, ("A-1 is now A-2, also in 2 references".into(), false));
     }
 }

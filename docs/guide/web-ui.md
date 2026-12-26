@@ -386,8 +386,8 @@ number: with the prefix you typed (`SYS-PAN-`), else with that of the item's key
 key differs from the item's, the form says what it affects:
 
 - links stay, since they name the item's id. The references, lists and tables that show the
-  key are counted, with their files: **Save** writes the new key there, as `tyr check --fix`
-  does;
+  key are counted, with their files: **Save** writes the new key there too, everywhere or not
+  at all;
 - plain words, queries and the model keep the old key. They are listed, for you to change,
   and stay below the item's fields after **Save** until you press **Done**;
 - another project that shows the key is named with the command that writes the new one there.

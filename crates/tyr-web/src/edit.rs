@@ -1057,7 +1057,7 @@ pub fn fields_editor(v: Signal<Value>, gone: Signal<bool>) -> AnyView {
             busy.try_set(false);
         };
         match key.filter(|_| new_key) {
-            Some(k) => crate::change_key::save(k, args, v.get_untracked(), Box::new(then)),
+            Some(k) => crate::change_key::save(k, args, Box::new(then)),
             None => write_in_form("set", args, "Saved", then),
         }
     };
