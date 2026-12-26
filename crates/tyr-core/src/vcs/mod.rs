@@ -123,6 +123,10 @@ pub struct Revision {
 pub struct CommitChanges {
     pub commit: Commit,
     pub files: Vec<FileChange>,
+    /// Of a merge in a history: the changes against each further commit it joined, of the
+    /// same files as `files`, which are then only those that differ from every commit
+    /// joined. Empty for other commits.
+    pub other_sides: Vec<Vec<FileChange>>,
 }
 
 /// What tyr needs from a version control system. Paths are project-relative.
@@ -199,6 +203,12 @@ pub trait Vcs {
     /// compares it with. Before the first commit it names nothing: [`Vcs::read_at`] finds no
     /// file there.
     fn before(&self, commit: &str) -> String;
+    /// The name of a version that the merge `commit` joined: 0 for [`Vcs::before`], then
+    /// one for each of its [`CommitChanges::other_sides`].
+    fn joined(&self, commit: &str, side: usize) -> String {
+        let _ = side;
+        self.before(commit)
+    }
     /// The content a [`FileChange`] handle names; `None` when there is none.
     fn read_content(&self, handle: &str) -> Result<Option<String>>;
     /// Write the files under the project's root as revision `rev` has them into the empty
@@ -222,8 +232,9 @@ pub trait Vcs {
     }
     /// The commits, newest first, that changed files under `paths` (files or directories;
     /// empty for the whole project), each with every file it changed, also outside
-    /// `paths`. Merges are left out: their changes show in the commits that made them. No
-    /// commits yet gives nothing. Commits are produced as they are read, so a caller that
+    /// `paths`. A merge comes with the files that differ from every version it joined
+    /// ([`CommitChanges::other_sides`]), maybe none: its other changes show in the commits
+    /// that made them. No commits yet gives nothing. Commits are produced as they are read, so a caller that
     /// stops early does not pay for the rest of the history.
     fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>> {
         Ok(self.history_from(paths, None)?.0)

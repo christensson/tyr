@@ -74,6 +74,8 @@ impl Drop for CatFile {
 /// A running `git log`, read one commit at a time; stopped when dropped.
 struct LogStream {
     child: Child,
+    /// The project's directory in the repository, which the paths start with.
+    prefix: String,
     out: BufReader<ChildStdout>,
     done: bool,
 }
@@ -94,7 +96,8 @@ impl Iterator for LogStream {
                     } else {
                         self.done = true;
                     }
-                    if let Some(c) = parse_raw_record(&String::from_utf8_lossy(&buf)) {
+                    if let Some(c) = parse_raw_record(&String::from_utf8_lossy(&buf), &self.prefix)
+                    {
                         return Some(Ok(c));
                     }
                 }
@@ -514,6 +517,10 @@ impl Vcs for Git {
         format!("{commit}^")
     }
 
+    fn joined(&self, commit: &str, side: usize) -> String {
+        format!("{commit}^{}", side + 1)
+    }
+
     fn read_content(&self, handle: &str) -> Result<Option<String>> {
         if !handle.chars().all(|c| c.is_ascii_hexdigit()) || handle.is_empty() {
             bail!(InvalidInput, "'{handle}' is not a git object id");
@@ -685,9 +692,11 @@ impl Vcs for Git {
             "log",
             &start,
             &format!("--skip={}", from.map_or(0, |p| p.read)),
-            "--no-merges",
+            // For a merge, the files that differ from every commit it joined. Paths are the
+            // repository's: `--relative` does nothing to those of merges.
+            "-c",
             "--root",
-            "--relative",
+            "--no-relative",
             "--full-diff",
             "--raw",
             "--no-abbrev",
@@ -717,6 +726,10 @@ impl Vcs for Git {
         Ok((
             Box::new(LogStream {
                 child,
+                prefix: self
+                    .run(&["rev-parse", "--show-prefix"])?
+                    .trim_end_matches(['\r', '\n'])
+                    .to_string(),
                 out: BufReader::new(out),
                 done: false,
             }),
@@ -818,42 +831,68 @@ fn parse_header(line: &str) -> Option<Commit> {
 /// The output of `git log --raw --no-abbrev --format=%x1e%H%x1f%an%x1f%aI%x1f%cI%x1f%s`: each
 /// commit's header line, then its changed files with their blob ids.
 pub fn parse_raw_log(text: &str) -> Vec<CommitChanges> {
-    text.split('\x1e').filter_map(parse_raw_record).collect()
+    (text.split('\x1e'))
+        .filter_map(|rec| parse_raw_record(rec, ""))
+        .collect()
 }
 
-/// One commit of [`parse_raw_log`]'s input, without the leading separator.
-fn parse_raw_record(rec: &str) -> Option<CommitChanges> {
+/// One commit of [`parse_raw_log`]'s input, without the leading separator: its files under
+/// the directory `prefix`, with their paths from there.
+fn parse_raw_record(rec: &str, prefix: &str) -> Option<CommitChanges> {
     let mut lines = rec.lines().map(|l| l.strip_suffix('\r').unwrap_or(l));
     let commit = parse_header(lines.next()?)?;
-    let files = lines.filter_map(parse_raw_line).collect();
-    Some(CommitChanges { commit, files })
+    let mut sides: Vec<Vec<FileChange>> = vec![Vec::new()];
+    for mut changes in lines.filter_map(parse_raw_line) {
+        sides.resize_with(changes.len().max(sides.len()), Vec::new);
+        for (side, c) in sides.iter_mut().zip(&mut changes) {
+            if let Some(path) = c.path.strip_prefix(prefix) {
+                let path = path.to_string();
+                side.push(FileChange { path, ..c.clone() });
+            }
+        }
+    }
+    Some(CommitChanges {
+        commit,
+        files: sides.remove(0),
+        other_sides: sides,
+    })
 }
 
-/// `:100644 100644 <old> <new> M\tpath` → a change; an all-zero id means no content.
-fn parse_raw_line(line: &str) -> Option<FileChange> {
-    let (meta, path) = line.strip_prefix(':')?.split_once('\t')?;
-    let f: Vec<&str> = meta.split(' ').collect();
-    let [_, _, old, new, status] = f[..] else {
+/// `:100644 100644 <old> <new> M\tpath` → a change; an all-zero id means no content. For a
+/// merge, with a colon for each commit it joined, as many modes and old ids and a status
+/// letter for each (`::100644 100644 100644 <old> <old> <new> MM\tpath`), the change
+/// against each.
+fn parse_raw_line(line: &str) -> Option<Vec<FileChange>> {
+    let (meta, path) = line.split_once('\t')?;
+    let fields = meta.trim_start_matches(':');
+    let sides = meta.len() - fields.len();
+    let f: Vec<&str> = fields.split(' ').collect();
+    if sides == 0 || f.len() != 2 * (sides + 1) + 1 {
         return None;
-    };
+    }
     let id = |s: &str| (!s.bytes().all(|b| b == b'0')).then(|| s.to_string());
-    let status = match status.chars().next()? {
-        'A' => FileStatus::Added,
-        'D' => FileStatus::Deleted,
-        _ => FileStatus::Modified,
-    };
     let path = if path.len() >= 2 && path.starts_with('"') && path.ends_with('"') {
         unquote(&path[1..path.len() - 1])
     } else {
         path.to_string()
     };
-    Some(FileChange {
-        path,
-        status,
-        hunks: Vec::new(),
-        old: id(old),
-        new: id(new),
-    })
+    let ids = &f[sides + 1..2 * (sides + 1)];
+    let new = id(ids[sides]);
+    let change = |old: &&str| {
+        let old = id(old);
+        FileChange {
+            path: path.clone(),
+            status: match (&old, &new) {
+                (None, Some(_)) => FileStatus::Added,
+                (_, None) => FileStatus::Deleted,
+                _ => FileStatus::Modified,
+            },
+            hunks: Vec::new(),
+            old,
+            new: new.clone(),
+        }
+    };
+    Some(ids[..sides].iter().map(change).collect())
 }
 
 /// The files and hunks of `git diff -U0` output.
@@ -1121,8 +1160,9 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// <tyr-item id="2f608230-fdd8-41e2-828f-3e9583f95535" type="unittest">
     /// Through one `cat-file` process: a file at a revision, also for a project in a
     /// subdirectory of the repository, nothing for a missing file or revision, and content
-    /// by the handles `history` gives; `history` streams commits newest first, without
-    /// merges, limited to paths, and gives nothing before the first commit.
+    /// by the handles `history` gives; `history` streams commits newest first, limited
+    /// to paths, a merge with the files that differ from every commit it joined, against
+    /// each, and gives nothing before the first commit.
     /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1191,6 +1231,53 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
             .map(|c| c.unwrap().commit.summary)
             .collect();
         assert_eq!(only_b, ["Second"]);
+        // A merge: `docs/a.md` differs from both sides, `b.md` and `c.md` from one each,
+        // `new.md` is in neither and `gone.md` in both.
+        let write = |f: &str, t: &str| std::fs::write(root.join(f), t).unwrap();
+        write("gone.md", "x\n");
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-qm", "Base"]);
+        git(repo, &["checkout", "-q", "-b", "side"]);
+        write("docs/a.md", "side\n");
+        write("c.md", "c\n");
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-qm", "Side"]);
+        git(repo, &["checkout", "-q", "-"]);
+        write("docs/a.md", "main\n");
+        write("b.md", "b2\n");
+        git(repo, &["commit", "-qam", "Main"]);
+        git(repo, &["merge", "-q", "--no-commit", "-s", "ours", "side"]);
+        write("docs/a.md", "both\n");
+        write("c.md", "c\n");
+        write("new.md", "n\n");
+        std::fs::remove_file(root.join("gone.md")).unwrap();
+        std::fs::write(repo.join("outside.md"), "y\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-qm", "Merge"]);
+        let merge = g.history(&[]).unwrap().next().unwrap().unwrap();
+        assert_eq!(merge.commit.summary, "Merge");
+        assert_eq!(merge.other_sides.len(), 1);
+        for (side, old) in [(&merge.files, "main\n"), (&merge.other_sides[0], "side\n")] {
+            let files: Vec<(&str, FileStatus)> =
+                side.iter().map(|f| (f.path.as_str(), f.status)).collect();
+            assert_eq!(
+                files,
+                [
+                    ("docs/a.md", FileStatus::Modified),
+                    ("gone.md", FileStatus::Deleted),
+                    ("new.md", FileStatus::Added)
+                ]
+            );
+            let text = |h: &Option<String>| g.read_content(h.as_deref().unwrap()).unwrap();
+            assert_eq!(text(&side[0].old).as_deref(), Some(old));
+            assert_eq!(text(&side[0].new).as_deref(), Some("both\n"));
+        }
+        let id = &merge.commit.id;
+        let at = |side: usize| g.read_at(Some(&g.joined(id, side)), "docs/a.md").unwrap();
+        assert_eq!(
+            (at(0).as_deref(), at(1).as_deref()),
+            (Some("main\n"), Some("side\n"))
+        );
         // Stopping early is fine: the process is stopped with the stream.
         let mut s = g.history(&[]).unwrap();
         assert!(s.next().is_some());

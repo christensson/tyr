@@ -246,6 +246,9 @@ pre-release and builds from source.
 
 ### Changed
 
+- `tyr log` and the Log of both UIs list a merge that changed items itself, such as a
+  conflict resolved by hand, with those items; before, such a change was in no entry. The
+  merges looked at count for `--depth`.
 - The web UI lists and counts missing links as gaps, apart from errors and warnings, as the
   terminal UI does. `tyr check` counts them by their severity, as before.
 - The model `tyr init` writes requires the key of `sys_req` and `sw_req` items

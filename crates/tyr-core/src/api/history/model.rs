@@ -11,8 +11,9 @@ use crate::vcs::{FileChange, FileStatus, Vcs};
 #[derive(Clone, Copy)]
 pub(in crate::api) enum Between<'a> {
     Versions(At<'a>, At<'a>),
-    /// A commit (its full id) and the version before it.
-    Commit(&'a str),
+    /// A commit (its full id) and the version before it; for a merge, one of those it
+    /// joined ([`Vcs::joined`]), 0 for the first.
+    Commit(&'a str, usize),
 }
 
 /// What changed in the model between two versions.
@@ -53,7 +54,7 @@ pub(in crate::api) fn model_diff(
     // A commit's changes carry their content handles.
     let at = match between {
         Between::Versions(old, new) => (old, new),
-        Between::Commit(_) => (At::Nowhere, At::Nowhere),
+        Between::Commit(..) => (At::Nowhere, At::Nowhere),
     };
     let lines = model_file_diff(model, repositories.vcs, at, changes)?;
     let mut out = if model.taken.is_empty() && model_file_in(model, changes).is_none() {
@@ -62,6 +63,30 @@ pub(in crate::api) fn model_diff(
         taken_diff(model, repositories, between, None)?
     };
     out.lines.splice(0..0, lines);
+    Ok(out)
+}
+
+/// What a commit changed in the model, from what it changed against each version before it
+/// (`diff`, by its number): for a merge, only what is new against all of them, as against
+/// the first.
+pub(super) fn of_every_side(
+    sides: usize,
+    mut diff: impl FnMut(usize) -> Result<ModelDiff>,
+) -> Result<ModelDiff> {
+    // What a line is about: its values differ from one version to another.
+    let about = |l: &str| l.split(": ").next().unwrap_or(l).to_string();
+    let mut out = diff(0)?;
+    for side in 1..sides {
+        if out.lines.is_empty() {
+            break;
+        }
+        let other = diff(side)?;
+        // One that cannot be compared leaves nothing out.
+        if other.failed.is_none() {
+            let there: Vec<String> = other.lines.iter().map(|l| about(l)).collect();
+            out.lines.retain(|l| there.contains(&about(l)));
+        }
+    }
     Ok(out)
 }
 
@@ -84,12 +109,12 @@ pub(super) struct TakenFrom<'a> {
 }
 
 impl TakenFrom<'_> {
-    /// What commit `id` changed in the definitions taken.
-    pub(super) fn changed_by(&self, id: &str) -> Result<ModelDiff> {
+    /// What commit `id` changed in the definitions taken (against `side` of a merge).
+    pub(super) fn changed_by(&self, id: &str, side: usize) -> Result<ModelDiff> {
         taken_diff(
             self.model,
             self.repositories,
-            Between::Commit(id),
+            Between::Commit(id, side),
             self.text,
         )
     }
@@ -118,8 +143,8 @@ fn taken_diff(
             };
             ((old, new), (name(old), name(new)))
         }
-        Between::Commit(id) => {
-            before = vcs.before(id);
+        Between::Commit(id, side) => {
+            before = vcs.joined(id, side);
             let name = commit_name(id);
             (
                 (At::Rev(&before), At::Rev(id)),

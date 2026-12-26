@@ -20,7 +20,7 @@ use crate::{Result, bail};
 
 mod model;
 pub(super) use model::{Between, ModelDiff, model_diff};
-use model::{TakenFrom, commit_name, model_file_in};
+use model::{TakenFrom, commit_name, model_file_in, of_every_side};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1691,12 +1691,13 @@ pub fn project_log_each(
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Nowhere);
         let of_model = if with_model && model_file_in(model, &cc.files).is_some() {
-            model_diff(
-                model,
-                &repositories,
-                Between::Commit(&cc.commit.id),
-                &cc.files,
-            )?
+            of_every_side(1 + cc.other_sides.len(), |side| {
+                let files = side
+                    .checked_sub(1)
+                    .map_or(&cc.files, |s| &cc.other_sides[s]);
+                let between = Between::Commit(&cc.commit.id, side);
+                model_diff(model, &repositories, between, files)
+            })?
         } else {
             ModelDiff::default()
         };
@@ -1709,12 +1710,17 @@ pub fn project_log_each(
             }
         }
         let model_lines = of_model.lines;
-        let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
+        let mut sides = vec![cc.files];
+        sides.extend(cc.other_sides);
+        for files in &mut sides {
+            files.retain(relevant);
+        }
+        let files = &sides[0];
         if model_lines.is_empty() && !files.iter().any(|c| scope.contains(&c.path)) {
             continue;
         }
         cache.next_generation();
-        let (changed, diffs) = changed_in(&mut cache, at, &files)?;
+        let (changed, diffs) = of_the_commit(&sides, |f| changed_in(&mut cache, at, f))?;
         if changed.is_empty() && model_lines.is_empty() {
             continue;
         }
@@ -1808,6 +1814,39 @@ pub fn project_log_each(
         next,
     }))
     .map(|_| ())
+}
+
+/// What a commit changed in items (`changed`, with their diffs), from its files against each
+/// version before it (`sides`, more than one for a merge). A merge changed the items that
+/// differ from every one of these: what only one side did shows in that side's commits. It
+/// is shown against the first, or for an item that one lacks, against one that has it.
+fn of_the_commit(
+    sides: &[Vec<FileChange>],
+    mut changed: impl FnMut(&[FileChange]) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)>,
+) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    let (mut items, mut diffs) = changed(&sides[0])?;
+    for files in &sides[1..] {
+        if items.is_empty() {
+            break;
+        }
+        let (other, other_diffs) = changed(files)?;
+        items.retain_mut(|c| {
+            let Some(o) = other.iter().find(|o| o.item.id == c.item.id) else {
+                return false;
+            };
+            if c.change == Change::Added && o.change != Change::Added {
+                *c = o.clone();
+                let was = diffs.iter_mut().find(|d| d.item.id == o.item.id);
+                let now = other_diffs.iter().find(|d| d.item.id == o.item.id);
+                if let (Some(was), Some(now)) = (was, now) {
+                    *was = now.clone();
+                }
+            }
+            true
+        });
+    }
+    diffs.retain(|d| items.iter().any(|c| c.item.id == d.item.id));
+    Ok((items, diffs))
 }
 
 /// That the definitions the model takes are not compared at `version`, of commit `c` or the
@@ -1945,21 +1984,25 @@ impl ExternalLog<'_> {
                 continue;
             }
             let model = self.taken_changes(&cc);
-            let files: Vec<FileChange> = (cc.files.into_iter())
-                .filter(|c| in_project(&self.project.model, &c.path))
-                .collect();
-            if files.is_empty() && model.is_empty() {
+            let mut sides = vec![cc.files];
+            sides.extend(cc.other_sides);
+            for files in &mut sides {
+                files.retain(|c| in_project(&self.project.model, &c.path));
+            }
+            if sides[0].is_empty() && model.is_empty() {
                 continue;
             }
             self.cache.next_generation();
-            let (changed, diffs) = external_changed_in(
-                ws,
-                args,
-                (self.k, self.project, self.vcs),
-                &mut self.cache,
-                (At::Nowhere, At::Nowhere),
-                &files,
-            )?;
+            let (changed, diffs) = of_the_commit(&sides, |files| {
+                external_changed_in(
+                    ws,
+                    args,
+                    (self.k, self.project, self.vcs),
+                    &mut self.cache,
+                    (At::Nowhere, At::Nowhere),
+                    files,
+                )
+            })?;
             if changed.is_empty() && model.is_empty() {
                 continue;
             }
@@ -1989,7 +2032,10 @@ impl ExternalLog<'_> {
         }
         // The readers' notes are left out: they are about other projects, read alike at
         // both versions.
-        let (version, why) = match taken.changed_by(&cc.commit.id) {
+        let changed = of_every_side(1 + cc.other_sides.len(), |side| {
+            taken.changed_by(&cc.commit.id, side)
+        });
+        let (version, why) = match changed {
             Ok(d) => match d.failed {
                 None => return d.lines,
                 Some(f) => f,

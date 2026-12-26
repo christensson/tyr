@@ -338,7 +338,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let (base, head, changes, at) = versions_named(vcs.as_ref(), args)?;
     let (model_lines, model_notes) = if args.item.is_none() && scope.is_all() && sel.everything() {
         let between = match &head.commit {
-            Some(c) if args.commit.is_some() => Between::Commit(&c.id),
+            Some(c) if args.commit.is_some() => Between::Commit(&c.id, 0),
             _ => Between::Versions(at.0, at.1),
         };
         super::history::model_diff(model, &Repositories::new(vcs.as_ref()), between, &changes)?

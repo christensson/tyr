@@ -410,7 +410,8 @@ Without an argument it also lists the commits that changed the model (`model
 links[satisfies].review: (none) → true`) or a definition it takes from another project, and
 those of the external projects, read through their own version control (an external project
 without `vcs:` through this project's) and marked `[PROJECT]`; a commit of a repository they
-share is listed once. Uncommitted changes come first.
+share is listed once. Uncommitted changes come first. A merge is listed with the items that
+differ in it from every branch it joined, if any ([more](review-and-history.md#after-a-merge)).
 
 - `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff`
   (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field`

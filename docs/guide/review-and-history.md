@@ -114,6 +114,10 @@ without a conflict. `tyr check` reports the second one (`duplicate-id`), says wh
 differ, and prints the command that deletes either: `tyr delete reqs/brakes.md:25` keeps the
 other, and the links to the item with it.
 
+`tyr log` lists a merge only for what it changed itself: the items that differ in it from
+every branch it joined, such as those of a conflict resolved by hand. What a branch brought
+in is listed under the branch's own commits.
+
 ## Evidence reports
 
 `tyr report` writes what a reviewer or an auditor needs to read about the project, as one

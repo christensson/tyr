@@ -138,3 +138,207 @@ fn a_merge_that_stops_on_a_conflict() {
     assert_eq!(tyr(&p, &["set", "R-2", "--text", "Both."]).code, 0);
     assert_eq!(tyr(&p, &["check", "--strict"]).code, 0);
 }
+
+/// Merge `branches` into the current one without committing, whatever conflicts there are,
+/// then write `z` as the merge has it and commit it as "Merge".
+fn merge_as(p: &std::path::Path, branches: &[&str], z: &str) {
+    let strategy: &[&str] = match branches.len() {
+        1 => &["merge", "-q", "--no-ff", "--no-commit"],
+        // Takes nothing from the others itself: what is committed is written below.
+        _ => &["merge", "-q", "--no-commit", "-s", "ours"],
+    };
+    let _ = git(p, &[strategy, branches].concat());
+    std::fs::write(p.join("z.md"), z).unwrap();
+    git_ok(p, &["add", "-A"]);
+    git_ok(p, &["commit", "-q", "-m", "Merge"]);
+}
+
+fn read(p: &std::path::Path) -> String {
+    std::fs::read_to_string(p.join("z.md")).unwrap()
+}
+
+/// <tyr-item id="8f31b2d7-4a6e-4c05-91fb-e07d6c5a3b92" type="integrationtest">
+/// The log lists a merge with the items that differ in it from every branch it joined: a
+/// key changed in the merge, a text neither side had, a deleted item, one of three branches
+/// joined at once; and leaves out the merge of edits to two items of one file, and a
+/// conflict resolved to one side's text. An item new on the main line is shown against the
+/// branch that has it. `--next` goes on past a merge, and `--depth` counts it.
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_of_merges() {
+    let commits = |p: &std::path::Path, args: &[&str]| -> Vec<serde_json::Value> {
+        let r = tyr(p, &[&["log", "--format", "json"][..], args].concat());
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        v["commits"].as_array().unwrap().clone()
+    };
+    // The merge's items, as `KEY change`; `None` when it is not listed.
+    let merge = |p: &std::path::Path| -> Option<Vec<String>> {
+        let all = commits(p, &[]);
+        let of = |c: &serde_json::Value| -> Vec<String> {
+            (c["changed"].as_array().unwrap().iter())
+                .map(|i| {
+                    let s = |v: &serde_json::Value| v.as_str().unwrap().to_string();
+                    format!("{} {}", s(&i["item"]["key"]), s(&i["change"]))
+                })
+                .collect()
+        };
+        let found = all.iter().find(|c| c["summary"] == "Merge");
+        found.map(of)
+    };
+    // Two branches that changed `theirs` and `ours` (the text of R-2, say) of `z.md`.
+    let branches = |theirs: &dyn Fn(String) -> String, ours: &dyn Fn(String) -> String| {
+        let (d, p) = repository()?;
+        let base = read(&p);
+        git_ok(&p, &["switch", "-q", "-c", "side"]);
+        std::fs::write(p.join("z.md"), theirs(base.clone())).unwrap();
+        commit(&p, "Theirs");
+        git_ok(&p, &["switch", "-q", "main"]);
+        std::fs::write(p.join("z.md"), ours(base.clone())).unwrap();
+        commit(&p, "Ours");
+        Some((d, p, base))
+    };
+    let two = |to: &'static str| move |t: String| t.replace("The text of Two.", to);
+    let three = |t: String| t.replace("The text of Three.", "Ours, three.");
+
+    // Edits of two items, joined by git: nothing of the merge's own.
+    let Some((_d, p, base)) = branches(&two("Theirs."), &three) else {
+        return;
+    };
+    let joined = three(two("Theirs.")(base));
+    merge_as(&p, &["side"], &joined);
+    assert_eq!(merge(&p), None);
+    // The same with a key changed in the merge.
+    git_ok(&p, &["reset", "-q", "--hard", "HEAD^1"]);
+    merge_as(&p, &["side"], &joined.replace(">R-4<", ">R-9<"));
+    assert_eq!(merge(&p), Some(vec!["R-9 modified".to_string()]));
+    let r = tyr(&p, &["log", "-p"]);
+    let entry = r.stdout.split("Merge").nth(1).unwrap();
+    let entry = entry.split("Ours").next().unwrap();
+    assert!(
+        entry.contains("R-4") && entry.contains("R-9"),
+        "{}",
+        r.stdout
+    );
+    assert!(!entry.contains("Theirs."), "{}", r.stdout);
+    // An item deleted in the merge.
+    git_ok(&p, &["reset", "-q", "--hard", "HEAD^1"]);
+    let four = joined.find("```xml tyr\n<tyr-item id=\"9aa15014-0a1b-4c2d-8e3f-000000000004\"");
+    merge_as(&p, &["side"], &joined[..four.unwrap()]);
+    assert_eq!(merge(&p), Some(vec!["R-4 removed".to_string()]));
+
+    // Both changed one text: resolved to a third is the merge's, to one side's is not.
+    let (_d, p, base) = branches(&two("Theirs."), &two("Ours.")).unwrap();
+    merge_as(&p, &["side"], &two("Both.")(base.clone()));
+    assert_eq!(merge(&p), Some(vec!["R-2 modified".to_string()]));
+    for side in ["Theirs.", "Ours."] {
+        git_ok(&p, &["reset", "-q", "--hard", "HEAD^1"]);
+        merge_as(&p, &["side"], &two(side)(base.clone()));
+        assert_eq!(merge(&p), None, "{side}");
+    }
+
+    // New on the branch only, and changed in the merge: against the branch.
+    let five = |t: String| format!("{t}\n{}", item(5, "Five", ""));
+    let (_d, p, base) = branches(&five, &two("Ours.")).unwrap();
+    let z = two("Ours.")(five(base)).replace("The text of Five.", "Both.");
+    merge_as(&p, &["side"], &z);
+    assert_eq!(merge(&p), Some(vec!["R-5 modified".to_string()]));
+
+    // Three branches at once.
+    let (_d, p, base) = branches(&two("Theirs."), &three).unwrap();
+    git_ok(&p, &["switch", "-q", "-c", "more", "HEAD~1"]);
+    std::fs::write(p.join("z.md"), base.replace("The text of One.", "More.")).unwrap();
+    commit(&p, "More");
+    git_ok(&p, &["switch", "-q", "main"]);
+    let z = three(two("Theirs.")(base)).replace("The text of One.", "All.");
+    merge_as(&p, &["side", "more"], &z);
+    assert_eq!(merge(&p), Some(vec!["R-1 modified".to_string()]));
+
+    // In parts of one commit each: the same as in one.
+    let summaries = |v: &[serde_json::Value]| -> Vec<String> {
+        (v.iter())
+            .map(|c| c["summary"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let whole = summaries(&commits(&p, &[]));
+    assert_eq!(whole.len(), 5, "{whole:?}");
+    let (mut parts, mut next) = (Vec::new(), None::<String>);
+    loop {
+        let mut args = vec!["log", "--format", "json", "-n", "1"];
+        if let Some(n) = &next {
+            args.extend(["--next", n]);
+        }
+        let v: serde_json::Value = serde_json::from_str(&tyr(&p, &args).stdout).unwrap();
+        parts.extend(summaries(v["commits"].as_array().unwrap()));
+        match v["next"].as_str() {
+            Some(n) => next = Some(n.to_string()),
+            None => break,
+        }
+    }
+    assert_eq!(parts, whole);
+    assert_eq!(summaries(&commits(&p, &["--depth", "1"])), ["Merge"]);
+}
+
+/// <tyr-item id="c47e0a96-85d1-4b3f-a2e8-1f6d93b07c5e" type="integrationtest">
+/// A merge's own changes of the model and of an external project's items are in the log
+/// too, for projects in subdirectories of one repository: a setting that differs from both
+/// branches, not one that a branch brought in.
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_of_merges_across_projects() {
+    let d = tempfile::tempdir().unwrap();
+    let top = real_path(d.path());
+    if !git(&top, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let (home, regs) = (top.join("home"), top.join("regs"));
+    let model = |name: &str, word: &str| {
+        format!(
+            "id: home\nname: {name}\nvcs: git\nexternals:\n  - {{id: acme/regs, path: ../regs}}\nitems:\n  - name: req\n    forbidden_words: [{word}]\n    fields:\n      - {{name: key, type: string, unique: true}}\n"
+        )
+    };
+    let rule = |a: &str, b: &str| {
+        format!(
+            "{}\n{}",
+            item(1, "Rule", "").replace("The text of Rule.", a),
+            item(2, "Other rule", "").replace("The text of Other rule.", b)
+        )
+    };
+    let write = |m: String, z: String| {
+        std::fs::write(home.join("tyr-model.yaml"), m).unwrap();
+        std::fs::write(regs.join("z.md"), z).unwrap();
+    };
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&regs).unwrap();
+    std::fs::write(
+        regs.join("tyr-model.yaml"),
+        MODEL.replace("vcs: git\n", "id: acme/regs\nvcs: git\n"),
+    )
+    .unwrap();
+    write(model("Home", "A"), rule("One.", "Two."));
+    git_ok(&top, &["init", "-q", "-b", "main"]);
+    commit(&top, "First");
+    git_ok(&top, &["switch", "-q", "-c", "side"]);
+    write(model("Side", "B"), rule("Side.", "Two."));
+    commit(&top, "Theirs");
+    git_ok(&top, &["switch", "-q", "main"]);
+    write(model("Main", "A"), rule("Main.", "New."));
+    commit(&top, "Ours");
+    let _ = git(&top, &["merge", "-q", "--no-commit", "side"]);
+    write(model("Both", "B"), rule("Both.", "New."));
+    commit(&top, "Merge");
+
+    let r = tyr(&home, &["log", "--format", "json", "-n", "1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let c = &v["commits"][0];
+    assert_eq!(c["summary"], "Merge", "{v}");
+    assert_eq!(c["model"], serde_json::json!(["name: Main → Both"]));
+    let changed = c["changed"].as_array().unwrap();
+    assert_eq!(changed.len(), 1, "{c}");
+    assert_eq!(changed[0]["item"]["key"], "R-1");
+    assert_eq!(changed[0]["item"]["project"], "acme/regs");
+}
