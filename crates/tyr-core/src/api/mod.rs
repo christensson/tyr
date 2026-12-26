@@ -1377,6 +1377,54 @@ impl Workspace {
             .then(|| model.rel_path(&path))
     }
 
+    /// The item at `FILE:LINE`, any line of it with its tag blocks' fences; `None` when
+    /// `reference` is not a line of a file of this project. The one way to name one of
+    /// several items with the same id.
+    pub fn resolve_place(&self, reference: &str) -> Result<Option<usize>> {
+        let Some((file, line)) = reference.trim().rsplit_once(':') else {
+            return Ok(None);
+        };
+        // Also `FILE:25-34`, as MCP shows an item's place: its first line.
+        let line = line.split('-').next().unwrap_or(line);
+        let (Some(file), Ok(line)) = (self.doc_path(file), line.parse::<usize>()) else {
+            return Ok(None);
+        };
+        let project = self.project();
+        // In a file's order, as the edit counts them.
+        let in_file: Vec<usize> = (project.items.iter().enumerate())
+            .filter(|(_, it)| it.file == file)
+            .map(|(i, _)| i)
+            .collect();
+        let path = project.model.root.join(&file);
+        match crate::edit::items_at(&project.model, &path, line)?.as_slice() {
+            [k] if *k < in_file.len() => Ok(Some(in_file[*k])),
+            [] => bail!(NotFound, "no item at {file}:{line}"),
+            several => {
+                let at = several.iter().filter_map(|k| in_file.get(*k));
+                let at: Vec<String> = at.map(|&i| project.items[i].location()).collect();
+                bail!(
+                    Ambiguous,
+                    "{file}:{line} is a line of {} items; give the line of a tag of one: {}",
+                    several.len(),
+                    at.join(", ")
+                )
+            }
+        }
+    }
+
+    /// Which item of its file `i` is, when another item has its id too: how an edit tells
+    /// it from the other ([`crate::edit::Which`]).
+    pub fn place_in_file(&self, i: usize) -> Option<usize> {
+        let items = &self.project().items;
+        self.graph().shared_id(items, i)?;
+        Some(
+            items[..i]
+                .iter()
+                .filter(|it| it.file == items[i].file)
+                .count(),
+        )
+    }
+
     /// [`Workspace::resolve_any`] for what a write records by its id (a link's target, a
     /// reference, a pin): an item whose id another item has too is refused, also by a key
     /// of its own.

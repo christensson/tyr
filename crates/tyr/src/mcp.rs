@@ -1014,6 +1014,12 @@ mod tests {
             "`tyr_edit_model (content: TEXT)` or `tyr_set (ITEM, replace: OLD, with: NEW)`"
         );
         assert_eq!(
+            crate::render::for_tools(
+                "one of the two (`tyr delete z.md:25` or `tyr delete z.md:8`)"
+            ),
+            "one of the two (`tyr_delete (z.md:25)` or `tyr_delete (z.md:8)`)"
+        );
+        assert_eq!(
             crate::render::for_tools("start it: `tyr --project regs init`"),
             "start it: `tyr_init (project: regs)`"
         );

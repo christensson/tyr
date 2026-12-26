@@ -153,12 +153,16 @@ fn same_item(x: &crate::scan::Item, y: &crate::scan::Item) -> bool {
 /// The number of items is not enough: an item that lost its closing tag is still counted.
 pub(super) fn others_kept(before: &Doc, after: &Doc, id: &str) -> bool {
     let id = canonical_id(id);
-    let others = |d: &'_ Doc| -> Vec<usize> {
+    // An item taken out by its place ([`Which`]) is gone after; another may keep its id.
+    let others = |d: &'_ Doc, gone: Option<usize>| -> Vec<usize> {
         (0..d.parsed.items.len())
-            .filter(|&k| d.parsed.items[k].id != id)
+            .filter(|&k| match before.nth {
+                Some(_) => gone != Some(k),
+                None => d.parsed.items[k].id != id,
+            })
             .collect()
     };
-    let (a, b) = (others(before), others(after));
+    let (a, b) = (others(before, before.nth), others(after, None));
     let problems = |d: &Doc| {
         let mut n = std::collections::HashMap::new();
         for x in &d.parsed.diagnostics {

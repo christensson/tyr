@@ -4,8 +4,9 @@ use super::*;
 /// that shares a tag block with another gets blocks of its own first, so that the other
 /// keeps its tags. A file left with nothing but blank lines is removed too, and the
 /// result says so.
-pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
-    let doc = Doc::load(model, path)?;
+pub fn delete_item<'a>(model: &Model, path: &Path, which: impl Into<Which<'a>>) -> Result<bool> {
+    let which @ Which { id, .. } = which.into();
+    let doc = Doc::load_for(model, path, which)?;
     if doc.editable(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     }
@@ -44,8 +45,13 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
 /// Refuse what [`delete_item`] (with `keep_text`: [`unwrap_item`]) refuses for how the item
 /// stands in its file, so that a call for several items says it, with the file's own line
 /// numbers, before it changes the first.
-pub fn check_deletable(model: &Model, path: &Path, id: &str, keep_text: bool) -> Result<()> {
-    let doc = Doc::load(model, path)?;
+pub fn check_deletable(
+    model: &Model,
+    path: &Path,
+    which @ Which { id, .. }: Which,
+    keep_text: bool,
+) -> Result<()> {
+    let doc = Doc::load_for(model, path, which)?;
     let raw = doc.editable(id)?;
     let text = match keep_text && raw.close.is_some() {
         true => text_range(&doc, raw).map(|_| ()),
@@ -128,10 +134,31 @@ fn joins_prose(text: &str, span: &Range<usize>) -> bool {
     })
 }
 
+/// The items of the Markdown or source file `path` at `line` (1-based), as their numbers in
+/// the file from 0: the one from whose opening to whose closing tag it is, else those whose
+/// lines it is on, the fences of their tag blocks included.
+pub fn items_at(model: &Model, path: &Path, line: usize) -> Result<Vec<usize>> {
+    let doc = Doc::load(model, path)?;
+    let on = |r: Range<usize>| {
+        let first = doc.text[..r.start].matches('\n').count() + 1;
+        let last = first + doc.text[r].trim_end_matches('\n').matches('\n').count();
+        (first..=last).contains(&line)
+    };
+    let having = |lines: &dyn Fn(&RawItem) -> Range<usize>| -> Vec<usize> {
+        let raw = doc.parsed.raw.iter().enumerate();
+        raw.filter(|(_, r)| on(lines(r))).map(|(k, _)| k).collect()
+    };
+    let tags = having(&|r| r.open.start..r.close.as_ref().map_or(r.open.end, |c| c.end));
+    if !tags.is_empty() {
+        return Ok(tags);
+    }
+    Ok(having(&|r| doc.item_span(r)))
+}
+
 /// Whether `after` is `before` without the item `id`, and nothing else is different.
 pub(super) fn only_removed(before: &Doc, after: &Doc, id: &str) -> bool {
     after.parsed.items.len() + 1 == before.parsed.items.len()
-        && after.item(id).is_err()
+        && (before.nth.is_some() || after.item(id).is_err())
         && others_kept(before, after, id)
 }
 
@@ -316,7 +343,7 @@ fn in_own_blocks(
         out.replace_range(blank, &fences);
     }
     let mut apart = Doc::from_text(model, &doc.path, out)?;
-    apart.nl = nl;
+    (apart.nl, apart.nth) = (nl, doc.nth);
     if contents(&apart, None) != contents(doc, None) || parse_problems(&apart) > parse_problems(doc)
     {
         return Err(shares_lines(model, doc, id));
@@ -361,9 +388,8 @@ fn overlaps(doc: &Doc, raw: &RawItem) -> bool {
 
 /// Why an item whose tags share a line, or a block that cannot be taken apart, stays.
 fn shares_lines(model: &Model, doc: &Doc, id: &str) -> crate::Error {
-    let name = (doc.parsed.items.iter())
-        .find(|it| it.id == canonical_id(id))
-        .and_then(|it| crate::graph::key_in(model, it))
+    let name = (doc.position(id).ok())
+        .and_then(|k| crate::graph::key_in(model, &doc.parsed.items[k]))
         .unwrap_or_else(|| crate::scan::short_id(id).to_string());
     err!(
         NotAllowed,

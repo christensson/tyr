@@ -807,7 +807,7 @@ Fault: `a.md` and `b.md` each hold an item with the same id.
 
 Near miss: The first, `R-1` in `a.md`, is not reported, and the test's link to that id covers only it; `R-3`, with an id of its own and no link, is still reported as missing its link.
 
-Expected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1` and both ways out, and nothing else on `R-2`: the copy is no subject of the coverage rule; a `missing-incoming-link` error on `R-3`; `coverage` counts 1 of 2 (`R-1` and `R-3`).
+Expected: A `duplicate-id` error on `R-2` in `b.md` naming `a.md:1`, that the two differ and both ways out (the `tyr delete` of each place), and nothing else on `R-2`: the copy is no subject of the coverage rule; a `missing-incoming-link` error on `R-3`; `coverage` counts 1 of 2 (`R-1` and `R-3`).
 
 Malfunction it reveals: The first item reported instead of the later, the copy taking the link meant for the first, the copy also reported as missing its link and counted by `coverage`, or the coverage rule not applied beside a duplicate.
 
@@ -828,7 +828,7 @@ Fault: `b.md` holds a copy of `R-1` of `a.md`, with its id and its key.
 
 Near miss: `b.md` also has an item with an id of its own and the key `R-3` of an item in `a.md`: no copy, so its key is reported.
 
-Expected: One `duplicate-id` error on the copy at `b.md:1`, naming `a.md:1` and both ways out, and no `duplicate-unique-value` for its key; one `duplicate-unique-value` error on the second item of `b.md`.
+Expected: One `duplicate-id` error on the copy at `b.md:1`, naming `a.md:1`, that the two differ and both ways out, and no `duplicate-unique-value` for its key; one `duplicate-unique-value` error on the second item of `b.md`.
 
 Malfunction it reveals: One cause reported twice, with a remedy (`tyr set` on the id) that names the original, or a key that two different items share no longer reported.
 

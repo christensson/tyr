@@ -395,7 +395,7 @@
     },
     {
       "case": "duplicate-id",
-      "hash": "9638831739bc9ccb",
+      "hash": "2494966d3d062b54",
       "id": "fe633c63-13bc-49d4-853e-85fc0ae827c9",
       "title": "The later of two items with one id is reported",
       "verifies": [
@@ -405,7 +405,7 @@
     },
     {
       "case": "duplicate-id-copied",
-      "hash": "2cb7b50039843564",
+      "hash": "7836553fb607b75b",
       "id": "c2cad6c7-ba64-43c4-a097-7aeac0dd8cae",
       "title": "A copy with the id and key of its original is one finding",
       "verifies": [

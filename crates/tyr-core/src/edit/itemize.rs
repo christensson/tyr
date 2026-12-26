@@ -464,12 +464,13 @@ pub(super) fn text_range(doc: &Doc, raw: &RawItem) -> Result<Option<Range<usize>
 /// links go, its text stays in its place byte for byte. Returns the text's first and last
 /// line (1-based) and the heading it starts with, or `None` when it had no text and went
 /// whole. A tag block shared with another item is split first, as [`delete_item`] does.
-pub fn unwrap_item(
+pub fn unwrap_item<'a>(
     model: &Model,
     path: &Path,
-    id: &str,
+    which: impl Into<Which<'a>>,
 ) -> Result<Option<(usize, usize, Option<String>)>> {
-    let doc = Doc::load(model, path)?;
+    let which @ Which { id, .. } = which.into();
+    let doc = Doc::load_for(model, path, which)?;
     if doc.editable(id)?.close.is_none() {
         bail!(InvalidInput, "the item is not terminated; fix it first");
     }
@@ -486,7 +487,7 @@ pub fn unwrap_item(
     let raw = doc.item(id)?;
     let close = raw.close.clone().expect("terminated");
     let Some(text) = text_range(&doc, raw)? else {
-        delete_item(model, path, id)?;
+        delete_item(model, path, which)?;
         return Ok(None);
     };
     let mut span = doc.item_span(raw);

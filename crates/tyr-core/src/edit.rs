@@ -59,6 +59,29 @@ struct Doc {
     format: std::sync::Arc<dyn crate::formats::Format>,
     /// Where its block comments open and close, built when first asked for.
     blocks: std::cell::OnceCell<BlockIndex>,
+    /// Which item an edit by id is of, where several of the file have the id
+    /// ([`Which::nth`]).
+    nth: Option<usize>,
+}
+
+/// The item an edit is of: by its id, and where another item has the id too, by its place.
+#[derive(Debug, Clone, Copy)]
+pub struct Which<'a> {
+    pub id: &'a str,
+    /// The how many-th item of its file it is, from 0; `None`: the first with the id.
+    pub nth: Option<usize>,
+}
+
+impl<'a> From<&'a str> for Which<'a> {
+    fn from(id: &'a str) -> Self {
+        Which { id, nth: None }
+    }
+}
+
+impl<'a> From<&'a String> for Which<'a> {
+    fn from(id: &'a String) -> Self {
+        id.as_str().into()
+    }
 }
 
 /// Where each block comment style's opener and closer occur in a text (every start,
@@ -358,6 +381,13 @@ impl Doc {
         Doc::from_text(model, path, text)
     }
 
+    /// [`Doc::load`] for an edit of `which`.
+    fn load_for(model: &Model, path: &Path, which: Which) -> Result<Doc> {
+        let mut doc = Doc::load(model, path)?;
+        doc.nth = which.nth;
+        Ok(doc)
+    }
+
     /// The file `path` holding `text`, parsed with `model`, or a parse made before of the
     /// same text of the same path with the same model ([`made_before`]).
     fn from_text(model: &Model, path: &Path, text: String) -> Result<Doc> {
@@ -394,24 +424,27 @@ impl Doc {
             parsed,
             format: ft.format.clone(),
             blocks: std::cell::OnceCell::new(),
+            nth: None,
         })
     }
 
     fn item(&self, id: &str) -> Result<&RawItem> {
+        self.position(id).map(|k| &self.parsed.raw[k])
+    }
+
+    /// Where item `id` is among the file's items: the first with the id, or the one the
+    /// edit is of ([`Which`]).
+    fn position(&self, id: &str) -> Result<usize> {
         let id = canonical_id(id);
-        let idx = self
-            .parsed
-            .items
-            .iter()
-            .position(|it| it.id == id)
-            .ok_or_else(|| {
-                err!(
-                    Conflict,
-                    "item {id} is no longer in {}",
-                    self.path.display()
-                )
-            })?;
-        Ok(&self.parsed.raw[idx])
+        let mut items = self.parsed.items.iter().enumerate();
+        let found = items.find(|(k, it)| it.id == id && self.nth.is_none_or(|n| n == *k));
+        found.map(|(k, _)| k).ok_or_else(|| {
+            err!(
+                Conflict,
+                "item {id} is no longer in {}",
+                self.path.display()
+            )
+        })
     }
 
     /// Whether the item is in a Markdown blockquote ([`RawItem::in_quote`]).

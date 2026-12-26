@@ -1817,7 +1817,11 @@ fn a_copied_id_names_no_item() {
     }
     assert_eq!(read(p, file), text);
     let r = tyr(p, &["check"]);
-    let says = "keep one of the two, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)";
+    // The two are alike, so nothing is said to differ.
+    let place = format!("also used at {file}:");
+    assert!(r.stdout.contains(&place), "{}", r.stdout);
+    assert!(!r.stdout.contains("differ"), "{}", r.stdout);
+    let says = "or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)";
     assert!(r.stdout.contains(says), "{}", r.stdout);
     assert!(!r.stdout.contains("duplicate-unique-value"), "{}", r.stdout);
 }

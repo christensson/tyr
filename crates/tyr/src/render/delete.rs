@@ -25,6 +25,12 @@ impl Text for DeleteResult {
         for d in self.deleted.iter().filter(|d| !kept(d)) {
             out.push_str(&format!("deleted: {}\n", d.one_line(s)));
         }
+        for k in &self.stays {
+            out.push_str(&format!(
+                "  the one at {} is gone; the one at {}:{} stays\n",
+                k.deleted, k.file, k.line
+            ));
+        }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }

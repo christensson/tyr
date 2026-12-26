@@ -513,7 +513,8 @@ pub enum Command {
     /// saying where, unless --force; one whose tags share a line with other tags or text
     /// always. With --keep-text only the tags, fields and links go and
     /// the text stays as the document's prose. A released item is retired with `tyr obsolete` instead,
-    /// so that its key and history stay. It ends with what the write changed in `tyr check`'s
+    /// so that its key and history stay. Of two items with the same id, such as a merge can
+    /// leave, FILE:LINE names the one to delete; links then lead to the other. It ends with what the write changed in `tyr check`'s
     /// report about the items around (`findings` in JSON).
     Delete(DeleteCli),
 
@@ -1246,7 +1247,8 @@ pub struct SetCli {
 
 #[derive(Args, Debug)]
 pub struct DeleteCli {
-    /// Item ids, unique id prefixes, or unique field values.
+    /// Item ids, unique id prefixes, or unique field values; FILE:LINE for one of several
+    /// items with the same id, by any line of it.
     #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
     pub item: Vec<String>,
     /// The items' hashes as last read (`tyr show --format json`), one per ITEM in order:

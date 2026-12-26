@@ -26,8 +26,8 @@ pre-release and builds from source.
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
   count it (KI-8, found and fixed in 0.2.0). Case `duplicate-id` changed accordingly, with
   a near miss added: an item with an id of its own and no link is still reported.
-- U2: `duplicate-id` says both ways out: keep one of the two items, or give the later one an
-  id of its own. A copy that also has the key of the item it copies is reported as
+- U2: `duplicate-id` says whether the two items differ and both ways out: delete one, with the
+  `tyr delete FILE:LINE` for each, or give the later one an id of its own. A copy that also has the key of the item it copies is reported as
   `duplicate-id` only, no longer as `duplicate-unique-value` too, whose hint named the
   original. Case `duplicate-id` changed accordingly, new case `duplicate-id-copied`.
 - U2, U5: `check` warns `item-in-quote` for an item in a Markdown blockquote, whose title and
@@ -158,6 +158,9 @@ pre-release and builds from source.
 - Everything in the [user guide](docs/guide/README.md): this is the first release. The rest
   of this section is what changed since 13 December 2026, for users of the development
   builds.
+- `tyr delete FILE:LINE` (MCP `tyr_delete`) deletes the one of two items with the same id
+  that is there, such as a merge leaves of an item both branches moved; the other keeps the
+  links to it.
 - `tyr set ITEM key=PREFIX-#` (MCP `tyr_set`) gives an item its next free key, as `tyr create`
   does; in a field that is not unique a `#` is written as it is.
 - An item `tyr create` writes without a key, where its type leaves it optional, says so with

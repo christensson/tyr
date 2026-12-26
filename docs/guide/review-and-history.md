@@ -109,6 +109,11 @@ three lines. For a table tyr generates, `tyr check --fix` does it: the table is 
 This needs no version control. To show a conflict in a document, put it in a code fence or
 indent it.
 
+An item that both branches moved, each to another place, can stand twice after a merge
+without a conflict. `tyr check` reports the second one (`duplicate-id`), says whether the two
+differ, and prints the command that deletes either: `tyr delete reqs/brakes.md:25` keeps the
+other, and the links to the item with it.
+
 ## Evidence reports
 
 `tyr report` writes what a reviewer or an auditor needs to read about the project, as one

@@ -554,6 +554,34 @@ pub(crate) fn model_diag(
     }
 }
 
+/// That `it` has the id of the earlier item `first`, and the ways out: a command for each of
+/// the two that `delete` takes (Markdown items), whichever is to go.
+fn duplicate_id(project: &Project, first: &Item, it: &Item) -> String {
+    let deletes: Vec<String> = ([it, first].iter())
+        .filter(|x| {
+            let ft = project.model.file_type_for(&x.path);
+            ft.is_some_and(|ft| ft.is_markdown())
+        })
+        .map(|x| match x.location() {
+            at if at.contains(' ') => format!("`tyr delete \"{at}\"`"),
+            at => format!("`tyr delete {at}`"),
+        })
+        .collect();
+    let which = match deletes.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", deletes.join(" or ")),
+    };
+    let differ = match first.hash() == it.hash() {
+        true => "",
+        false => ", and the two differ",
+    };
+    format!(
+        "id {} is also used at {}{differ}: delete one of the two{which}, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
+        it.short_id(),
+        first.location()
+    )
+}
+
 /// All diagnostics for the opened project: parse problems plus model violations. Links
 /// into external projects are checked against those that are loaded.
 pub fn check(w: &World) -> Vec<Diagnostic> {
@@ -592,11 +620,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         it.col,
                         e,
                         Code::DuplicateId,
-                        format!(
-                            "id {} is also used at {}: keep one of the two, or give this one an id of its own (remove `id=\"…\"` from its tag, then `tyr check --fix`)",
-                            it.short_id(),
-                            items[first].location()
-                        ),
+                        duplicate_id(project, &items[first], it),
                     ));
                 } else {
                     first_seen.insert(&it.id, i);
