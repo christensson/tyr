@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace};
-use crate::edit::{RefHost, RefPlace, SectionTo};
+use crate::edit::{RefHost, RefPlace, SectionTo, Side};
 use crate::graph::ItemRef;
 use crate::refs::Show;
 use crate::{Result, bail};
@@ -459,7 +459,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
                 ),
                 Err(_) => SectionTo::Heading {
                     text: r.clone(),
-                    after,
+                    side: if after { Side::After } else { Side::Before },
                     line: args.line,
                 },
             }

@@ -168,10 +168,18 @@ impl Text for EditDocResult {
         if let (Some(line), Some(p)) = (self.line, &self.place) {
             let file = self.files.last().unwrap_or(&self.file);
             let at = s.dim(&format!("{file}:{line}"));
-            out.push_str(&format!("  the text is {}, {at}\n", p.text));
+            let what = match &self.moved {
+                Some(m) => format!("the chapter {}", m.heading),
+                None => "the text".to_string(),
+            };
+            out.push_str(&format!("  {what} is {}, {at}\n", p.text));
         }
-        if let Some(h) = &self.hint {
-            out.push_str(&format!("  {}\n", s.cmd(h)));
+        if let Some(m) = self.moved.as_ref().filter(|_| self.changed) {
+            for l in m.lines(true) {
+                out.push_str(&format!("  {l}\n"));
+            }
+            let at = s.dim(&format!("{}:{}", self.file, m.was_line));
+            out.push_str(&format!("  it was {}, {at}\n", m.was.text));
         }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));

@@ -736,7 +736,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_doc",
             title: "Edit document prose",
-            description: "Change a Markdown document's prose, never its items: `replace`/`with`, `add` next to an item or heading (or at the end, a new file too), or `move` a section with its items. `edits` makes several in one call.",
+            description: "Change a Markdown document's prose, never its items: `replace`/`with`, `add` (at the end, a new file too), or `move` a chapter with its items; both by an item or heading. `edits` makes several in one call.",
             kind: Kind::Write,
             args_schema: schema::<EditDocArgs>,
             result_schema: schema::<EditDocResult>,

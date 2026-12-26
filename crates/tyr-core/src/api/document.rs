@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use super::chapter::ChapterMove;
 use crate::formats::Views;
 use crate::graph::{ItemRef, World};
 use crate::model::{LayoutChoice, Model};
@@ -893,19 +894,20 @@ pub struct EditDocArgs {
     /// `before`/`after`.
     #[serde(default)]
     pub add: Option<String>,
-    /// Add or move before this item, or this heading of `file` (its text, or whole line with
-    /// #s).
+    /// Add or move before this item, or this heading of `file` (its text, whole line with #s,
+    /// or `TEXT:LINE`).
     #[serde(default)]
     pub before: Option<String>,
-    /// Add or move after this item, or at the end of this heading's section.
+    /// Add or move after this item, or this heading's whole chapter.
     #[serde(default)]
     pub after: Option<String>,
-    /// Move this heading's section of `file` (its text, or whole line with #s)
-    /// `before`/`after`, or into `to`.
+    /// Add under this heading: after its own text, a heading or `move` as its last subchapter.
+    #[serde(default)]
+    pub under: Option<String>,
+    /// Move this heading's chapter of `file`; it takes its place's level.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
-    /// With `move`: the file it goes to (created if missing), at its end unless
-    /// `before`/`after`.
+    /// With `move`: the file it goes to (created if missing), at its end unless placed.
     #[serde(default)]
     pub to: Option<String>,
     /// With `replace`: its part's `hash` from `doc`; refused if changed.
@@ -929,11 +931,11 @@ pub struct EditDocResult {
     /// the first).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
-    /// With `move`: files the section left empty, which were removed.
+    /// With `move`: files the chapter left empty, which were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
     /// What the edit changed in the check about the document (with `move`, about the
-    /// section's items), one line each as `check` prints it without the place, such as
+    /// chapter's items), one line each as `check` prints it without the place, such as
     /// references out of date (`check --fix` rewrites them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
@@ -944,13 +946,13 @@ pub struct EditDocResult {
     /// Where that is: under which heading, after what.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<crate::edit::places::Place>,
-    /// What is still to do, such as giving a new file its title.
+    /// With `move`: what went along, from where and at which level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
+    pub moved: Option<ChapterMove>,
 }
 
 /// Where the text that starts on `line` of `rel` stands, the workspace read again.
-fn text_place(
+pub(super) fn text_place(
     ws: &crate::api::Workspace,
     rel: &str,
     line: usize,
@@ -962,22 +964,6 @@ fn text_place(
         .collect();
     let outline = crate::edit::places::outline(&p.model, &p.model.root.join(rel)).ok()?;
     Some(outline.text_at(line, &items))
-}
-
-/// A document the section `heading` of `level` made, which has no title: how to add one.
-/// The section's bytes move as they are, so its heading does not become it.
-fn untitled(rel: &str, first: &crate::edit::places::Heading) -> Option<String> {
-    (first.level > 1).then(|| {
-        // The command stands between backticks: a heading with one cannot be in it.
-        if first.text.contains('`') {
-            return format!("{rel} is new and has no title: add one before its first heading");
-        }
-        format!(
-            "{rel} is new and has no title: `tyr doc {} --add \"# TITLE\" --before {}` adds one",
-            crate::api::command_word(rel),
-            crate::api::command_word(&first.text)
-        )
-    })
 }
 
 /// Refuse a `replace` in `rel` when `expected` is given and no prose of the file that
@@ -1018,156 +1004,6 @@ pub(crate) fn check_prose_expected(
     Ok(())
 }
 
-/// Refuse the move `plan` where an item would not read as it does, or its type may not be in
-/// the file it goes to.
-fn items_stay(
-    ws: &crate::api::Workspace,
-    plan: &crate::edit::ChapterPlan,
-    heading: &str,
-) -> Result<()> {
-    let model = &ws.project().model;
-    let (from, to) = (model.rel_path(&plan.from), model.rel_path(&plan.to));
-    let read = |from_text: Option<&str>, to_text: Option<&str>| {
-        let from = from_text.filter(|_| from != to).map(|t| (from.as_str(), t));
-        let to = to_text.map(|t| (to.as_str(), t));
-        Project::of_texts(model.clone(), from.into_iter().chain(to))
-    };
-    let was = read(Some(&plan.was_from), plan.was_to.as_deref());
-    let now = read(plan.now_from.as_deref(), Some(&plan.now_to));
-    // Every item of the files keeps its fingerprint and its links.
-    let shape = |p: &Project| -> Vec<(String, String, usize)> {
-        let each = p.items.iter().map(|it| {
-            let print = crate::review::fingerprint(model, it);
-            (it.id.clone(), print, it.links.len())
-        });
-        let mut each: Vec<_> = each.collect();
-        each.sort();
-        each
-    };
-    if shape(&was) != shape(&now) {
-        bail!(
-            NotAllowed,
-            "moving the section '{}' would change the items in it; move it by editing the files",
-            heading.trim()
-        );
-    }
-    if from != to {
-        let there = |it: &&Item| was.items.iter().any(|w| w.file == to && w.id == it.id);
-        let come = (now.items.iter()).filter(|it| it.file == to && !there(it));
-        crate::api::moving::allowed_in(model, come, &plan.to)?;
-    }
-    Ok(())
-}
-
-/// `edit_doc` with `move`: a section to another place, its items reading as they did.
-fn move_section(
-    ws: &mut crate::api::Workspace,
-    args: &EditDocArgs,
-    heading: &str,
-) -> Result<EditDocResult> {
-    use crate::edit::SectionTo;
-    if args.replace.is_some() || args.with.is_some() || args.add.is_some() {
-        bail!(
-            InvalidInput,
-            "`move` moves a section; give `replace` or `add` in an edit of their own"
-        );
-    }
-    if args.expected.is_some() {
-        bail!(
-            InvalidInput,
-            "`expected` goes with `replace`: the hash of the prose it replaces"
-        );
-    }
-    let Some(file) = &args.file else {
-        bail!(InvalidInput, "give the file that holds the section to move");
-    };
-    let (from, rel) = rel_file(ws, file)?;
-    let (to, to_rel) = match &args.to {
-        Some(t) => rel_file(ws, t)?,
-        None => (from.clone(), rel.clone()),
-    };
-    let mut place = match (&args.before, &args.after) {
-        (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
-        (None, None) if args.to.is_none() => bail!(
-            InvalidInput,
-            "say where: `before` or `after` an item or heading, or `to` a file"
-        ),
-        (None, None) => SectionTo::End,
-        (Some(r), None) | (None, Some(r)) => {
-            let after = args.after.is_some();
-            match ws.resolve_own(r, "move a section next to") {
-                Ok(i) if ws.item(i).path == to => SectionTo::Item {
-                    id: ws.item(i).id.clone(),
-                    after,
-                },
-                Ok(i) => bail!(
-                    InvalidInput,
-                    "item {} is in {}, not in {to_rel}",
-                    ws.item(i).short_id(),
-                    ws.item(i).file
-                ),
-                Err(_) => SectionTo::Heading {
-                    text: r.clone(),
-                    after,
-                    line: None,
-                },
-            }
-        }
-    };
-    // `line` tells the section to move from others that read the same, else the heading it
-    // goes next to.
-    let mut own = args.line;
-    let several = |o: crate::edit::places::Outline| {
-        let want = heading.trim();
-        (o.headings().filter(|h| h.text == want || h.whole == want)).count() > 1
-    };
-    if let SectionTo::Heading { line, .. } = &mut place
-        && !crate::edit::places::outline(&ws.project().model, &from).is_ok_and(several)
-    {
-        *line = own.take();
-    }
-    let model = &ws.project().model;
-    let plan = crate::edit::plan_chapter(model, &from, heading, own, &to, &place)?;
-    items_stay(ws, &plan, heading)?;
-    let in_from: Vec<String> = (ws.project().items.iter())
-        .filter(|it| it.path == from)
-        .map(|it| it.id.clone())
-        .collect();
-    let checked = {
-        let ids: Vec<&str> = in_from.iter().map(String::as_str).collect();
-        ws.findings(&ids, false, false)?
-    };
-    plan.write(&ws.project().model)?;
-    ws.refresh_written()?;
-    let line = plan.line;
-    let hint = (plan.was_to.is_none())
-        .then(|| crate::edit::places::outline(&ws.project().model, &to).ok())
-        .flatten()
-        .and_then(|o| untitled(&to_rel, o.headings().next()?));
-    let place = text_place(ws, &to_rel, line);
-    let mut files = vec![rel.clone()];
-    let mut files_removed = Vec::new();
-    if to_rel != rel {
-        files.push(to_rel);
-        if !crate::store::exists(&from) {
-            files_removed.push(rel.clone());
-        }
-    }
-    let ids: Vec<&str> = in_from.iter().map(String::as_str).collect();
-    let findings = crate::api::new_findings(&checked, ws.findings(&ids, false, false)?);
-    Ok(EditDocResult {
-        file: rel,
-        changed: !plan.unchanged(),
-        edits: None,
-        files,
-        files_removed,
-        findings,
-        line: Some(line),
-        place,
-        hint,
-    })
-}
-
 /// `edit_doc` with `edits`: each edit in turn; when one fails, every file is put back.
 fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
     ws.require_write("change documents")?;
@@ -1176,6 +1012,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         || args.add.is_some()
         || args.before.is_some()
         || args.after.is_some()
+        || args.under.is_some()
     {
         bail!(
             InvalidInput,
@@ -1278,24 +1115,32 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         findings,
         line: None,
         place: None,
-        hint: None,
+        moved: None,
     })
 }
 
 pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
-    use crate::edit::ProseEdit;
+    use crate::edit::{ProseEdit, Side};
     if !args.edits.is_empty() {
         return run_edit_many(ws, args);
     }
     ws.require_write("change documents")?;
     if let Some(heading) = &args.move_section {
-        return move_section(ws, args, heading);
+        return super::chapter::run(ws, args, heading);
     }
     if args.to.is_some() {
-        bail!(InvalidInput, "`to` goes with `move`, the section to move");
+        bail!(InvalidInput, "`to` goes with `move`, the chapter to move");
     }
-    // Next to an item, or (in `file`) a heading: before it, or after its section.
-    let mut heading: Option<String> = None;
+    // Next to an item, or (in `file`) a heading: before it, after its chapter or under it.
+    super::place::check_args(
+        args.under.as_deref(),
+        false,
+        &[
+            ("before", args.before.is_some()),
+            ("after", args.after.is_some()),
+        ],
+    )?;
+    let mut heading: Option<String> = args.under.clone();
     let anchor = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
         (Some(r), None) | (None, Some(r)) => match ws.resolve_own(r, "add prose next to") {
@@ -1340,13 +1185,17 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         },
         (None, None, Some(text), None) if heading.is_some() => ProseEdit::AtHeading {
             heading: heading.clone().unwrap_or_default(),
-            after: args.after.is_some(),
+            side: match (&args.under, &args.after) {
+                (Some(_), _) => Side::Under,
+                (_, Some(_)) => Side::After,
+                _ => Side::Before,
+            },
             line: args.line,
             text: text.clone(),
         },
         (None, None, Some(_), _) if args.line.is_some() => bail!(
             InvalidInput,
-            "`line` goes with `replace`, or with a heading as `before` or `after`: which of several"
+            "`line` goes with `replace`, or with a heading as `before`, `after` or `under`: which of several"
         ),
         (None, None, Some(text), None) => ProseEdit::Append { text: text.clone() },
         (None, None, Some(text), Some(a)) if args.before.is_some() => ProseEdit::Before {
@@ -1359,7 +1208,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         },
         _ => bail!(
             InvalidInput,
-            "give `replace` with `with`, or `add` (with `before`, `after` or alone to append)"
+            "give `replace` with `with`, or `add` (with `before`, `after`, `under` or alone to append)"
         ),
     };
     match (&edit, &args.expected) {
@@ -1394,7 +1243,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         files_removed: Vec::new(),
         line,
         place,
-        hint: None,
+        moved: None,
         findings,
     })
 }

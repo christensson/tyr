@@ -166,8 +166,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
   one by its place, `FILE:LINE`, after asking which when the two differ.
 - Reorganize with `tyr_move {items, before|after|under|line|to}` (`line` alone: above the
   function there, in a source file; items keep ids, links and review
-  fingerprints) and `tyr_edit_doc {file, move: HEADING, before|after, to}` for a whole
-  section; never by deleting and creating again, which gives new ids and breaks links.
+  fingerprints) and `tyr_edit_doc {file, move: HEADING, before|after|under, to}` for a whole
+  chapter, whose headings take the level of the place while its items stay unchanged;
+  never by deleting and creating again, which gives new ids and breaks links.
 
 ## Cheap answers
 

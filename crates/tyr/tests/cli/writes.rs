@@ -1127,7 +1127,7 @@ fn a_heading_in_an_items_text_ends_no_section() {
 }
 
 /// <tyr-item id="7347c72c-f1cf-4b56-a5de-c63904462d0a" type="integrationtest">
-/// `tyr doc FILE --move HEADING` moves a section with what it holds before or after a
+/// `tyr doc FILE --move HEADING` moves a chapter with what it holds before or after a
 /// heading, to another document and back, and leaves the documents as they were; setext
 /// headings end a section, a batch edit takes the outer file, a move next to what the
 /// section holds or where its items' type may not be is refused, and stale references
@@ -1177,7 +1177,7 @@ fn move_sections() {
         "--to",
         "requirements/other.md",
     ]);
-    assert!(read(p, "requirements/other.md").starts_with("## Not yet approved"));
+    assert!(read(p, "requirements/other.md").starts_with("# Not yet approved"));
     assert!(!read(p, f).contains("Not yet approved"));
     ok(&[
         "doc",
@@ -1191,7 +1191,7 @@ fn move_sections() {
     ]);
     assert_eq!(read(p, f), original);
     assert!(!p.join("requirements/other.md").exists());
-    // A section that is not there.
+    // A chapter that is not there.
     let r = tyr(
         p,
         &["doc", f, "--move", "Nowhere", "--before", "Safety levels"],
@@ -1204,7 +1204,7 @@ fn move_sections() {
         r.stderr
     );
 
-    // A setext heading ends a section; the first heading counts after a byte order mark.
+    // A setext heading ends a chapter; the first heading counts after a byte order mark.
     let g = "requirements/g.md";
     std::fs::write(
         p.join(g),
@@ -1221,7 +1221,7 @@ fn move_sections() {
     std::fs::write(&batch, r#"[{"move": "Alpha", "before": "Gamma"}]"#).unwrap();
     ok(&["doc", g, "--from", batch.to_str().unwrap()]);
     assert!(read(p, g).starts_with("\u{feff}# Top\n\n## Alpha\n\nA.\n\nGamma\n"));
-    // Refused: next to what the section holds; where the items' type may not be.
+    // Refused: next to what the chapter holds; where the items' type may not be.
     let r = tyr(p, &["doc", g, "--move", "Beta", "--before", "Sub"]);
     assert!(
         r.stderr.contains("cannot be moved next to what it holds"),
@@ -1264,10 +1264,10 @@ fn move_sections() {
 
 /// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a0a" type="integrationtest">
 /// Of two headings that read the same, `line` names the one meant, the first on or after
-/// it: for `doc --add` and `ref` beside a heading, for the section `doc --move` moves, and
-/// for the heading it goes next to, also when the section came from above it. Without it
+/// it: for `doc --add` and `ref` beside a heading, for the chapter `doc --move` moves, and
+/// for the heading it goes next to, also when the chapter came from above it. Without it
 /// the refusal gives the lines of both; a line after the last, and one with nothing to
-/// tell apart, are refused. Where `line` says which section moves, the heading beside it is
+/// tell apart, are refused. Where `line` says which chapter moves, the heading beside it is
 /// named with its own (`Tests:19`).
 /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
 /// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
@@ -1313,7 +1313,7 @@ fn one_of_two_equal_headings() {
     let moved = text.replacen("### Tests\n\nTwo.\n\n", "", 1);
     assert_eq!(
         after,
-        moved.replace("## Limits", "### Tests\n\nTwo.\n\n## Limits")
+        moved.replace("## Limits", "## Tests\n\nTwo.\n\n## Limits")
     );
     // Beside the second, from above both and from between them.
     let (code, err, after) = run(&[
@@ -1321,11 +1321,12 @@ fn one_of_two_equal_headings() {
     ]);
     assert_eq!(code, 0, "{err}");
     let limits = "## Limits\n\nL.\n\n### Tests\n\nOne.\n\n";
-    let want = text
-        .replace(limits, "")
-        .replace("## Last", &format!("{limits}## Last"));
+    let want = text.replace(limits, "").replace(
+        "## Last",
+        &format!("{}## Last", limits.replace("## ", "### ")),
+    );
     assert_eq!(after, want);
-    // Two others below the section that moves: the lines named are the file's, and the
+    // Two others below the chapter that moves: the lines named are the file's, and the
     // second of them takes the second.
     let below = text.replace("# Top\n\n", "# Top\n\n## First\n\nF.\n\n");
     std::fs::write(p.join(f), &below).unwrap();
@@ -1341,9 +1342,9 @@ fn one_of_two_equal_headings() {
     ];
     let r = tyr(p, &args);
     assert_eq!(r.code, 0, "{}", r.stderr);
-    let want = text.replace("### Tests\n\nTwo.", "## First\n\nF.\n\n### Tests\n\nTwo.");
+    let want = text.replace("### Tests\n\nTwo.", "### First\n\nF.\n\n### Tests\n\nTwo.");
     assert_eq!(read(p, f), want);
-    // `line` tells the section to move, so not the heading it goes next to as well: that one
+    // `line` tells the chapter to move, so not the heading it goes next to as well: that one
     // has its line in its name.
     let twice = below.replace("## Last", "## First");
     std::fs::write(p.join(f), &twice).unwrap();

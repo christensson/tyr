@@ -246,8 +246,9 @@ fn a_link_the_other_way_round_is_hinted() {
 }
 
 /// <tyr-item id="2a387d1e-a673-4801-8bb4-d26abb661e7f" type="integrationtest">
-/// Where text added to a document stands is said, and where a moved section does; a new
-/// file that has no title gets the command that adds one, which works.
+/// Where text added to a document stands is said, and where a moved chapter does, where it
+/// was and at which level; it is the title of a new file, and back beside a heading the
+/// document has its bytes again. Text added under a heading stands after its own text.
 /// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
 /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
 /// </tyr-item>
@@ -277,21 +278,32 @@ fn where_a_documents_text_went() {
     let r = tyr(p, &["doc", "a.md", "--move", "Modes", "--to", "b.md"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     let all = format!("{}{}", r.stdout, r.stderr);
-    let add = "tyr doc b.md --add \"# TITLE\" --before Modes";
-    assert!(all.contains("b.md:1") && all.contains(add), "{all}");
-    let r = tyr(
-        p,
-        &[
-            "doc",
-            "b.md",
-            "--add",
-            "# Modes of use",
-            "--before",
-            "Modes",
-        ],
-    );
+    for said in [
+        "the chapter Modes is at the start, b.md:1",
+        "its heading went from level 2 to 1",
+        "it was under Pump, after the chapter Limits, a.md:9",
+    ] {
+        assert!(all.contains(said), "{all}");
+    }
+    assert_eq!(read(p, "b.md"), "# Modes\n\nOn.\n");
+    let back = [
+        "doc", "b.md", "--move", "Modes", "--to", "a.md", "--under", "Pump",
+    ];
+    let r = tyr(p, &back);
     assert_eq!(r.code, 0, "{}", r.stderr);
-    assert!(read(p, "b.md").starts_with("# Modes of use\n\n## Modes\n"));
+    assert!(r.stdout.contains("removed"), "{}", r.stdout);
+    let whole = "# Pump\n\n## Limits\n\nLow.\n\nHigh.\n\n## Modes\n\nOn.\n";
+    assert_eq!(read(p, "a.md"), whole);
+    // Under a heading: text after its own, a heading as its last chapter.
+    for (add, at, want) in [
+        ("Wide.", "# Pump\n\n", "Wide.\n\n"),
+        ("## Last", "On.\n", "\n## Last\n"),
+    ] {
+        write_file(p, "a.md", whole);
+        let r = tyr(p, &["doc", "a.md", "--add", add, "--under", "Pump"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(read(p, "a.md"), whole.replace(at, &format!("{at}{want}")));
+    }
 }
 
 /// <tyr-item id="b65faa91-dc25-43e2-8314-f57fd9f77983" type="integrationtest">

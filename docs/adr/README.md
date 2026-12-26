@@ -58,5 +58,6 @@ whether it holds and which later decision amends or replaces it.
 - [0050: Looking at part of a run](0050-looking-at-part-of-a-run.md)
 - [0051: Items under a heading](0051-items-under-a-heading.md)
 - [0052: Many items in one change](0052-many-items-in-one-change.md)
+- [0053: Chapters move with their level](0053-chapters-move-with-their-level.md)
 
 <!-- End of the generated list -->

@@ -678,3 +678,16 @@ As a requirements author, I need to put a new requirement, or one I move, under 
 <tyr-field name="key">STK-52</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8de2721d-aa41-4816-8442-b7c0489df180" type="stakeholder-req" priority="should">
+```
+
+### Restructure a document by its chapters
+
+As a requirements author, I need to move a chapter with everything in it to another place of its document or to another document, to add one and to rename one, in the terminal UI, the web UI, on the command line and through an assistant, and to see before I do it what goes along, which level it gets, which places cannot take it and why, and which links would lead nowhere, so that a document can grow and be put in order without an editor, and no requirement ends up under another heading unseen.
+
+```xml tyr
+<tyr-field name="key">STK-53</tyr-field>
+</tyr-item>
+```

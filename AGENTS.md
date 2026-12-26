@@ -36,8 +36,8 @@ is in `docs/architecture.md` and `docs/adr/`.
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
-  ref, `moving.rs` move; `create/key.rs` the key a new item is offered, for every front end;
-  `set/keys.rs` what a new key rewrites (ADR 0015);
+  ref, `moving.rs` move, `chapter.rs` a chapter's move; `create/key.rs` the key a new item
+  is offered, for every front end; `set/keys.rs` what a new key rewrites (ADR 0015);
   `scope.rs` paths, `delta.rs` snapshot differences, `activity.rs`
   the activity both UIs keep, `current.rs` Current (the focused item's trace, its rows for
   both UIs), `events.rs` `tyr events`, `find.rs` the items a
@@ -77,7 +77,8 @@ is in `docs/architecture.md` and `docs/adr/`.
   concern in `edit/`: `places.rs` (a document as the places an item can go to, and their
   words, for every front end; `api/place.rs`, ADR 0051), `io.rs` (`write_atomic`, the write journal), `item.rs`, `prose.rs`,
   `many.rs` (fields, links and fingerprints of many items in one pass over a file, ADR 0052),
-  `moving.rs`, `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
+  `moving.rs`, `chapters.rs` (a chapter's move as a plan; `places/chapters.rs` its places and
+  levels, ADR 0053), `links.rs`, `tags.rs` (tag style, long tags), `refs.rs`, `keys.rs` (plain
   keys), `itemize.rs` (a document's text into items),
   `fields.rs` (ids, obsolete, reviewed, fields, incl. values of several lines, ADR
   0027); `template.rs`, `review.rs` (fingerprints),

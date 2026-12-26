@@ -612,9 +612,13 @@ pub fn add_refs(
             let s = doc.item_span(doc.editable(id)?);
             Some(if *after { s.end } else { s.start })
         }
-        SectionTo::Heading { text, after, line } => {
+        SectionTo::Heading { text, side, line } => {
             let s = section_span(model, &doc, text, *line)?;
-            Some(if *after { s.end } else { s.start })
+            Some(if *side == Side::Before {
+                s.start
+            } else {
+                s.end
+            })
         }
     };
     let nl = doc.nl;

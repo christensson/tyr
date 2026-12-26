@@ -409,13 +409,27 @@ Every write operation (`create`, `link`, `unlink`, `set`, `ref`, `move`, `obsole
 <tyr-item id="0b7cc107-2d39-4abb-999d-6d82cc370fbc" type="sw-req" status="implemented">
 ```
 
-### Move a document's section
+### Move a document's chapter
 
-`tyr doc FILE --move HEADING --before|--after ITEM|HEADING [--to FILE]` (MCP `tyr_edit_doc {move, before|after, to}`, also in a `--from` batch) shall move a section of a Markdown document, its heading up to the next heading of the same or a higher level with the items in it, next to an item or heading, in the same document or another, or to the end of FILE. Of several headings that read the same, `line` (`--line N`) shall take the first on or after that line, for the section to move, else for the heading it goes next to; without it the refusal shall give their lines. A heading named with its own line (`Tests:38`) shall be the one on that line, wherever a heading is named, unless a heading's own text reads so; a line that is not that heading shall be refused with the lines it is on. An item that shares a tag block across the section's end shall get a block of its own, and a section that holds the document's own tag shall be refused where the other document has one. The items keep their ids, fields, links and text, and both files are written or neither; otherwise, or where the item types' files or paths forbid the destination, or next to what the section holds, nothing is written. Lines in code are no headings, in an item's code too, and of an item only its title ends a section: a heading its text starts with, not one below other text. Setext headings count as headings, a file left empty is removed, and references now out of date are reported. The answer shall say where the section stands now, as `create` does, and when it made a new file whose first heading is no title, give the command that adds one.
+`tyr doc FILE --move HEADING --before|--after ITEM|HEADING | --under HEADING [--to FILE]` (MCP `tyr_edit_doc {move, before|after|under, to}`, also in a `--from` batch) shall move a chapter of a Markdown document, its heading up to the next heading of the same or a higher level with the items in it, next to an item or heading or under a heading, in the same document or another, or to the end of FILE. Moved back to where it was, the files shall have their bytes again. Of several headings that read the same, `line` (`--line N`) shall take the first on or after that line, for the chapter to move, else for the heading it goes next to; without it the refusal shall give their lines. A heading named with its own line (`Tests:38`) shall be the one on that line, wherever a heading is named, unless a heading's own text reads so; a line that is not that heading shall be refused with the lines it is on. An item that shares a tag block across the chapter's end shall get a block of its own, and a chapter that holds the document's own tag shall be refused where the other document has one. The items keep their ids, fields, links and text, and both files are written or neither; otherwise, or where the item types' files or paths forbid the destination, or next to what the chapter holds, nothing is written. Lines in code are no headings, in an item's code too, and of an item only its title ends a chapter: a heading its text starts with, not one below other text. Setext headings count as headings, a file left empty is removed, and references now out of date are reported. The answer shall say where the chapter stands now, as `create` does, and where it stood, with what went along, what stayed behind and the levels that changed.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-14</tyr-field>
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0687785f-457d-44b1-93ad-8169130325dd" type="sw-req" status="implemented">
+```
+
+### A moved chapter takes the level of its place
+
+A chapter moved with `edit_doc {move}` shall take the level of its place: beside a heading that heading's level, `under` a heading one level below it, as its last subchapter, in a new or empty document level 1, so that its heading is the document's title, and at the end of a document that has a title never that level again; anywhere else it keeps its level. Its other headings shall change by as many levels, written as they were (`#`s with the closing ones, an underline while the level has one, else `#`s), and no item, no code and no comment shall change. A place where an item would stand under another heading than before, or where a heading would be deeper than level 6, shall be refused, naming the item, the level and a place that works; beside an item, where the user names the neighbour, items below that then stand under the chapter are named in the answer instead. The core shall list for every front end the places of a document a chapter can go to, down the page with the level at each, those left out counted with the reason, and the chapter's contents: its items, its subchapters and the items below it that stay behind since their title is at its level or a higher one.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-29</tyr-field>
+<tyr-link type="refines" target="8de2721d-aa41-4816-8442-b7c0489df180"/>
 </tyr-item>
 ```
 
@@ -425,7 +439,7 @@ Every write operation (`create`, `link`, `unlink`, `set`, `ref`, `move`, `obsole
 
 ### Edit the prose of a document
 
-The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TEXT [--before ITEM | --after ITEM]` shall change the prose of a Markdown document without touching its items: replace text outside every item that occurs once in the file (or, given a line, the first place it stands on or after that line), add a heading or paragraph just before or after an item, or add it at the end of the file (prose removed between blocks leaves one blank line, not the blank lines on both sides of it), creating the file when it is missing so that a document can start with its title and introduction. The answer to `--add` shall say where the text went, as `create` does: under which heading, after which item or section, FILE:LINE. An edit that would change an item, or prose holding a tyr tag other than a reference, list, query or table, shall be refused without writing anything.
+The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TEXT [--before|--after ITEM|HEADING | --under HEADING]` shall change the prose of a Markdown document without touching its items: replace text outside every item that occurs once in the file (or, given a line, the first place it stands on or after that line), add a heading or paragraph just before or after an item, before a heading or after its whole chapter, under a heading (text after its own text and items, a heading as its last subchapter), or add it at the end of the file (prose removed between blocks leaves one blank line, not the blank lines on both sides of it), creating the file when it is missing so that a document can start with its title and introduction. The answer to `--add` shall say where the text went, as `create` does: under which heading, after which item or chapter, FILE:LINE. An edit that would change an item, or prose holding a tyr tag other than a reference, list, query or table, shall be refused without writing anything.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-8</tyr-field>

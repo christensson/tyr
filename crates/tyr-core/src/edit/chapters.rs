@@ -9,15 +9,25 @@ use super::moving::{
 use super::*;
 use crate::parse::RawItem as Raw;
 
+/// On which side of a heading text goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Before,
+    /// After its whole chapter.
+    After,
+    /// The last subchapter of it.
+    Under,
+}
+
 /// Where text goes in a document, beside a heading or an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SectionTo {
     /// Before or after the item with this id.
     Item { id: String, after: bool },
-    /// Before this heading, or after its whole chapter.
+    /// Before this heading, after its whole chapter or as its last subchapter.
     Heading {
         text: String,
-        after: bool,
+        side: Side,
         /// Of several that read the same, the first on or after this line.
         line: Option<usize>,
     },
@@ -81,12 +91,26 @@ fn find_head(
     }
 }
 
+/// The blank lines that end `text`, after the line break of its last line.
+fn end_blank(text: &str) -> &str {
+    let rest = &text[text.trim_end().len()..];
+    match rest.find('\n') {
+        Some(n) if !blank(text) => &rest[n + 1..],
+        _ => "",
+    }
+}
+
+/// Where the line of `h` starts in `doc`; a byte order mark is the file's.
+fn starts(doc: &Doc, h: &Head) -> usize {
+    let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
+    h.at.max(bom)
+}
+
 /// The chapter of the heading `k` of `heads` in `doc`: from its line to the next heading of
 /// the same or a higher level, or to the start of the item whose title (its first heading) is
 /// such a heading; with that item's start.
 fn chapter_span(doc: &Doc, heads: &[Head], k: usize) -> (Range<usize>, Option<usize>) {
-    let bom = doc.text.len() - doc.text.trim_start_matches('\u{feff}').len();
-    let start = heads[k].at.max(bom);
+    let start = starts(doc, &heads[k]);
     let next = (heads[k + 1..].iter())
         .filter(|h| h.level <= heads[k].level)
         .find(|h| h.item.unwrap_or(h.at) > heads[k].at);
@@ -176,6 +200,11 @@ pub struct ChapterPlan {
     /// Its line in `from` as it is, and in `to` after the move.
     pub was_line: usize,
     pub line: usize,
+    /// Its level now, and before.
+    pub level: usize,
+    pub was_level: usize,
+    /// The names of the items below it that stand under it from then on (beside an item).
+    pub takes: Vec<String>,
 }
 
 impl ChapterPlan {
@@ -238,6 +267,62 @@ fn ids(doc: &Doc) -> Vec<String> {
     all
 }
 
+/// The text of the chapter `span` of `doc` with its heading at `level`, where that is
+/// `was`, and its other headings by as much: the `#`s, closing ones too, and underlined
+/// headings by their underline, from level 3 on with `#`s. Headings of items, in code and in
+/// comments are not among `heads` outside items, and stay.
+fn at_level(doc: &Doc, heads: &[Head], span: &Range<usize>, was: usize, level: usize) -> String {
+    let mut out = doc.text[span.clone()].to_string();
+    if was == level {
+        return out;
+    }
+    let within = |h: &&Head| h.item.is_none() && span.contains(&starts(doc, h));
+    for h in heads.iter().rev().filter(within) {
+        let at = starts(doc, h) - span.start;
+        let end = h.end - span.start;
+        let whole = &out[at..end];
+        let new = h.level + level - was;
+        let text = whole.trim_end_matches(['\r', '\n']);
+        let nl = &whole[text.len()..];
+        let made = match crate::markdown::heading(text) {
+            Some(_) => {
+                let start = text.len() - text.trim_start().len();
+                let rest = &text[start + h.level..];
+                let body = rest.trim_end();
+                let open = body.trim_end_matches('#');
+                let closing = body.len() - open.len();
+                match closing == h.level && open.ends_with([' ', '\t']) {
+                    true => format!(
+                        "{}{}{open}{}{}",
+                        &text[..start],
+                        "#".repeat(new),
+                        "#".repeat(new),
+                        &rest[body.len()..]
+                    ),
+                    false => format!("{}{}{rest}", &text[..start], "#".repeat(new)),
+                }
+            }
+            None if new <= 2 => {
+                let line = text.rfind('\n').map_or(0, |p| p + 1);
+                let mark = if new == 1 { "=" } else { "-" };
+                let under: String = (text[line..].chars())
+                    .map(|c| match c {
+                        '=' | '-' => mark,
+                        '\t' => "\t",
+                        _ => " ",
+                    })
+                    .collect();
+                // One `-` makes no heading.
+                let short = new == 2 && under.trim().len() == 1;
+                format!("{}{under}{}", &text[..line], if short { "-" } else { "" })
+            }
+            None => format!("{} {}", "#".repeat(new), h.text),
+        };
+        out.replace_range(at..end, &format!("{made}{nl}"));
+    }
+    out
+}
+
 /// Plan the move of the chapter of `heading` (its heading, text, items and subchapters) from
 /// the Markdown file `from` to `to` (the same file or another, created if missing), as `place`
 /// says. Its text moves as it is, with the blank lines below it; an item that shares a tag
@@ -256,7 +341,7 @@ pub fn plan_chapter(
     if !src.layout.markdown {
         bail!(
             NotAllowed,
-            "sections are moved in Markdown documents; {} is not one",
+            "chapters are moved in Markdown documents; {} is not one",
             model.rel_path(from)
         );
     }
@@ -270,7 +355,7 @@ pub fn plan_chapter(
     let inside = || {
         err!(
             InvalidInput,
-            "the section '{}' cannot be moved next to what it holds",
+            "the chapter '{}' cannot be moved next to what it holds",
             heading.trim()
         )
     };
@@ -295,7 +380,7 @@ pub fn plan_chapter(
     if let Some(d) = other.as_ref().filter(|d| !d.layout.markdown) {
         bail!(
             NotAllowed,
-            "a section goes into a Markdown document; {} is not one",
+            "a chapter goes into a Markdown document; {} is not one",
             model.rel_path(&d.path)
         );
     }
@@ -345,9 +430,13 @@ pub fn plan_chapter(
             let s = dest.item_span(dest.editable(id)?);
             if *after { s.end } else { s.start }
         }
-        (SectionTo::Heading { after, .. }, Some(k)) => {
+        (SectionTo::Heading { side, .. }, Some(k)) => {
             let s = chapter_span(dest, &heads(dest), k).0;
-            if *after { s.end } else { s.start }
+            if *side == Side::Before {
+                s.start
+            } else {
+                s.end
+            }
         }
         _ => dest.text.len(),
     };
@@ -356,12 +445,33 @@ pub fn plan_chapter(
     {
         bail!(
             NotAllowed,
-            "the section '{}' holds the document's own tag (`<tyr-doc>`), and {} has one: a \
-             document has one tag; take it out of the section first",
+            "the chapter '{}' holds the document's own tag (`<tyr-doc>`), and {} has one: a \
+             document has one tag; take it out of the chapter first",
             heading.trim(),
             model.rel_path(to)
         );
     }
+    // The level it gets there, and what that does to the items.
+    let src_heads = heads(&src);
+    let was_level = src_heads[chapter].level;
+    let landing = {
+        let line = |k: usize| heads(dest)[k].line;
+        let spot = match (place, beside) {
+            (SectionTo::Item { id, after }, _) => Beside::Item {
+                id: dest.editable(id).map(|_| canonical_id(id))?,
+                after: *after,
+            },
+            (SectionTo::Heading { side, .. }, Some(k)) => Beside::At(match side {
+                Side::Before => ChapterAt::Before { line: line(k) },
+                Side::After => ChapterAt::After { line: line(k) },
+                Side::Under => ChapterAt::Under { line: line(k) },
+            }),
+            _ => Beside::At(ChapterAt::End),
+        };
+        let from = places::outline_of(model, &src);
+        let to = places::outline_of(model, dest);
+        from.landing(src_heads[chapter].line, &to, &spot)?
+    };
     let plan = |now_from, now_to, line| ChapterPlan {
         from: from.to_path_buf(),
         to: to.to_path_buf(),
@@ -372,8 +482,11 @@ pub fn plan_chapter(
         heading: title.clone(),
         was_line,
         line,
+        level: landing.level,
+        was_level,
+        takes: landing.takes.clone(),
     };
-    if same_file && (at == span.start || at == span.end) {
+    if same_file && landing.level == was_level && (at == span.start || at == span.end) {
         return Ok(plan(Some(was_from.clone()), was_from.clone(), was_line));
     }
 
@@ -381,14 +494,17 @@ pub fn plan_chapter(
     let mut rest = src.text.clone();
     rest.replace_range(span.clone(), "");
     if span.end == src.text.len() {
-        // The last chapter: no blank line left at the end.
+        // The last chapter: no blank line left at the end but the file's own.
+        let end = end_blank(&src.text).to_string();
         while rest.ends_with(&format!("{nl}{nl}")) {
             rest.truncate(rest.len() - nl.len());
         }
+        rest.push_str(&end);
     }
     let left = Doc::from_text(model, from, rest.clone())?;
     let nl = dest.nl;
-    let mut block = with_line_endings(&src.text[span.clone()], nl);
+    let block = at_level(&src, &src_heads, &span, was_level, landing.level);
+    let mut block = with_line_endings(&block, nl);
     let (mut out, at) = match same_file {
         true => {
             let at = if at > span.start { at - span.len() } else { at };
@@ -396,8 +512,10 @@ pub fn plan_chapter(
         }
         false => (dest.text.clone(), at),
     };
-    // A blank line around it; at the end of the file none below it.
-    if at >= out.len() {
+    // A blank line around it; at the end of the file none below it but the file's own.
+    let end = out.len() - end_blank(&out).len();
+    let at = at.min(end);
+    if at == end {
         block.truncate(block.trim_end_matches(['\r', '\n']).len());
         block.push_str(nl);
     } else {
@@ -432,10 +550,24 @@ pub fn plan_chapter(
             parse_problems(&left) + parse_problems(&check),
         ),
     };
-    if ids(&check) != expected || now > was {
+    // The headings read as they did, but for the chapter's level.
+    let read = |doc: &Doc| -> Vec<(usize, String)> {
+        let own = heads(doc).into_iter().filter(|h| h.item.is_none());
+        own.map(|h| (h.level, h.text)).collect()
+    };
+    let own = |h: &&Head| h.item.is_none() && span.contains(&starts(&src, h));
+    let own = src_heads.iter().filter(own);
+    let own = own.map(|h| (h.level + landing.level - was_level, h.text.clone()));
+    let base = if same_file { &left } else { dest };
+    let mut want = read(base);
+    let above = heads(base).into_iter();
+    let above = above.filter(|h| h.item.is_none() && starts(base, h) < at);
+    let above = above.count();
+    want.splice(above..above, own);
+    if ids(&check) != expected || now > was || read(&check) != want {
         bail!(
             NotAllowed,
-            "moving the section '{}' into {} would change its items; move it by editing the files",
+            "moving the chapter '{}' into {} would change what it holds; move it by editing the files",
             heading.trim(),
             model.rel_path(to)
         );
@@ -527,7 +659,7 @@ mod tests {
     fn beside(text: &str, after: bool) -> SectionTo {
         SectionTo::Heading {
             text: text.into(),
-            after,
+            side: if after { Side::After } else { Side::Before },
             line: None,
         }
     }
@@ -578,6 +710,173 @@ mod tests {
             "{e}"
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), bare);
+    }
+
+    /// <tyr-item id="a94c2f60-6f1b-4d0e-b7a5-0c9e4b8d3f71" type="unittest">
+    /// A chapter's headings take the level of the place as they are written: `#`s with the
+    /// closing ones, an underline while the level has one, `#`s from level 3 on; what only
+    /// looks like a heading (code, a comment, an item's title) stays.
+    /// <tyr-link type="verifies" target="0687785f-457d-44b1-93ad-8169130325dd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_chapters_headings_take_their_level() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let id = "11111111-1111-4111-8111-111111111111";
+        let item = format!(
+            "<tyr-item id=\"{id}\" type=\"req\" key=\"K-1\">\n\n###### Title\n\n</tyr-item>\n"
+        );
+        let own = format!(
+            "#  Closed  # \n\n```sh\n# code\n```\n\n<!--\n## hidden\n-->\n\nA\nB\n---\n\n### Open #\n\n{item}"
+        );
+        let to = |place: SectionTo| {
+            let text = format!("One\n===\n\n## Two\n\nT.\n\n{own}");
+            std::fs::write(m.root.join("a.md"), text).unwrap();
+            moved(&m, "a.md", "Closed", "a.md", place).unwrap();
+            std::fs::read_to_string(m.root.join("a.md")).unwrap()
+        };
+        let two = to(beside("Two", false));
+        let want = own
+            .replace("#  Closed  # ", "##  Closed  ## ")
+            .replace("A\nB\n---\n", "### A B\n")
+            .replace("### Open #", "#### Open #");
+        assert_eq!(two, format!("One\n===\n\n{want}\n## Two\n\nT.\n"));
+        // An underlined one up a level and down again.
+        for (level, mark) in [("---", "==="), ("--", "=="), ("===", "---")] {
+            std::fs::write(m.root.join("b.md"), format!("Mode\n{level}\n\nM.\n")).unwrap();
+            let there = if mark == "---" { "x.md" } else { "new.md" };
+            let _ = std::fs::remove_file(m.root.join(there));
+            if mark == "---" {
+                std::fs::write(m.root.join(there), "# X\n").unwrap();
+            }
+            moved(&m, "b.md", "Mode", there, SectionTo::End).unwrap();
+            let got = std::fs::read_to_string(m.root.join(there)).unwrap();
+            assert!(got.ends_with(&format!("Mode\n{mark}\n\nM.\n")), "{got}");
+        }
+    }
+
+    /// <tyr-item id="7c0f5a37-0f62-4b0e-8d6b-2d1f3a7f9e58" type="unittest">
+    /// Over the documents of tyr and its examples, with LF and CRLF: every place offered for
+    /// a chapter works, keeps each item and the heading it stands under, and gives the
+    /// chapter the level the place says; moved back to where it was, the file has its bytes.
+    /// <tyr-link type="verifies" target="0687785f-457d-44b1-93ad-8169130325dd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn chapters_go_there_and_back() {
+        let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut tried = 0;
+        for root in [
+            "",
+            "examples/brake",
+            "examples/markdown",
+            "examples/tractor",
+        ] {
+            let m = Model::load(&top.join(root).join("tyr-model.yaml")).unwrap();
+            for (file, _) in crate::scan::markdown_files(&m) {
+                let path = m.root.join(&file);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                for text in [text.clone(), text.replace('\n', "\r\n")] {
+                    tried += there_and_back(&m, &path, &text);
+                }
+            }
+        }
+        assert!(tried > 250, "{tried}");
+    }
+
+    /// Some of the chapters of `text` to some of their places and back; how many moves.
+    fn there_and_back(m: &Model, path: &Path, text: &str) -> usize {
+        let doc = |t: &str| Doc::from_text(m, path, t.to_string()).unwrap();
+        let outline = |t: &str| places::outline_of(m, &doc(t));
+        let to = |o: &places::Outline, line: usize, at: &ChapterAt| {
+            let a = o.chapter_args(line, o, at).unwrap();
+            let (text, side) = match (a.before, a.after, a.under) {
+                (Some(t), _, _) => (t, Side::Before),
+                (_, Some(t), _) => (t, Side::After),
+                (_, _, Some(t)) => (t, Side::Under),
+                _ => unreachable!("in one file"),
+            };
+            (
+                a.heading,
+                SectionTo::Heading {
+                    text,
+                    side,
+                    line: None,
+                },
+            )
+        };
+        let o = outline(text);
+        let items = |t: &str| -> Vec<(String, Option<String>)> {
+            let each = outline(t).chapters.into_iter().flat_map(|c| {
+                let under = c.heading.map(|h| h.text);
+                let ids = c.parts.into_iter().filter_map(|p| match p {
+                    places::Part::Item { id, .. } => Some(id),
+                    places::Part::Text => None,
+                });
+                ids.map(move |id| (id, under.clone())).collect::<Vec<_>>()
+            });
+            let mut each: Vec<_> = each.collect();
+            each.sort();
+            each
+        };
+        let mut n = 0;
+        let lines: Vec<usize> = o.headings().map(|h| h.line).collect();
+        for (c, &line) in lines.iter().enumerate().step_by(1 + lines.len() / 2) {
+            let all = o.chapter_places(line, &o).places;
+            if all.is_empty() {
+                continue;
+            }
+            // The place it has, by the number of the heading beside it.
+            let (Some(here), k) = (all.iter().find(|p| p.here), lines.len()) else {
+                panic!("{}: {line} has no place", path.display());
+            };
+            for p in all
+                .iter()
+                .filter(|p| !p.here)
+                .skip(c % 3)
+                .step_by(1 + all.len() / 2)
+            {
+                let (heading, place) = to(&o, line, &p.at);
+                let there = plan_text(m, path, text, &heading, &place).unwrap();
+                let says = format!("{}: {heading} {}", path.display(), p.text);
+                assert_eq!(there.level, p.level, "{says}");
+                assert_eq!(items(&there.now_to), items(text), "{says}");
+                let now = outline(&there.now_to);
+                assert_eq!(now.headings().count(), k, "{says}");
+                // Back beside the same heading, which has another line by now.
+                let back = now.chapter_places(there.line, &now).places;
+                let back = back
+                    .iter()
+                    .find(|b| b.text == here.text && b.level == here.level);
+                // Two titles: its place may read another way now.
+                let Some(back) = back else { continue };
+                let (heading, place) = to(&now, there.line, &back.at);
+                let again = plan_text(m, path, &there.now_to, &heading, &place).unwrap();
+                let (a, b) = (again.now_to.lines(), text.lines());
+                let first = a.zip(b).position(|(a, b)| a != b);
+                assert!(again.now_to == text, "{says}, and back: line {first:?}");
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// The move of `heading` in the document `text`, nothing read or written.
+    fn plan_text(
+        m: &Model,
+        path: &Path,
+        text: &str,
+        heading: &str,
+        to: &SectionTo,
+    ) -> Result<ChapterPlan> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut m = m.clone();
+        let file = dir.path().join(path.strip_prefix(&m.root).unwrap());
+        m.root = dir.path().to_path_buf();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        plan_chapter(&m, &file, heading, None, &file, to)
     }
 
     /// <tyr-item id="23e66be3-e791-4d33-a9a7-4f9d68b6fd5c" type="unittest">

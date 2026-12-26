@@ -532,8 +532,8 @@ pub enum Command {
     /// A moved title keeps its level; the answer says when the item beside it has another.
     /// Several items keep the order given. Refused where the model does not allow the
     /// item's type, when the item shares its comment with other text or a line with
-    /// another's tags, and when it would not read the same where it lands; all or nothing. A section (a heading with its prose and
-    /// items) moves with `tyr doc FILE --move HEADING`.
+    /// another's tags, and when it would not read the same where it lands; all or nothing. A
+    /// chapter (a heading with its prose and items) moves with `tyr doc FILE --move HEADING`.
     #[command(group(clap::ArgGroup::new("place").required(true).multiple(true).args(["before", "after", "under", "line", "to"])))]
     Move(MoveCli),
 
@@ -1004,24 +1004,31 @@ pub struct DocCli {
     /// Prose to add: at the end of the file (created if missing), or by --before/--after.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["tree", "tui", "outline"])]
     pub add: Option<String>,
-    /// With --add or --move: just before this item, or before this heading (its text, or
-    /// its line with #s).
+    /// With --add or --move: just before this item, or before this heading (its text, its
+    /// line with #s, or TEXT:LINE).
     #[arg(long, value_name = "ITEM|HEADING", requires = "placed", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
-    /// With --add or --move: just after this item, or at the end of the section of this
+    /// With --add or --move: just after this item, or after the whole chapter of this
     /// heading.
     #[arg(long, value_name = "ITEM|HEADING", requires = "placed", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
-    /// Move a section of the file: the heading (its text, or its line with #s), its prose
-    /// and items, up to the next heading of the same or a higher level; --before/--after an
-    /// item or heading, or to the end of --to. Items keep their ids, links and fingerprints.
+    /// With --add: under this heading, after its own text and items (a heading: as its last
+    /// subchapter). With --move: as the last subchapter of this heading.
+    #[arg(long, value_name = "HEADING", requires = "placed", conflicts_with_all = ["before", "after"])]
+    pub under: Option<String>,
+    /// Move a chapter of the file: the heading (its text, its line with #s, or TEXT:LINE), its
+    /// prose, items and subchapters, up to the next heading of the same or a higher level;
+    /// --before/--after an item or heading, --under a heading, or to the end of --to. It
+    /// takes the level of the heading it goes next to; items keep their text, ids, links and
+    /// fingerprints, and a place where one would stand under another heading is refused.
     #[arg(long = "move", value_name = "HEADING", conflicts_with_all = ["tree", "tui", "outline", "add", "replace", "from", "item_text"])]
     pub move_section: Option<String>,
-    /// With --move: the Markdown file the section goes to (created if missing).
+    /// With --move: the Markdown file the chapter goes to (created if missing, with the
+    /// chapter's heading as its title).
     #[arg(long, value_name = "FILE", requires = "move_section", value_hint = ValueHint::FilePath)]
     pub to: Option<String>,
     /// Several edits in one go: a JSON list of edits, each with the arguments of the
-    /// `edit_doc` operation (replace, with, add, before, after, move, to, file), from a file
+    /// `edit_doc` operation (replace, with, add, before, after, under, move, to, file), from a file
     /// or `-`;
     /// all or nothing.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
@@ -1033,8 +1040,8 @@ pub struct DocCli {
     #[arg(long, value_name = "HASH", requires = "replace")]
     pub expected: Option<String>,
     /// With --replace: replace the first place the text stands on or after line N, when it
-    /// stands in several. With --move, --before or --after: the first such heading on or
-    /// after line N, when several read the same.
+    /// stands in several. With --move, --before, --after or --under: the first such heading on
+    /// or after line N, when several read the same.
     #[arg(long, value_name = "N")]
     pub line: Option<usize>,
 }

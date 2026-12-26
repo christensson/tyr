@@ -170,6 +170,8 @@ pre-release and builds from source.
 
 ### Added
 
+- `tyr doc --move` and `--add` take `--under HEADING` (MCP `under`): a chapter becomes that
+  heading's last subchapter, added text goes after the heading's own text.
 - Everything in the [user guide](docs/guide/README.md): this is the first release. The rest
   of this section is what changed since 13 December 2026, for users of the development
   builds.
@@ -307,6 +309,11 @@ pre-release and builds from source.
 
 ### Changed
 
+- A chapter moved with `tyr doc --move` takes the level of its place, its subheadings with it:
+  after a heading of level 2 it has level 2, in a new file it is the title. Before, it
+  kept its level wherever it went, and a new file had no title. Its items stay as they are; a
+  place where one would stand under another heading is refused, with one that works. The answer
+  says what went along, what stayed behind and where the chapter was.
 - A heading can be named with its line, `Tests:38`, wherever a heading is named (`tyr doc
   --move`, `--before`, `--after`, `tyr create --under` and the others): of two equal headings
   the chapter to move and the one beside it can both be said.

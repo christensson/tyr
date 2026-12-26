@@ -37,7 +37,7 @@ pub use keys::*;
 pub use links::*;
 pub use many::*;
 pub use moving::*;
-use places::{Head, heads, not_on_line, put_at, under_at, with_line};
+use places::{Beside, ChapterAt, Head, heads, not_on_line, put_at, under_at, with_line};
 pub use prose::*;
 pub use refs::*;
 pub use tags::*;

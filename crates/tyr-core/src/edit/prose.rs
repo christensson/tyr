@@ -16,11 +16,12 @@ pub enum ProseEdit {
     After { id: String, text: String },
     /// Add a paragraph at the end of the file, which is created if missing.
     Append { text: String },
-    /// Insert a paragraph before a heading, or after its whole section (the heading's text,
-    /// or its line with `#`s).
+    /// Insert a paragraph (or heading) before a heading (its text, or its line with `#`s),
+    /// after its whole chapter, or under it: last in its own text, before its first
+    /// subchapter, a heading as its last subchapter.
     AtHeading {
         heading: String,
-        after: bool,
+        side: Side,
         /// Of several that read the same, the first on or after this line.
         line: Option<usize>,
         text: String,
@@ -28,7 +29,7 @@ pub enum ProseEdit {
 }
 
 /// Change the prose of the document `path`: the text outside its items (headings,
-/// introductions, sections). The items are left as they are: the file is parsed again and
+/// introductions, chapters). The items are left as they are: the file is parsed again and
 /// the edit refused if any item would change. Returns the line the text put in starts on now,
 /// or `None` for a replacement by the same text.
 pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option<usize>> {
@@ -147,13 +148,25 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option
         }
         ProseEdit::AtHeading {
             heading,
-            after,
+            side,
             line,
             text,
         } => {
             text_of(text)?;
             let s = section_span(model, &doc, heading, *line)?;
-            let at = if *after { s.end } else { s.start };
+            let starts = |t: &str| {
+                crate::markdown::headings(t)
+                    .first()
+                    .is_some_and(|h| h.0 == 0)
+            };
+            let at = match side {
+                Side::Before => s.start,
+                Side::Under if !starts(text.trim_start_matches(['\r', '\n'])) => {
+                    let line = doc.text[..s.start].matches('\n').count() + 1;
+                    under_at(model, &doc, line, false)?
+                }
+                Side::After | Side::Under => s.end,
+            };
             let (lead, trail) = block_around(&doc.text, at, nl);
             out.insert_str(
                 at,
