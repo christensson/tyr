@@ -270,6 +270,8 @@ pre-release and builds from source.
 - Terminal UI: with several rows chosen in Search, `space` sets a field of all of them, adds a
   link to them or moves them. What would change is shown first, with the reviewed links that
   turn suspect; all of it is written or nothing.
+- Terminal UI: `space` `T` changes the title of the item and `space` `D` deletes it, after
+  showing where it is named; both needed your editor.
 - Terminal UI: the file of a new item downstream (`c`) is chosen from those its type may be in,
   and a path that is refused names the allowed ones. The list and the table of the items a query
   finds (`space` `w` and `t`) ask for their order and a limit, as the web UI does.

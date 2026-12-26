@@ -2564,13 +2564,13 @@ fn actions_menu() {
     let m = menu(&app);
     assert_eq!(m.title, "Actions for SW-BRK-1");
     let keys: String = m.items.iter().map(|i| i.key).collect();
-    assert_eq!(keys, "saxcnobmflwtrpueyY");
-    // All can be used but reviewing links (they are reviewed) and turning it back into
-    // text (items link to it); u goes to the reference from overview.md.
+    assert_eq!(keys, "sTaxcnoDbmflwtrpueyY");
+    // All can be used but reviewing links (they are reviewed), and turning it back into
+    // text and deleting it (items link to it); u goes to the reference from overview.md.
     assert!(
         m.items
             .iter()
-            .all(|i| i.blocked.is_none() == !matches!(i.key, 'r' | 'b')),
+            .all(|i| i.blocked.is_none() == !matches!(i.key, 'r' | 'b' | 'D')),
         "{:?}",
         m.items
     );
@@ -2635,6 +2635,7 @@ fn actions_menu() {
 
     // Remove one of its own links, chosen with the arrows and enter.
     app.handle_key(key(KeyCode::Char(' ')));
+    app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Enter));
@@ -2756,7 +2757,7 @@ fn actions_menu() {
         .map(|i| i.key)
         .collect();
     // u still goes to the reference from overview.md.
-    assert_eq!(blocked, "saxcnobmflwtr");
+    assert_eq!(blocked, "sTaxcnoDbmflwtr");
     assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::Char('a')));

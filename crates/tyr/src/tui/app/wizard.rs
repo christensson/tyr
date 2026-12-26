@@ -217,7 +217,10 @@ impl App {
         };
         let asked = match w.kind {
             _ if e.is::<Stop>() => false,
-            _ if w.kind.of_many() => self.ask_many_again(&mut w, &e),
+            // What would change is looked at anew.
+            _ if w.kind.of_many() || w.kind == WizardKind::Delete => {
+                self.ask_many_again(&mut w, &e)
+            }
             // A file typed that the item may not be in.
             WizardKind::Move => !writes && self.ask_again(&mut w, &e, given_again),
             _ => self.ask_again(&mut w, &e, given_again),
@@ -640,6 +643,8 @@ impl App {
                 }
                 Ok(None)
             }
+            WizardKind::Title => self.title_prompt(w),
+            WizardKind::Delete => self.delete_prompt(w),
             WizardKind::ImpactBase => Ok(None),
             WizardKind::Obsolete => {
                 let o = self
@@ -973,6 +978,8 @@ impl App {
                 };
                 return Ok(with_findings(done, &r.findings));
             }
+            WizardKind::Title => return self.set_title(w),
+            WizardKind::Delete => return self.delete_item(w),
             WizardKind::RemoveList => return self.remove_shown(),
             WizardKind::FromText => return self.make_from_text(w),
             WizardKind::Under => return self.make_under(w),
@@ -1079,6 +1086,8 @@ impl App {
             | WizardKind::MoveMany
             | WizardKind::Unlink
             | WizardKind::Obsolete
+            | WizardKind::Title
+            | WizardKind::Delete
             | WizardKind::ImpactBase
             | WizardKind::RefMention
             | WizardKind::RefList

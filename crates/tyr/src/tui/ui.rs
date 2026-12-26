@@ -153,7 +153,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker_at(f, area, p, &Asked::of(w)),
             Prompt::Input(i) => draw_input_at(f, area, i, &Asked::of(w)),
-            Prompt::Look(l) => draw_look(f, area, l, w.error.as_deref()),
+            Prompt::Look(l) => draw_look(f, area, l, &Asked::of(w)),
         },
         Mode::Filter(fp) => draw_input(
             f,
@@ -3522,12 +3522,12 @@ fn draw_input_at(f: &mut Frame, area: Rect, i: &super::app::Input, asked: &Asked
 }
 
 /// What a change of several items would do, and the keys that write it or go back.
-fn draw_look(f: &mut Frame, area: Rect, l: &super::app::many::Look, error: Option<&str>) {
+fn draw_look(f: &mut Frame, area: Rect, l: &super::app::many::Look, asked: &Asked) {
     use super::app::many::Tone;
     let width = popup(area, (area.width * 3 / 5).max(60), 3).width;
     let inner = width.saturating_sub(4).max(1);
     let faint = Style::new().fg(Color::DarkGray);
-    let mut lines = error_lines(error, inner);
+    let mut lines = error_lines(asked.error, inner);
     for (tone, text) in &l.lines {
         let (step, style) = match tone {
             Tone::Main => (0, Style::new().add_modifier(Modifier::BOLD)),
@@ -3548,7 +3548,8 @@ fn draw_look(f: &mut Frame, area: Rect, l: &super::app::many::Look, error: Optio
     l.max.set(max);
     let enter = (l.go.as_ref()).map_or(String::new(), |go| format!("enter: {go}  "));
     let more = if max > 0 { "↑↓: scroll  " } else { "" };
-    let keys = format!(" {enter}{more}backspace: back  esc: cancel ");
+    let back = if asked.back { "backspace: back  " } else { "" };
+    let keys = format!(" {enter}{more}{back}esc: cancel ");
     let b = block(format!(" {} ", l.title), true)
         .title_bottom(Line::styled(keys, faint).right_aligned())
         .padding(ratatui::widgets::Padding::horizontal(1));
@@ -3805,7 +3806,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                links (with review: true in the model), open in the editor,\n",
             "                copy its key or id; what cannot be done says why. Each has its\n",
             "                key; a, c, n, e, u, y and Y also work without space. On a\n",
-            "                heading: a new item under it, or your editor at its line.",
+            "                heading: a new item under it, or your editor at its line.\n",
+            "  space T       change the item's title\n",
+            "  space D       delete the item from its file, after showing where it is\n",
+            "                named; not one that others link to, or in a source file",
         ),
     ),
     (

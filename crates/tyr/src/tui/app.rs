@@ -33,6 +33,7 @@ use tyr_core::query::Query;
 
 mod actions;
 mod fields;
+mod item;
 mod itemize;
 pub(in crate::tui) mod many;
 mod mouse;
@@ -485,6 +486,10 @@ pub enum WizardKind {
     Unlink,
     /// Mark the focused item obsolete, or bring it back.
     Obsolete,
+    /// Change the focused item's title.
+    Title,
+    /// Delete the focused item, after showing what then dangles.
+    Delete,
     /// The version the Impact compares with.
     ImpactBase,
     /// Turn a mention of an item's key in the focused item's text into a reference.

@@ -66,6 +66,12 @@ impl App {
             },
             MenuItem {
                 on: None,
+                key: 'T',
+                label: "change its title".into(),
+                blocked: self.title_blocked(f),
+            },
+            MenuItem {
+                on: None,
                 key: 'a',
                 label: "add a link".into(),
                 blocked: w(None),
@@ -93,6 +99,12 @@ impl App {
                 key: 'o',
                 label: obsolete.into(),
                 blocked: w(None),
+            },
+            MenuItem {
+                on: None,
+                key: 'D',
+                label: "delete it from its file".into(),
+                blocked: self.delete_blocked(f),
             },
             MenuItem {
                 on: None,
@@ -369,6 +381,8 @@ impl App {
             'c' => self.start(WizardKind::Child),
             'n' => self.start(WizardKind::Sibling),
             'o' => self.start(WizardKind::Obsolete),
+            'T' => self.start(WizardKind::Title),
+            'D' => self.start(WizardKind::Delete),
             'f' => self.start(WizardKind::RefMention),
             'l' => self.start(WizardKind::RefList),
             'w' => self.start(WizardKind::RefQuery),

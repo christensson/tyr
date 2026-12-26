@@ -48,7 +48,16 @@ pub struct Look {
 }
 
 impl Look {
-    fn new(title: String, lines: Vec<(Tone, String)>, go: Option<String>) -> Look {
+    /// The hashes of the items as they were looked at.
+    pub(super) fn of(self, expected: Vec<String>) -> Look {
+        Look { expected, ..self }
+    }
+
+    pub(super) fn expected(&self) -> &[String] {
+        &self.expected
+    }
+
+    pub(super) fn new(title: String, lines: Vec<(Tone, String)>, go: Option<String>) -> Look {
         Look {
             title,
             lines,

@@ -227,3 +227,110 @@ fn a_new_item_survives_its_neighbour() {
         app.status
     );
 }
+
+/// <tyr-item id="58096aec-1991-46ea-a819-707582f8c281" type="unittest">
+/// The actions menu changes the title of the item in focus, its title filled in, an empty
+/// one refused at the question; an item without a title of its own shows why it cannot.
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_title_is_changed_from_the_actions_menu() {
+    let (d, mut app) = example();
+    app.focus_key_for_test("SW-BRK-2");
+    act(&mut app, 'T');
+    assert_eq!(
+        question(&app),
+        (
+            "Title of SW-BRK-2".into(),
+            "Brake light output".into(),
+            None
+        )
+    );
+    answer(&mut app, "");
+    assert_eq!(question(&app).2.as_deref(), Some("a title cannot be empty"));
+    answer(&mut app, "Brake lamp output");
+    assert!(
+        app.status
+            .starts_with("SW-BRK-2 title: Brake light output → Brake lamp output"),
+        "{}",
+        app.status
+    );
+    let text = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    assert!(text.contains("### Brake lamp output\n"), "{text}");
+    act(&mut app, 'T');
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.status, "title unchanged");
+}
+
+/// <tyr-item id="9b1e8037-b927-490c-8965-afff7a9f685d" type="unittest">
+/// The actions menu deletes the item in focus after showing its title, where it is named and
+/// what then dangles, and the lists by a query that leave it out; Esc deletes nothing, a
+/// reference added meanwhile is shown before it is deleted, and the next item of the document
+/// is then in focus. An item that others link to, or one in a source file, says why it is
+/// not deleted.
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// </tyr-item>
+#[test]
+fn an_item_is_deleted_from_the_actions_menu() {
+    let (d, mut app) = example();
+    let blocked = |app: &mut App, c: char| {
+        press(app, KeyCode::Char(' '));
+        let why = (menu(app).items.iter().find(|i| i.key == c)).and_then(|i| i.blocked.clone());
+        press(app, KeyCode::Esc);
+        why
+    };
+    app.focus_key_for_test("SW-BRK-2");
+    assert_eq!(
+        blocked(&mut app, 'D').as_deref(),
+        Some("4a31d54d links to it")
+    );
+    app.focus_key_for_test("a40ea637");
+    assert_eq!(
+        blocked(&mut app, 'D').as_deref(),
+        Some("it is in a source file: e opens it, delete its comment there")
+    );
+    // A new requirement that nothing links to.
+    app.focus_key_for_test("SW-BRK-1");
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Hill hold");
+    answer(&mut app, "SW-BRK-7");
+    typed(&mut app, "B");
+    press(&mut app, KeyCode::Enter);
+    let file = d.path().join(SW);
+    let written = std::fs::read_to_string(&file).unwrap();
+    act(&mut app, 'D');
+    let s = screen(&app, 160, 40);
+    for said in [
+        "Delete SW-BRK-7?",
+        "Hill hold",
+        &format!("Its text, fields and links go from {SW}."),
+        "enter: delete  esc: cancel",
+    ] {
+        assert!(s.contains(said), "{said}: {s}");
+    }
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.status, "cancelled");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
+
+    act(&mut app, 'D');
+    let id = app.ws.item_ref(app.focus.unwrap()).id.clone();
+    let notes = d.path().join("requirements/notes.md");
+    let text = format!("# Notes\n\nSee <tyr-ref target=\"{id}\">[SW-BRK-7](x)</tyr-ref>.\n");
+    write_later(&notes, &text);
+    press(&mut app, KeyCode::Enter);
+    let named = "Named at requirements/notes.md:3; that reference would then dangle.";
+    let s = screen(&app, 160, 40);
+    assert!(s.contains(named) && s.contains("is named at"), "{s}");
+    let s = screen(&app, 70, 40);
+    assert!(s.contains("then dangle"), "{s}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
+    press(&mut app, KeyCode::Enter);
+    let done = format!("deleted SW-BRK-7 from {SW}");
+    assert!(app.status.starts_with(&done), "{}", app.status);
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("Hill hold")
+    );
+    assert_eq!(focused_key(&app), "SW-BRK-2");
+}

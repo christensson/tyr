@@ -810,15 +810,7 @@ impl App {
         if !markdown {
             return Some("it is in a source file: its text has no place as prose".into());
         }
-        let from: Vec<String> = (self.up.iter().chain(&self.down))
-            .filter(|e| !e.outgoing)
-            .map(|e| self.ws.summary_ref(e.item).name())
-            .collect();
-        match from.as_slice() {
-            [] => None,
-            [one] => Some(format!("{one} links to it")),
-            [one, ..] => Some(format!("{one} and {} more link to it", from.len() - 1)),
-        }
+        self.linked_from(f)
     }
 
     /// `space b`: the focused item's tags, fields and links go, its text stays as prose

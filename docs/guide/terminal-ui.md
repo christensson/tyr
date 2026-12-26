@@ -375,10 +375,14 @@ The actions under `space`:
   of [several lines](model.md#several-lines) opens in your editor, in a file of its own,
   `.md` for Markdown, which an emptied file removes. A [derived
   field](model.md#derived-fields) is not set, and choosing one says what to set instead;
+- change its title (`space` `T`), as `tyr set --title` does;
 - read its fields of several lines whole (`space` `v`);
 - add or remove a link;
 - a new child or sibling;
 - mark the item obsolete, or bring it back;
+- delete the item from its file (`space` `D`), as `tyr delete` does, after showing where it is
+  named, since those references then dangle. An item that others link to is not deleted, nor
+  one in a source file;
 - move it in its document or to another ([Move an item](#move-an-item));
 - refer to an item its text mentions, list one in it, list the items a query finds or add a
   table of them, in file order or by key and with a limit if you like, as `tyr ref` does;
@@ -489,6 +493,7 @@ window manager takes for itself.
 | `Ctrl+D` `Ctrl+U` | page down / up in the active pane |
 | `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
 | `V` / `c` | in Document: choose blocks of a Markdown document's text, `↑` `↓` or `k` `j` the previous or next alone, `Shift+↑` `↓` or `J` `K` the range (never past an item), `g` `G` the first or last, `Esc` lets go / with text chosen (or `Enter`), make [items of it](items.md#items-of-an-existing-document) |
+| `space` `T` / `space` `D` | change the focused item's title / delete it from its file, after showing where it is named (`tyr delete`) |
 | `space` `b` | turn the focused item back into text (`tyr delete --keep-text`) |
 | `L` | in Document: the selected item back into view, from any pane; while it is out of view the footer names it (`L back to SW-12 ↑`) |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
