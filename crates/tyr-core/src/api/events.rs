@@ -468,6 +468,10 @@ pub struct EventsResult {
     /// As the exit status says: no error; with `strict`, no warning either, and every
     /// outcome and status pass, shown or not.
     pub ok: bool,
+    /// Whether there are results and every outcome and status is pass, shown or not:
+    /// `ok` says so only with `strict`.
+    #[serde(skip)]
+    pub all_pass: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
 }
@@ -571,11 +575,8 @@ pub(crate) fn judge(ws: &Workspace, args: &EventsArgs) -> Result<EventsResult> {
         .count();
     result.warnings = result.diagnostics.len() - result.errors;
     result.strict = args.strict;
-    result.ok = result.errors == 0
-        && (!args.strict
-            || result.warnings == 0
-                && !result.types.is_empty()
-                && result.types.iter().all(TypeSection::all_pass));
+    result.all_pass = !result.types.is_empty() && result.types.iter().all(TypeSection::all_pass);
+    result.ok = result.errors == 0 && (!args.strict || result.warnings == 0 && result.all_pass);
     // Only what is shown, from here on.
     if let Some(q) = &query {
         view::filter(ws, q, &mut result)?;
@@ -1138,6 +1139,7 @@ impl<'a> Judged<'a> {
             diagnostics: std::mem::take(&mut self.diagnostics),
             errors: 0,
             warnings: 0,
+            all_pass: false,
             ok: false,
             strict: false,
         }

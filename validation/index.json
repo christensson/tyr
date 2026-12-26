@@ -2228,7 +2228,7 @@
         "fingerprint-across-projects",
         "fingerprint-differs"
       ],
-      "hash": "044b5c15c167ca3b",
+      "hash": "5e6e2df3d23da138",
       "id": "2a01040d-e22d-40b0-8840-cda5175e8f33",
       "key": "SW-CLI-14",
       "title": "Review links",
@@ -2332,7 +2332,7 @@
         "events-outcomes",
         "events-strict"
       ],
-      "hash": "9c0483861f239d21",
+      "hash": "ee7f86c452b7bce5",
       "id": "27cbc78d-7c38-43b9-a4b2-535445d01cd7",
       "key": "SW-EVT-6",
       "title": "tyr events",
@@ -2439,7 +2439,7 @@
       "cases": [
         "events-outcomes"
       ],
-      "hash": "57733f574184e8e6",
+      "hash": "85ba615581737399",
       "id": "572c1f3b-5857-4a7f-b0ec-1fc6649993f4",
       "key": "SW-EVT-7",
       "title": "Events in the baseline report",
@@ -3056,7 +3056,7 @@
         "ref-to-obsolete",
         "stale-ref"
       ],
-      "hash": "1c40130da2a62212",
+      "hash": "8f5861236b84e64c",
       "id": "cea337a6-7328-431c-bf64-ebdfcdf5669f",
       "key": "SW-TREF-3",
       "title": "Reference checks",

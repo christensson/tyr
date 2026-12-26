@@ -149,7 +149,13 @@ impl Text for CheckResult {
                 .as_deref()
                 .map(|r| format!(" {r}"))
                 .unwrap_or_default();
-            out.push_str(&format!("{sev}: {}{rule}\n", c.count));
+            // "7 items, each needs …": the rule is a sentence about one item.
+            let each = match (&c.rule, c.count) {
+                (None, _) => "",
+                (Some(_), 1) => " item",
+                (Some(_), _) => " items, each",
+            };
+            out.push_str(&format!("{sev}: {}{each}{rule}\n", c.count));
             for d in &c.examples {
                 let item = d
                     .item
@@ -205,7 +211,7 @@ impl Text for CheckResult {
             String::new()
         };
         out.push_str(&format!(
-            "{status}: {} item{}, {} link{}{refs} in {place}; {} error{}, {} warning{}\n",
+            "{status}: {} item{}, {} link{}{refs} in {place}; {} error{}, {} warning{}{}\n",
             self.items,
             plural(self.items),
             self.links,
@@ -214,6 +220,10 @@ impl Text for CheckResult {
             plural(self.errors),
             self.warnings,
             plural(self.warnings),
+            match self.warnings_hidden {
+                0 => "",
+                _ => " (not listed)",
+            },
         ));
         out.push_str(&stamp::stamp_line(s, self.stamp.as_ref()));
         out

@@ -489,7 +489,11 @@ impl Text for ReportResult {
                 out.push_str(&format!(
                     " · **Events{}:** {} ({}, {})",
                     if c.strict { " --strict" } else { "" },
-                    if e.ok { "ok" } else { "failed" },
+                    match (e.ok, e.all_pass || e.types.is_empty()) {
+                        (true, true) => "ok",
+                        (true, false) => "not all pass",
+                        (false, _) => "failed",
+                    },
                     count(e.errors, "error"),
                     count(e.warnings, "warning")
                 ));

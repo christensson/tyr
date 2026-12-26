@@ -322,6 +322,9 @@ pub struct Verdict {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventsVerdict {
     pub ok: bool,
+    /// Every outcome and status is pass (`ok` says so only with `strict`).
+    #[serde(skip)]
+    pub all_pass: bool,
     pub errors: usize,
     pub warnings: usize,
     pub types: Vec<EventTypeVerdict>,
@@ -902,6 +905,7 @@ fn verdict(s: &State) -> Verdict {
 fn events_verdict(e: &super::events::EventsResult) -> EventsVerdict {
     EventsVerdict {
         ok: e.ok,
+        all_pass: e.all_pass,
         errors: e.errors,
         warnings: e.warnings,
         types: (e.types.iter())

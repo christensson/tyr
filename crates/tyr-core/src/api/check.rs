@@ -34,6 +34,9 @@ pub struct CheckArgs {
     /// Counts per code with three examples each, instead of the full list.
     #[serde(default)]
     pub summary: bool,
+    /// List errors only; warnings are counted.
+    #[serde(default)]
+    pub errors: bool,
     /// Add the versions of tyr, model and commit used.
     #[serde(default)]
     pub stamp: bool,
@@ -112,6 +115,9 @@ pub struct CheckResult {
     pub refs: usize,
     pub errors: usize,
     pub warnings: usize,
+    /// With `errors`: how many warnings are counted but not listed.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub warnings_hidden: usize,
     /// Every diagnostic; left out with `summary`, which takes its place.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<Vec<Diagnostic>>,
@@ -947,12 +953,16 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         .filter(|d| d.severity == Severity::Error)
         .count();
     let warnings = diagnostics.len() - errors;
-    let hint = suspect_hint(&diagnostics);
+    let hint = (!args.errors).then(|| suspect_hint(&diagnostics)).flatten();
     let notes = if args.strict {
         unworded(ws, &scope).into_iter().collect()
     } else {
         Vec::new()
     };
+    let hidden = if args.errors { warnings } else { 0 };
+    if hidden > 0 {
+        diagnostics.retain(|d| d.severity == Severity::Error);
+    }
     let (diagnostics, summary) = if args.summary {
         (None, Some(summarise(diagnostics)))
     } else {
@@ -983,6 +993,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             .count(),
         errors,
         warnings,
+        warnings_hidden: hidden,
         diagnostics,
         summary,
         fixed,

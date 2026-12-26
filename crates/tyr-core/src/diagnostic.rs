@@ -190,6 +190,34 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// `d` as a write says it, which looks with `--strict`: with the severity the plain check
+/// gives it (a placeholder is a warning there), and that only `--strict` reports it when the
+/// plain check says nothing of it. An agent told to mend errors then finds the same ones.
+pub fn after_write(d: &Diagnostic) -> (Severity, String) {
+    match d.code {
+        Code::Placeholder => (Severity::Warning, d.message.clone()),
+        Code::MissingRequiredWord
+        | Code::ForbiddenWord
+        | Code::MissingParagraph
+        | Code::SeveralRequirements
+        | Code::MissingTitle => (
+            Severity::Warning,
+            format!("{} (only `tyr check --strict` reports it)", d.message),
+        ),
+        _ => (d.severity, d.message.clone()),
+    }
+}
+
+/// [`after_write`] as a line: `error[code]: message`.
+pub fn line_after_write(d: &Diagnostic) -> String {
+    let (severity, message) = after_write(d);
+    let severity = match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+    };
+    format!("{severity}[{}]: {message}", d.code)
+}
+
 /// The candidate `word` was probably meant to be: the nearest by edit distance, at most 2
 /// edits away and fewer than the word's length (none away: it differs in upper and lower
 /// case only), or `None`.

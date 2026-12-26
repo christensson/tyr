@@ -303,7 +303,7 @@ fn check_and_coverage_in_brief() {
     assert!(
         text.contains("and 22 more: 00000004, 00000005")
             && text.contains("00000014, and 5 more items (`tyr check`)")
-            && text.contains("25 needs at least one incoming 'implements' link"),
+            && text.contains("25 items, each needs at least one incoming 'implements' link"),
         "{text}"
     );
 

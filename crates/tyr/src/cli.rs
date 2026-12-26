@@ -738,6 +738,10 @@ pub struct CheckCli {
     /// Count the problems per code instead of listing each, with the first three of each.
     #[arg(long)]
     pub summary: bool,
+    /// List the errors only, such as in a commit hook of a project with known gaps: the
+    /// warnings are still counted, and with --strict they still fail the check.
+    #[arg(long, conflicts_with = "tui")]
+    pub errors: bool,
     /// Name the result's source: tyr's version and build commit, the SHA-256 of each model
     /// file read and, with version control, the commit and whether the files differ
     /// from it (a last line `stamp: …`, `stamp` in JSON).

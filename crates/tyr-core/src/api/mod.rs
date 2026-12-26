@@ -568,8 +568,9 @@ impl Workspace {
             .unwrap_or_else(|| self.cwd.join(raw))
     }
 
-    /// What `check --strict` reports about the items with these ids, one line each as
-    /// `check` prints it without the place (`error[code]: message`): the diagnostics inside
+    /// What `check --strict` reports about the items with these ids, one line each as the
+    /// plain `check` prints it without the place (`error[code]: message`, what only
+    /// `--strict` reports said to be so): the diagnostics inside
     /// each item, `missing-incoming-link` left out unless `incoming_rules`; with `incoming`,
     /// one line naming the links of other items to them that are suspect; and a line
     /// counting the references, one the lists and one the tables anywhere that are out of
@@ -696,11 +697,7 @@ impl Workspace {
             for d in &diags {
                 let inside = d.file == it.file && it.line <= d.line && d.line <= it.end_line;
                 if inside && (incoming_rules || d.code != Code::MissingIncomingLink) {
-                    let sev = match d.severity {
-                        crate::diagnostic::Severity::Error => "error",
-                        crate::diagnostic::Severity::Warning => "warning",
-                    };
-                    let line = format!("{sev}[{}]: {}", d.code, d.message);
+                    let line = crate::diagnostic::line_after_write(d);
                     if !out.contains(&line) {
                         out.push(line);
                     }

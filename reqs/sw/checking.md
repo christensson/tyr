@@ -221,7 +221,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Check and coverage in brief
 
-`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports, errors first and then by count, each with its first three diagnostics and the keys of its first 20 items, then how many more there are (`and N more items (`tyr check`)`), in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
+`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports (`7 items, each needs …` in text), errors first and then by count, each with its first three diagnostics and the keys of its first 20 items, then how many more there are (`and N more items (`tyr check`)`), in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-10</tyr-field>
@@ -413,5 +413,20 @@ A merge conflict left in a file that holds tyr tags shall be reported as a `conf
 ```xml tyr
 <tyr-field name="key">SW-CHECK-29</tyr-field>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2afdc391-9ff5-41ed-8124-4e27388ff5e5" type="sw-req" status="implemented">
+```
+
+### Errors alone
+
+`check` with `errors` (`tyr check --errors`) shall list the errors only, such as for a commit hook in a project with known gaps, and still count the warnings and say that they are not listed (`warnings_hidden` in JSON); the exit status shall be the same as without it, with `--strict` too.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-30</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
 </tyr-item>
 ```

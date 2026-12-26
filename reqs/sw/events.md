@@ -78,7 +78,7 @@ tyr shall report an event of a type the model does not define, with no source, w
 
 ### tyr events
 
-`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type`, `--strict`, `--query` (SW-EVT-13) and `--group-by` (SW-EVT-14), and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise.
+`tyr events PATH…` and the MCP tool `tyr_events` shall take the run's files and globs, `--type`, `--strict`, `--query` (SW-EVT-13) and `--group-by` (SW-EVT-14), and give per event type, under its label, the sources with their fields, each target with its outcome and its events with their places, the statuses through each link, the counts, and each file read with its SHA-256; they shall exit with status 1 on an error in the events, with `--strict` also on a warning or an outcome or status that is not pass (nor out of scope, SW-EVT-9) or when no event type has events, and with 0 otherwise. With status 0 though an outcome or status is not pass (nor out of scope), the last line of the text shall start with `not all pass:`, not `ok:`, and name `--strict`.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-6</tyr-field>
@@ -195,7 +195,7 @@ With a query (`tyr events --query QUERY`, `query` of `tyr_events`), of the items
 
 ### Events in the baseline report
 
-`tyr report --events PATH…` shall add to a baseline report the events' verdict (as `tyr events` exits, with `--strict` as `tyr events --strict`) with each event type's counts, a section per event type as `tyr events` gives it, headed by its label, each file read with its SHA-256 in the manifest, and with `--group-by` the counts per value of a field (SW-EVT-14); with `--base` it shall be refused.
+`tyr report --events PATH…` shall add to a baseline report the events' verdict (as `tyr events` exits, with `--strict` as `tyr events --strict`) with each event type's counts, in words `not all pass` where they exit with 0 though an outcome or status is not pass, a section per event type as `tyr events` gives it, headed by its label, each file read with its SHA-256 in the manifest, and with `--group-by` the counts per value of a field (SW-EVT-14); with `--base` it shall be refused.
 
 ```xml tyr
 <tyr-field name="key">SW-EVT-7</tyr-field>

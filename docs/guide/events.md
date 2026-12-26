@@ -38,7 +38,7 @@ Test results (testrun, 5 events)
   3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass
 test-results/hil.xml:3:1: warning[events-other-commit]: field 'commit' names commit '3f9a1c2e', …
 test-results/run.log:1:1: warning[events-other-commit]: field 'commit' names commit '3f9a1c2e', …
-ok: 5 events in 2 files; 0 errors, 2 warnings
+not all pass: 5 events in 2 files; 0 errors, 2 warnings; --strict fails on it
 ```
 
 The warnings say that the runs were made on another commit than the project's last one (a
@@ -174,8 +174,9 @@ status from their tests.
 
 `tyr events` exits 1 on an error in the events. With `--strict`, a gate for CI, also on a
 warning, an outcome or status that is not `pass` (or `out of scope`, `no link needed`), or
-no events at all; 0 otherwise. An error, such as a query it refuses or a file that is not
-there, exits 2.
+no events at all; 0 otherwise. The last line then starts with `ok:`, or with `not all pass:`
+where `--strict` would fail on an outcome or status. An error, such as a query it refuses or
+a file that is not there, exits 2.
 
 **`--summary`** keeps the sources, the rules and the counts of everything but lists only the
 targets and items that neither pass nor are excused (`out of scope`, `no link needed`; JSON

@@ -208,7 +208,8 @@ impl Findings {
                 *n -= 1;
                 continue;
             }
-            let severity = match d.severity {
+            let (severity, message) = crate::diagnostic::after_write(d);
+            let severity = match severity {
                 crate::diagnostic::Severity::Error => "error",
                 crate::diagnostic::Severity::Warning => "warning",
             };
@@ -219,7 +220,7 @@ impl Findings {
                     severity: severity.to_string(),
                     code: code.to_string(),
                     count: 1,
-                    message: d.message.clone(),
+                    message,
                 }),
             }
         }

@@ -519,10 +519,16 @@ impl Text for EventsResult {
                 s.cmd(&d.message)
             ));
         }
-        let status = if self.ok { s.ok("ok") } else { s.err("failed") };
         let events: usize = self.files.iter().map(|f| f.events).sum();
-        let not_pass =
-            self.strict && (self.types.is_empty() || self.types.iter().any(|t| !t.all_pass()));
+        // Without `strict` the exit status is that of the files; the last line still says
+        // that something in them does not pass, for whoever reads it in a CI log.
+        let said_first = self.ok && !self.all_pass && !self.types.is_empty();
+        let status = match (self.ok, said_first) {
+            (true, true) => s.warn("not all pass"),
+            (true, false) => s.ok("ok"),
+            (false, _) => s.err("failed"),
+        };
+        let not_pass = self.strict && !self.all_pass;
         out.push_str(&format!(
             "{status}: {} in {}; {}, {}{}{}\n",
             count_of(events, "event"),
@@ -530,6 +536,8 @@ impl Text for EventsResult {
             count_of(self.errors, "error"),
             count_of(self.warnings, "warning"),
             match (not_pass, self.query.is_some() && self.matching_pass()) {
+                (false, true) if said_first => "; all that match pass",
+                (false, _) if said_first => "; --strict fails on it",
                 (false, _) => "",
                 (true, false) => "; not all pass",
                 (true, true) => "; not all pass, though all that match do",

@@ -39,7 +39,7 @@ the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--unscanned] [--summary] [--stamp] [--tui] [--readonly] [--no-mouse] [PATH]…` | Validate items against the model. Exit status 1 on errors, and with `--strict` on warnings too; `--fix` rewrites what tyr keeps up to date ([more](#tyr-check)). |
+| `tyr check [--fix] [--strict] [--require-externals] [--unscanned] [--summary] [--errors] [--stamp] [--tui] [--readonly] [--no-mouse] [PATH]…` | Validate items against the model. Exit status 1 on errors, and with `--strict` on warnings too; `--fix` rewrites what tyr keeps up to date ([more](#tyr-check)). |
 | `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--strict] [--stamp] [--tui] [--readonly] [--no-mouse] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it. Exit status 0 whatever the coverage, unless `--strict` makes it a gate ([more](#tyr-coverage)). |
 | `tyr events [--type TYPE]… [--strict] [--summary] [-q QUERY] [--group-by FIELD,…] PATH…` | Show what a run's events say of the items they annotate: which tests passed, and which requirements they verify. PATHs are the run's files, which the scan never reads ([Events](events.md)). |
 | `tyr report [--since REV \| --base REV [--head REV]] [--strict] [--summary] [--limit N] [--section SECTION]… [--field FIELD]… [--diff-marks html\|markdown] [--diff-limit N] [--events PATH]… [--group-by FIELD,…] [PATH]…` | Report a baseline's or a change's evidence in Markdown (or JSON), to archive or to post on a merge request. Exit status 0: `tyr check --strict` is the gate ([Evidence reports](review-and-history.md#evidence-reports)). |
@@ -244,6 +244,8 @@ The other options:
 
 - `--summary` counts the diagnostics per code instead, with the first three of each and the
   keys of up to 20 items.
+- `--errors` lists the errors only and counts the warnings in the last line, such as for a
+  commit hook in a project with known gaps. The exit status stays the same.
 - `--require-externals` makes an unavailable external project an error instead of a warning.
 - `--unscanned` also searches the files the scan skips and reports each that holds
   `<tyr-item` as an `unscanned-tag` error, for CI. These are files with an extension no item

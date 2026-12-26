@@ -32,7 +32,7 @@ fn events_of_the_example() {
         "      [2] not concluded (skipped)  note=rig without a light output  test-results/hil.xml:5\n",
         "  through verifies:\n    fail  SW-BRK-2 53f01fb8 sw_req  Brake light output  ← 4a31d54d fail\n",
         "  3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass\n",
-        "ok: 5 events in 2 files; 0 errors, 0 warnings\n",
+        "not all pass: 5 events in 2 files; 0 errors, 0 warnings; --strict fails on it\n",
     ] {
         assert!(out.contains(want), "{want}\n{out}");
     }
@@ -103,7 +103,7 @@ fn report_with_events() {
     let md = &r.stdout;
     let sha = tyr_core::model::sha256_hex(read(p, "test-results/hil.xml").as_bytes());
     for want in [
-        " · **Events:** ok (0 errors, 0 warnings) · **Test results:** 1 fail, 2 pass; through verifies: 1 fail, 3 pass\n".to_string(),
+        " · **Events:** not all pass (0 errors, 0 warnings) · **Test results:** 1 fail, 2 pass; through verifies: 1 fail, 3 pass\n".to_string(),
         format!("| events | `test-results/hil.xml` sha256 `{sha}` |\n"),
         "<details><summary>Test results (3 targets: 1 fail, 2 pass; 4 items through verifies: 1 fail, 3 pass)</summary>".to_string(),
         "| **SW-BRK-2** Brake light output | fail | 4a31d54d fail |\n".to_string(),
@@ -587,7 +587,7 @@ fn part_of_a_run() {
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert_eq!(
         last(&r.stdout),
-        "ok: 7 events in 1 file; 0 errors, 0 warnings; filtered, judged as a whole"
+        "not all pass: 7 events in 1 file; 0 errors, 0 warnings; all that match pass; filtered, judged as a whole"
     );
 
     // What matches fails too; PRD-WIPE-3 is out of scope.

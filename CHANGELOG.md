@@ -51,6 +51,13 @@ pre-release and builds from source.
   the statuses per value of a field, items without one in a row of their own. Without the
   argument nothing changes. New cases `events-group-by`, `events-group-by-external`,
   `events-group-by-query` and `events-group-by-targets`; no other case changed.
+- U2, U7: words only. The last line of `tyr events` starts with `not all pass:` in place of
+  `ok:` where a target or item is not pass and the exit status is 0 all the same, as it is
+  without `--strict`, and names `--strict`; the report's verdict line reads `not all pass`
+  likewise. `tyr check --errors` leaves the warnings out of the list and counts them, and
+  `--summary` words its rows as `25 items, each needs …`. `dangling-ref` names the listed
+  project that has the item. Every verdict, exit status and JSON value is as before. No case
+  changed.
 - U2: `check` reports a `<tyr-query>` that can never match as an `invalid-query` error: a
   name that is no field, a value its enum does not have, an item type the model lacks.
   Such a query passed before, with an empty list or, for a negation, every item. New case
@@ -287,6 +294,8 @@ pre-release and builds from source.
   unknown; in a `<tyr-query>` it still is.
 - `--line N` tells equal headings apart for `tyr doc --add` and `--move` and for `tyr ref`
   (MCP `line`), as `tyr create` and `tyr move` have it; the web UI's list builder sends it.
+- `tyr check --errors` (MCP `errors`) lists the errors only and counts the warnings, such as
+  for a commit hook in a project with known gaps.
 
 ### Changed
 
@@ -299,6 +308,10 @@ pre-release and builds from source.
 - `tyr link` says when the type for these two items goes the other way round and it wrote a
   link of a type open to all (`hint` in JSON), with the command for the one and to undo the
   other.
+- What a write reports has the severity `tyr check` gives it, and says when only `tyr check
+  --strict` reports it.
+- `tyr review --list` ends with one hint for the changes since the reviewed versions, not one
+  for each target.
 - `tyr log` and the Log of both UIs list a merge that changed items itself, such as a
   conflict resolved by hand, with those items; before, such a change was in no entry. The
   merges looked at count for `--depth`.

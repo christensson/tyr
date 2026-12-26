@@ -588,11 +588,7 @@ pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     let diags = super::check::diagnostics(ws, &scope, true, false);
     let mut out: Vec<String> = Vec::new();
     for d in diags.iter().filter(|d| d.file == key) {
-        let sev = match d.severity {
-            crate::diagnostic::Severity::Error => "error",
-            crate::diagnostic::Severity::Warning => "warning",
-        };
-        let line = format!("{sev}[{}]: {}", d.code, d.message);
+        let line = crate::diagnostic::line_after_write(d);
         if !out.contains(&line) {
             out.push(line);
         }

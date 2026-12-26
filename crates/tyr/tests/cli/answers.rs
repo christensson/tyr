@@ -102,6 +102,39 @@ fn a_refusal_names_the_command_that_answers() {
     assert!(r.stderr.contains("`line` goes with"), "{}", r.stderr);
 }
 
+/// <tyr-item id="29bfbe11-4c51-4a48-811a-6a54b60f1d95" type="integrationtest">
+/// `check --errors` lists no warning, counts them, and exits as `check` does; `--strict`
+/// still fails on them.
+/// <tyr-link type="verifies" target="2afdc391-9ff5-41ed-8124-4e27388ff5e5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_lists_errors_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "items:\n  - {name: req, files: [markdown], fields: [{name: key, type: string, unique: true}]}\n",
+    );
+    // An empty item is a warning, a link to nothing an error.
+    write_file(
+        p,
+        "r.md",
+        "<tyr-item id=\"11111111-0000-4000-8000-000000000001\" type=\"req\">\n\n</tyr-item>\n",
+    );
+    let all = tyr(p, &["check"]);
+    assert!(all.stdout.contains("warning["), "{}", all.stdout);
+    let r = tyr(p, &["check", "--errors"]);
+    assert_eq!(r.code, all.code);
+    assert!(!r.stdout.contains("warning["), "{}", r.stdout);
+    assert!(r.stdout.contains("1 warning (not listed)"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["check", "--errors", "--strict"]).code, 1);
+    let j = tyr(p, &["check", "--errors", "--format", "json"]).json();
+    assert_eq!(j["warnings"], 1, "{j}");
+    assert_eq!(j["warnings_hidden"], 1, "{j}");
+    assert_eq!(j["diagnostics"], json!([]), "{j}");
+}
+
 /// <tyr-item id="c4e547b1-9f33-44e6-9286-d7f82d9f7660" type="integrationtest">
 /// A link rule whose target type another listed project defines: the refusal names the
 /// project and the spelling, which the model then takes.
@@ -202,4 +235,136 @@ fn a_link_the_other_way_round_is_hinted() {
     )
     .json();
     assert!(j.get("hint").is_none(), "{j}");
+}
+
+/// <tyr-item id="b65faa91-dc25-43e2-8314-f57fd9f77983" type="integrationtest">
+/// What a write reports has the severity `tyr check` gives it: a placeholder is a warning,
+/// and what only `--strict` reports says so.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_write_reports_with_the_checks_severity() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write_file(
+        p,
+        "tyr-model.yaml",
+        "items:\n  - {name: req, files: [markdown], required_words: [shall], fields: [{name: key, type: string, unique: true}]}\n",
+    );
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "r.md",
+            "-f",
+            "key=R-1",
+            "--title",
+            "Speed",
+            "--text",
+            "TODO: describe the requirement.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("warning[placeholder]"), "{}", r.stdout);
+    assert!(tyr(p, &["check"]).stdout.contains("warning[placeholder]"));
+    let ok = tyr(p, &["set", "R-1", "--text", "The pump shall run."]);
+    assert!(!ok.stdout.contains("warning["), "{}", ok.stdout);
+    let r = tyr(p, &["set", "R-1", "--text", "The pump runs."]);
+    assert!(
+        r.stdout.contains("warning[missing-required-word]")
+            && r.stdout.contains("(only `tyr check --strict` reports it)")
+            && !r.stdout.contains("error["),
+        "{}",
+        r.stdout
+    );
+    let plain = tyr(p, &["check"]);
+    assert_eq!(plain.code, 0);
+    assert!(!plain.stdout.contains("missing-required-word"));
+    let strict = tyr(p, &["check", "--strict"]).stdout;
+    assert!(strict.contains("missing-required-word"), "{strict}");
+}
+
+/// <tyr-item id="cbfeb3c3-9df9-4d31-9960-d646111295ed" type="integrationtest">
+/// Several targets changed since their links were reviewed: one hint, a pattern with an
+/// example that works.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn one_hint_for_several_reviewed_versions() {
+    let d = example();
+    let p = d.path();
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    if !git(p, &["init", "-q"]) {
+        return;
+    }
+    assert!(git(p, &["add", "-A"]) && git(p, &["commit", "-q", "-m", "First"]));
+    for key in ["SYS-BRK-1", "SYS-BRK-2", "SW-BRK-1"] {
+        let r = tyr(p, &["set", key, "--text", "Another text."]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let r = tyr(p, &["review", "--list"]);
+    let hints: Vec<&str> = (r.stderr.lines())
+        .filter(|l| l.contains("tyr diff"))
+        .collect();
+    assert_eq!(hints.len(), 1, "{}", r.stderr);
+    assert!(
+        hints[0].contains("`tyr diff ITEM --base VERSION`"),
+        "{}",
+        hints[0]
+    );
+    let example = hints[0].split('`').nth(3).unwrap();
+    let words: Vec<&str> = example.split(' ').skip(1).collect();
+    assert!(tyr(p, &words).stdout.contains("Another text."), "{example}");
+}
+
+/// <tyr-item id="70c25fb0-fd14-4b61-be6c-a5f292ab4ee0" type="integrationtest">
+/// With exit status 0 though a target failed, the last line does not start with `ok:` and
+/// names `--strict`, which then fails; a run whose targets pass is `ok:`.
+/// <tyr-link type="verifies" target="27cbc78d-7c38-43b9-a4b2-535445d01cd7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_run_that_did_not_pass_is_not_ok() {
+    let d = example();
+    let p = d.path();
+    let last = |args: &[&str]| {
+        let r = tyr(p, args);
+        (
+            r.code,
+            r.stdout.lines().last().unwrap_or_default().to_string(),
+        )
+    };
+    let (code, line) = last(&["events", "test-results/hil.xml", "test-results/run.log"]);
+    assert_eq!(code, 0);
+    assert!(
+        line.starts_with("not all pass:") && line.contains("--strict"),
+        "{line}"
+    );
+    assert_eq!(
+        last(&[
+            "events",
+            "test-results/hil.xml",
+            "test-results/run.log",
+            "--strict"
+        ])
+        .0,
+        1
+    );
+    let all = tyr(
+        p,
+        &["list", "-t", "test", "--select", "id", "--format", "json"],
+    )
+    .json();
+    let passed: String = (all["rows"].as_array().unwrap().iter())
+        .map(|r| {
+            let id = r[0].as_str().unwrap();
+            format!("<tyr-event target=\"{id}\" status=\"passed\"/>\n")
+        })
+        .collect();
+    let run = "<tyr-event-source type=\"ci-run\" commit=\"abc\" environment=\"desk\"/>\n";
+    write_file(p, "run/ok.log", &format!("{run}{passed}"));
+    let (code, line) = last(&["events", "run/ok.log"]);
+    assert_eq!(code, 0);
+    assert!(line.starts_with("ok:"), "{line}");
 }

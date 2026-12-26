@@ -1647,6 +1647,7 @@ fn run_project(
             require_externals,
             unscanned,
             summary,
+            errors,
             stamp,
             paths,
             ..
@@ -1661,6 +1662,7 @@ fn run_project(
                     require_externals,
                     unscanned,
                     summary,
+                    errors,
                     stamp,
                 },
             )?;
@@ -2217,19 +2219,24 @@ fn run_project(
             if f == Format::Text && !r.reviewed {
                 // What changed in each target since the version its links were reviewed
                 // against, once for each target and version.
-                let mut seen = Vec::new();
+                let mut seen: Vec<(String, String)> = Vec::new();
                 for l in &r.links {
                     if let Some(c) = &l.reviewed_version {
-                        let name = l.target.key.as_deref().unwrap_or(&l.target.short_id);
-                        let short = &c.id[..c.id.len().min(8)];
-                        let hint = format!("tyr diff {name} --base {short}");
-                        if !seen.contains(&hint) {
-                            eprintln!(
-                                "hint: what changed in {name} since {short}, the version reviewed: `{hint}`"
-                            );
-                            seen.push(hint);
+                        let short = c.id[..c.id.len().min(8)].to_string();
+                        let one = (l.target.name(), short);
+                        if !seen.contains(&one) {
+                            seen.push(one);
                         }
                     }
+                }
+                match seen.as_slice() {
+                    [] => {}
+                    [(name, short)] => eprintln!(
+                        "hint: what changed in {name} since {short}, the version reviewed: `tyr diff {name} --base {short}`"
+                    ),
+                    [(name, short), ..] => eprintln!(
+                        "hint: what changed in an item since the version its row names: `tyr diff ITEM --base VERSION`, such as `tyr diff {name} --base {short}`"
+                    ),
                 }
             }
             if bare && f == Format::Text && !r.links.is_empty() {
