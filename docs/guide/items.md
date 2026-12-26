@@ -201,11 +201,16 @@ An item's id never changes, so its key may: links name the id, and stay. From gi
 `SW-BRK-1` the key `SW-BRK-9`:
 
 ```sh
+tyr set SW-BRK-1 key=SW-BRK-9 --check   # what names the old key; nothing is written
 tyr set SW-BRK-1 key=SW-BRK-9    # or key=SW-BRK-#, the next free number
 tyr check --fix                  # writes the new key in references, lists and tables
-tyr list -s SW-BRK-1             # the items whose text still has the old key as plain words
 tyr review .                     # with `review: true`: the links to the item are suspect now
 ```
+
+The answer counts the references that show the old key, and lists where it stays: in plain
+words, in a query, in the model. Those are yours to change, since a text may mean the old
+name. For each other project the model lists it names the command that writes the new key
+there.
 
 `tyr review .` confirms every link that waits for review, so run it only when nothing else
 does; `tyr review ITEM --to SW-BRK-9` confirms one. Keys written in other places (test

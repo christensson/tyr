@@ -15,7 +15,9 @@ use super::{ItemSummary, Workspace, split_field_op};
 pub(crate) mod many;
 use crate::graph::value_text;
 use crate::{Context, Result, bail};
+mod names;
 pub use many::{SetManyResult, ValueChange};
+pub use names::{KeyNames, KeyPlace, KeyProject};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -118,6 +120,9 @@ pub struct SetResult {
     /// How many reviewed links to the item turn suspect by the fields changed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub suspect: usize,
+    /// When its key changes: where the old one is named. Links stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<KeyNames>,
     /// The lines of the text that changed: `- ` before a removed line, `+ ` before an added
     /// one, so that the change can be seen without reading the item again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -382,6 +387,7 @@ fn title_then_text(
         text_changed: first.text_changed || second.text_changed,
         checked: false,
         suspect: second.suspect,
+        names: second.names,
         lines,
         findings: Vec::new(),
     })
@@ -522,6 +528,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
             text_changed: false,
             checked: true,
             suspect: 0,
+            names: None,
             lines: Vec::new(),
             findings: Vec::new(),
         });
@@ -568,6 +575,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetOne) -> Result<SetResul
         text_changed: false,
         checked: false,
         suspect: 0,
+        names: None,
         lines: Vec::new(),
         findings,
     })
@@ -642,6 +650,7 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
     // Check every value before writing any.
     let plan = plan_fields(ws, i, &args.fields, &mut Batch::default())?;
     let suspect = many::turning_suspect(ws, i, &plan);
+    let named = names::of(ws, std::iter::once((i, plan.as_slice())));
     if args.check {
         return Ok(SetResult {
             item: ws.summary(i),
@@ -652,6 +661,7 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
             text_changed: false,
             checked: true,
             suspect,
+            names: named,
             lines: Vec::new(),
             findings: Vec::new(),
         });
@@ -806,6 +816,7 @@ fn apply(ws: &mut Workspace, args: &SetOne) -> Result<SetResult> {
         text_changed,
         checked: false,
         suspect,
+        names: named,
         lines,
         findings: Vec::new(),
     })

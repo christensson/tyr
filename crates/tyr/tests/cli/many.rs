@@ -315,3 +315,127 @@ fn check_says_what_set_does() {
     let r = tyr(p, &["set", "N-9", "--title", "T", "--check"]);
     assert_eq!(r.code, 2, "{}", r.stdout);
 }
+
+/// <tyr-item id="1b0f7c52-6a0e-4a37-9f0c-5d1f1d6d7a05" type="integrationtest">
+/// When a key changes, `tyr set` and its `--check` say what names the old one: the
+/// references, lists, tables and link texts that `tyr check --fix` then writes, which are
+/// exactly those the check reports out of date after; plain words, queries, the model and
+/// targets written by key, which stay, each with its place; and the listed projects that
+/// show it, with the command for each. A change of another field says none of this.
+/// <tyr-link type="verifies" target="3d8d5060-6c23-475e-a107-c51976bd432f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_changed_key_and_what_names_it() {
+    let top = tempfile::tempdir().unwrap();
+    let (p, other) = (&top.path().join("lib"), &top.path().join("app"));
+    let id = |n: u32| format!("{n:08x}-0000-4000-8000-0000000000aa");
+    std::fs::create_dir_all(p).unwrap();
+    std::fs::create_dir_all(other).unwrap();
+    let model = |own: &str, their: &str, more: &str| {
+        format!(
+            "id: demo/{own}\nname: {own}\nversion: 1\nlink_text: true\nexternals:\n  - {{id: demo/{their}, path: ../{their}}}\nitems:\n  - name: req\n    fields:\n      - {{name: key, type: string, unique: true, show: true}}\n      - {{name: owner, type: string}}\nlinks:\n  - {{name: uses, from: req, to: [req, \"demo/{their}:req\"]}}\n{more}"
+        )
+    };
+    let write = |dir: &Path, name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        p,
+        "tyr-model.yaml",
+        &model("lib", "app", "# LAMP-1 is the first\n"),
+    );
+    write(other, "tyr-model.yaml", &model("app", "lib", ""));
+    let item = |n: u32, key: &str, body: &str| {
+        format!(
+            "```xml tyr\n<tyr-item id=\"{}\" type=\"req\" key=\"{key}\">\n```\n\n### {key} title\n\n{body}\n\n```xml tyr\n</tyr-item>\n```\n\n",
+            id(n)
+        )
+    };
+    write(
+        p,
+        "a.md",
+        &format!("# A\n\n{}", item(1, "LAMP-1", "It lights.")),
+    );
+    let b = format!(
+        "# B\n\nSee <tyr-ref target=\"{0}\"/> and LAMP-1 and LAMP-10.\n\n<tyr-list>\n<tyr-query q=\"key == 'LAMP-1'\"/>\n</tyr-list>\n\n<tyr-table columns=\"key,title\">\n<tyr-ref target=\"{0}\"/>\n</tyr-table>\n\n{1}",
+        id(1),
+        item(
+            2,
+            "LAMP-2",
+            &format!(
+                "As LAMP-1 does.\n\n<tyr-link type=\"uses\" target=\"{}\"/>",
+                id(1)
+            )
+        )
+    );
+    write(p, "b.md", &b);
+    let theirs = format!(
+        "# C\n\nSee <tyr-ref target=\"{}\" project=\"demo/lib\"/>.\n",
+        id(1)
+    );
+    write(other, "c.md", &theirs);
+    for dir in [p, other] {
+        let r = tyr(dir, &["check", "--fix"]);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    }
+    let line = |needle: &str| {
+        let t = read(p, "b.md");
+        t.lines().position(|l| l.contains(needle)).unwrap() + 1
+    };
+    let was = files(top.path());
+    let looked = tyr(
+        p,
+        &["set", "LAMP-1", "key=L-#", "--check", "--format", "json"],
+    )
+    .json();
+    assert_eq!(files(top.path()), was);
+    let names = &looked["names"];
+    // The reference, the query's rows, the table and the link's text.
+    assert_eq!(names["shown"], 4, "{names}");
+    assert_eq!(names["files"], serde_json::json!(["b.md"]), "{names}");
+    let place = |line: usize, kind: &str, file: &str| serde_json::json!({"file": file, "line": line, "key": "LAMP-1", "kind": kind});
+    assert_eq!(
+        names["places"],
+        serde_json::json!([
+            place(line("and LAMP-1 and"), "text", "b.md"),
+            place(line("<tyr-query"), "query", "b.md"),
+            place(line("As LAMP-1"), "text", "b.md"),
+            place(14, "model", "tyr-model.yaml"),
+        ]),
+        "{names}"
+    );
+    assert_eq!(
+        names["projects"],
+        serde_json::json!([{
+            "project": "demo/app", "shown": 1, "command": "tyr --project demo/app check --fix",
+        }]),
+        "{names}"
+    );
+    let did = tyr(p, &["set", "LAMP-1", "key=L-#"]);
+    for part in [
+        "  4 references in 1 file show the old key (`tyr check --fix` writes the new one)\n",
+        "  the old key stays in plain words: b.md:3, b.md:",
+        "  the old key stays in queries: b.md:",
+        "  the old key stays in the model: tyr-model.yaml:14\n",
+        "  project demo/app shows the old key in 1 reference (`tyr --project demo/app check --fix` there)\n",
+    ] {
+        assert!(
+            did.stdout.contains(part),
+            "{part}: {}{}",
+            did.stdout,
+            did.stderr
+        );
+    }
+    // What it counted is what the check finds, and what the fix writes.
+    let check = tyr(p, &["check"]).stdout;
+    let stale = check.lines().filter(|l| l.contains("[stale-")).count();
+    assert_eq!(stale, 4, "{check}");
+    let r = tyr(p, &["--project", "demo/app", "check", "--fix"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(
+        read(other, "c.md").contains("[L-1]("),
+        "{}",
+        read(other, "c.md")
+    );
+
+    let j = tyr(p, &["set", "LAMP-2", "owner=ana", "--format", "json"]).json();
+    assert!(j.get("names").is_none(), "{j}");
+}

@@ -21,7 +21,7 @@ use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};
 use tyr_core::api::reference::RefResult;
 use tyr_core::api::review::ReviewResult;
-use tyr_core::api::set::{SetManyResult, SetOutput, SetResult};
+use tyr_core::api::set::{KeyNames, SetManyResult, SetOutput, SetResult};
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
 use tyr_core::vcs::Commit;

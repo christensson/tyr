@@ -345,6 +345,8 @@ list may not hold is refused.
   changed one item at a time.
 - `--check` writes nothing and says what would change, in how many files, and how many
   reviewed links would turn suspect. There is no undo, so look before a change of many.
+- When a key changes, the answer says what still names the old one
+  ([Changing a key](items.md#changing-a-key)).
 
 The changed lines are shown. All or nothing: when a later part fails, the file is put back as
 it was.

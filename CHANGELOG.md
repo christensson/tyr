@@ -256,6 +256,8 @@ pre-release and builds from source.
   `items`, `query`), all or nothing. `--check` says first what would change and how many
   reviewed links would turn suspect, and writes nothing (ADR 0052). An answer about one item
   is as before.
+- `tyr set` says, when a key changes, how many references show the old one, where it stays in
+  plain words, queries or the model, and which other projects show it.
 
 ### Changed
 

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
+use super::names::KeyNames;
 use super::{Batch, Planned, SetArgs, plan_fields};
 use crate::api::Workspace;
 use crate::api::chosen::{self, CodeCount, Findings};
@@ -55,6 +56,9 @@ pub struct SetManyResult {
     /// How many reviewed links to the items turn suspect, those of the projects this
     /// model lists included.
     pub suspect: usize,
+    /// When keys change: where the old ones are named. Links stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<KeyNames>,
     /// What `check --strict` now reports of the project that it did not before, counted by
     /// code; not known before the write (with `checked`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -149,6 +153,7 @@ pub(super) fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetManyResult> {
         changed,
         more,
         suspect: plans.iter().map(|(i, p)| turning_suspect(ws, *i, p)).sum(),
+        names: super::names::of(ws, plans.iter().map(|(i, p)| (*i, p.as_slice()))),
         findings: Vec::new(),
     };
     if args.check || plans.is_empty() {

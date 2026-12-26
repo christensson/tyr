@@ -493,6 +493,20 @@ A write that changes several items (`tyr review`, `tyr check --fix` where it wri
 ```
 
 ```xml tyr
+<tyr-item id="3d8d5060-6c23-475e-a107-c51976bd432f" type="sw-req" status="implemented">
+```
+
+### Say what names a key that changes
+
+When `tyr set` changes the key of an item, or of many, the answer, with `--check` too, shall say where the old key is named, counted before the write: how many references, lists, tables and link texts show it, and in which files (`tyr check --fix` writes the new key there); the places that keep it, each with file and line, at most 20 and the number of the others: plain words in an item's text or a document's prose (as SW-TREF-22 reads them), a `<tyr-query>`, the model, and links or references written by key, which then lead nowhere; and each project the model lists that shows it, with the number and the command that writes the new key there. tyr shall change none of these itself. Links stay, since they name the id.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-27</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d" type="sw-req" status="implemented">
 ```
 
