@@ -1063,7 +1063,11 @@ pub fn rich_editor(
             return;
         };
         range.set_value(saved_range().map(|x| x.clone_range()));
-        let rect = r.get_bounding_client_rect();
+        // Below the caret's line, in the box that holds the toolbar too.
+        let rect = wrap.get_untracked().map_or_else(
+            || r.get_bounding_client_rect(),
+            |w| w.get_bounding_client_rect(),
+        );
         let at = saved_range()
             .map(|x| x.get_bounding_client_rect())
             .filter(|x| x.height() > 0.0);
@@ -1464,7 +1468,10 @@ pub fn rich_editor(
             }
             let _ = pk.set_attribute("data-pending", "");
             let a = pk.get_bounding_client_rect();
-            let b = r.get_bounding_client_rect();
+            let b = wrap.get_untracked().map_or_else(
+                || r.get_bounding_client_rect(),
+                |w| w.get_bounding_client_rect(),
+            );
             plain_key.set(Some((key, a.left() - b.left(), a.bottom() - b.top() + 4.0)));
         } else {
             plain_key.set(None);
@@ -1676,7 +1683,7 @@ pub fn rich_editor(
                 on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
                 on:blur=move |_| emit()></div>
             {move || plain_key.get().map(|(key, x, y)| view! {
-                <div class="popup" style=format!("left:{x}px;top:{y}px")>
+                <div class="popup" style=format!("--x:{x}px;--y:{y}px")>
                     <button class="primary" on:mousedown=|ev| ev.prevent_default() on:click=make_ref>{format!("Make {key} a reference")}</button>
                 </div>
             })}
@@ -1684,7 +1691,7 @@ pub fn rich_editor(
             {move || popup.get().map(|(p, x, y)| {
                 let is_picker = matches!(p, Popup::Picker { .. });
                 view! {
-                    <div class="popup" style=format!("left:{x}px;top:{y}px") role="dialog"
+                    <div class="popup" style=format!("--x:{x}px;--y:{y}px") role="dialog"
                         aria-label=if is_picker { "Insert a reference" } else { "Insert a block" }>
                         <input type="text" class="popup-q" autofocus role="combobox"
                             aria-expanded="true" aria-controls=list_id.clone() aria-autocomplete="list"
@@ -1872,6 +1879,37 @@ mod tests {
         for p in ["flex: 1 1 auto", "min-width: 0", "text-overflow: ellipsis"] {
             assert!(hint.contains(p), "{hint}");
         }
+    }
+
+    /// <tyr-item id="ed802d14-15b2-4183-ab2c-7184bb389275" type="unittest">
+    /// What is written in the text of a new item wraps (a form's row keeps its line), Edit on
+    /// a document's prose lies above the text it is for, and a popup at the caret stays
+    /// inside the editor's width.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn text_wraps_and_edit_can_be_clicked() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            let at = css
+                .find(&format!("\n{sel} {{"))
+                .unwrap_or_else(|| panic!("{sel}"));
+            css[at + 1..].split('}').next().unwrap()
+        };
+        assert!(rule(".item-text").contains("white-space: normal"));
+        assert!(rule(".prose.editable .edit-prose").contains("z-index: 1"));
+        let popup = rule(".popup");
+        assert!(
+            popup.contains("left: min(var(--x), max(0px, 100% - 420px))"),
+            "{popup}"
+        );
+        assert!(popup.contains("width: min(420px, 100%)"), "{popup}");
+        assert_eq!(
+            include_str!("wysiwyg.rs")
+                .matches("\"--x:{x}px;--y:{y}px\"")
+                .count(),
+            2
+        );
     }
 
     /// <tyr-item id="df72000d-b46a-409d-8735-5c71b74e497c" type="unittest">

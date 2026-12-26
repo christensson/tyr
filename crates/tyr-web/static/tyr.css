@@ -998,7 +998,8 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .cmd code { font: var(--t-sm) var(--mono); color: var(--muted); word-break: break-all; }
 pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); max-height: 10em; overflow: auto; }
 .prose.editable { position: relative; }
-.prose.editable .edit-prose { position: absolute; right: 0; top: 6px; opacity: 0; background: var(--panel); }
+/* Above the text, whose blocks are positioned too (`.md[data-part]`): they took its clicks. */
+.prose.editable .edit-prose { position: absolute; z-index: 1; right: 0; top: 6px; opacity: 0; background: var(--panel); }
 .prose.editable:hover .edit-prose, .prose.editable .edit-prose:focus-visible { opacity: 1; }
 .prose-edit textarea { width: 100%; font: 13px/1.55 var(--mono); padding: var(--s2) 10px; resize: vertical; }
 @media (hover: none) { .prose.editable .edit-prose, .margin .edit-item { opacity: 1; } }
@@ -1037,7 +1038,8 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .make-items .wide { flex: 1; min-width: min(240px, 100%); }
 .make-items .row.tall { align-items: start; }
 .make-items[aria-busy="true"] > :not(.form-actions) { pointer-events: none; }
-.item-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); justify-items: start; }
+/* A form's row keeps its line (`.row`); what is written in it wraps. */
+.item-text { white-space: normal; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); justify-items: start; }
 .item-text > .rich-wrap, .item-text > textarea { width: 100%; }
 .item-text .rich { min-height: 7em; background: var(--panel); }
 .item-text textarea.plain { min-height: 9em; }
@@ -1105,7 +1107,8 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .rich .ref { cursor: default; }
 .rich span.ref { font: .9em var(--mono); background: var(--accent-soft); color: var(--accent); border-radius: var(--r-sm); padding: 0 4px; }
 button.mini { height: 22px; padding: 0 6px; font: var(--t-xs) var(--sans); }
-.popup { position: absolute; z-index: 30; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); padding: 6px; min-width: 260px; max-width: 420px; font: var(--t-ui) var(--sans); }
+/* At the caret (`--x`, `--y`), kept inside the editor's width. */
+.popup { position: absolute; z-index: 30; left: min(var(--x), max(0px, 100% - 420px)); top: var(--y); width: min(420px, 100%); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); padding: 6px; font: var(--t-ui) var(--sans); }
 .popup-q { width: 100%; }
 .popup-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 260px; overflow: auto; }
 .popup-list li { padding: 4px var(--s2); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
