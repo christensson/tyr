@@ -208,8 +208,9 @@ is in `docs/architecture.md` and `docs/adr/`.
 
 ## Pitfalls
 - Every subcommand has its own `#[derive(Args)]` struct, and global flags live in
-  `GlobalArgs`: inline flags overflow Windows' 1 MB stack
-  (`command_line_fits_a_small_stack`).
+  `GlobalArgs`: inline flags all stand in one frame, 820 KB in a debug build.
+  `command_line_fits_a_small_stack` allows 640 KB; tyr itself runs on a thread of 8 MB
+  on every system (`STACK_SIZE`), not on Windows' main thread of 1 MB.
 - Test paths come from `example()`, `top()` or `common::real_path`, never a raw tempdir
   (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
 - A dev-dependency that turns on features of a normal dependency (tempfile: rustix

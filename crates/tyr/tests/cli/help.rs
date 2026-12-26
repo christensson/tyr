@@ -369,18 +369,18 @@ fn commands_doc_follows_help() {
 
 /// <tyr-item id="4f734c10-b9de-43dd-a5c9-d21cfb742930" type="integrationtest" runs_on="linux, macos">
 /// tyr runs its commands on a thread with a stack of its own size: with the main thread
-/// limited to 256 KB, help, check, a query and the MCP server's start still work.
+/// limited to 256 KB, help, check, a query, completion and the MCP server's start still work.
 /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"></tyr-link>
 /// </tyr-item>
 #[cfg(unix)]
 #[test]
 fn runs_with_a_small_main_stack() {
     let d = example();
-    let run = |args: &str, input: &str| {
+    let run_with = |env: &str, args: &str, input: &str| {
         use std::io::Write;
         let mut child = tyr_core::vcs::command_outside_repository("sh")
             .arg("-c")
-            .arg(format!("ulimit -s 256 && exec \"$0\" {args}"))
+            .arg(format!("ulimit -s 256 && exec env {env} \"$0\" {args}"))
             .arg(env!("CARGO_BIN_EXE_tyr"))
             .current_dir(d.path())
             .stdin(std::process::Stdio::piped())
@@ -400,10 +400,13 @@ fn runs_with_a_small_main_stack() {
             String::from_utf8_lossy(&out.stdout).to_string(),
         )
     };
+    let run = |args: &str, input: &str| run_with("", args, input);
     for args in ["--help", "check", "list -q 'type == \"sw_req\"'"] {
         let (code, out) = run(args, "");
         assert_eq!(code, Some(0), "{args}: {out}");
     }
+    let (code, out) = run_with("COMPLETE=bash _CLAP_COMPLETE_INDEX=1", "-- tyr chec", "");
+    assert_eq!((code, out.trim()), (Some(0), "check"));
     #[cfg(feature = "mcp")]
     {
         let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}"#;

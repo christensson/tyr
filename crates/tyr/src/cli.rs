@@ -151,7 +151,7 @@ pub enum ProjectsAction {
 )]
 pub struct Cli {
     // The options of every command, in a struct of their own: their builder's frame is
-    // gone before the subcommands' is entered, which a debug build needs to stay within
+    // gone before the subcommands' is entered, so that a debug build stays well within
     // the stack `command_line_fits_a_small_stack` allows.
     #[command(flatten)]
     pub global: GlobalArgs,

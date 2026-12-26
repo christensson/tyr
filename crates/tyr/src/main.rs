@@ -241,8 +241,8 @@ pub(crate) fn guide() -> &'static str {
         .map_or(GUIDE_FILE, |(_, body)| body.trim_start())
 }
 
-/// The stack of the thread tyr runs on: what Linux and macOS give a main thread, where
-/// Windows gives 1 MB.
+/// The stack of the thread tyr runs on, all of it: completion, the command line, every
+/// command. What Linux and macOS give a main thread, where Windows gives 1 MB.
 const STACK_SIZE: usize = 8 * 1024 * 1024;
 
 fn main() -> ExitCode {
@@ -3041,17 +3041,17 @@ mod tests {
     }
 
     /// <tyr-item id="ef634947-21c6-49ec-afbb-f0a76c8d2a4d" type="unittest">
-    /// The command line is built and parsed within a 512 KB stack, half of what Windows gives
-    /// a main thread, in the debug build the tests use, where frames are largest; within
-    /// 464 KB on Linux, whose frames are up to a tenth smaller than Windows', so that a
-    /// command line grown too deep fails here before it overflows on Windows.
+    /// The command line is built and parsed within a 640 KB stack in the debug build the
+    /// tests use, where frames are largest. tyr has 8 MB for it on every system; the limit
+    /// finds a command line whose frames grew by leaps, as when the flags of all commands
+    /// stood in one frame of 820 KB.
     /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn command_line_fits_a_small_stack() {
         // A stack overflow aborts all the tests, naming only the thread: named, it says
-        // which test overflowed.
-        let kb = if cfg!(target_os = "linux") { 464 } else { 512 };
+        // which test overflowed. Linux needed 462 KB in 2026-12, Windows up to a tenth more.
+        let kb = 640;
         let parse = || {
             for args in [
                 &["tyr", "--help"][..],
