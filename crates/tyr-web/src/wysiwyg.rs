@@ -1585,6 +1585,11 @@ pub fn rich_editor(
                                 }).collect_view().into_any()
                             }}
                         </ul>
+                        // Outside the list, which holds options only.
+                        <p class="muted small none" role="status">{move || {
+                            let none = if is_picker { matches.with(Vec::is_empty) } else { menu.with(Vec::is_empty) };
+                            none.then_some(if is_picker { "No item matches" } else { "No block matches" })
+                        }}</p>
                     </div>
                 }
             })}
@@ -1604,13 +1609,14 @@ fn cannot_keep(line: usize) -> String {
 /// with nothing typed the items with keys first (in file order), which a reference
 /// names readably.
 fn picked(rows: &[crate::state::Row], q: &str) -> Vec<(i32, String, String, String)> {
+    let q = q.trim().to_lowercase();
     let mut v: Vec<(i32, String, String, String)> = (rows.iter())
         .filter(|r| !r.obsolete)
         .filter_map(|r| {
             let score = if q.is_empty() {
                 Some(i32::from(r.key.is_some()))
             } else {
-                crate::shell::fuzzy(q, &format!("{} {}", r.name(), r.title()))
+                crate::shell::fuzzy(&q, &format!("{} {}", r.name(), r.title()).to_lowercase())
             };
             score.map(|sc| (sc, r.id.clone(), r.name(), r.title()))
         })
@@ -1627,7 +1633,8 @@ mod tests {
 
     /// <tyr-item id="d40998f0-f389-4691-a734-f0ed6c8f141f" type="unittest">
     /// The reference picker offers, with nothing typed, the items with keys first; typed
-    /// text (such as the selection Ctrl+K starts with) finds the item by key or title.
+    /// text (such as the selection Ctrl+K starts with) finds the item by key or title, in
+    /// any case.
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1642,7 +1649,10 @@ mod tests {
         let ids =
             |v: Vec<(i32, String, String, String)>| v.into_iter().map(|x| x.1).collect::<Vec<_>>();
         assert_eq!(ids(picked(&rows, "")), ["s5", "s6", "7bb0a1c2-0000"]);
-        assert_eq!(ids(picked(&rows, "STK-6"))[0], "s6");
+        for q in ["STK-6", "stk-6", " Stk-6 "] {
+            assert_eq!(ids(picked(&rows, q))[0], "s6", "{q}");
+        }
+        assert!(picked(&rows, "zzz").is_empty());
     }
 
     /// <tyr-item id="a2b7eac8-d0ae-46f8-9641-f0ca808ac017" type="unittest">

@@ -1088,7 +1088,8 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .seg.mode { margin: var(--s2) 0 6px; }
 /* Always there, so that a reader hears it when it is filled. */
 .mode-why { margin: 0 0 6px; font-size: var(--t-sm); color: var(--warn); overflow-wrap: anywhere; }
-.mode-why:empty { display: none; }
+.mode-why:empty, .popup .none:empty { display: none; }
+.popup .none { margin: 6px var(--s2); }
 .rich-wrap { position: relative; }
 .rich-tools { gap: 2px; padding: 4px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; background: var(--panel-2); flex-wrap: wrap; }
 .rich-tools > * { flex: none; }
