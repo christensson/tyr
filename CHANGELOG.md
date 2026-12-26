@@ -20,7 +20,7 @@ pre-release and builds from source.
 
 - U2, U3, U4, U5: the first release; every decision is new. The cases in
   `validation/cases` pin each one, `tyr self-test` runs them, and the known issues are
-  KI-1 to KI-11, of which KI-4 and KI-8 are fixed in this version.
+  KI-1 to KI-12, of which KI-4, KI-8 and KI-12 are fixed in this version.
 - U2, U3: the later of two items with one id is reported as `duplicate-id` only. It is no
   coverage rule's subject (links to the id reach the first item), so `check` no longer
   also reports it as missing its links, and `coverage`, `info` and `report` no longer
@@ -34,6 +34,11 @@ pre-release and builds from source.
   text are read with the quote's marks (KI-11, a limit, found in 0.2.0); nothing said so
   before. `check --strict` fails for a project with such an item. New case `item-in-quote`;
   no other case changed.
+- U2: `check` reports an unresolved merge conflict (`<<<<<<<`, `=======`, `>>>>>>>`, each at
+  the start of a line) in a file that holds tyr tags as a `conflict-marker` error. Such a file
+  passed before, also with `--strict`, both sides read as one text (KI-12, a limit until now,
+  found and fixed in 0.2.0). An example in a code fence, indented or in a string literal is
+  none. New cases `conflict-marker` and `no-conflict-marker`; no other case changed.
 - U7: `tyr events --query` (ADR 0050) lists only the items a query matches and the targets
   linking to them; every status, the counts, `ok` and the exit status stay the whole run's.
   New cases `events-query`, `events-query-strict`, `events-query-tests`,
@@ -273,6 +278,9 @@ pre-release and builds from source.
   go to is refused before anything is written.
 - tyr refuses to write to an item in a blockquote, or to put anything next to it: `move`,
   `create --after` and `delete` split its tag blocks, and a link was written outside the quote.
+- tyr no longer writes around an unresolved merge conflict: a write to such a file is refused,
+  naming its line, unless it takes the conflict away (`tyr set ITEM --text`, `check --fix` of a
+  generated table).
 - An id that two items have, as after copying one, is refused, with both places, where an
   item is asked for: `set`, `move`, `obsolete`, `delete` and `show` took the first of the two
   without a word. A write refuses the copy by a key of its own too, also as a link's target.

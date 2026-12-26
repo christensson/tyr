@@ -13,7 +13,9 @@ pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::model::{Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
+mod conflict;
 mod unscanned;
+pub(crate) use conflict::conflicts;
 pub(crate) use unscanned::unscanned_tags;
 pub use unscanned::{item_types_for, markdown_files};
 
@@ -652,6 +654,22 @@ pub(crate) fn scan_text_views(
             }
         })
         .collect();
+    for r in conflicts(text, Some(&views.scan), &*ft.format) {
+        let (line, col) = idx.pos(text, r.start);
+        let (to, _) = idx.pos(text, r.end);
+        diagnostics.push(Diagnostic {
+            item: None,
+            file: rel.to_string(),
+            line,
+            col,
+            severity: Severity::Error,
+            code: Code::ConflictMarker,
+            message: format!(
+                "a merge conflict is not resolved (to line {to}): keep one side, or both \
+                 joined, and delete the marker lines"
+            ),
+        });
+    }
     // Tags after a region never closed are hidden in it (ADR 0038).
     if let Some(u) = views.unclosed
         && let Some(found) = memchr::memmem::find(&text.as_bytes()[u.at..], b"<tyr-item")

@@ -1,0 +1,165 @@
+//! Merge conflicts left in a file: the three marker lines that `git merge` and other merge
+//! programs write around the two sides.
+
+use std::ops::Range;
+
+use crate::formats::Format;
+
+/// The unresolved merge conflicts of `text`, from the start of the line `<<<<<<<` to the end
+/// of the line `>>>>>>>`: these two and a `=======` between them, each at the start of a line.
+/// None of an example, whose three lines are all in ordinary code blocks (blank in the
+/// view tags are searched in, `scan`, made here when not given; a tag block is no such block) or in string literals of
+/// `format`: with only some of them in code, the conflict is around the code.
+pub(crate) fn conflicts(text: &str, scan: Option<&str>, format: &dyn Format) -> Vec<Range<usize>> {
+    // All that most files are asked.
+    if memchr::memmem::find(text.as_bytes(), b"<<<<<<<").is_none() {
+        return Vec::new();
+    }
+    let made = scan.is_none().then(|| format.views(text).scan);
+    let scan = scan.or(made.as_deref()).unwrap_or_default();
+    let (comments, strings) = match format.comments() {
+        Some(spec) => crate::formats::comment::comment_ranges(spec, text),
+        None => (vec![0..text.len()], Vec::new()),
+    };
+    let within = |ranges: &[Range<usize>], at: usize| {
+        let i = ranges.partition_point(|r| r.start <= at);
+        i > 0 && at < ranges[i - 1].end
+    };
+    let in_code =
+        |at: usize| within(&strings, at) || (within(&comments, at) && scan.as_bytes()[at] == b' ');
+    let mut out = Vec::new();
+    // The conflict being read: its first line, whether its sides are parted yet, and
+    // whether all its marker lines so far are in code.
+    let mut open: Option<(usize, bool, bool)> = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_end_matches(['\n', '\r']);
+        let end = at + t.len();
+        match (marker(t), &mut open) {
+            (Some('<'), _) => open = Some((at, false, in_code(at))),
+            (Some('='), Some((_, parted @ false, code))) => {
+                *parted = true;
+                *code &= in_code(at);
+            }
+            (Some('>'), Some((start, true, code))) => {
+                if !(*code && in_code(at)) {
+                    out.push(*start..end);
+                }
+                open = None;
+            }
+            _ => {}
+        }
+        at += line.len();
+    }
+    out
+}
+
+/// The marker line `line` is: exactly seven of `<` or `>`, then nothing or a space and a
+/// name; or seven `=` alone.
+fn marker(line: &str) -> Option<char> {
+    let c = line.chars().next().filter(|c| "<=>".contains(*c))?;
+    let rest = line.trim_start_matches(c);
+    (line.len() - rest.len() == 7 && (rest.is_empty() || (c != '=' && rest.starts_with(' '))))
+        .then_some(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="d4a1f0b7-52c6-4e39-8b7d-0c61e2a95f13" type="unittest">
+    /// What an unresolved merge conflict is and what only looks like one: a setext heading,
+    /// an indented, quoted or fenced example, a string literal, markers out of order.
+    /// <tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn conflicts_are_the_three_marker_lines() {
+        let c = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n";
+        let base = "<<<<<<< HEAD\nours\n||||||| 1a2b3c4\nold\n=======\ntheirs\n>>>>>>> b\n";
+        let open = "<tyr-item type=\"req\">\n";
+        let tag = "```xml tyr\n<<<<<<< a\n<tyr-item type=\"req\">\n=======\n<tyr-item type=\"x\">\n>>>>>>> b\n```\n";
+        let cases: Vec<(&str, String, Vec<usize>)> = vec![
+            ("a.md", c.to_string(), vec![1]),
+            ("a.md", c.replace('\n', "\r\n"), vec![1]),
+            ("a.md", base.to_string(), vec![1]),
+            ("a.md", format!("x\n\n{c}\n{c}"), vec![3, 9]),
+            ("a.md", "<<<<<<<\n=======\n>>>>>>>".into(), vec![1]),
+            // A side with a heading underlined so, or empty.
+            ("a.md", c.replace("ours", "Title\n======="), vec![1]),
+            // In a tag block, around a fence, and from before a fence into it.
+            ("a.md", tag.to_string(), vec![2]),
+            (
+                "a.md",
+                format!("<<<<<<< a\n```\nx\n```\n=======\n{}", "y\n>>>>>>> b\n"),
+                vec![1],
+            ),
+            (
+                "a.md",
+                "<<<<<<< a\n```\nx\n=======\n```\ny\n>>>>>>> b\n```\n".into(),
+                vec![1],
+            ),
+            // Never closed, before one that is.
+            ("a.md", format!("<<<<<<< a\nx\n{c}"), vec![3]),
+            // No conflict.
+            ("a.md", "Title\n=======\n\ntext\n".into(), vec![]),
+            ("a.md", "<<<<<<<\n\ntext\n".into(), vec![]),
+            (
+                "a.md",
+                format!("<<<<<<< a\nx\n{}", "Title\n=======\n"),
+                vec![],
+            ),
+            ("a.md", ">>>>>>> b\n=======\n<<<<<<< a\n".into(), vec![]),
+            ("a.md", c.replace("=======", "========"), vec![]),
+            ("a.md", c.replace("<<<<<<<", "<<<<<<<<"), vec![]),
+            ("a.md", c.replace("<<<<<<< HEAD", "<<<<<<<HEAD"), vec![]),
+            ("a.md", format!("```\n{c}```\n"), vec![]),
+            ("a.md", format!("~~~~ text\n{c}~~~~\n"), vec![]),
+            (
+                "a.md",
+                format!("    {}\n", c.trim_end().replace('\n', "\n    ")),
+                vec![],
+            ),
+            (
+                "a.md",
+                format!("> {}\n", c.trim_end().replace('\n', "\n> ")),
+                vec![],
+            ),
+            ("a.rs", format!("fn a() {{\n{c}}}\n"), vec![2]),
+            ("a.rs", format!("/*\n{c}*/\n"), vec![2]),
+            (
+                "a.rs",
+                c.replace("ours", "/// ours")
+                    .replace("theirs", "/// theirs"),
+                vec![1],
+            ),
+            ("a.rs", format!("const A: &str = \"\n{c}\";\n"), vec![]),
+            ("a.rs", format!("/**\n```text\n{c}```\n*/\n"), vec![]),
+            (
+                "a.rs",
+                "// <<<<<<< a\n// =======\n// >>>>>>> b\n".into(),
+                vec![],
+            ),
+        ];
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "items:\n  - name: req\n    files: [markdown, rust]\n",
+        )
+        .unwrap();
+        let model = crate::model::Model::load(&d.path().join("tyr-model.yaml")).unwrap();
+        for (name, text, lines) in cases {
+            for before in ["", open] {
+                let text = format!("{before}{text}");
+                let path = d.path().join(name);
+                let format = &model.file_type_for(&path).unwrap().format;
+                let found: Vec<usize> = conflicts(&text, None, &**format)
+                    .iter()
+                    .map(|r| text[..r.start].matches('\n').count() + 1)
+                    .collect();
+                let more = before.lines().count();
+                let expected: Vec<usize> = lines.iter().map(|l| l + more).collect();
+                assert_eq!(found, expected, "{name}:\n{text}");
+            }
+        }
+    }
+}

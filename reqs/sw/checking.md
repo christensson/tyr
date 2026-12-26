@@ -401,3 +401,17 @@ An item a link requirement is about shall be excepted from it by the first excep
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a578c002-e855-4714-b9ee-8b69b13a6375" type="sw-req" status="implemented" uses="U2">
+```
+
+### Unresolved merge conflicts
+
+A merge conflict left in a file that holds tyr tags shall be reported as a `conflict-marker` error at its first line, with the line it goes to and what to do: a line `<<<<<<<`, a line `=======` and a line `>>>>>>>`, in this order, each at the start of a line and the first and last followed by nothing or a space and a name (what stands between them, such as the merge base after `|||||||`, does not matter). It needs no version control. What only looks like one shall not be reported: the underline of a setext heading, seven `<` alone, an indented or quoted example, and an example whose three marker lines are all in ordinary code blocks (a tag block is none) or in string literals of a source file.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-29</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

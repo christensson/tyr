@@ -2308,6 +2308,46 @@ Malfunction it reveals: An item read with a fence as its title without a word, o
 ```
 
 ```xml tyr
+<tyr-item id="43e38fab-de38-4b0e-909c-ea5850c455b4" type="case">
+```
+
+### An unresolved merge conflict is an error
+
+Fault: The marker lines of a merge conflict stand in `a.md` around prose and, with the merge base, in the text of `R-2`, and in the code of `b.rs`.
+
+Near miss: `R-1`, between the two conflicts of `a.md`, is read as it is; what only looks like a conflict is the case `no-conflict-marker`.
+
+Expected: Three `conflict-marker` errors, at the first line of each conflict and with its last (`a.md:3`, `a.md:14` and `b.rs:4`); the check fails (`ok` false).
+
+Malfunction it reveals: A file left half merged that passes the check, both sides read as one text.
+
+```xml tyr
+<tyr-field name="case">conflict-marker</tyr-field>
+<tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="36385a6c-ffe9-4f74-bf5d-513d336f24df" type="case">
+```
+
+### What only looks like a merge conflict is not reported
+
+Fault: None: this is the near miss of `conflict-marker`.
+
+Near miss: `a.md` holds a heading underlined with seven `=`, seven `<` alone, and an example of a conflict in a code fence (`R-1`), indented and quoted (`R-2`); `b.rs` holds one in a string literal.
+
+Expected: No diagnostic; the check passes.
+
+Malfunction it reveals: A document that explains merge conflicts, or a heading, taken for a conflict.
+
+```xml tyr
+<tyr-field name="case">no-conflict-marker</tyr-field>
+<tyr-link type="verifies" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="22c61b0d-c886-46b8-9b36-a6450600004b" type="case">
 ```
 

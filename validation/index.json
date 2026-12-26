@@ -37,6 +37,15 @@
       ]
     },
     {
+      "case": "conflict-marker",
+      "hash": "494616379833748d",
+      "id": "43e38fab-de38-4b0e-909c-ea5850c455b4",
+      "title": "An unresolved merge conflict is an error",
+      "verifies": [
+        "SW-CHECK-29"
+      ]
+    },
+    {
       "case": "coverage-any-of",
       "hash": "c9d37b3b51587b9c",
       "id": "3ff3b754-a56c-4585-ae13-12e0d3bb842d",
@@ -1188,6 +1197,15 @@
       ]
     },
     {
+      "case": "no-conflict-marker",
+      "hash": "578005a90e66262a",
+      "id": "36385a6c-ffe9-4f74-bf5d-513d336f24df",
+      "title": "What only looks like a merge conflict is not reported",
+      "verifies": [
+        "SW-CHECK-29"
+      ]
+    },
+    {
       "case": "no-items",
       "hash": "1d708ad4e0ac7b80",
       "id": "ad3c0045-c108-4342-bd80-e687d23a6465",
@@ -1827,6 +1845,22 @@
         "U2",
         "U5"
       ]
+    },
+    {
+      "affects": [
+        "SW-CHECK-29"
+      ],
+      "fixed_in": "0.2.0",
+      "found_in": "0.2.0",
+      "hash": "26588220e83f1a14",
+      "id": "b2944e24-787a-4391-b6a0-4c8bd665260d",
+      "key": "KI-12",
+      "kind": "limit",
+      "text": "The lines that a merge program leaves around the two sides of a conflict were read as text: `tyr check --strict` passed over them in prose and in an item's text, and lists and reports showed both sides as one text. Workaround: search for `\u003c\u003c\u003c\u003c\u003c\u003c\u003c` before the check. Fixed: `check` reports them as a `conflict-marker` error.",
+      "title": "An unresolved merge conflict passed the check",
+      "uses": [
+        "U2"
+      ]
     }
   ],
   "requirements": [
@@ -2160,6 +2194,19 @@
       "title": "Items that need no link",
       "uses": [
         "U3"
+      ]
+    },
+    {
+      "cases": [
+        "conflict-marker",
+        "no-conflict-marker"
+      ],
+      "hash": "679dbc466f443e69",
+      "id": "a578c002-e855-4714-b9ee-8b69b13a6375",
+      "key": "SW-CHECK-29",
+      "title": "Unresolved merge conflicts",
+      "uses": [
+        "U2"
       ]
     },
     {
@@ -3124,6 +3171,7 @@
         "SW-CHECK-25",
         "SW-CHECK-26",
         "SW-CHECK-27",
+        "SW-CHECK-29",
         "SW-FMT-2",
         "SW-FMT-3",
         "SW-MODEL-2",

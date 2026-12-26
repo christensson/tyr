@@ -100,6 +100,15 @@ affects nothing. Affected items are everything downstream of the changed ones (t
 on `PATH` (`git.exe` on Windows) and never commits. Other version control systems can be
 added behind the same interface (see `docs/architecture.md`).
 
+### After a merge
+
+A merge that stopped on a conflict leaves the lines `<<<<<<<`, `=======` and `>>>>>>>` in the
+file. `tyr check` reports each such conflict as an error (`conflict-marker`), and tyr refuses
+to write to the file until it is resolved: keep one side, or both joined, and delete the
+three lines. For a table tyr generates, `tyr check --fix` does it: the table is written anew.
+This needs no version control. To show a conflict in a document, put it in a code fence or
+indent it.
+
 ## Evidence reports
 
 `tyr report` writes what a reviewer or an auditor needs to read about the project, as one

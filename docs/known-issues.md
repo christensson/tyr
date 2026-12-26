@@ -194,3 +194,21 @@ In a Markdown blockquote (`>`) tyr does not read tag blocks as such: an item the
 <tyr-link type="affects" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="b2944e24-787a-4391-b6a0-4c8bd665260d" type="known-issue"
+  fixed_in="0.2.0"
+  found_in="0.2.0"
+  kind="limit"
+  uses="U2">
+```
+
+### An unresolved merge conflict passed the check
+
+The lines that a merge program leaves around the two sides of a conflict were read as text: `tyr check --strict` passed over them in prose and in an item's text, and lists and reports showed both sides as one text. Workaround: search for `<<<<<<<` before the check. Fixed: `check` reports them as a `conflict-marker` error.
+
+```xml tyr
+<tyr-field name="key">KI-12</tyr-field>
+<tyr-link type="affects" target="a578c002-e855-4714-b9ee-8b69b13a6375"/>
+</tyr-item>
+```
