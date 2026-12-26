@@ -465,6 +465,7 @@ a.state.unreviewed:hover { box-shadow: inset 0 0 0 1px var(--muted); }
 .links button.x:hover { color: var(--err); background: var(--err-soft); }
 @media (hover: none) { .links button.x { opacity: 1; } }
 .confirm { display: inline-flex; gap: 6px; align-items: center; color: var(--err); font-size: var(--t-sm); font-weight: 500; flex: none; margin-left: auto; }
+.actions > .confirm { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0; }
 /* Problems: icon, message, where. */
 .diag { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--s2); align-items: baseline; padding: 6px var(--s2); border-bottom: 1px solid var(--border); font-size: var(--t-ui); }
 .diag .sev { align-self: start; padding-top: 2px; }

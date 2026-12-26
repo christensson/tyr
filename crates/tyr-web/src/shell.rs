@@ -520,7 +520,7 @@ pub fn focus_in(around: Option<web_sys::Element>, sel: &'static str) {
 }
 
 /// The element `sel` around the one an event is on.
-pub fn around(ev: &web_sys::MouseEvent, sel: &str) -> Option<web_sys::Element> {
+pub fn around(ev: &web_sys::Event, sel: &str) -> Option<web_sys::Element> {
     let e = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
     e.closest(sel).ok()?
 }

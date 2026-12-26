@@ -1605,9 +1605,43 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
     let (ask, force) = delete_question(v);
     // The form stands where the item will be, not here (`itemize`): this pane is drawn again
     // with every change.
+    let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
+    let delete = Callback::new(move |()| {
+        // The focus goes beside the item, not to an address that names nothing.
+        let next = s.index.with_untracked(|i| i.beside(&id2));
+        write(
+            "delete",
+            json!({"items": [id2], "expected": [h2], "force": force}),
+            "Deleted",
+            move |r| {
+                if r.is_ok() {
+                    match &next {
+                        Some(k) => store().focus_row(k),
+                        None => store().clear_focus(),
+                    }
+                }
+            },
+        );
+    });
+    // Asked only while active items link to it.
+    let link_here = if obsolete { None } else { obsolete_question(v) };
+    let retiring = RwSignal::new(false);
+    let retire = Callback::new(move |()| {
+        // The buttons are drawn again with the change, which may come before the answer.
+        ACTED.with(|a| a.set(js_sys::Date::now() + 3000.0));
+        let done = if obsolete {
+            "Brought back"
+        } else {
+            "Marked obsolete"
+        };
+        let args = json!({"item": id1, "undo": obsolete, "expected": h1});
+        write("obsolete", args, done, |_| focus_retire());
+    });
+    if ACTED.with(|a| js_sys::Date::now() < a.get()) {
+        focus_retire();
+    }
     let no_way = (crate::itemize::ways(&ty).is_empty())
         .then_some("No link type in the model reaches this item's type from another");
-    let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
     // Its text kept as the document's prose (ADR 0039): a Markdown item nothing links to.
     let back = crate::itemize::turn_back_blocked(v);
     let id3 = id.clone();
@@ -1623,39 +1657,126 @@ pub fn item_actions(v: &Value, referring: RwSignal<bool>) -> AnyView {
             <button class="sm" data-move aria-expanded=move || is_moving.get().to_string() on:click=move |_| new_from.with_value(|(i, _)| crate::moving::ask(i))
                 title="Move it under another heading, next to another item or into another file (tyr move)">{icon(Icon::Move)}"Move…"</button>
             <button class="sm" on:click=move |_| crate::build::toggle_refer(referring) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
-            <button on:click=move |_| {
-                write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
-            } class="sm" title="tyr obsolete">{icon(if obsolete { Icon::Undo } else { Icon::Archive })}{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>
+            {move || match link_here.clone().filter(|_| retiring.get()) {
+                Some(ask) => confirm_view(ask, "Mark obsolete", retiring, RETIRE, retire),
+                None => {
+                    let asks = link_here.is_some();
+                    view! {
+                        <button class="sm" data-ask="obsolete" on:click=move |ev| if asks { open_confirm(&ev, retiring) } else { retire.run(()) }
+                            title="tyr obsolete">{icon(if obsolete { Icon::Undo } else { Icon::Archive })}{if obsolete { "Bring back" } else if asks { "Mark obsolete…" } else { "Mark obsolete" }}</button>
+                    }.into_any()
+                }
+            }}
             <button class="sm" prop:disabled=back.is_some()
                 title=back.clone().map_or("Take its tags, fields and links off: its text stays where it is, as the document's prose (tyr delete --keep-text)".to_string(), |w| format!("Turn back into text: {w}"))
                 on:click=move |_| crate::itemize::turn_back(vec![id3.clone()])>{icon(Icon::Undo)}"Turn back into text"</button>
             {move || if confirm.get() {
-                let (id, h) = (id2.clone(), h2.clone());
-                view! {
-                    <span class="confirm">{ask.clone()}
-                        <button class="sm danger" on:click=move |_| {
-                            // The focus goes beside the item, not to an address that names nothing.
-                            let next = s.index.with_untracked(|i| i.beside(&id));
-                            write("delete", json!({"items": [id], "expected": [h], "force": force}), "Deleted", move |r| {
-                                if r.is_ok() {
-                                    match &next {
-                                        Some(k) => store().focus_row(k),
-                                        None => store().clear_focus(),
-                                    }
-                                }
-                            });
-                            confirm.set(false);
-                        }>"Delete"</button>
-                        <button class="sm" on:click=move |_| confirm.set(false)>"Keep"</button>
-                    </span>
-                }.into_any()
+                confirm_view(ask.clone(), "Delete", confirm, "[data-ask='delete']", delete)
             } else {
-                view! { <button class="sm danger-ghost" on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
+                view! { <button class="sm danger-ghost" data-ask="delete" on:click=move |ev| open_confirm(&ev, confirm) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             }}
         </div>
         {move || is_moving.get().then(|| new_from.with_value(|(_, n)| crate::moving::form(Signal::stored(n.clone()))))}
     }
     .into_any()
+}
+
+thread_local! {
+    /// Mark obsolete or Bring back was pressed: until then (ms since 1970) the buttons, drawn
+    /// again once or twice for the change, give its place the keyboard, or the next letters
+    /// would run as shortcuts.
+    static ACTED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+/// The keyboard to Mark obsolete (or Bring back), unless it is somewhere else by now.
+fn focus_retire() {
+    // Looked at once the buttons are drawn: until then the ones before may have it.
+    set_timeout(
+        || {
+            if keyboard_nowhere() {
+                crate::shell::focus_in(None, RETIRE);
+            }
+        },
+        std::time::Duration::from_millis(0),
+    );
+}
+
+const RETIRE: &str = "[data-ask='obsolete']";
+
+/// Whether nothing on the page has the keyboard: what had it is gone, or disabled.
+fn keyboard_nowhere() -> bool {
+    (web_sys::window().and_then(|w| w.document()))
+        .and_then(|d| d.active_element())
+        .is_none_or(|e| e.tag_name() == "BODY")
+}
+
+/// The question of a confirm opened by [`open_confirm`], in place of its button: `yes` runs
+/// `go`; **Keep** or Escape closes it, the keyboard back on that `button` (a selector).
+fn confirm_view(
+    ask: String,
+    yes: &'static str,
+    asking: RwSignal<bool>,
+    button: &'static str,
+    go: Callback<()>,
+) -> AnyView {
+    let label = ask.clone();
+    let back = move |around: Option<web_sys::Element>| {
+        asking.set(false);
+        crate::shell::focus_in(around, button);
+    };
+    view! {
+        <span class="confirm" role="group" aria-label=label
+            on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" {
+                ev.prevent_default();
+                ev.stop_propagation();
+                back(crate::shell::around(&ev, ".actions"));
+            }>
+            {ask}
+            <button class="sm danger" on:click=move |_| { asking.set(false); go.run(()); }>{yes}</button>
+            <button class="sm" data-keep on:click=move |ev| back(crate::shell::around(&ev, ".actions"))>"Keep"</button>
+        </span>
+    }
+    .into_any()
+}
+
+/// Ask first, in place of the button pressed: the keyboard goes to what changes nothing.
+fn open_confirm(ev: &web_sys::MouseEvent, asking: RwSignal<bool>) {
+    let around = crate::shell::around(ev, ".actions");
+    asking.set(true);
+    crate::shell::focus_in(around, "[data-keep]");
+}
+
+/// What Mark obsolete asks for the item `show` gave as `v`: only while active items link
+/// to it, naming them, since their links would then be to an obsolete item.
+pub fn obsolete_question(v: &Value) -> Option<String> {
+    const NAMED: usize = 5;
+    let mut names: Vec<String> = Vec::new();
+    for l in v["links_in"].as_array().into_iter().flatten() {
+        if l["item"]["obsolete"] == true {
+            continue;
+        }
+        let name = crate::views::name_of(&l["item"]);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let n = names.len();
+    if n == 0 {
+        return None;
+    }
+    if n > NAMED {
+        names.truncate(NAMED);
+        names.push(format!("{} more", n - NAMED));
+    }
+    let last = names.pop().unwrap_or_default();
+    let who = match names.is_empty() {
+        true => last,
+        false => format!("{} and {last}", names.join(", ")),
+    };
+    Some(match n {
+        1 => format!("Mark it obsolete? {who} still links to it."),
+        _ => format!("Mark it obsolete? {who} still link to it."),
+    })
 }
 
 /// The delete confirm's question for the item `show` gave as `v`, and whether the delete
@@ -2555,6 +2676,38 @@ mod tests {
         assert_eq!(
             told(&moved, "Moved", None).0,
             "Moved SW-3 under Limits, after SW-2, a.md:4; its title is level 2; SW-2 beside it is level 3"
+        );
+    }
+
+    /// <tyr-item id="a5ab7d37-5e72-4c51-a11c-ef606e7ce368" type="unittest">
+    /// Mark obsolete asks only when active items link to the item: it names each once, the first
+    /// five of many with how many more; links from obsolete items and the item's own ask nothing.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn mark_obsolete_names_who_links_here() {
+        let from = |names: &[&str]| -> Vec<Value> {
+            (names.iter())
+                .map(|n| json!({"outgoing": false, "item": {"key": n}}))
+                .collect()
+        };
+        let ask = |names: &[&str]| obsolete_question(&json!({"links_in": from(names)}));
+        assert_eq!(ask(&[]), None);
+        let own = json!({"links_out": from(&["R-1"]), "links_in": [
+            {"item": {"key": "R-2", "obsolete": true}}
+        ]});
+        assert_eq!(obsolete_question(&own), None);
+        assert_eq!(
+            ask(&["R-2", "R-2"]).as_deref(),
+            Some("Mark it obsolete? R-2 still links to it.")
+        );
+        assert_eq!(
+            ask(&["R-2", "R-3", "R-4"]).as_deref(),
+            Some("Mark it obsolete? R-2, R-3 and R-4 still link to it.")
+        );
+        assert_eq!(
+            ask(&["1", "2", "3", "4", "5", "6", "7"]).as_deref(),
+            Some("Mark it obsolete? 1, 2, 3, 4, 5 and 2 more still link to it.")
         );
     }
 

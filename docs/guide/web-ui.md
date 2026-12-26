@@ -407,7 +407,8 @@ In the item pane, or in Browse:
   not available. × beside a link removes it, which asks first;
 - **New after** and **New downstream** make an item ([Add an item](#add-an-item)), and
   **Move…** moves one ([Move an item](#move-an-item));
-- the item is marked obsolete, or deleted: the confirm lists the references, lists and
+- **Mark obsolete** asks first when active items still link to the item, and names them;
+- **Delete…** deletes it: the confirm lists the references, lists and
   tables that name the item, which then dangle;
 - a changed link is reviewed ([Review changed links](#review-changed-links)).
 

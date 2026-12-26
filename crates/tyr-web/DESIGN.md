@@ -822,6 +822,10 @@ shows its error and a link to the Source.
   keys items had since the page was opened (`Index::find`): the address takes the new key in
   place, no entry added, and the history finds the item; rendered text does not
   (`Index::named`), as such a reference is broken.
+- **The keyboard goes back.** A form of the item pane that closes gives the keyboard to the
+  button that opened it (`.head-action`), if it was in the form or nowhere. A question in place
+  of its button (`confirm_view`: Mark obsolete… while active items link to the item, Delete…)
+  starts on **Keep**; Escape and Keep give the button the keyboard back.
 - **A refused save** is said where it is: at the field the message names, until its value is
   another one, else above the buttons; no toast.
 - **What is typed is kept.** Every form writes its draft at every change (`drafts.rs`: one
