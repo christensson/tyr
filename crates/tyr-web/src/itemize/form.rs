@@ -289,7 +289,12 @@ pub fn form_body() -> AnyView {
         });
     };
     let model2 = s.model;
-    let fields = crate::effects::memo(move || model2.with(|m| asked(m, &ty.get())));
+    // The optional ones for one new item only: of several, each would need its own.
+    let fields = crate::effects::memo(move || {
+        let mut f = model2.with(|m| asked(m, &ty.get()));
+        f.retain(|f| is_new || !f.optional);
+        f
+    });
     let types_names = move || -> Vec<String> {
         ways.with_value(|w| {
             if !w.is_empty() {
@@ -332,10 +337,8 @@ pub fn form_body() -> AnyView {
             });
         }
         let asks = model.with_value(|m| asked(m, &t));
-        let fits = |n: &String, x: &String| {
-            (asks.iter())
-                .any(|f| f.name == *n && !f.unique && (f.values.is_empty() || f.values.contains(x)))
-        };
+        let fits =
+            |n: &String, x: &String| (asks.iter()).any(|f| f.name == *n && !f.unique && f.takes(x));
         values.update(|v| v.retain(|(n, x)| fits(n, x)));
         per_item.update(|p| p.iter_mut().for_each(|v| v.retain(|(n, x)| fits(n, x))));
         refused.set(Default::default());
@@ -363,9 +366,8 @@ pub fn form_body() -> AnyView {
             let has = link_choices(&t);
             links.update(|l| l.retain(|(n, _)| has.iter().any(|c| c.name == *n)));
             let asks = model.with_value(|m| asked(m, &t));
-            let kept = |(n, x): &(String, String)| {
-                (asks.iter()).any(|f| f.name == *n && (f.values.is_empty() || f.values.contains(x)))
-            };
+            let kept =
+                |(n, x): &(String, String)| (asks.iter()).any(|f| f.name == *n && f.takes(x));
             values.update(|v| v.retain(kept));
             per_item.update(|p| p.iter_mut().for_each(|v| v.retain(kept)));
             look(t, false)
@@ -401,7 +403,7 @@ pub fn form_body() -> AnyView {
     // one shown.
     let keys = crate::effects::memo(move || {
         fields.with(|f| {
-            (f.iter().filter(|f| f.unique && f.values.is_empty()))
+            (f.iter().filter(|f| !f.typed() && f.values.is_empty()))
                 .map(|f| (f.name.clone(), key_for(f)))
                 .collect::<Vec<_>>()
         })
@@ -465,12 +467,10 @@ pub fn form_body() -> AnyView {
         let name = |f: &Asked| crate::words::name_text(&t, &f.name);
         fields.with(|f| {
             let chosen = (f.iter())
-                .filter(|x| {
-                    (!x.values.is_empty() || x.unique) && x.required && value_of(x).is_empty()
-                })
+                .filter(|x| !x.typed() && x.required && value_of(x).is_empty())
                 .map(name);
             let given = (f.iter())
-                .filter(|x| x.values.is_empty() && !x.unique)
+                .filter(|x| x.typed() && !x.optional)
                 .filter(|x| {
                     per_item.with(|p| {
                         (0..n).any(|k| {
@@ -501,7 +501,7 @@ pub fn form_body() -> AnyView {
         let n = list.len();
         let state = st();
         let all: Vec<String> = fields.with(|f| {
-            (f.iter().filter(|x| !x.values.is_empty() || x.unique))
+            (f.iter().filter(|x| !x.typed()))
                 .map(|x| (&x.name, value_of(x)))
                 .filter(|(_, v)| !v.is_empty())
                 .map(|(n, v)| format!("{n}={v}"))
@@ -512,7 +512,7 @@ pub fn form_body() -> AnyView {
             let mut f = all.clone();
             per_item.with(|p| {
                 for (name, x) in p.get(k).into_iter().flatten() {
-                    if !x.is_empty() {
+                    if !x.trim().is_empty() {
                         f.push(format!("{name}={x}"));
                     }
                 }
@@ -595,7 +595,7 @@ pub fn form_body() -> AnyView {
                         return;
                     }
                     let taken = fields.with_untracked(|f| {
-                        (f.iter().filter(|f| f.unique))
+                        (f.iter().filter(|f| f.unique && !f.optional))
                             .map(|f| (f.name.clone(), untrack(|| value_of(f))))
                             .find(|(n, v)| says_taken(&e.message, n, v))
                     });
@@ -769,23 +769,20 @@ pub fn form_body() -> AnyView {
                 escape(&st().title.get_untracked()), escape(&first)
             ));
         }
-        for n in f.iter() {
-            if n.values.is_empty() && !n.unique {
+        for n in f.iter().filter(|n| !n.optional) {
+            if n.typed() {
                 // Asked per item: of several in the preview below.
                 if is_new {
-                    h.push_str(&format!(
-                        "<label class=\"row\"><span class=\"label\">{}</span><input type=\"text\" class=\"wide\" required data-k=\"0\" data-item=\"{}\" value=\"{}\"></label>",
-                        escape(&crate::words::name_text(&t, &n.name)), escape(&n.name), escape(&item_value(0, &n.name))
-                    ));
+                    h.push_str(&field_row(&t, n, &item_value(0, &n.name)));
                 }
                 continue;
             }
-            let (name, shown) = (
-                escape(&n.name),
-                escape(&crate::words::name_text(&t, &n.name)),
-            );
             let now = untrack(|| value_of(n));
             if n.values.is_empty() {
+                let (name, shown) = (
+                    escape(&n.name),
+                    escape(&crate::words::name_text(&t, &n.name)),
+                );
                 let none = if n.required { "" } else { " · empty: no key" };
                 h.push_str(&format!(
                     "<label class=\"row\"><span class=\"label\">{shown}</span><input type=\"text\" data-value=\"{name}\" value=\"{}\"><span class=\"muted hint\">{} · # counts up{none}</span></label>",
@@ -797,24 +794,7 @@ pub fn form_body() -> AnyView {
                     h.push_str(&format!("<p class=\"error-text\" role=\"alert\">{why}</p>"));
                 }
             } else {
-                let opts: String = (n.values.iter())
-                    .map(|v| {
-                        format!(
-                            "<option value=\"{}\"{}>{}</option>",
-                            escape(v),
-                            if *v == now { " selected" } else { "" },
-                            escape(&crate::words::value_text(&t, &n.name, &json!(v)))
-                        )
-                    })
-                    .collect();
-                let (unchosen, sel) = if now.is_empty() {
-                    (UNCHOSEN, " selected")
-                } else {
-                    ("", "")
-                };
-                h.push_str(&format!(
-                    "<label class=\"row\"><span class=\"label\">{shown}</span><select required{unchosen} data-value=\"{name}\"><option value=\"\"{sel} disabled>Choose…</option>{opts}</select></label>"
-                ));
+                h.push_str(&field_row(&t, n, &now));
             }
         }
         let chosen_links = links.get_untracked();
@@ -849,6 +829,34 @@ pub fn form_body() -> AnyView {
         })
         .collect_view()
     };
+    // The fields the item may be given too, folded: unfolded as left last, and when one of
+    // them has a value.
+    let more = move || -> String {
+        let t = ty.get();
+        let mut filled = false;
+        let rows: Vec<String> = fields.with(|f| {
+            (f.iter().filter(|n| n.optional))
+                .map(|n| {
+                    let now = match n.typed() {
+                        true => item_value(0, &n.name),
+                        false => untrack(|| value_of(n)),
+                    };
+                    filled |= !now.trim().is_empty();
+                    field_row(&t, n, &now)
+                })
+                .collect()
+        });
+        if rows.is_empty() {
+            return String::new();
+        }
+        let open = filled || crate::state::saved(MORE).as_deref() == Some("open");
+        format!(
+            "<details{}><summary data-more>More fields ({})</summary><div class=\"asked\">{}</div></details>",
+            if open { " open" } else { "" },
+            rows.len(),
+            rows.concat()
+        )
+    };
     // The items the text makes, below the answers.
     let preview = move || -> String {
         let t = ty.get();
@@ -856,7 +864,7 @@ pub fn form_body() -> AnyView {
         let f = fields.get();
         redraw.track();
         let asked: Vec<&str> = (f.iter())
-            .filter(|n| n.values.is_empty() && !n.unique)
+            .filter(|n| n.typed())
             .map(|n| n.name.as_str())
             .collect();
         let mut h = String::new();
@@ -879,7 +887,7 @@ pub fn form_body() -> AnyView {
             ));
             for a in &asked {
                 h.push_str(&format!(
-                    "<td><input type=\"text\" data-k=\"{k}\" data-item=\"{0}\" aria-label=\"{0} of item {1}\" value=\"{2}\"></td>",
+                    "<td><input type=\"text\" data-k=\"{k}\" data-own=\"{0}\" aria-label=\"{0} of item {1}\" value=\"{2}\"></td>",
                     escape(a), k + 1, escape(&item_value(k, a))
                 ));
             }
@@ -902,7 +910,7 @@ pub fn form_body() -> AnyView {
         }
         // The text's editor has fields of its own, and says itself what it holds.
         // Nor is what is typed to find a link's target an answer.
-        if e.closest(".rich-wrap, .seg, .choice")
+        if e.closest(".item-text, .seg, .choice")
             .ok()
             .flatten()
             .is_some()
@@ -912,9 +920,13 @@ pub fn form_body() -> AnyView {
         let value = match (
             e.dyn_ref::<web_sys::HtmlInputElement>(),
             e.dyn_ref::<web_sys::HtmlSelectElement>(),
+            e.dyn_ref::<web_sys::HtmlTextAreaElement>(),
         ) {
-            (Some(i), _) => i.value(),
-            (_, Some(s)) => s.value(),
+            // The boxes ticked, in the model's order.
+            (Some(i), ..) if i.type_() == "checkbox" => ticked(&e),
+            (Some(i), ..) => i.value(),
+            (_, Some(s), _) => s.value(),
+            (.., Some(t)) => t.value(),
             _ => return,
         };
         let state = st();
@@ -971,13 +983,14 @@ pub fn form_body() -> AnyView {
         }
         if let (Some(k), Some(name)) = (
             e.get_attribute("data-k").and_then(|k| k.parse().ok()),
-            e.get_attribute("data-item"),
+            e.get_attribute("data-own"),
         ) {
             set_item_value(k, name, value);
         } else if let Some(name) = e.get_attribute("data-value") {
             mark_unchosen(
                 &e,
-                value.is_empty() && e.is_instance_of::<web_sys::HtmlSelectElement>(),
+                value.is_empty()
+                    && (e.dyn_ref::<web_sys::HtmlSelectElement>()).is_some_and(|s| s.required()),
             );
             // Why the key before was refused: not said of the one typed.
             let why = e.closest("label").ok().flatten();
@@ -1014,12 +1027,18 @@ pub fn form_body() -> AnyView {
                 if let Some(b) = target_with(&ev, "data-split") {
                     split.set(Split::ALL.into_iter().find(|x| format!("{x:?}") == b));
                 }
+                // Before it opens or closes.
+                if target_with(&ev, "data-more").is_some() {
+                    let open = doc().and_then(|d| d.query_selector(".make-items details[open]").ok().flatten()).is_some();
+                    crate::state::save(MORE, if open { "" } else { "open" });
+                }
             }
             on:input=given
             on:change=given>
             {head}
             <div class="asked" inner_html=controls></div>
             {far_rows}
+            {is_new.then(|| view! { <div class="asked" inner_html=more></div> })}
             {(!is_new).then(|| view! { <div class="asked" inner_html=preview></div> })}
             <pre class="cmd" hidden=move || st().new.with(|n| n.as_ref().is_some_and(|n| n.at.is_none()))>{command}</pre>
             {move || Some(st().said.get()).filter(|e| !e.is_empty()).map(|e| view! { <p class="error-text" role="alert">{crate::shell::said(&e)}</p> })}
@@ -1076,7 +1095,7 @@ fn about(message: &str, file: &str) -> String {
     let field = (message.split_once("field '")).and_then(|(_, m)| Some(m.split_once('\'')?.0));
     match field {
         Some("title") => "[data-title]".to_string(),
-        Some(f) => format!("[data-value=\"{f}\"], [data-item=\"{f}\"]"),
+        Some(f) => format!("[data-value=\"{f}\"], [data-own=\"{f}\"]"),
         None if message.starts_with("the title ") => "[data-title]".to_string(),
         None if !file.is_empty() && message.contains(file)
             || [
@@ -1364,6 +1383,94 @@ fn type_row(types: &[String], now: usize) -> String {
     h
 }
 
+/// Where the browser keeps whether **More fields** is unfolded.
+const MORE: &str = "tyr-more-fields";
+
+/// [`field_row_in`], named as the model shows the field and its values.
+fn field_row(t: &str, n: &Asked, now: &str) -> String {
+    let value = |v: &str| crate::words::value_text(t, &n.name, &json!(v));
+    field_row_in(n, &crate::words::name_text(t, &n.name), &value, now)
+}
+
+/// The row of the field `n` of a new item, `shown` its name and `now` its value: its fixed
+/// values (each as `value` shows it) to choose one of, or boxes to tick several; a text area
+/// for several lines; else typed.
+fn field_row_in(n: &Asked, shown: &str, value: &dyn Fn(&str) -> String, now: &str) -> String {
+    let (name, shown) = (escape(&n.name), escape(shown));
+    let label = format!("<span class=\"label\">{shown}</span>");
+    let needed = if n.optional { "" } else { " required" };
+    if n.typed() {
+        let named = format!("{needed} data-k=\"0\" data-own=\"{name}\"");
+        // HTML drops a line break right after the tag.
+        if n.kind == "text" || n.kind == "markdown" {
+            return format!(
+                "<label class=\"row tall\">{label}<textarea class=\"long wide\" rows=\"3\" spellcheck=\"true\"{named}>\n{}</textarea></label>",
+                escape(now)
+            );
+        }
+        let takes = match (n.kind == n.hint, n.multiple) {
+            (_, true) => "several, separated by commas".to_string(),
+            (true, _) => crate::edit::placeholder(&n.kind),
+            _ => format!("as {}", n.hint),
+        };
+        return format!(
+            "<label class=\"row\">{label}<input type=\"text\" class=\"wide\"{named} placeholder=\"{}\" value=\"{}\"></label>",
+            escape(&takes),
+            escape(now)
+        );
+    }
+    if n.multiple {
+        let on = |v: &String| now.split(',').any(|x| x == v);
+        let boxes: String = (n.values.iter())
+            .map(|v| {
+                format!(
+                    "<label class=\"check\"><input type=\"checkbox\" data-value=\"{name}\" value=\"{}\"{}>{}</label>",
+                    escape(v),
+                    if on(v) { " checked" } else { "" },
+                    escape(&value(v))
+                )
+            })
+            .collect();
+        return format!(
+            "<div class=\"row\">{label}<span class=\"choices\" role=\"group\" aria-label=\"{shown}\">{boxes}</span></div>"
+        );
+    }
+    let opts: String = (n.values.iter())
+        .map(|v| {
+            format!(
+                "<option value=\"{}\"{}>{}</option>",
+                escape(v),
+                if v == now { " selected" } else { "" },
+                escape(&value(v))
+            )
+        })
+        .collect();
+    let (class, none) = match (n.optional, now.is_empty()) {
+        (true, _) => ("", "<option value=\"\">None</option>"),
+        (_, true) => (
+            UNCHOSEN,
+            "<option value=\"\" selected disabled>Choose…</option>",
+        ),
+        _ => ("", "<option value=\"\" disabled>Choose…</option>"),
+    };
+    format!(
+        "<label class=\"row\">{label}<select{needed}{class} data-value=\"{name}\">{none}{opts}</select></label>"
+    )
+}
+
+/// The values ticked in the group of boxes `e` is one of.
+fn ticked(e: &web_sys::Element) -> String {
+    let group = e.closest(".choices").ok().flatten();
+    let on = group.and_then(|g| g.query_selector_all("input:checked").ok());
+    let on = on
+        .iter()
+        .flat_map(|l| (0..l.length()).filter_map(|k| l.item(k)));
+    let values: Vec<String> = on
+        .filter_map(|n| Some(n.dyn_into::<web_sys::HtmlInputElement>().ok()?.value()))
+        .collect();
+    values.join(",")
+}
+
 /// The attributes of a select nothing is chosen in yet.
 const UNCHOSEN: &str = " class=\"unchosen\" aria-invalid=\"true\"";
 
@@ -1568,6 +1675,10 @@ fn show_answer(sel: String) {
                 lost.then(|| find("[data-act=make]")).flatten()
             });
         if let Some(e) = e.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+            // One of the folded fields: a control not shown takes no keyboard.
+            if let Some(more) = e.closest("details").ok().flatten() {
+                let _ = more.set_attribute("open", "");
+            }
             let _ = e.focus();
         }
     });
@@ -1594,6 +1705,50 @@ pub(crate) fn shell_word(w: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="4885274c-fde3-4459-8f13-e1c7b2e20f79" type="unittest">
+    /// The other fields of a new item have the controls their kinds need: a choice that
+    /// starts on none and may go back to it, a box per value of several, an area for text of
+    /// several lines, which keeps an empty first line, and a line that says what it takes;
+    /// a required one starts on a choice to make. They come after everything asked for, a
+    /// refusal about one unfolds them, and a click in one is none on a reference.
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn other_fields_have_their_controls() {
+        let m = json!({"items": [{"name": "req", "fields": [
+            {"name": "asil", "type": "enum", "values": ["qm", "a"], "required": true},
+            {"name": "status", "type": "enum", "values": ["draft", "ok"]},
+            {"name": "markets", "type": "enum", "values": ["eu", "us"], "multiple": true},
+            {"name": "why", "type": "markdown"},
+            {"name": "speed", "type": "float"},
+            {"name": "tags", "type": "string", "multiple": true},
+            {"name": "part", "type": "pattern", "regex": "P-\\d+"}
+        ]}]});
+        let f = asked(&m, "req");
+        let row = |k: usize, now: &str| field_row_in(&f[k], "Name", &|v| v.to_uppercase(), now);
+        assert!(row(0, "").contains("<select required class=\"unchosen\""));
+        assert!(row(0, "").contains("selected disabled>Choose…"));
+        let one = row(1, "ok");
+        assert!(one.contains("<option value=\"\">None</option>"), "{one}");
+        assert!(one.contains("<option value=\"ok\" selected>OK</option>"));
+        assert!(!row(1, "").contains("unchosen") && !row(1, "").contains("required"));
+        let several = row(2, "us");
+        assert_eq!(several.matches("type=\"checkbox\"").count(), 2);
+        assert!(several.contains("value=\"us\" checked>US"), "{several}");
+        assert!(row(3, "\nA <b>").contains(">\n\nA &lt;b&gt;</textarea>"));
+        assert!(row(4, "").contains("placeholder=\"a number, such as 2.5\""));
+        assert!(row(5, "").contains("several, separated by commas"));
+        assert!(row(6, "P-1").contains("placeholder=\"as P-\\d+\" value=\"P-1\""));
+
+        let code = include_str!("form.rs");
+        let at = |what: &str| code.find(what).unwrap_or_else(|| panic!("no {what}"));
+        // The document reads a click on that attribute as one on a reference to an item.
+        assert!(!code.contains(concat!("data-", "item=")));
+        assert!(at("{far_rows}\n") < at("inner_html=more>"));
+        let show = &code[at("fn show_answer(")..];
+        assert!(show.find("closest(\"details\")") < show.find("e.focus()"));
+    }
 
     /// <tyr-item id="37c39d0c-733a-4038-ac7e-9270ebefa4a7" type="unittest">
     /// A required link starts on the target the nearest item of the type in the document has
@@ -1766,7 +1921,7 @@ mod tests {
         // The keyboard goes to the field a refusal names.
         let about = |m: &str| super::about(m, "d/new.xyz");
         let key = about("field 'key' does not match 'SW-[0-9]+'");
-        assert_eq!(key, "[data-value=\"key\"], [data-item=\"key\"]");
+        assert_eq!(key, "[data-value=\"key\"], [data-own=\"key\"]");
         assert_eq!(about("the title is given twice: …"), "[data-title]");
         assert_eq!(
             about("d/new.xyz is not a file type the model knows"),
@@ -1799,8 +1954,8 @@ mod tests {
     /// <tyr-item id="f72c34a7-1e9e-4442-980b-3a2de20d090a" type="unittest">
     /// One form asks for every new item, in the order file, place, type, title, text, then
     /// the key, the required fields and the links; its text has the editor of an item's
-    /// text, in Rich text or Markdown, and offers no heading on the first line; the item
-    /// pane has no form of its own.
+    /// text, in Rich text or Markdown, and offers no heading on the first line; the other
+    /// fields come last, folded. The item pane has no form of its own.
     /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1815,8 +1970,9 @@ mod tests {
             "inner_html=html>",
             "{text_row(",
             "let controls = move",
-            "for n in f.iter()",
+            "for n in f.iter().filter(|n| !n.optional)",
             "link_row(&l",
+            "let more = move",
         ];
         assert!(order.map(at).is_sorted());
         assert!(at("{type_row}<label") < at("data-title"));

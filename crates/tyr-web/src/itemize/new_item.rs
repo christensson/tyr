@@ -444,7 +444,7 @@ pub(super) fn command(a: &Value, name: &dyn Fn(&str) -> String) -> String {
             .collect()
     };
     for x in list("fields") {
-        add("-f ", &x);
+        add("-f ", &first_line(&x));
     }
     for x in list("link") {
         let named = x.split_once('=').map(|(l, id)| format!("{l}={}", name(id)));
@@ -1413,12 +1413,12 @@ mod tests {
         a["type"] = json!("req");
         a["title"] = json!("Stay dry");
         a["text"] = json!("One.\nTwo.");
-        a["fields"] = json!(["key=R-4"]);
+        a["fields"] = json!(["key=R-4", "why=One.\nTwo."]);
         a["link"] = json!(["refines=id-S-1"]);
         let name = |id: &str| id.trim_start_matches("id-").to_string();
         assert_eq!(
             command(&a, &name),
-            "tyr create req reqs/a.md --under Tests --first --line 44 --title 'Stay dry' --text 'One.…' -f key=R-4 -l refines=S-1"
+            "tyr create req reqs/a.md --under Tests --first --line 44 --title 'Stay dry' --text 'One.…' -f key=R-4 -f 'why=One.…' -l refines=S-1"
         );
         let p = json!({"type": "req", "file": "a.md", "prose": "One.", "line": 3});
         assert_eq!(

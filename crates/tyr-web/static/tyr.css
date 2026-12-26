@@ -1029,11 +1029,15 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .make-items select, .make-items input { max-width: 100%; min-width: 0; }
 
 .make-items .label { min-width: 7em; color: var(--muted); font-size: var(--t-sm); }
-.make-items input[data-value] { width: 160px; }
+.make-items input[type="text"][data-value] { width: 160px; }
 .make-items .hint { flex: 1 1 10em; font-size: var(--t-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .make-items .row, .make-items .row:hover { background: none; cursor: default; }
 .make-items input, .make-items textarea, .make-items select { color: var(--text); }
 .make-items .btns { display: contents; }
+/* The fields it need not have, folded (as the form was left last). */
+.make-items summary { width: max-content; cursor: pointer; color: var(--muted); font-size: var(--t-sm); }
+.make-items summary:hover { color: var(--text); }
+.make-items details[open] > summary { margin-bottom: var(--s2); }
 /* A narrow form: every label above its control. */
 .make-items { container-type: inline-size; }
 .make-items .row > select { max-width: calc(100% - 100px); }
@@ -1052,7 +1056,7 @@ pre.cmd.source { white-space: pre-wrap; margin: 6px 0 2px; padding: 6px var(--s2
 .make-items { scroll-margin: var(--doc-scroll-margin) 0 var(--s3); }
 /* Move…, in the item pane: the labels above the lists, which are as wide as the pane. */
 .move-item .row { display: grid; gap: 2px; }
-.move-item .asked:empty { display: none; }
+:is(.make-items, .move-item) .asked:empty { display: none; }
 .move-item select { width: 100%; min-width: 0; color: var(--text); }
 .move-item select.unchosen { border-color: var(--warn); color: var(--muted); }
 .move-item .error-text { margin: 0; white-space: normal; }
@@ -1337,7 +1341,7 @@ button.xs svg.i { width: 13px; height: 13px; }
 .panel-head { display: flex; gap: var(--s3); align-items: center; margin-bottom: var(--s2); }
 .panel-head h3 { margin: 0; flex: 1; font-size: var(--t-md); }
 .condition { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
-.condition .choices { display: inline-flex; gap: var(--s2); flex-wrap: wrap; }
+.condition .choices, .make-items .choices { display: inline-flex; gap: var(--s2); flex-wrap: wrap; }
 .panel-foot { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s3); flex-wrap: wrap; }
 .builder { max-height: min(75vh, 640px); }
 .qb-tree { display: grid; gap: var(--s2); }

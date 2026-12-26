@@ -322,7 +322,8 @@ answers with (`under Limits, after SW-PED-1`) and offers the other places there,
 first under the heading, above its text, and before its first item; then the type, title,
 text, key (filled in with the [next free one](model.md#keys); one the type leaves
 optional may be emptied) and the fields and links the type requires, nothing chosen for you
-but a link the nearest item of that type in the document has.
+but a link the nearest item of that type in the document has. **More fields** unfolds the
+type's other fields, which you may leave empty; the form remembers whether you had them open.
 
 The text is written in the same editor as an item's text, as **Rich text** or **Markdown**;
 leave it empty for the template's. **Create** (`Ctrl+Enter`) runs the command shown and

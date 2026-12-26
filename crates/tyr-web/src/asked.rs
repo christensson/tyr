@@ -1,5 +1,5 @@
 //! What a new item is asked for (New after, New downstream, Make items): the fields its
-//! type requires and its key, offered as the next free one by the core's rule
+//! type requires, its other fields for one that may be given them, and its key, offered as the next free one by the core's rule
 //! ([`tyr_core::api::create::key`]) over the index.
 
 use serde_json::Value;
@@ -17,12 +17,36 @@ pub struct Asked {
     pub values: Vec<String>,
     pub required: bool,
     pub unique: bool,
+    /// Several of its values, or several typed.
+    pub multiple: bool,
+    /// Neither required nor the key: offered under **More fields**.
+    pub optional: bool,
+    /// Its kind (`int`, `text`, …), as [`crate::edit::FieldSpec::ty`].
+    pub kind: String,
     /// What is typed: a pattern, or a kind.
     pub hint: String,
 }
 
+impl Asked {
+    /// Whether it is typed for each item: no fixed value, nor a key offered.
+    pub fn typed(&self) -> bool {
+        self.values.is_empty() && (!self.unique || self.optional)
+    }
+
+    /// Whether `x`, answered before, is a value it takes.
+    pub fn takes(&self, x: &str) -> bool {
+        let one = |x: &str| self.values.iter().any(|v| v == x);
+        self.values.is_empty()
+            || match self.multiple {
+                true => x.split(',').all(one),
+                false => one(x),
+            }
+    }
+}
+
 /// The fields a new item of type `ty` in model `m` (as `tyr model` gives it) is asked for:
-/// the required ones and the type's key, as the terminal UI's.
+/// the required ones and the type's key, as the terminal UI's, and the others it can be
+/// given (`optional`), never a derived one.
 pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
     let fields: Vec<&Value> = (m["items"].as_array().into_iter().flatten())
         .find(|t| t["name"] == ty)
@@ -38,8 +62,8 @@ pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
     };
     let key = key_of((fields.iter()).map(|f| (f["name"].as_str().unwrap_or(""), can(f))));
     (fields.into_iter().enumerate())
-        .filter(|(i, f)| f["required"] == true || key == Some(*i))
-        .map(|(_, f)| Asked {
+        .filter(|(i, f)| f["required"] == true || key == Some(*i) || f["derive"].is_null())
+        .map(|(i, f)| Asked {
             name: f["name"].as_str().unwrap_or("").to_string(),
             // A bool's values are chosen too.
             values: match f["type"].as_str() {
@@ -50,6 +74,9 @@ pub fn asked(m: &Value, ty: &str) -> Vec<Asked> {
             },
             required: f["required"] == true,
             unique: f["unique"] == true,
+            multiple: f["multiple"] == true,
+            optional: f["required"] != true && key != Some(i),
+            kind: f["type"].as_str().unwrap_or("").to_string(),
             hint: (f["regex"].as_str().or(f["type"].as_str()))
                 .unwrap_or("")
                 .to_string(),
@@ -121,7 +148,9 @@ mod tests {
     /// <tyr-item id="1e1b3423-dcab-42cd-ba0d-167e3b84bedd" type="unittest">
     /// A new item is asked for the fields its type requires, with their values (a bool's
     /// true and false) or the pattern to type, and for its key also where that is optional
-    /// or has another name; never for a derived field, though it is the first unique one.
+    /// or has another name; its other fields are offered as optional, those of several
+    /// lines and of several values as such; never a derived field, though it is the first
+    /// unique one. An answer from before is kept while the field takes it.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -131,18 +160,29 @@ mod tests {
             {"name": "ref", "type": "pattern", "regex": "SW-[A-Z]+-\\d+", "required": false, "unique": true},
             {"name": "asil", "type": "enum", "values": ["QM", "A"], "required": true},
             {"name": "status", "type": "enum", "values": ["draft"]},
-            {"name": "safe", "type": "bool", "required": true}
+            {"name": "safe", "type": "bool", "required": true},
+            {"name": "serial", "type": "string", "unique": true},
+            {"name": "markets", "type": "enum", "values": ["eu", "us"], "multiple": true},
+            {"name": "why", "type": "markdown"}
         ]}, {"name": "note", "fields": [
             {"name": "slot", "type": "enum", "values": ["a"], "unique": true}
         ]}]});
-        let f = asked(&m, "sw_req");
-        let names: Vec<&str> = f.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["ref", "asil", "safe"]);
+        let (more, f): (Vec<Asked>, Vec<Asked>) =
+            asked(&m, "sw_req").into_iter().partition(|f| f.optional);
+        let names = |f: &[Asked]| f.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&f), ["ref", "asil", "safe"]);
+        assert_eq!(names(&more), ["status", "serial", "markets", "why"]);
+        // Typed, though unique: no value of it is offered, as a key's is.
+        assert!(more[1].typed() && !f[0].typed() && !more[0].typed());
+        assert!(more[2].multiple && more[2].takes("eu,us") && !more[2].takes("eu,cn"));
+        assert!(!more[0].takes("") && more[0].takes("draft"));
+        assert_eq!(more[3].kind, "markdown");
         assert!(f[0].unique && !f[0].required && f[0].values.is_empty());
         assert_eq!(f[0].hint, "SW-[A-Z]+-\\d+");
         assert_eq!(f[1].values, ["QM", "A"]);
         assert_eq!(f[2].values, ["true", "false"]);
-        assert!(asked(&m, "note").is_empty() && asked(&m, "other").is_empty());
+        assert!(asked(&m, "note").iter().all(|f| f.optional));
+        assert!(asked(&m, "other").is_empty());
     }
 
     /// <tyr-item id="ceac7045-af18-440b-bf3b-bdd3604e4662" type="unittest">
@@ -158,7 +198,8 @@ mod tests {
             {"name": "full", "type": "string", "derive": "{key}"},
             {"name": "note", "type": "string"}
         ]}]});
-        let f = asked(&m, "req");
+        let mut f = asked(&m, "req");
+        f.retain(|f| !f.optional);
         let names: Vec<&str> = f.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, ["key", "clause"]);
         assert!(f[0].unique && f[0].required);
@@ -251,7 +292,8 @@ mod tests {
         let rows = &idx.rows;
         let mut seen = std::collections::BTreeSet::new();
         for (ty, key) in [("req", "ref"), ("need", "key")] {
-            let f = asked(&m, ty);
+            let mut f = asked(&m, ty);
+            f.retain(|f| !f.optional);
             assert_eq!(f.len(), 1);
             assert_eq!(f[0].name, key);
             let mut same = |web: At, core: KeyAt| {
@@ -296,7 +338,8 @@ mod tests {
         }
         let seen: Vec<&str> = seen.iter().map(String::as_str).collect();
         assert_eq!(seen, ["HRN-4", "LMP-08", "NEED-1", "PED-2"]);
-        let f = &asked(&m, "req")[0];
+        let all = asked(&m, "req");
+        let f = all.iter().find(|f| f.name == "ref").unwrap();
         let at = At {
             file: "a.md",
             ..Default::default()

@@ -597,7 +597,11 @@ shows its error and a link to the Source.
   above with its title, the file (downstream only: a text field with the project's files), the
   place (a select of the core's words; plain text when there is one), type (when there is a
   choice), title and text, which are set once, so that another type keeps them, then the key,
-  the required fields in the model's order and the links.
+  the required fields in the model's order and the links, and last **More fields (3)**, a
+  `details` with the optional ones in the same rows (`field_row`): a select starting on
+  "None", boxes for several values, an area for several lines, else a line whose placeholder
+  says what it takes. Folded or not is kept (`tyr-more-fields`); a value in one of them, or a
+  refusal about one, unfolds it.
   It stands where the item will be (`stand`: below a part, `slot`, or within a
   text) and does not move when another place is chosen; when that document is not the one
   shown, on the item's page in Browse, below its text (`on_page`; built once). One left

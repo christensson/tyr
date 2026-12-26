@@ -176,6 +176,8 @@ pre-release and builds from source.
 - **New item** in the web UI's Document: beside every heading, also one with nothing below
   it, and in the document's bar. The form opens where the item will be and says where; what
   is typed is kept when the file changes, when the write is refused and on the first Escape.
+- **More fields** in the web UI's form of a new item: every field the type does not require, to
+  fill in at once instead of after **Create**.
 - **Move…** in the web UI, at the item in Document, in the item pane and in Go to: an item under
   another heading, beside another item or into another file, from three lists.
 - Terminal UI: `n` on a heading makes an item under it (`Ctrl+T`: right below it), on a
@@ -274,6 +276,8 @@ pre-release and builds from source.
 
 ### Fixed
 
+- A click in a required text field of the web UI's form of a new item no longer looks for an item
+  of the field's name.
 - Enter in the web UI's Go to no longer also presses the button that was used before it.
 - `tyr impact`, also in the terminal and web UI, lists the affected items of the other
   projects the model lists, sums them up per project, and says when some may be in a
