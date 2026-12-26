@@ -651,11 +651,17 @@ fn without_code_spans(line: &str) -> String {
     out
 }
 
-/// The addresses of the links and images of a Markdown text outside code, with their
+/// The addresses of the links and images of a Markdown text outside code and comments, with their
 /// 1-based lines: `[text](address)`, `![alt](address)`, `[label]: address`,
 /// `src="address"` and `srcset="address"` (one address).
 pub fn links(text: &str) -> Vec<(usize, String)> {
     let lines: Vec<&str> = text.lines().collect();
+    let hidden = comments(text);
+    // An address in angle brackets may hold spaces.
+    let address = |t: &str| match t.strip_prefix('<').and_then(|r| r.find('>')) {
+        Some(end) => t[..end + 2].to_string(),
+        None => t[..t.find([')', ' ']).unwrap_or(t.len())].to_string(),
+    };
     let mut out = Vec::new();
     for b in blocks(text) {
         if b.kind == BlockKind::Code {
@@ -668,22 +674,22 @@ pub fn links(text: &str) -> Vec<(usize, String)> {
                 in_fence = !in_fence;
                 continue;
             }
-            if in_fence {
+            if in_fence || hidden.iter().any(|h| h.contains(&k)) {
                 continue;
             }
             let line = without_code_spans(lines[k]);
             let mut rest = line.as_str();
             while let Some(at) = rest.find("](") {
                 let after = &rest[at + 2..];
-                let end = after.find([')', ' ']).unwrap_or(after.len());
-                out.push((k + 1, after[..end].to_string()));
-                rest = &after[end..];
+                let url = address(after);
+                rest = &after[url.len()..];
+                out.push((k + 1, url));
             }
             let t = line.trim_start();
             if t.starts_with('[')
                 && let Some((_, def)) = t.split_once("]: ")
             {
-                out.push((k + 1, def.split_whitespace().next().unwrap_or("").into()));
+                out.push((k + 1, address(def.trim())));
             }
             let mut rest = line.as_str();
             let attribute = |r: &str| {
@@ -786,6 +792,19 @@ pub fn heading_for_anchor(text: &str, anchor: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="d9b7e415-6c20-4f83-8a1e-47c3f05b92a6" type="unittest">
+    /// The links of a text are its addresses with their lines: in brackets, defined apart,
+    /// in angle brackets with spaces, of images; none in code or in a comment.
+    /// <tyr-link type="verifies" target="63efdca5-6d3c-4560-a1c0-bd276907bd7f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn addresses_of_links() {
+        let text = "[a](x.md#one \"T\") ![b](<my doc.md#sub>)\n\n`[c](no.md)`\n\n```\n[d](no.md)\n```\n\n<!-- [e](no.md) -->\n\n[f]: <y z.md> \"T\"\n";
+        let all: Vec<_> = links(text).into_iter().collect();
+        let want = [(1, "x.md#one"), (1, "<my doc.md#sub>"), (11, "<y z.md>")];
+        assert_eq!(all, want.map(|(l, u)| (l, u.to_string())));
+    }
 
     /// <tyr-item id="8f2d6c1b-3a97-4e54-b0c8-15d9e7a4f362" type="unittest">
     /// A heading gets another text as it is written: `#`s, closing ones, an underline; one

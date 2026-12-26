@@ -21,29 +21,45 @@ pub struct LostLink {
     /// The heading it leads to instead; none: it leads nowhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now: Option<String>,
+    /// That heading's line after the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now_line: Option<usize>,
 }
 
 impl LostLink {
     /// In words, before the change or, `done`, after it.
     pub fn line(&self, done: bool) -> String {
         let at = format!("{}:{}: the link {}", self.file, self.line, self.link);
-        match (&self.now, done) {
-            (None, true) => format!("{at} leads nowhere now"),
-            (None, false) => format!("{at} would lead nowhere"),
-            (Some(h), true) => format!("{at} leads to another heading now, {h}"),
-            (Some(h), false) => format!("{at} would lead to another heading, {h}"),
+        let other = match (&self.now, self.now_line) {
+            (Some(h), Some(l)) => format!("{h} on line {l}"),
+            (Some(h), None) => h.clone(),
+            (None, _) if done => return format!("{at} leads nowhere now"),
+            (None, _) => return format!("{at} would lead nowhere"),
+        };
+        match done {
+            true => format!("{at} leads to another heading now, {other}"),
+            false => format!("{at} would lead to another heading, {other}"),
         }
     }
 }
 
 /// A file before and after a change: `None` where there is none.
-pub(crate) struct Texts<'a> {
+#[derive(Debug, Clone)]
+pub(crate) struct Texts {
     pub file: String,
-    pub was: Option<&'a str>,
-    pub now: Option<&'a str>,
+    pub was: Option<String>,
+    pub now: Option<String>,
+}
+
+/// One change of one file or, for a chapter that goes to another, of two.
+#[derive(Debug, Clone)]
+pub(crate) struct Step {
+    pub texts: Vec<Texts>,
+    pub change: Change,
 }
 
 /// Which lines a change moved, 1-based.
+#[derive(Debug, Clone)]
 pub(crate) enum Change {
     /// The `count` lines from `was` on in the first file went to `now` in the last.
     Moved {
@@ -55,33 +71,43 @@ pub(crate) enum Change {
     Edited,
 }
 
-/// Something of a text by its line, such as its headings, as numbers in order: what each of the
-/// old ones is after the change, the file and the number there.
+impl Step {
+    /// Whether it can lose a link: it moves a chapter or changes a file's headings.
+    fn can_lose(&self) -> bool {
+        let heads = |t: &Option<String>| -> Vec<String> {
+            let all = crate::markdown::headings(t.as_deref().unwrap_or_default());
+            all.into_iter().map(|h| h.2).collect()
+        };
+        matches!(self.change, Change::Moved { .. })
+            || self.texts.iter().any(|t| heads(&t.was) != heads(&t.now))
+    }
+}
+
+/// Something of the texts by its lines, such as their headings, each by its file and number in
+/// order: what the ones before a step are after it.
 struct Carried<'a> {
-    change: &'a Change,
-    texts: &'a [Texts<'a>],
+    step: &'a Step,
     /// Per file, the lines of the old and of the new ones.
     lines: Vec<(Vec<usize>, Vec<usize>)>,
 }
 
 impl<'a> Carried<'a> {
-    fn new(
-        change: &'a Change,
-        texts: &'a [Texts<'a>],
-        of: impl Fn(&str) -> Vec<usize>,
-    ) -> Carried<'a> {
-        let all = |t: Option<&str>| t.map(&of).unwrap_or_default();
+    fn new(step: &'a Step, of: impl Fn(&str) -> Vec<usize>) -> Carried<'a> {
+        let all = |t: &Option<String>| t.as_deref().map(&of).unwrap_or_default();
         Carried {
-            change,
-            texts,
-            lines: texts.iter().map(|t| (all(t.was), all(t.now))).collect(),
+            step,
+            lines: (step.texts.iter().map(|t| (all(&t.was), all(&t.now)))).collect(),
         }
     }
 
-    /// Where number `n` of file `f` went.
-    fn to(&self, f: usize, n: usize) -> Option<(usize, usize)> {
+    /// Where number `n` of `file` went; `None`: it is gone.
+    fn to(&self, (file, n): (String, usize)) -> Option<(String, usize)> {
+        let texts = &self.step.texts;
+        let Some(f) = texts.iter().position(|t| t.file == file) else {
+            return Some((file, n));
+        };
         let (was, now) = &self.lines[f];
-        match *self.change {
+        match self.step.change {
             Change::Moved {
                 was: from,
                 count,
@@ -92,7 +118,7 @@ impl<'a> Carried<'a> {
                 let (start, end) = (before(from), before(from + count));
                 let own = self.lines[last].1.iter().filter(|w| **w < line).count();
                 if f == 0 && (start..end).contains(&n) {
-                    return Some((last, own + n - start));
+                    return Some((texts[last].file.clone(), own + n - start));
                 }
                 let left = if f == 0 && n >= end {
                     n - (end - start)
@@ -100,27 +126,27 @@ impl<'a> Carried<'a> {
                     n
                 };
                 let below = f == last && left >= own;
-                Some((f, if below { left + end - start } else { left }))
+                Some((file, if below { left + end - start } else { left }))
             }
             Change::Edited => {
-                let (old, new) = (self.texts[f].was?, self.texts[f].now?);
-                let same = |a: std::str::Lines, b: std::str::Lines| {
-                    a.zip(b).take_while(|(a, b)| a == b).count()
-                };
-                let above = same(old.lines(), new.lines());
+                let (old, new) = (texts[f].was.as_deref()?, texts[f].now.as_deref()?);
+                let above = (old.lines().zip(new.lines()))
+                    .take_while(|(a, b)| a == b)
+                    .count();
                 let (a, b) = (old.lines().count(), new.lines().count());
                 let below = (old.lines().rev().zip(new.lines().rev()))
                     .take(a.min(b) - above)
                     .take_while(|(a, b)| a == b)
                     .count();
-                if was[n] <= above {
-                    return Some((f, n));
+                let l = *was.get(n)?;
+                if l <= above {
+                    return Some((file, n));
                 }
-                if was[n] > a - below {
-                    return (now.len() + n).checked_sub(was.len()).map(|n| (f, n));
+                if l > a - below {
+                    return Some((file, (now.len() + n).checked_sub(was.len())?));
                 }
                 // In the lines changed: the same one where there are as many.
-                (was.len() == now.len()).then_some((f, n))
+                (was.len() == now.len()).then_some((file, n))
             }
         }
     }
@@ -150,128 +176,132 @@ fn without_refs(text: &str) -> String {
     out
 }
 
-/// The links to the headings and files of `texts` that lead elsewhere or nowhere after the
-/// change, and those written in what moved to another folder: only links that led somewhere
-/// before. In order of file and line, at the line they have after it when `done`.
-pub(crate) fn lost_links(
-    ws: &Workspace,
-    texts: &[Texts],
-    change: &Change,
-    done: bool,
-) -> Vec<LostLink> {
+/// The links that lead elsewhere or nowhere after the `steps`, taken in turn as one change:
+/// those to the headings and files they change, and those written in what went to another
+/// folder. Only links that led somewhere before, and that the steps left as written. In order
+/// of file and line, at the line they have after it when `done`.
+pub(crate) fn lost_links(ws: &Workspace, steps: &[Step], done: bool) -> Vec<LostLink> {
+    if !steps.iter().any(Step::can_lose) {
+        return Vec::new();
+    }
     let model = &ws.project().model;
     let exists = |file: &str| crate::store::exists(&model.root.join(file));
-    let anchors = |t: &str| -> Vec<(usize, String)> {
+    // The texts of the files changed, before the first step and after the last.
+    let mut was: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    let mut now: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    for t in steps.iter().flat_map(|s| &s.texts) {
+        was.entry(&t.file).or_insert(t.was.as_deref());
+        now.insert(&t.file, t.now.as_deref());
+    }
+    let anchors = |t: &str| -> Vec<usize> {
         (heading_anchors(t, Default::default()).into_iter())
-            .map(|(k, a)| (k + 1, a))
+            .map(|(k, _)| k + 1)
             .collect()
     };
-    let lines_of = |t: &str| anchors(t).into_iter().map(|(l, _)| l).collect::<Vec<_>>();
-    let heads = Carried::new(change, texts, lines_of);
-    let cleared: Vec<(String, String)> = (texts.iter())
-        .map(|t| {
-            let clear = |t: Option<&str>| without_refs(t.unwrap_or_default());
-            (clear(t.was), clear(t.now))
-        })
-        .collect();
-    let of = |t: &str| {
-        links(&without_refs(t))
-            .into_iter()
+    let written = |t: &str| -> Vec<usize> {
+        (links(&without_refs(t)).into_iter())
             .map(|(l, _)| l)
             .collect()
     };
-    let written = Carried::new(change, texts, of);
-    let names: Vec<&str> = (texts.iter())
-        .map(|t| t.file.rsplit('/').next().unwrap_or(&t.file))
-        .collect();
-    // Where a link in `file` leads: the changed file and the number of its heading, or none.
-    let resolve = |file: usize, anchor: &str, now: bool| -> Option<usize> {
-        let text = if now {
-            texts[file].now
-        } else {
-            texts[file].was
-        }?;
+    let heads: Vec<Carried> = steps.iter().map(|s| Carried::new(s, anchors)).collect();
+    let places: Vec<Carried> = steps.iter().map(|s| Carried::new(s, written)).collect();
+    let carry = |by: &[Carried], at: (String, usize)| by.iter().try_fold(at, |at, c| c.to(at));
+    // The number of the heading an anchor names in a text, with its line.
+    let resolve = |text: Option<&str>, anchor: &str| -> Option<(usize, usize)> {
+        let text = text?;
         let line = heading_for_anchor(text, anchor)? + 1;
-        let (was, is) = &heads.lines[file];
-        (if now { is } else { was }).iter().position(|l| *l == line)
+        let n = anchors(text).iter().position(|l| *l == line)?;
+        Some((n, line))
     };
-    let place = |target: &str| texts.iter().position(|t| t.file == target);
+    let after: BTreeMap<&str, Vec<(usize, String)>> = (now.iter())
+        .map(|(f, t)| (*f, links(&without_refs(t.unwrap_or_default()))))
+        .collect();
     let mut out = Vec::new();
-    let mut check = |file: &str, line: usize, url: &str, own: Option<(usize, usize)>| {
+    let mut check = |file: &str, line: usize, url: &str, number: Option<usize>| {
         // Where it is written after the change, which a relative address goes from.
-        let to = own.and_then(|(f, n)| written.to(f, n));
-        let (after, at) = match (own, to) {
-            (Some(_), None) => return,
-            (Some(_), Some((f, n))) => match written.lines[f].1.get(n) {
-                Some(l) => (texts[f].file.as_str(), *l),
-                None => return,
-            },
-            (None, _) => (file, line),
-        };
-        let (Some((was, anchor)), now) = (link_target(file, url), link_target(after, url)) else {
-            return;
-        };
-        let changed = place(&was);
-        if changed.is_none() && after == file {
-            return;
-        }
-        // Where it led, and where that is now.
-        let led = match (changed, anchor) {
-            (Some(f), Some(a)) => match resolve(f, a, false) {
-                Some(n) => Some((f, n)),
-                None => return,
-            },
-            (Some(f), None) if texts[f].was.is_some() => None,
-            (None, _) if exists(&was) => None,
-            _ => return,
-        };
-        let report = |heading| LostLink {
-            file: if done { after } else { file }.to_string(),
-            line: if done { at } else { line },
-            link: url.to_string(),
-            now: heading,
-        };
-        let there = now.as_ref().map(|(t, _)| (t.as_str(), place(t)));
-        let lost = match (led, there) {
-            (_, None) => Some(report(None)),
-            // To a file: the same one, as it was.
-            (None, Some((t, f))) => {
-                let left = f.map_or_else(|| exists(t), |f| texts[f].now.is_some());
-                (t != was || !left).then(|| report(None))
-            }
-            (Some(_), Some((_, None))) => Some(report(None)),
-            (Some((f, n)), Some((_, Some(g)))) => {
-                let to = heads.to(f, n);
-                match resolve(g, anchor.unwrap_or_default(), true) {
-                    None => Some(report(None)),
-                    Some(m) if to == Some((g, m)) => None,
-                    Some(m) => {
-                        let line = heads.lines[g].1[m];
-                        let text = crate::markdown::headings(texts[g].now.unwrap_or_default());
-                        let text = text.into_iter().find(|h| h.0 + 1 == line).map(|h| h.2);
-                        Some(report(text))
-                    }
+        let (then, at) = match number {
+            None => (file.to_string(), line),
+            Some(n) => {
+                let Some((f, n)) = carry(&places, (file.to_string(), n)) else {
+                    return;
+                };
+                match after.get(f.as_str()).and_then(|l| l.get(n)) {
+                    Some((l, as_was)) if as_was == url => (f, *l),
+                    _ => return,
                 }
             }
         };
-        out.extend(lost);
+        let Some((target, anchor)) = link_target(file, url) else {
+            return;
+        };
+        let changed = was.get(target.as_str());
+        if changed.is_none() && then == file {
+            return;
+        }
+        // The heading it led to, where a changed file has it.
+        let led = match (changed, anchor) {
+            (Some(text), Some(a)) => match resolve(*text, a) {
+                Some((n, _)) => Some(n),
+                None => return,
+            },
+            (Some(Some(_)), None) => None,
+            (None, _) if exists(&target) => None,
+            _ => return,
+        };
+        let lost = |now: Option<(String, usize)>| LostLink {
+            file: if done { &then } else { file }.to_string(),
+            line: if done { at } else { line },
+            link: url.to_string(),
+            now_line: now.as_ref().map(|(_, l)| *l),
+            now: now.map(|(h, _)| h),
+        };
+        let there = link_target(&then, url);
+        let there = there.as_ref().map(|(t, a)| (t.as_str(), *a));
+        out.extend(match (led, there) {
+            (_, None) => Some(lost(None)),
+            // To a file: the same one, still there.
+            (None, Some((t, _))) => {
+                let left = now.get(t).map_or_else(|| exists(t), |t| t.is_some());
+                (t != target || !left).then(|| lost(None))
+            }
+            (Some(n), Some((t, a))) => {
+                let text = now.get(t).copied().flatten();
+                match resolve(text, a.unwrap_or_default()) {
+                    None => Some(lost(None)),
+                    Some((m, _))
+                        if carry(&heads, (target.clone(), n)) == Some((t.to_string(), m)) =>
+                    {
+                        None
+                    }
+                    Some((_, line)) => {
+                        let all = crate::markdown::headings(text.unwrap_or_default());
+                        let named = all.into_iter().find(|h| h.0 + 1 == line);
+                        Some(lost(named.map(|h| (h.2, line))))
+                    }
+                }
+            }
+        });
     };
-    for (f, (was, _)) in cleared.iter().enumerate() {
-        for (n, (line, url)) in links(was).iter().enumerate() {
-            check(&texts[f].file, *line, url, Some((f, n)));
+    for (file, text) in &was {
+        let own = links(&without_refs(text.unwrap_or_default()));
+        for (n, (line, url)) in own.iter().enumerate() {
+            check(file, *line, url, Some(n));
         }
     }
+    let names: Vec<&str> = (was.keys())
+        .map(|f| f.rsplit('/').next().unwrap_or(f))
+        .collect();
+    // A name that an address writes as it is must stand in the text.
+    let plain = |n: &str| {
+        n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
     for (file, _) in crate::scan::markdown_files(model) {
-        if place(&file).is_some() {
+        if was.contains_key(file.as_str()) {
             continue;
         }
         let Ok(text) = crate::store::read_string(&model.root.join(&file)) else {
             continue;
-        };
-        // A name that an address writes as it is must stand in the text.
-        let plain = |n: &&str| {
-            n.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         };
         if names.iter().all(|n| plain(n) && !text.contains(n)) {
             continue;
@@ -281,47 +311,5 @@ pub(crate) fn lost_links(
         }
     }
     out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
-    out
-}
-
-/// Of the links a batch of changes lost, those that are lost at its end, where they are now.
-pub(crate) fn still_lost(ws: &Workspace, lost: Vec<LostLink>) -> Vec<LostLink> {
-    let model = &ws.project().model;
-    let mut texts: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let mut read = |file: &str| -> Option<String> {
-        (texts.entry(file.to_string()))
-            .or_insert_with(|| crate::store::read_string(&model.root.join(file)).ok())
-            .clone()
-    };
-    let mut out: Vec<LostLink> = Vec::new();
-    for l in lost {
-        let Some(text) = read(&l.file) else { continue };
-        let all = links(&without_refs(&text));
-        let same = all.iter().filter(|(_, url)| *url == l.link);
-        let Some((line, _)) = same.min_by_key(|(line, _)| line.abs_diff(l.line)) else {
-            continue;
-        };
-        let now = link_target(&l.file, &l.link).and_then(|(file, anchor)| {
-            let text = read(&file)?;
-            let Some(anchor) = anchor else {
-                return Some(None);
-            };
-            let k = heading_for_anchor(&text, anchor)?;
-            let heads = crate::markdown::headings(&text);
-            Some(heads.into_iter().find(|h| h.0 == k).map(|h| h.2))
-        });
-        let lost = match &now {
-            None => true,
-            Some(heading) => l.now.is_some() && l.now == *heading,
-        };
-        let l = LostLink {
-            line: *line,
-            now: now.flatten(),
-            ..l
-        };
-        if lost && !out.contains(&l) {
-            out.push(l);
-        }
-    }
     out
 }

@@ -55,5 +55,8 @@ command line could offer the places at all.
 
 - A document whose items' titles stand at the level of their chapter offers few places for
   some chapters; the reason names the item in the way.
-- Moved there and back a chapter is as before, except an underlined heading that was deeper than
-  level 2 in between: it stays written with `#`s.
+- Moved there and back a chapter is as before, but for what the move sets right: a blank line
+  around it and a line break at the end of the file stay, and an underlined heading that was
+  deeper than level 2 in between stays written with `#`s.
+- A chapter put between an item and a subchapter takes that subchapter along when it moves
+  again. The answer to the first move names it.

@@ -378,6 +378,8 @@ pre-release and builds from source.
 
 ### Fixed
 
+- `tyr doc --move`, `--replace` and `--add` refuse a file in a folder that is a link out of the
+  project, which `tyr doc` refuses to read; they changed it before.
 - `tyr doc FILE --move HEADING` moves a chapter whose last item shares a tag block with the item
   after it: the block is taken apart. It was refused with "would change its items unexpectedly",
   as was a chapter with the document's own tag into a document that has one, which now gets a

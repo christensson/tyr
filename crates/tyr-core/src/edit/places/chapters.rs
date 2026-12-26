@@ -115,8 +115,8 @@ pub(crate) enum Beside {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Landing {
     pub level: usize,
-    /// The names of the items below it that stand under it from then on: only beside an item,
-    /// anywhere else such a move is refused.
+    /// The names of the items and headings below it that stand right under it from then on: only
+    /// beside an item, anywhere else such a move is refused.
     pub takes: Vec<String>,
 }
 
@@ -143,7 +143,7 @@ impl Entry<'_> {
     }
 }
 
-/// An item that would stand under another heading than before.
+/// An item, or a heading, that would stand under another heading than before.
 struct Torn<'a> {
     name: &'a str,
     level: Option<usize>,
@@ -160,8 +160,8 @@ enum Refused<'a> {
     TooDeep(usize),
 }
 
-/// The heading each item of `all` stands under, in order (`None`: none), as an address: the
-/// nearest above it of a higher level than its title that no item's title in between ended.
+/// The heading each of `all` stands under (`None`: none), as an address: the nearest above it
+/// of a higher level than its own, or its title's, that no item's title in between ended.
 fn parents<'a>(all: impl Iterator<Item = Entry<'a>>) -> Vec<Option<&'a Heading>> {
     let mut open: Vec<(&Heading, usize)> = Vec::new();
     let mut out = Vec::new();
@@ -171,9 +171,9 @@ fn parents<'a>(all: impl Iterator<Item = Entry<'a>>) -> Vec<Option<&'a Heading>>
                 open.pop();
             }
         }
-        match e.kind {
-            Kind::Head(h) => open.push((h, e.level.unwrap_or(h.level))),
-            Kind::Item { .. } => out.push(open.last().map(|(h, _)| *h)),
+        out.push(open.last().map(|(h, _)| *h));
+        if let Kind::Head(h) = e.kind {
+            open.push((h, e.level.unwrap_or(h.level)));
         }
     }
     out
@@ -194,7 +194,7 @@ struct Taken<'a> {
     /// The entries of the document it goes to, the chapter left out.
     rest: Vec<Entry<'a>>,
     same_file: bool,
-    /// The heading each item stands under now: of `from`, and of another document.
+    /// The heading each entry stands under now: of `from`, and of another document.
     now: (Vec<Option<&'a Heading>>, Vec<Option<&'a Heading>>),
 }
 
@@ -271,8 +271,8 @@ impl<'a> Taken<'a> {
         })
     }
 
-    /// The items that would stand under another heading with the chapter at `at` of `rest`, at
-    /// `level`; refused when a heading would be deeper than 6.
+    /// What would stand under another heading with the chapter at `at` of `rest`, at `level`:
+    /// items, and headings that are not the chapter's own; refused when a heading would be deeper than 6.
     fn torn(&self, at: usize, level: usize) -> std::result::Result<Vec<Torn<'a>>, Refused<'a>> {
         let was = self.level();
         let shifted = |e: &Entry<'a>| match e.kind {
@@ -287,20 +287,17 @@ impl<'a> Taken<'a> {
         if let Some(deep) = heads.filter_map(|e| e.level).max().filter(|l| *l > 6) {
             return Err(Refused::TooDeep(deep));
         }
-        let items = |all: &[Entry]| all.iter().filter(|e| e.line().is_none()).count();
-        // Each item where it was, its place in the order after the move, and before it.
         let after: Vec<Entry> = [&self.rest[..at], &block, &self.rest[at..]].concat();
         let then = parents(after.iter().copied());
-        let (above, own) = (items(&self.rest[..at]), items(&block));
-        let before = items(&self.from[..self.span.start]);
+        let (own, before) = (block.len(), self.span.start);
         let mut torn = Vec::new();
-        let moved = after.iter().filter(|e| e.line().is_none()).enumerate();
-        for (n, e) in moved {
-            let inside = (above..above + own).contains(&n);
+        for (n, e) in after.iter().enumerate() {
+            // Its number before the move.
+            let inside = (at..at + own).contains(&n);
             let now = if inside {
-                self.now.0[before + n - above]
+                self.now.0[before + n - at]
             } else {
-                let k = if n < above { n } else { n - own };
+                let k = if n < at { n } else { n - own };
                 match self.same_file {
                     true => self.now.0[if k < before { k } else { k + own }],
                     false => self.now.1[k],
@@ -311,7 +308,12 @@ impl<'a> Taken<'a> {
                 (None, None) => true,
                 _ => false,
             };
-            if let (false, Kind::Item { name, .. }) = (same, e.kind) {
+            let name = match e.kind {
+                Kind::Item { name, .. } => name,
+                Kind::Head(h) if !inside => h.text.as_str(),
+                Kind::Head(_) => continue,
+            };
+            if !same {
                 torn.push(Torn {
                     name,
                     level: e.level,
@@ -496,6 +498,20 @@ impl Outline {
         out
     }
 
+    /// The words of a place with its heading as an argument names it: `after Tests:5`.
+    fn named(&self, p: &ChapterPlace) -> String {
+        let (side, line) = match p.at {
+            ChapterAt::Before { line } => ("before", line),
+            ChapterAt::After { line } => ("after", line),
+            ChapterAt::Under { line } => ("under", line),
+            ChapterAt::End => return p.text.clone(),
+        };
+        match self.headings().find(|h| h.line == line) {
+            Some(h) => format!("{side} {}", h.named()),
+            None => p.text.clone(),
+        }
+    }
+
     /// The arguments of `edit_doc` that move the chapter on `line` to `at` in `to`.
     pub fn chapter_args(&self, line: usize, to: &Outline, at: &ChapterAt) -> Option<ChapterArgs> {
         let named = |o: &Outline, line: usize| {
@@ -547,7 +563,11 @@ impl Outline {
         let other =
             (places.iter().filter(|p| !p.here)).min_by_key(|p| (p.level != taken.level(), p.level));
         let instead = match other {
-            Some(p) => format!("choose a place at level {}, such as {}", p.level, p.text),
+            Some(p) => format!(
+                "choose a place at level {}, such as {}",
+                p.level,
+                to.named(p)
+            ),
             None => format!("no place in {} works for it", to.file),
         };
         bail!(
@@ -641,6 +661,12 @@ mod tests {
             (c.chapters, c.items.len(), c.title),
             (vec!["Lid".into(), "Empty".into()], 0, false)
         );
+        // Front matter alone is no text: the chapter is the title there.
+        let empty = outline("e.md", "---\nowner: x\n---\n");
+        assert_eq!(
+            words(&o.chapter_places(line("Safety"), &empty)),
+            ["at the end of e.md (1)"]
+        );
         let none = outline("notes.md", "Only text.\n");
         assert_eq!(
             words(&o.chapter_places(line("Safety"), &none)),
@@ -696,6 +722,35 @@ mod tests {
         };
         let l = o.landing(line("Safety"), &o, &id(A)).unwrap();
         assert_eq!((l.level, l.takes), (2, vec!["K-1".to_string()]));
+        // A heading that goes under it is named too, not what is under that.
+        let l = o.landing(
+            line("Deep"),
+            &o,
+            &Beside::Item {
+                id: A.into(),
+                after: true,
+            },
+        );
+        assert!(l.unwrap().takes.is_empty());
+        let e = outline(
+            "t.md",
+            &format!(
+                "# T\n\n## A\n\n## B\n\n{}### S\n\n{}",
+                item(A, "K-1", 3),
+                item(B, "K-2", 4)
+            ),
+        );
+        let l = e
+            .landing(
+                3,
+                &e,
+                &Beside::Item {
+                    id: A.into(),
+                    after: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(l.takes, ["S"]);
         let stays = o.chapter(line("Lid")).unwrap().stays.unwrap();
         assert_eq!(
             (stays.item.as_str(), stays.level, stays.items),

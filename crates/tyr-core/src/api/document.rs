@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::chapter::{Change, ChapterMove, LostLink, Texts};
+use super::chapter::{Change, ChapterMove, LostLink, Step, Texts};
 use crate::formats::Views;
 use crate::graph::{ItemRef, World};
 use crate::model::{LayoutChoice, Model};
@@ -950,6 +950,9 @@ pub struct EditDocResult {
     /// With `move`: what went along, from where and at which level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<ChapterMove>,
+    /// With `edits`: the same of each chapter moved, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<ChapterMove>,
     /// Ordinary links that led to a heading or file and lead nowhere now, or to another
     /// heading. They are not rewritten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1045,7 +1048,8 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
     let mut files: Vec<String> = Vec::new();
     let mut files_removed: Vec<String> = Vec::new();
     let mut findings: Vec<String> = Vec::new();
-    let mut links: Vec<LostLink> = Vec::new();
+    let mut moves: Vec<ChapterMove> = Vec::new();
+    let mut steps: Vec<Step> = Vec::new();
     for (n, part) in args.edits.iter().enumerate() {
         let mut p = part.clone();
         if p.file.is_none()
@@ -1053,7 +1057,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         {
             p.file = args.file.clone();
         }
-        let outcome = (|| -> Result<EditDocResult> {
+        let outcome = (|| -> Result<(EditDocResult, Option<Step>)> {
             let path = match (&p.file, p.before.as_ref().or(p.after.as_ref())) {
                 (Some(f), _) => rel_file(ws, f)?.0,
                 (None, Some(r)) => {
@@ -1074,11 +1078,13 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                     saved.push((to.clone(), crate::store::read_string(&to).ok()));
                 }
             }
-            run_edit_doc(ws, &p)
+            run_edit_one(ws, &p)
                 .map_err(|e| crate::Error::new(e.kind, super::flags_as_arguments(&e.message)))
         })();
         match outcome {
-            Ok(r) => {
+            Ok((r, step)) => {
+                steps.extend(step);
+                moves.extend(r.moved.filter(|_| r.changed));
                 let changed = if r.files.is_empty() {
                     vec![r.file]
                 } else {
@@ -1090,7 +1096,6 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                     }
                 }
                 files_removed.extend(r.files_removed);
-                links.extend(r.links);
                 for f in r.findings {
                     if !findings.contains(&f) {
                         findings.push(f);
@@ -1118,7 +1123,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
             }
         }
     }
-    let links = super::chapter::still_lost(ws, links);
+    let links = super::chapter::lost_links(ws, &steps, true);
     Ok(EditDocResult {
         file: files.first().cloned().unwrap_or_default(),
         changed: !files.is_empty(),
@@ -1129,19 +1134,77 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         line: None,
         place: None,
         moved: None,
+        moves,
         links,
     })
 }
 
 pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
-    use crate::edit::{ProseEdit, Side};
     if !args.edits.is_empty() {
         return run_edit_many(ws, args);
     }
+    let (mut out, step) = run_edit_one(ws, args)?;
+    out.links = super::chapter::lost_links(ws, step.as_slice(), true);
+    Ok(out)
+}
+
+/// One edit, without the links it loses: the change that says which, none if it changed
+/// nothing.
+fn run_edit_one(
+    ws: &mut crate::api::Workspace,
+    args: &EditDocArgs,
+) -> Result<(EditDocResult, Option<Step>)> {
     ws.require_write("change documents")?;
     if let Some(heading) = &args.move_section {
         return super::chapter::run(ws, args, heading);
     }
+    let (path, rel, edit) = prose_edit(ws, args)?;
+    let before = if crate::store::exists(&path) {
+        crate::api::set::doc_findings(ws, &rel)?
+    } else {
+        Vec::new()
+    };
+    let was = crate::store::read_string(&path).ok();
+    let line = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
+    let changed = line.is_some();
+    let mut findings = Vec::new();
+    let mut step = None;
+    if changed {
+        ws.refresh_written()?;
+        findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
+        step = Some(Step {
+            texts: vec![Texts {
+                file: rel.clone(),
+                was,
+                now: crate::store::read_string(&path).ok(),
+            }],
+            change: Change::Edited,
+        });
+    }
+    let line = line.filter(|_| args.add.is_some());
+    let place = line.and_then(|l| text_place(ws, &rel, l));
+    let out = EditDocResult {
+        file: rel,
+        changed,
+        edits: None,
+        files: Vec::new(),
+        files_removed: Vec::new(),
+        line,
+        place,
+        moved: None,
+        moves: Vec::new(),
+        links: Vec::new(),
+        findings,
+    };
+    Ok((out, step))
+}
+
+/// The file and the edit of its prose the arguments ask for, checked against `expected`.
+pub(super) fn prose_edit(
+    ws: &crate::api::Workspace,
+    args: &EditDocArgs,
+) -> Result<(std::path::PathBuf, String, crate::edit::ProseEdit)> {
+    use crate::edit::{ProseEdit, Side};
     if args.to.is_some() {
         bail!(InvalidInput, "`to` goes with `move`, the chapter to move");
     }
@@ -1235,50 +1298,8 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         ),
         (_, None) => {}
     }
-    let before = if crate::store::exists(&path) {
-        crate::api::set::doc_findings(ws, &rel)?
-    } else {
-        Vec::new()
-    };
-    let was = crate::store::read_string(&path).ok();
-    let line = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
-    let changed = line.is_some();
-    let mut links = Vec::new();
-    let mut findings = Vec::new();
-    if changed {
-        ws.refresh_written()?;
-        findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
-        let now = crate::store::read_string(&path).ok();
-        // Only a change of the headings can lose a link to one.
-        let heads = |t: &Option<String>| -> Vec<(usize, String)> {
-            let all = crate::markdown::headings(t.as_deref().unwrap_or_default());
-            all.into_iter()
-                .map(|(_, level, text)| (level, text))
-                .collect()
-        };
-        if was.is_some() && heads(&was) != heads(&now) {
-            let texts = [Texts {
-                file: rel.clone(),
-                was: was.as_deref(),
-                now: now.as_deref(),
-            }];
-            links = super::chapter::lost_links(ws, &texts, &Change::Edited, true);
-        }
-    }
-    let line = line.filter(|_| args.add.is_some());
-    let place = line.and_then(|l| text_place(ws, &rel, l));
-    Ok(EditDocResult {
-        file: rel,
-        changed,
-        edits: None,
-        files: Vec::new(),
-        files_removed: Vec::new(),
-        line,
-        place,
-        moved: None,
-        links,
-        findings,
-    })
+    super::chapter::inside(ws, &rel)?;
+    Ok((path, rel, edit))
 }
 
 #[cfg(test)]

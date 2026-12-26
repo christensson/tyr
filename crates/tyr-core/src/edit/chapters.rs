@@ -97,28 +97,6 @@ fn chapter_hash(text: &str) -> String {
     crate::scan::text_hash(text.replace("\r\n", "\n").trim())
 }
 
-/// The document `path` with the heading `heading` written as `with`, for a look at a new name:
-/// the text before and after, and the heading's line.
-pub(crate) fn renamed(
-    model: &Model,
-    path: &Path,
-    heading: &str,
-    line: Option<usize>,
-    with: &str,
-) -> Result<(String, String, usize)> {
-    let doc = Doc::load(model, path)?;
-    let all = heads(&doc);
-    let k = find_head(model, path, &all, heading, line, |_| true)?;
-    let at = starts(&doc, &all[k]);
-    let whole = doc.text[at..all[k].end].trim_end_matches(['\r', '\n']);
-    let mut now = doc.text.clone();
-    now.replace_range(
-        at..at + whole.len(),
-        &with_line_endings(with.trim(), doc.nl),
-    );
-    Ok((doc.text.clone(), now, all[k].line))
-}
-
 /// The blank lines that end `text`, after the line break of its last line.
 fn end_blank(text: &str) -> &str {
     let rest = &text[text.trim_end().len()..];
@@ -430,8 +408,8 @@ pub fn plan_chapter(
                     return Err(line_is_taken(line, text, e));
                 }
                 // Only what the chapter holds reads so, or nothing does.
-                Err(e) => match find(&|_| true) {
-                    Err(all) if all.kind == crate::ErrorKind::NotFound => return Err(e),
+                Err(_) => match find(&|_| true) {
+                    Err(all) if all.kind == crate::ErrorKind::NotFound => return Err(all),
                     _ => return Err(inside()),
                 },
             }
@@ -550,6 +528,10 @@ pub fn plan_chapter(
     let end = out.len() - end_blank(&out).len();
     let at = at.min(end);
     if at == end {
+        block.truncate(block.trim_end_matches(['\r', '\n']).len());
+        block.push_str(nl);
+    } else if out[at..].starts_with(nl) {
+        // The blank line below it is there already.
         block.truncate(block.trim_end_matches(['\r', '\n']).len());
         block.push_str(nl);
     } else {
@@ -789,6 +771,39 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="f07a6d3b-9b52-4c1e-8e47-5d20c8b1a9f6" type="unittest">
+    /// A chapter put next to an item stands between blank lines, one on each side, also where
+    /// a heading follows the item.
+    /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_chapter_after_an_item() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let id = "11111111-1111-4111-8111-111111111111";
+        let item =
+            format!("<tyr-item id=\"{id}\" type=\"req\" key=\"K-1\">\n\n### K\n\n</tyr-item>\n");
+        for after in [true, false] {
+            let text = format!("# T\n\n## B\n\n{item}\n## C\n\nC.\n\n## A\n\nA.\n");
+            std::fs::write(m.root.join("a.md"), text).unwrap();
+            let to = SectionTo::Item {
+                id: id.into(),
+                after,
+            };
+            moved(&m, "a.md", "A", "a.md", to).unwrap();
+            let got = std::fs::read_to_string(m.root.join("a.md")).unwrap();
+            let (above, below) = if after {
+                (item.as_str(), "## A\n\nA.\n")
+            } else {
+                ("## A\n\nA.\n", item.as_str())
+            };
+            assert_eq!(
+                got,
+                format!("# T\n\n## B\n\n{above}\n{below}\n## C\n\nC.\n")
+            );
+        }
+    }
+
     /// <tyr-item id="7c0f5a37-0f62-4b0e-8d6b-2d1f3a7f9e58" type="unittest">
     /// Over the documents of tyr and its examples, with LF and CRLF: every place offered for
     /// a chapter works, keeps each item and the heading it stands under, and gives the
@@ -883,8 +898,12 @@ mod tests {
                 let back = back
                     .iter()
                     .find(|b| b.text == here.text && b.level == here.level);
-                // Two titles: its place may read another way now.
-                let Some(back) = back else { continue };
+                let Some(back) = back else {
+                    // Two titles: its place may read another way now.
+                    let titles = o.headings().filter(|h| h.level == 1).count();
+                    assert!(titles > 1, "{says}: no way back to {}", here.text);
+                    continue;
+                };
                 let (heading, place) = to(&now, there.line, &back.at);
                 let again = plan_text(m, path, &there.now_to, &heading, &place).unwrap();
                 let (a, b) = (again.now_to.lines(), text.lines());

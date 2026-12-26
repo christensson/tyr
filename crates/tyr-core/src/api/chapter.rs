@@ -14,7 +14,7 @@ use crate::scan::{Item, Project};
 use crate::{Result, bail};
 
 pub use links::LostLink;
-pub(super) use links::{Change, Texts, lost_links, still_lost};
+pub(super) use links::{Change, Step, Texts, lost_links};
 
 /// What moving a chapter does: what goes along, from where, at which level.
 #[derive(
@@ -37,7 +37,8 @@ pub struct ChapterMove {
     /// The items below it that stay behind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stays: Option<Stays>,
-    /// Items below the new place that then stand under it: it goes next to an item.
+    /// Items and headings below the new place that then stand right under it, by name: it goes
+    /// next to an item.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<String>,
     /// Derived fields that read something of the document and change with it.
@@ -102,7 +103,7 @@ impl ChapterMove {
         if let Some(first) = self.takes.first() {
             let more = match self.takes.len() - 1 {
                 0 => String::new(),
-                n => format!(" and {}", count(n, "more item")),
+                n => format!(" and {n} more"),
             };
             let stand = match (done, self.takes.len()) {
                 (true, 1) => "stands under it now",
@@ -123,6 +124,14 @@ impl ChapterMove {
         }
         out
     }
+}
+
+/// Refuse a file that is a link out of the project, or in a folder that is: as `doc` does.
+pub(super) fn inside(ws: &Workspace, rel: &str) -> Result<()> {
+    if crate::store::exists(&ws.project().model.root.join(rel)) {
+        super::document::read(ws.project(), rel)?;
+    }
+    Ok(())
 }
 
 /// The arguments of a move, and its plan.
@@ -149,6 +158,9 @@ fn plan(ws: &Workspace, args: &EditDocArgs, heading: &str) -> Result<ChapterPlan
         Some(t) => rel_file(ws, t)?,
         None => (from.clone(), rel),
     };
+    // It takes text out of the one and puts it into the other.
+    inside(ws, &ws.project().model.rel_path(&from))?;
+    inside(ws, &to_rel)?;
     if let Some(t) = &args.to
         && !crate::store::exists(&to)
     {
@@ -313,34 +325,32 @@ fn changed_fields(files: &Files) -> Vec<ValueChange> {
     out
 }
 
-/// The links to the chapter's headings, or to the other ones of its files, that the move
-/// loses.
-fn lost(ws: &Workspace, plan: &ChapterPlan, done: bool) -> Vec<LostLink> {
+/// The change `plan` is, for the links it loses; none when it changes nothing.
+fn step(ws: &Workspace, plan: &ChapterPlan) -> Option<Step> {
     if plan.unchanged() {
-        return Vec::new();
+        return None;
     }
     let model = &ws.project().model;
-    let from = Texts {
+    let mut texts = vec![Texts {
         file: model.rel_path(&plan.from),
-        was: Some(&plan.was_from),
-        now: plan.now_from.as_deref(),
-    };
-    let texts = if plan.from == plan.to {
-        vec![from]
-    } else {
-        let to = Texts {
+        was: Some(plan.was_from.clone()),
+        now: plan.now_from.clone(),
+    }];
+    if plan.from != plan.to {
+        texts.push(Texts {
             file: model.rel_path(&plan.to),
-            was: plan.was_to.as_deref(),
-            now: Some(&plan.now_to),
-        };
-        vec![from, to]
-    };
-    let change = Change::Moved {
-        was: plan.was_line,
-        count: plan.lines,
-        now: plan.line,
-    };
-    lost_links(ws, &texts, &change, done)
+            was: plan.was_to.clone(),
+            now: Some(plan.now_to.clone()),
+        });
+    }
+    Some(Step {
+        texts,
+        change: Change::Moved {
+            was: plan.was_line,
+            count: plan.lines,
+            now: plan.line,
+        },
+    })
 }
 
 /// What `plan` does, told from the document as it is.
@@ -418,40 +428,34 @@ impl ChapterLook {
     }
 }
 
-/// What `edit_doc` with these arguments would do, without a write: a chapter's `move`, or a
-/// heading's new name (`replace` its whole heading `with` another). Refused as the write is.
+/// What `edit_doc` with these arguments would do, without a write: a chapter's `move`, or
+/// another edit, such as a heading's new name, with the links it loses. Refused as the write
+/// is.
 pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
-    let Some(file) = &args.file else {
-        bail!(InvalidInput, "give the file that holds the chapter");
-    };
-    // Refused as `doc` refuses them: links to files outside the project.
-    for f in [Some(file), args.to.as_ref()].into_iter().flatten() {
-        let (path, rel) = rel_file(ws, f)?;
-        if crate::store::exists(&path) {
-            super::document::read(ws.project(), &rel)?;
-        }
+    if !args.edits.is_empty() {
+        bail!(InvalidInput, "a look takes one edit");
     }
     let model = &ws.project().model;
     let Some(heading) = &args.move_section else {
-        let (Some(old), Some(new), None) = (&args.replace, &args.with, &args.add) else {
-            bail!(
-                InvalidInput,
-                "a look takes `move`, or `replace` a heading `with` its new name"
-            );
-        };
-        let (path, rel) = rel_file(ws, file)?;
-        let (was, now, line) = crate::edit::renamed(model, &path, old, args.line, new)?;
-        let texts = [Texts {
-            file: rel.clone(),
-            was: Some(&was),
-            now: Some(&now),
-        }];
+        // Another edit, such as a heading's new name: as the write makes it, but for the write.
+        let (path, rel, edit) = super::document::prose_edit(ws, args)?;
+        let was = crate::store::read_string(&path).ok();
+        let edited = crate::edit::prose_edited(model, &path, &edit, false)?;
+        let step = edited.as_ref().map(|(now, _)| Step {
+            texts: vec![Texts {
+                file: rel.clone(),
+                was: was.clone(),
+                now: Some(now.clone()),
+            }],
+            change: Change::Edited,
+        });
         return Ok(ChapterLook {
             to: rel.clone(),
             file: rel,
-            line,
-            links: lost_links(ws, &texts, &Change::Edited, false),
-            unchanged: was == now,
+            line: edited.as_ref().map_or(1, |(_, line)| *line),
+            links: lost_links(ws, step.as_slice(), false),
+            new_file: was.is_none(),
+            unchanged: edited.is_none(),
             ..ChapterLook::default()
         });
     };
@@ -467,7 +471,7 @@ pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
         new_file: plan.was_to.is_none() && plan.from != plan.to,
         place: Some(there.text_at(plan.line, &items_of(&both.now, &to))),
         moved: Some(told(ws, &plan, &both)?),
-        links: lost(ws, &plan, false),
+        links: lost_links(ws, step(ws, &plan).as_slice(), false),
         removes_file: plan.now_from.is_none(),
         unchanged: plan.unchanged(),
         to,
@@ -475,12 +479,16 @@ pub fn look(ws: &Workspace, args: &EditDocArgs) -> Result<ChapterLook> {
 }
 
 /// `edit_doc` with `move`: the chapter of `heading` to another place, its items as they are.
-pub(super) fn run(ws: &mut Workspace, args: &EditDocArgs, heading: &str) -> Result<EditDocResult> {
+pub(super) fn run(
+    ws: &mut Workspace,
+    args: &EditDocArgs,
+    heading: &str,
+) -> Result<(EditDocResult, Option<Step>)> {
     let plan = plan(ws, args, heading)?;
     let both = Files::of(ws, &plan);
     both.check(ws, &plan)?;
     let moved = told(ws, &plan, &both)?;
-    let links = lost(ws, &plan, true);
+    let step = step(ws, &plan);
     let model = &ws.project().model;
     let (rel, to_rel) = (model.rel_path(&plan.from), model.rel_path(&plan.to));
     let in_from: Vec<String> = (ws.project().items.iter())
@@ -498,7 +506,7 @@ pub(super) fn run(ws: &mut Workspace, args: &EditDocArgs, heading: &str) -> Resu
     if to_rel != rel {
         files.push(to_rel);
     }
-    Ok(EditDocResult {
+    let out = EditDocResult {
         file: rel,
         changed: !plan.unchanged(),
         edits: None,
@@ -508,8 +516,10 @@ pub(super) fn run(ws: &mut Workspace, args: &EditDocArgs, heading: &str) -> Resu
         line: Some(plan.line),
         place,
         moved: Some(moved),
-        links,
-    })
+        moves: Vec::new(),
+        links: Vec::new(),
+    };
+    Ok((out, step))
 }
 
 #[cfg(test)]
@@ -570,7 +580,7 @@ mod tests {
                 "kettle.md:3: the link #heating leads nowhere now",
                 "kettle.md:3: the link #tests-1 leads nowhere now",
                 "other.md:3: the link kettle.md#heating leads nowhere now",
-                "other.md:7: the link ./kettle.md#tests leads to another heading now, Tests",
+                "other.md:7: the link ./kettle.md#tests leads to another heading now, Tests on line 7",
                 "sub/heat.md:5: the link #safety leads nowhere now",
                 "sub/heat.md:5: the link img/p.png leads nowhere now",
                 "sub/heat.md:5: the link notes.md leads nowhere now",
@@ -586,8 +596,8 @@ mod tests {
         assert_eq!(
             said(&edit(&mut ws, after)),
             [
-                "kettle.md:3: the link #tests-1 leads to another heading now, Tests",
-                "other.md:7: the link ./kettle.md#tests leads to another heading now, Tests",
+                "kettle.md:3: the link #tests-1 leads to another heading now, Tests on line 15",
+                "other.md:7: the link ./kettle.md#tests leads to another heading now, Tests on line 7",
             ]
         );
         // Renamed, and one added above.
@@ -613,6 +623,63 @@ mod tests {
         assert_eq!(
             said(&edit(&mut ws, both)),
             ["other.md:3: the link kettle.md#heating leads nowhere now"]
+        );
+        let batch = |edits: serde_json::Value| {
+            let (_d, mut ws) = project(&files);
+            edit(
+                &mut ws,
+                serde_json::json!({ "file": "kettle.md", "edits": edits }),
+            )
+        };
+        // There and back loses none; each move is told.
+        let r = batch(serde_json::json!([
+            {"move": "Heating", "after": "Safety"}, {"move": "Heating", "before": "Safety"}
+        ]));
+        assert_eq!((said(&r), r.moves.len()), (vec![], 2));
+        // Another heading that takes the name of one renamed before.
+        let r = batch(serde_json::json!([
+            {"replace": "## Safety", "with": "## Old"}, {"add": "## Safety"}
+        ]));
+        assert_eq!(
+            said(&r),
+            ["kettle.md:9: the link #safety leads to another heading now, Safety on line 19"]
+        );
+        // The link's own chapter goes to another file after its target was renamed.
+        let r = batch(serde_json::json!([
+            {"replace": "## Safety", "with": "## Old"}, {"move": "Heating", "to": "heat.md"}
+        ]));
+        assert!(said(&r).contains(&"heat.md:5: the link #safety leads nowhere now".to_string()));
+    }
+
+    /// <tyr-item id="2c8a5f07-e1b3-4d69-9f40-b7d6e3a81c52" type="unittest" runs_on="linux, macos">
+    /// An edit of a document in a folder that is a link out of the project is refused, as `doc`
+    /// refuses to read it: the look, the move and other prose alike, nothing written.
+    /// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_linked_out_of_the_project() {
+        let out = tempfile::tempdir().unwrap();
+        let text = "# E\n\n## Sec\n\nS.\n";
+        std::fs::write(out.path().join("e.md"), text).unwrap();
+        let (d, mut ws) = project(&[("a.md", "# A\n")]);
+        std::os::unix::fs::symlink(out.path(), d.path().join("ld")).unwrap();
+        for v in [
+            serde_json::json!({"file": "ld/e.md", "move": "Sec", "to": "a.md"}),
+            serde_json::json!({"file": "a.md", "move": "A", "to": "ld/e.md"}),
+            serde_json::json!({"file": "ld/e.md", "replace": "S.", "with": "T."}),
+        ] {
+            let a: EditDocArgs = serde_json::from_value(v).unwrap();
+            assert_eq!(
+                look(&ws, &a).unwrap_err().kind,
+                crate::ErrorKind::NotAllowed
+            );
+            let e = run_edit_doc(&mut ws, &a).unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::NotAllowed, "{e}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(out.path().join("e.md")).unwrap(),
+            text
         );
     }
 
@@ -699,6 +766,11 @@ mod tests {
             {"file": "a.md", "replace": "### Tests", "with": "### Trials", "line": 3});
         let r = look(&ws, &args(name)).unwrap();
         assert_eq!((r.line, r.links.len(), r.moved), (3, 1, None));
+        // What the write refuses, a look refuses.
+        for with in ["### N\n\n<tyr-item type=\"req\"/>", "### N"] {
+            let twice = serde_json::json!({"file": "a.md", "replace": "T", "with": with});
+            assert!(look(&ws, &args(twice)).is_err());
+        }
 
         let write = |ws: &mut Workspace, expected: &Option<String>| {
             let mut a = there.clone();

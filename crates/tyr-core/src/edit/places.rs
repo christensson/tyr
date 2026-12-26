@@ -323,9 +323,14 @@ pub(super) fn outline_of(model: &Model, doc: &Doc) -> Outline {
         })
         .collect();
     items.sort_by_key(|(r, _)| r.start);
-    // Text between `from` and `to`, the document's own tag left out.
+    // Text between `from` and `to`, front matter and the document's own tag left out.
+    let front = (doc.text.split_inclusive('\n'))
+        .take(crate::markdown::front_matter_lines(&doc.text))
+        .map(str::len)
+        .sum::<usize>();
     let text = |from: usize, to: usize| {
         let has = |a: usize, b: usize| {
+            let a = a.max(front);
             a < b && !doc.text[a..b].trim_matches('\u{feff}').trim().is_empty()
         };
         match &tag {

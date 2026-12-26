@@ -181,6 +181,16 @@ impl Text for EditDocResult {
             let at = s.dim(&format!("{}:{}", self.file, m.was_line));
             out.push_str(&format!("  it was {}, {at}\n", m.was.text));
         }
+        for m in &self.moves {
+            let lines = m.lines(true);
+            if !lines.is_empty() {
+                out.push_str(&format!(
+                    "  the chapter {}: {}\n",
+                    m.heading,
+                    lines.join("; ")
+                ));
+            }
+        }
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }

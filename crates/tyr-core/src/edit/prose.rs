@@ -33,6 +33,16 @@ pub enum ProseEdit {
 /// the edit refused if any item would change. Returns the line the text put in starts on now,
 /// or `None` for a replacement by the same text.
 pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option<usize>> {
+    Ok(prose_edited(model, path, edit, true)?.map(|(_, line)| line))
+}
+
+/// [`edit_prose`] with the new text, written only with `write`: what it refuses, a look refuses.
+pub(crate) fn prose_edited(
+    model: &Model,
+    path: &Path,
+    edit: &ProseEdit,
+    write: bool,
+) -> Result<Option<(String, usize)>> {
     let text_of = |t: &str| -> Result<()> {
         if has_structure_tags(t) {
             bail!(
@@ -60,9 +70,11 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option
             }
             out = format!("{}\n", text.trim_end());
             Doc::from_text(model, path, out.clone())?.resolves(&out, model)?;
-            crate::store::create_parent(path)?;
-            write_atomic(path, &out)?;
-            return Ok(Some(1));
+            if write {
+                crate::store::create_parent(path)?;
+                write_atomic(path, &out)?;
+            }
+            return Ok(Some((out, 1)));
         }
         (_, None) => bail!(NotFound, "{} does not exist", path.display()),
         (_, Some(_)) => {}
@@ -199,8 +211,12 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option
             "that edit would change an item; give text outside the items"
         );
     }
-    doc.save_checked(&out, model, check)?;
-    Ok(Some(line))
+    if write {
+        doc.save_checked(&out, model, check)?;
+    } else {
+        doc.resolves(&out, model)?;
+    }
+    Ok(Some((out, line)))
 }
 
 /// What goes before and after a block inserted at `at` (a line's start, or the end) so
