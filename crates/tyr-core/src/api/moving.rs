@@ -441,31 +441,51 @@ pub fn allowed_in<'a>(
     items: impl Iterator<Item = &'a crate::scan::Item>,
     to: &std::path::Path,
 ) -> Result<()> {
-    let rel = model.rel_path(to);
-    let ft = model
-        .file_type_for(to)
-        .ok_or_else(|| crate::err!(NotAllowed, "{rel} has an extension the model does not know"))?;
+    // Also for no item: a file the model does not know takes none.
+    file_type_of(model, to)?;
     for it in items {
         let def = model
             .item_type(&it.item_type)
             .ok_or_else(|| crate::err!(InvalidInput, "{} has an unknown type", it.short))?;
-        if !def.allows_file_type(&ft.name) {
-            bail!(
-                NotAllowed,
-                "{} items may not be in {} files (allowed: {})",
-                def.name,
-                ft.name,
-                def.files.join(", ")
-            );
-        }
-        if !def.allows_path(&rel) {
-            bail!(
-                NotAllowed,
-                "{} items may not be in {rel} (allowed: {})",
-                def.name,
-                def.paths.join(", ")
-            );
-        }
+        type_allowed_in(model, def, to)?;
+    }
+    Ok(())
+}
+
+fn file_type_of<'a>(
+    model: &'a crate::model::Model,
+    to: &std::path::Path,
+) -> Result<&'a crate::model::FileType> {
+    model.file_type_for(to).ok_or_else(|| {
+        let rel = model.rel_path(to);
+        crate::err!(NotAllowed, "{rel} has an extension the model does not know")
+    })
+}
+
+/// [`allowed_in`] for an item of type `def`.
+pub fn type_allowed_in(
+    model: &crate::model::Model,
+    def: &crate::model::ItemType,
+    to: &std::path::Path,
+) -> Result<()> {
+    let ft = file_type_of(model, to)?;
+    if !def.allows_file_type(&ft.name) {
+        bail!(
+            NotAllowed,
+            "{} items may not be in {} files (allowed: {})",
+            def.name,
+            ft.name,
+            def.files.join(", ")
+        );
+    }
+    let rel = model.rel_path(to);
+    if !def.allows_path(&rel) {
+        bail!(
+            NotAllowed,
+            "{} items may not be in {rel} (allowed: {})",
+            def.name,
+            def.paths.join(", ")
+        );
     }
     Ok(())
 }

@@ -1,0 +1,229 @@
+//! The questions of a change of one item: what they offer, and that an answer refused, a step
+//! back or a change on disk keeps what was answered.
+
+use super::*;
+
+/// The file questions and items of `examples/brake`.
+const SW: &str = "requirements/software/brake-sw.md";
+
+fn ctrl(c: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+}
+
+fn act(app: &mut App, c: char) {
+    press(app, KeyCode::Char(' '));
+    press(app, KeyCode::Char(c));
+}
+
+/// <tyr-item id="51ba9f2c-66c8-469c-8605-710ab577562c" type="unittest">
+/// The question for a title says that an empty one is written as a placeholder, and
+/// Backspace, where nothing is typed, goes back to the question before with its answer,
+/// also for a required choice; where something is typed it only deletes, and the keys do not
+/// name it. Nothing is written on the way.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn backspace_goes_back_a_question() {
+    let (d, mut app) = example();
+    let before = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    app.focus_key_for_test("SYS-BRK-2");
+    press(&mut app, KeyCode::Char('c'));
+    answer(&mut app, "sw_req refines");
+    assert_eq!(question(&app).1, SW);
+    press(&mut app, KeyCode::Enter);
+    for w in [160, 100, 70] {
+        let s = screen(&app, w, 40);
+        assert!(s.contains("empty: written as \"TODO: title\""), "{w}: {s}");
+        assert!(s.contains("backspace: back"), "{w}: {s}");
+    }
+    typed(&mut app, "D");
+    assert!(!screen(&app, 160, 40).contains("backspace: back"));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).0, "New sw_req: title");
+    press(&mut app, KeyCode::Backspace);
+    let file = ("New sw_req: file".to_string(), SW.to_string(), None);
+    assert_eq!(question(&app), file);
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).0, "New item downstream of SYS-BRK-2");
+    // The first question has none before it.
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).0, "New item downstream of SYS-BRK-2");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    answer(&mut app, "Dimmed light");
+    // A key refused, then back from the emptied question: the title is still there.
+    answer(&mut app, "SW-BRK-1");
+    assert!(question(&app).2.is_some());
+    press_key(&mut app, ctrl('u'));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).1, "Dimmed light");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    typed(&mut app, "B");
+    assert_eq!(std::fs::read_to_string(d.path().join(SW)).unwrap(), before);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.starts_with("created SW-BRK-3"), "{}", app.status);
+}
+
+/// <tyr-item id="cec94839-325d-4806-a011-12ee6f4aec27" type="unittest">
+/// The file for a new child is chosen from those its type may be in, each with its number of
+/// items, the one suggested chosen; a path typed that is none of them leads to the question
+/// for another file with it filled in, which names the paths the model allows, and is refused
+/// there with them; Backspace leads back to the list.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_childs_file_is_chosen_from_a_list() {
+    let (d, mut app) = example();
+    let more = "requirements/software/lamp.md";
+    std::fs::write(d.path().join(more), "# Lamp\n").unwrap();
+    app.reload().unwrap();
+    app.focus_key_for_test("SYS-BRK-2");
+    press(&mut app, KeyCode::Char('c'));
+    answer(&mut app, "sw_req refines");
+    let labels: Vec<String> = (picker(&app).options.iter())
+        .map(|o| format!("{} {}", o.label, o.aside))
+        .collect();
+    let brake = format!("{SW} 3 items");
+    let lamp = format!("{more} no items");
+    assert_eq!(labels, [brake.as_str(), &lamp, "another file… "]);
+    assert_eq!(question(&app).1, SW);
+    // Scattered letters choose none.
+    answer(&mut app, "requirements/brake.md");
+    let hint = "its path in the project (allowed: requirements/software/**)";
+    assert!(screen(&app, 160, 40).contains(hint));
+    assert_eq!(
+        question(&app),
+        (
+            "New sw_req: another file".into(),
+            "requirements/brake.md".into(),
+            None
+        )
+    );
+    press(&mut app, KeyCode::Enter);
+    let error = question(&app).2.unwrap();
+    assert_eq!(
+        error,
+        "sw_req items may not be in requirements/brake.md (allowed: requirements/software/**)"
+    );
+    press_key(&mut app, ctrl('u'));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(question(&app).0, "New sw_req: file");
+    typed(&mut app, "lamp");
+    press(&mut app, KeyCode::Enter);
+    let s = screen(&app, 100, 40);
+    assert!(s.contains("at the end of lamp.md"), "{s}");
+}
+
+/// <tyr-item id="ecf358a7-ff12-4616-b26c-c3f7df2da670" type="unittest">
+/// A list or table by a query keeps its questions when an answer is refused: an unknown
+/// column, a query that fails and a limit that is no number are each refused at their own
+/// question, with what was typed, before the next is asked, and nothing is written. The order
+/// and the limit chosen are written; the questions say how many items the query finds.
+/// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
+/// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_refused_query_is_asked_again() {
+    let (d, mut app) = example();
+    let before = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    app.focus_key_for_test("SW-BRK-2");
+    act(&mut app, 't');
+    answer(&mut app, "key, titel");
+    let (title, value, error) = question(&app);
+    assert_eq!(
+        (title.as_str(), value.as_str()),
+        ("Table columns", "key, titel")
+    );
+    assert!(error.is_some_and(|e| e.contains("titel")));
+    answer(&mut app, "key, title");
+    for q in ["type == \"sys_req", "statsu == \"draft\"", ""] {
+        answer(&mut app, q);
+        let (title, value, error) = question(&app);
+        assert_eq!((title.as_str(), value.as_str()), ("Items where", q));
+        assert!(error.is_some(), "{q}");
+    }
+    assert!(!screen(&app, 70, 40).contains("Order of"));
+    answer(&mut app, "type == \"sys_req\"");
+    assert_eq!(question(&app).0, "Order of the 2 items it finds");
+    answer(&mut app, "key");
+    for n in ["two", "0", "-1"] {
+        answer(&mut app, n);
+        let (title, value, error) = question(&app);
+        assert_eq!(
+            (title.as_str(), value.as_str()),
+            ("Limit of the 2 items it finds", n)
+        );
+        let why = "the limit is a number of items, 1 or more";
+        assert_eq!(error.as_deref(), Some(why));
+    }
+    assert_eq!(std::fs::read_to_string(d.path().join(SW)).unwrap(), before);
+    answer(&mut app, "1");
+    assert!(
+        app.status
+            .starts_with("wrote a table of the first 1 item the query finds at "),
+        "{}",
+        app.status
+    );
+    let text = std::fs::read_to_string(d.path().join(SW)).unwrap();
+    let query = "<tyr-query q='type == \"sys_req\"' sort=\"key\" limit=\"1\"/>";
+    assert!(text.contains(query), "{text}");
+}
+
+/// <tyr-item id="aa4cdbf5-3dcc-4319-89c3-7aa802685c14" type="unittest">
+/// A new item whose neighbour was deleted while its questions were open says so and names the
+/// place it goes to instead, the end of the neighbour's chapter; Enter there writes it, with
+/// what was answered and the links the neighbour had. A new child whose upstream item is gone
+/// writes nothing and says that.
+/// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_new_item_survives_its_neighbour() {
+    let (d, mut app) = example();
+    let file = d.path().join(SW);
+    let whole = std::fs::read_to_string(&file).unwrap();
+    let without = |name: &str| {
+        let at = whole.find(name).unwrap();
+        let start = whole[..at].rfind("```xml tyr\n<tyr-item").unwrap();
+        let end = whole[at..].find("</tyr-item>\n```\n").unwrap() + at + 16;
+        format!("{}{}", &whole[..start], &whole[end..])
+    };
+    let gone = without("SW-BRK-2</tyr-field>");
+    app.focus_key_for_test("SW-BRK-2");
+    press(&mut app, KeyCode::Char('n'));
+    answer(&mut app, "Hill hold");
+    answer(&mut app, "SW-BRK-7");
+    typed(&mut app, "B");
+    write_later(&file, &gone);
+    press(&mut app, KeyCode::Enter);
+    let (title, value, error) = question(&app);
+    assert_eq!((title.as_str(), value.as_str()), ("New sw_req: Asil", "B"));
+    let error = error.unwrap();
+    assert!(
+        error.starts_with("SW-BRK-2, after which it was to go, is gone: enter puts it "),
+        "{error}"
+    );
+    let place = error.rsplit("puts it ").next().unwrap().to_string();
+    assert!(!place.contains("SW-BRK-2"), "{place}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), gone);
+    press(&mut app, KeyCode::Enter);
+    let done = format!("created SW-BRK-7 {place}");
+    assert!(app.status.starts_with(&done), "{done}: {}", app.status);
+    assert_eq!(app.ws.item_ref(app.focus.unwrap()).title, "Hill hold");
+    assert!(app.up.iter().any(|e| e.link == "refines"), "{:?}", app.up);
+
+    app.focus_key_for_test("SW-BRK-7");
+    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    typed(&mut app, "A test");
+    write_later(&file, &gone);
+    while matches!(app.mode, Mode::Wizard(_)) {
+        press(&mut app, KeyCode::Enter);
+    }
+    assert!(
+        app.status.contains("SW-BRK-7 is gone: nothing written"),
+        "{}",
+        app.status
+    );
+}

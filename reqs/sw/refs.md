@@ -286,7 +286,7 @@ The `ref` operation shall take `query` (with `sort` and `limit`): a `<tyr-query>
 
 ### Writing queries and tables in the terminal UI
 
-The terminal UI's actions menu shall offer to list the items a query finds (asking for the query, with an example naming the model's first item type) and to add a table of them (asking for the columns, `key, title` filled in, then the query), through the `ref` operation, saying in the status line what was written, how many items the query finds and where.
+The terminal UI's actions menu shall offer to list the items a query finds (asking for the query, with an example naming the model's first item type) and to add a table of them (asking for the columns, `key, title` filled in, then the query), then in both for the order, in file order or by key, and a limit, saying how many items the query finds; an unknown column, a query that fails and a limit that is no number shall be refused at their own question, with what was typed kept; through the `ref` operation, saying in the status line what was written, how many items the query finds and where.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-20</tyr-field>

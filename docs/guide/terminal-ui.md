@@ -324,8 +324,14 @@ filled in with the [next free one](model.md#keys); where it says "empty: no key"
 may clear it. They keep your answers when something is refused: a key that is taken, or a
 value the model does not allow, at its own question (a taken key with the next free one
 filled in, and `Enter` goes on with the answers you gave after it), and any other error of
-the write at the last one, where `Enter` tries again. `Esc` cancels everything: nothing is
-written.
+the write at the last one, where `Enter` tries again. An empty title is written as
+`TODO: title`, for you to fill in. `Backspace`, where nothing is typed, goes back to the
+question before. `Esc` cancels everything: nothing is written.
+
+`c` asks for the file too: it lists those the type may be in, the likely one chosen, and
+last **another file…**, whose path you type; a path the model does not allow is refused with
+the ones it does. When the item that `n` was pressed on is deleted while you answer, the
+question says so and where the new item goes instead: the end of that item's chapter.
 
 Where a question asks for an item, type its key, or words of its title or text. A word with
 a digit is found only as you typed it, and the key of an item that is not offered says why
@@ -374,7 +380,7 @@ The actions under `space`:
 - mark the item obsolete, or bring it back;
 - move it in its document or to another ([Move an item](#move-an-item));
 - refer to an item its text mentions, list one in it, list the items a query finds or add a
-  table of them, as `tyr ref` does;
+  table of them, in file order or by key and with a limit if you like, as `tyr ref` does;
 - in Document, take an item out of the list or table that names it, or, after asking, remove
   the list or table whose query finds it (`space` `d`, as `tyr ref --remove` does);
 - review its links ([Review changed links](#review-changed-links));
@@ -382,7 +388,8 @@ The actions under `space`:
 
 `e` opens the item in your editor at its line: that is how its text is changed.
 
-A value that is refused stays in its question, with the reason.
+An answer that is refused, such as a value or a query, stays in its question, with the
+reason. `Backspace`, where nothing is typed, goes back to the question before.
 
 ### Change many items
 
@@ -507,4 +514,5 @@ window manager takes for itself.
 
 In a list of choices (search, pickers, the base of Impact) type to filter; `↑` `↓` or
 `Ctrl+P` `Ctrl+N` select, `Enter` takes it, `Esc` cancels, `Ctrl+W` deletes a word and
-`Ctrl+U` the whole input.
+`Ctrl+U` the whole input; in a question of several, `Backspace` where nothing is typed goes
+back to the one before.

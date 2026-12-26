@@ -9,6 +9,7 @@ use super::itemize::{Links, first_type};
 use super::wizard::{created, moved};
 use super::*;
 use tyr_core::api::create::prose::types_for;
+use tyr_core::api::moving::type_allowed_in;
 use tyr_core::api::place::{self, At, Outline, Part, Place, PlaceArgs};
 
 /// A row selected that is no item.
@@ -202,6 +203,23 @@ impl Spot {
     }
 }
 
+/// What a new item takes from the one it goes after, for when that one is gone when the
+/// answers are written.
+#[derive(Debug, Clone)]
+pub struct Beside {
+    pub item_type: String,
+    /// Its upstream links: each link type and target.
+    pub links: Vec<(String, String)>,
+    /// The end of the chapter it is in.
+    chapter: Spot,
+}
+
+/// What the question for a title says an empty one becomes.
+pub(super) fn title_hint() -> String {
+    let empty = tyr_core::template::TITLE_PLACEHOLDER;
+    format!("empty: written as \"{empty}\"")
+}
+
 /// The lines of the headings of `o` written as `h`.
 fn equals(o: &Outline, h: &place::Heading) -> Vec<usize> {
     (o.headings().filter(|x| x.whole == h.whole))
@@ -253,6 +271,59 @@ pub(super) enum Step {
 }
 
 impl App {
+    /// What a new item after item `i` takes from it.
+    pub(super) fn beside(&self, i: usize) -> Beside {
+        let it = self.ws.item(i);
+        let model = &self.ws.project().model;
+        let links = (it.links.iter())
+            .filter(|l| {
+                let to = self.ws.graph().by_id.get(&l.target);
+                to.is_some_and(|&t| {
+                    let to = &self.ws.item(t).item_type;
+                    model.direction(&l.link_type, &it.item_type, to) == Direction::Up
+                })
+            })
+            .map(|l| (l.link_type.clone(), l.target.clone()))
+            .collect();
+        let mut chapter = Spot::end(&self.ws, it.file.clone());
+        if let Some(o) = &chapter.outline
+            && let Some((c, _)) = o.find(&it.id)
+            && let Some(h) = &o.chapters[c].heading
+        {
+            chapter.at = At::Under {
+                line: h.line,
+                first: false,
+            };
+        }
+        Beside {
+            item_type: it.item_type.clone(),
+            links,
+            chapter,
+        }
+    }
+
+    /// The item that the new one of `w` was to go after is gone: it goes to the end of that
+    /// one's chapter, or of the document when the chapter is gone too. What to say of it,
+    /// once.
+    pub(super) fn beside_gone(&self, w: &mut Wizard) -> Option<String> {
+        let gone = w.kind == WizardKind::Sibling && self.origin(w).is_none();
+        if !gone || w.spot.is_some() {
+            return None;
+        }
+        let mut spot = w.beside.as_ref()?.chapter.clone();
+        if spot.found(&self.ws).is_err() {
+            spot = Spot::end(&self.ws, spot.file);
+        }
+        spot.read_again(&self.ws);
+        let said = format!(
+            "{}, after which it was to go, is gone: enter puts it {}",
+            w.name,
+            spot.place().text
+        );
+        w.spot = Some(spot);
+        Some(said)
+    }
+
     /// The row with the keys, when it is no item: in Document a heading or a file of the
     /// outline, or one heading chosen with `V`; in Browse a file, folder or project of the
     /// tree.
@@ -432,7 +503,7 @@ impl App {
         let Some(title) = answers.next() else {
             return Ok(Step::Ask(Box::new(Prompt::Input(Input {
                 title: format!("New {ty}: title"),
-                hint: String::new(),
+                hint: title_hint(),
                 value: String::new(),
             }))));
         };
@@ -734,25 +805,33 @@ impl App {
     /// The files but `shown` the types of the items `from` may all be in: Markdown documents, also
     /// those without items, then source files, each by path.
     fn other_files(&self, from: &[usize], shown: &str) -> Vec<String> {
-        let p = self.ws.project();
-        let model = &p.model;
-        // One item of each type.
-        let mut its: Vec<&tyr_core::scan::Item> = Vec::new();
-        for it in from.iter().map(|&i| &p.items[i]) {
-            if !its.iter().any(|x| x.item_type == it.item_type) {
-                its.push(it);
+        // Each type once.
+        let mut types: Vec<&str> = Vec::new();
+        for it in from.iter().map(|&i| self.ws.item(i)) {
+            if !types.contains(&it.item_type.as_str()) {
+                types.push(&it.item_type);
             }
         }
+        self.files_for(&types, shown)
+    }
+
+    /// The files but `shown` items of all of `types` may be in, as [`App::other_files`].
+    fn files_for(&self, types: &[&str], shown: &str) -> Vec<String> {
+        let p = self.ws.project();
+        let model = &p.model;
+        let allowed = |path: &std::path::Path| {
+            (types.iter()).all(|t| {
+                (model.item_type(t)).is_some_and(|d| type_allowed_in(model, d, path).is_ok())
+            })
+        };
         let mut files: Vec<(bool, String)> = tyr_core::scan::markdown_files(model)
             .into_iter()
-            .filter(|(_, types)| its.iter().all(|it| types.contains(&it.item_type)))
+            .filter(|(_, may)| types.iter().all(|t| may.iter().any(|m| m == t)))
             .map(|(f, _)| (false, f))
             .collect();
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for x in p.items.iter().filter(|x| seen.insert(&x.file)) {
-            if !files.iter().any(|(_, f)| *f == x.file)
-                && tyr_core::api::moving::allowed_in(model, its.iter().copied(), &x.path).is_ok()
-            {
+            if !files.iter().any(|(_, f)| *f == x.file) && allowed(&x.path) {
                 let markdown =
                     (model.file_type_for(&x.path)).is_some_and(|ft| ft.layout().markdown);
                 files.push((!markdown, x.file.clone()));
@@ -766,13 +845,39 @@ impl App {
     /// Which file the items `from` go to other than `shown`, the one whose places were
     /// listed, each with its number of items; last a new one.
     pub(super) fn other_file_picker(&self, from: &[usize], shown: &str) -> Picker {
+        let mut options = self.file_opts(self.other_files(from, shown));
+        options.push(Opt::new("a new file…", NEW_OPT));
+        let title = format!("Move {}: which document", self.moving(from));
+        let mut p = Picker::new(title, options);
+        p.typed.as_typed = true;
+        p.keep_last = true;
+        p
+    }
+
+    /// The file for a new item of type `ty`: those it may be in, `suggested` chosen, and last
+    /// one that is not listed. None when there is only that.
+    pub(super) fn new_item_file_picker(&self, ty: &str, suggested: &str) -> Option<Picker> {
+        let mut options = self.file_opts(self.files_for(&[ty], ""));
+        if options.is_empty() {
+            return None;
+        }
+        options.push(Opt::new("another file…", NEW_OPT));
+        let mut p = Picker::new(format!("New {ty}: file"), options);
+        p.typed.as_typed = true;
+        (p.keep_last, p.unchosen) = (true, true);
+        p.choose(suggested);
+        Some(p)
+    }
+
+    /// An option for each of `files`, with its number of items.
+    fn file_opts(&self, files: Vec<String>) -> Vec<Opt> {
         let mut count: HashMap<&str, usize> = HashMap::new();
         for x in &self.ws.project().items {
             if self.tree.show_obsolete || !x.obsolete {
                 *count.entry(&x.file).or_default() += 1;
             }
         }
-        let mut options: Vec<Opt> = (self.other_files(from, shown).into_iter())
+        (files.into_iter())
             .map(|f| Opt {
                 aside: match count.get(f.as_str()) {
                     None => "no items".into(),
@@ -781,15 +886,7 @@ impl App {
                 },
                 ..Opt::new(f.clone(), f)
             })
-            .collect();
-        options.push(Opt::new("a new file…", NEW_OPT));
-        Picker {
-            keep_last: true,
-            ..Picker::new(
-                format!("Move {}: which document", self.moving(from)),
-                options,
-            )
-        }
+            .collect()
     }
 
     /// Move the item the wizard started from to the place chosen: `tyr move`.

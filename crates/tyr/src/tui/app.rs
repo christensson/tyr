@@ -254,6 +254,9 @@ pub struct Typed {
     /// Enter on an item writes to it or links it: an input that looks like a key and is no
     /// offered item's chooses nothing.
     pub by_name: bool,
+    /// Options are found by words as typed only, never by scattered letters: a path typed
+    /// that is none of them is a file not listed.
+    pub as_typed: bool,
     /// The items not offered, by key and short id in lower case, and why.
     pub left_out: Vec<([String; 2], String)>,
     /// Why nothing is offered: what is typed names an item left out.
@@ -368,7 +371,8 @@ impl Picker {
         // often typed for), then in option order.
         let mut scored: Vec<(i64, bool, usize)> = (self.options[..n].iter().enumerate())
             .filter(|(_, o)| {
-                self.places.is_empty() || tyr_core::fuzzy::as_typed(&self.input, &o.search)
+                (self.places.is_empty() && !self.typed.as_typed)
+                    || tyr_core::fuzzy::as_typed(&self.input, &o.search)
             })
             .filter_map(|(i, o)| {
                 let last = self.place(i).is_some_and(|r| r.spot.last_under());
@@ -588,6 +592,11 @@ pub struct Wizard {
     pub spot: Option<place::Spot>,
     /// Where the item goes, once it is known: for a new one a line of each question.
     pub place: Option<Box<tyr_core::api::place::Place>>,
+    /// What the item it started from is called, for when that is gone; empty: it started
+    /// from none of this project.
+    pub name: String,
+    /// What a new item takes from the one it goes after ([`WizardKind::Sibling`]).
+    pub beside: Option<Box<place::Beside>>,
 }
 
 impl Wizard {
@@ -601,6 +610,8 @@ impl Wizard {
             error: None,
             spot: None,
             place: None,
+            name: String::new(),
+            beside: None,
             prompt: Prompt::Input(Input {
                 title: String::new(),
                 hint: String::new(),
@@ -611,8 +622,7 @@ impl Wizard {
 }
 
 impl Wizard {
-    /// Whether Backspace goes back to the question before: of a change of several items,
-    /// where nothing is typed.
+    /// Whether Backspace goes back to the question before: where nothing is typed.
     pub(super) fn goes_back(&self) -> bool {
         self.has_before()
             && match &self.prompt {
@@ -624,7 +634,7 @@ impl Wizard {
 
     /// Whether there is a question before this one to go back to.
     pub(in crate::tui) fn has_before(&self) -> bool {
-        self.kind.of_many() && !self.answers.is_empty()
+        !self.answers.is_empty()
     }
 }
 
@@ -1728,12 +1738,27 @@ impl App {
                                     w.spot = Some(row.spot.clone());
                                     w.place = Some(Box::new(row.place.clone()));
                                 }
+                                // A path typed to find a file that is not listed.
+                                let typed = match &w.prompt {
+                                    Prompt::Pick(p) if a == place::NEW_OPT => {
+                                        Some(p.input.trim().to_string())
+                                            .filter(|t| t.contains(['/', '.']))
+                                    }
+                                    _ => None,
+                                };
                                 w.answers.push(a);
                                 // A field of several lines is written in your editor.
                                 if let Some(e) = self.long_field_edit(&w) {
                                     return Action::EditField(e);
                                 }
                                 self.advance(w);
+                                if let Some(typed) = typed
+                                    && let Mode::Wizard(w) = &mut self.mode
+                                    && let Prompt::Input(i) = &mut w.prompt
+                                    && i.value.is_empty()
+                                {
+                                    i.value = typed;
+                                }
                             }
                             None => {
                                 if let Prompt::Pick(p) = &w.prompt {

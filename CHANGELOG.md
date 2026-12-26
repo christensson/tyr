@@ -269,6 +269,9 @@ pre-release and builds from source.
 - Terminal UI: with several rows chosen in Search, `space` sets a field of all of them, adds a
   link to them or moves them. What would change is shown first, with the reviewed links that
   turn suspect; all of it is written or nothing.
+- Terminal UI: the file of a new item downstream (`c`) is chosen from those its type may be in,
+  and a path that is refused names the allowed ones. The list and the table of the items a query
+  finds (`space` `w` and `t`) ask for their order and a limit, as the web UI does.
 - Terminal UI: Move can put an item into a new file (**a new file…**, after the other files).
 - `tyr set` says, when a key changes, how many references show the old one, where it stays in
   plain words, queries or the model, and which other projects show it.
@@ -334,6 +337,12 @@ pre-release and builds from source.
 - `?` in Check and Impact of the terminal UI opens the help at a section of their own.
 - The terminal UI closed the question of a field whose value was refused, and what was typed was
   gone. It stays open with the value and the reason.
+- Terminal UI: a question closed on some errors, and what was typed was gone: a list or table by
+  a query that fails, an unknown column, a link that is refused, an unknown version. It stays open
+  with the reason. `Backspace` where nothing is typed goes back to the question before, and the
+  question for a title says what an empty one becomes (`TODO: title`).
+- Terminal UI: when the item a new one goes after is deleted meanwhile, the new item goes to
+  the end of that chapter after another Enter, instead of `item not found`.
 - Terminal UI: a link that an item writes to an obsolete item was missing from its links while
   obsolete items are hidden. It is listed, faint and `(obsolete)`, and the pickers say so too.
 - Terminal UI: Go to and the other pickers of items say how many obsolete items that are not

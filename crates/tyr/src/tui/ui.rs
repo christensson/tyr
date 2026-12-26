@@ -3418,7 +3418,10 @@ impl<'a> Asked<'a> {
                 _ => "ctrl+t: last",
             }),
             many: w.kind.of_many(),
-            back: w.has_before(),
+            back: match &w.prompt {
+                Prompt::Input(_) => w.goes_back(),
+                _ => w.has_before(),
+            },
         }
     }
 }
@@ -3494,11 +3497,9 @@ fn draw_input_at(f: &mut Frame, area: Rect, i: &super::app::Input, asked: &Asked
     }
     lines.extend(error_lines(asked.error, inner));
     let faint = Style::new().fg(Color::DarkGray);
-    let keys = match asked.other {
-        Some(other) => format!("enter: ok  {other}  esc: cancel"),
-        None if asked.back => "enter: ok  backspace: back  esc: cancel".to_string(),
-        None => "enter: ok  esc: cancel".to_string(),
-    };
+    let back = asked.back.then_some("backspace: back");
+    let keys = [Some("enter: ok"), asked.other, back, Some("esc: cancel")];
+    let keys = keys.into_iter().flatten().collect::<Vec<_>>().join("  ");
     let hints = if i.hint.is_empty() {
         vec![keys.to_string()]
     } else if i.hint.chars().count() + 3 + keys.len() <= inner as usize {
@@ -3641,7 +3642,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                while it is on, hold Shift (Option on macOS) to select text\n",
             "\n",
             "  In a list of choices, type to filter; ↑ ↓ or ctrl+p ctrl+n select, enter\n",
-            "  takes it, esc cancels; ctrl+w deletes a word, ctrl+u the whole input.",
+            "  takes it, esc cancels; ctrl+w deletes a word, ctrl+u the whole input.\n",
+            "  In a question of several, backspace where nothing is typed goes back to\n",
+            "  the one before.",
         ),
     ),
     (

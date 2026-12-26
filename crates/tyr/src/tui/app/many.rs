@@ -89,7 +89,7 @@ struct FieldHere<'a> {
 }
 
 /// `1 item`, `2 items`.
-fn counted(n: usize, what: &str) -> String {
+pub(super) fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -219,14 +219,22 @@ impl App {
         let Some(answer) = w.answers.pop() else {
             return;
         };
+        if !self.reopen(w, &answer) {
+            // Not asked any more, the project being another now.
+            w.answers.push(answer);
+            return;
+        }
         w.error = None;
-        self.reopen(w, &answer);
+        // Those are for the questions after the one gone back from.
+        w.later.clear();
+        w.place = self.wizard_place(w).map(Box::new);
     }
 
     /// The question `w` is at, opened with `answer` in it.
-    fn reopen(&self, w: &mut Wizard, answer: &str) {
+    /// False when it is not asked any more.
+    fn reopen(&self, w: &mut Wizard, answer: &str) -> bool {
         let Ok(Some(prompt)) = self.next_prompt(w) else {
-            return;
+            return false;
         };
         w.prompt = prompt;
         match &mut w.prompt {
@@ -241,6 +249,7 @@ impl App {
             Prompt::Look(_) => {}
         }
         w.place = None;
+        true
     }
 
     /// After `e` the last question is open again: what would change, looked at anew when

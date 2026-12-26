@@ -1,4 +1,5 @@
-use super::place::{PLACE_OPT, Spot, Step};
+use super::many::counted;
+use super::place::{NEW_OPT, PLACE_OPT, Spot, Step, title_hint};
 use super::*;
 use tyr_core::api::place::{self, At, Place};
 
@@ -40,7 +41,13 @@ impl App {
             self.status = "no item in focus".into();
             return;
         }
-        let w = Wizard::new(kind, origin);
+        let mut w = Wizard::new(kind, origin);
+        if let Some(i) = self.origin(&w) {
+            w.name = self.name_of(i);
+            if w.kind == WizardKind::Sibling {
+                w.beside = Some(Box::new(self.beside(i)));
+            }
+        }
         self.advance(w);
     }
 
@@ -72,10 +79,13 @@ impl App {
     pub(super) fn wizard_place(&self, w: &Wizard) -> Option<Place> {
         match w.kind {
             WizardKind::Under => Some(w.spot.as_ref()?.place()),
-            WizardKind::Sibling => self.origin(w).map(|i| self.place_after(i)),
+            WizardKind::Sibling => match self.origin(w) {
+                Some(i) => Some(self.place_after(i)),
+                None => Some(w.spot.as_ref()?.place()),
+            },
             WizardKind::Child => {
                 let ty = w.answers.first()?.split('\t').next()?;
-                let file = w.answers.get(1)?;
+                let file = child_file(&w.answers).0?;
                 Some(match self.child_place(ty, file).ok()? {
                     (_, Some(i)) => self.place_after(i),
                     (path, None) => {
@@ -123,13 +133,8 @@ impl App {
     fn child_file_allowed(&self, ty: &str, file: &str) -> Result<()> {
         let model = &self.ws.project().model;
         let (path, _) = self.child_place(ty, file)?;
-        let rel = model.rel_path(&path);
-        let allowed = model.item_type(ty).is_none_or(|d| {
-            let known = model.file_type_for(&path);
-            known.is_some_and(|t| d.allows_file_type(&t.name)) && d.allows_path(&rel)
-        });
-        if !allowed {
-            anyhow::bail!("{ty} items may not be in {rel}");
+        if let Some(def) = model.item_type(ty) {
+            tyr_core::api::moving::type_allowed_in(model, def, &path)?;
         }
         Ok(())
     }
@@ -157,10 +162,15 @@ impl App {
         self.ws.graph().by_id.get(&w.origin).copied()
     }
 
-    /// Ask the next question, or run the wizard when all answers are in. A wizard that makes
-    /// items, sets a field or changes several items keeps its answers on an error: the
-    /// question it is about is open with it, and the answers after that one are given again
-    /// once it is answered.
+    /// Whether the item `w` started from is gone, which no answer mends; a new item after it
+    /// has another place ([`App::beside_gone`]).
+    fn origin_gone(&self, w: &Wizard) -> bool {
+        !w.name.is_empty() && w.kind != WizardKind::Sibling && self.origin(w).is_none()
+    }
+
+    /// Ask the next question, or run the wizard when all answers are in. It keeps its answers
+    /// on an error: the question it is about is open with it, and the answers after that one
+    /// are given again once it is answered.
     pub(super) fn advance(&mut self, mut w: Wizard) {
         let mut next = self.next_prompt(&w);
         // The question open is then no longer the one last answered.
@@ -201,13 +211,16 @@ impl App {
             }
             Err(e) => e,
         };
+        let e = match self.origin_gone(&w) {
+            true => Stop(format!("{} is gone: nothing written", w.name)).into(),
+            false => self.beside_gone(&mut w).map_or(e, anyhow::Error::msg),
+        };
         let asked = match w.kind {
             _ if e.is::<Stop>() => false,
             _ if w.kind.of_many() => self.ask_many_again(&mut w, &e),
             // A file typed that the item may not be in.
             WizardKind::Move => !writes && self.ask_again(&mut w, &e, given_again),
-            WizardKind::SetField => self.ask_again(&mut w, &e, given_again),
-            _ => w.kind.creates() && self.ask_again(&mut w, &e, given_again),
+            _ => self.ask_again(&mut w, &e, given_again),
         };
         if asked {
             // Read again: the write may have found the document changed.
@@ -408,9 +421,29 @@ impl App {
                     hint: format!("a CEL query, as `tyr list -q` takes it: type == \"{example}\""),
                     value: String::new(),
                 });
-                Ok(match (&w.kind, a.len()) {
-                    (WizardKind::RefQuery, 0) => Some(query),
-                    (WizardKind::RefTable, 0) => Some(Prompt::Input(Input {
+                let table = w.kind == WizardKind::RefTable;
+                // The questions a list and a table share, after a table's columns.
+                let (columns, a) = match a.split_first() {
+                    Some((c, rest)) if table => (Some(c), rest),
+                    _ => (None, a.as_slice()),
+                };
+                if let Some(c) = columns {
+                    let columns: Vec<String> = columns_of(c);
+                    if let Some(why) = tyr_core::refs::column_problem(model, &columns) {
+                        anyhow::bail!("{why}");
+                    }
+                }
+                let found = match a.first() {
+                    Some(q) => {
+                        tyr_core::api::reference::query_finds(&self.ws, self.origin(w), q.trim())?
+                    }
+                    None => 0,
+                };
+                if let Some(l) = a.get(2) {
+                    limit_of(l)?;
+                }
+                Ok(match a.len() {
+                    0 if table && columns.is_none() => Some(Prompt::Input(Input {
                         title: "Table columns".into(),
                         hint: format!(
                             "separated by commas: fields, or {}",
@@ -418,7 +451,16 @@ impl App {
                         ),
                         value: "key, title".into(),
                     })),
-                    (WizardKind::RefTable, 1) => Some(query),
+                    0 => Some(query),
+                    1 => Some(Prompt::Pick(Picker::new(
+                        format!("Order of the {} it finds", counted(found, "item")),
+                        vec![Opt::new("in file order", "file"), Opt::new("by key", "key")],
+                    ))),
+                    2 => Some(Prompt::Input(Input {
+                        title: format!("Limit of the {} it finds", counted(found, "item")),
+                        hint: "a number of items · empty: all".into(),
+                        value: String::new(),
+                    })),
                     _ => None,
                 })
             }
@@ -655,10 +697,9 @@ impl App {
                 //          [title, field values...] for Sibling.
                 let (item_type, base) = match w.kind {
                     WizardKind::Sibling => {
-                        let o = self
-                            .origin(w)
-                            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                        (items[o].item_type.clone(), 0)
+                        let b =
+                            (w.beside.as_ref()).ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                        (b.item_type.clone(), 0)
                     }
                     _ => {
                         if a.is_empty() {
@@ -677,17 +718,31 @@ impl App {
                             ))));
                         }
                         let ty = a[0].split('\t').next().unwrap_or("").to_string();
-                        if a.len() == 1 {
+                        let suggested = || self.suggest_file(w, &ty);
+                        if a.len() == 1
+                            && let Some(p) = self.new_item_file_picker(&ty, &suggested())
+                        {
+                            return Ok(Some(Prompt::Pick(p)));
+                        }
+                        let (file, base) = child_file(a);
+                        let Some(file) = file else {
+                            let paths = model.item_type(&ty).map_or(&[][..], |d| &d.paths);
                             return Ok(Some(Prompt::Input(Input {
-                                title: "File".into(),
-                                hint: format!("relative to {}", model.root.display()),
-                                value: self.suggest_file(w, &ty),
+                                title: format!("New {ty}: another file"),
+                                hint: match paths {
+                                    [] => "its path in the project, such as reqs/lamp.md".into(),
+                                    some => format!(
+                                        "its path in the project (allowed: {})",
+                                        some.join(", ")
+                                    ),
+                                },
+                                value: String::new(),
                             })));
+                        };
+                        if a.len() == base {
+                            self.child_file_allowed(&ty, file)?;
                         }
-                        if a.len() == 2 {
-                            self.child_file_allowed(&ty, &a[1])?;
-                        }
-                        (ty, 2)
+                        (ty, base)
                     }
                 };
                 let def = model
@@ -696,7 +751,7 @@ impl App {
                 if a.len() == base {
                     return Ok(Some(Prompt::Input(Input {
                         title: format!("New {}: title", def.name),
-                        hint: String::new(),
+                        hint: title_hint(),
                         value: String::new(),
                     })));
                 }
@@ -710,13 +765,17 @@ impl App {
                     let at = match w.kind {
                         WizardKind::Sibling => KeyAt {
                             beside: self.origin(w),
+                            file: w.spot.as_ref().map(|s| s.file.clone()),
                             ..Default::default()
                         },
-                        _ => KeyAt {
-                            upstream: self.origin(w),
-                            file: Some(model.rel_path(&self.child_place(&def.name, &a[1])?.0)),
-                            ..Default::default()
-                        },
+                        _ => {
+                            let file = child_file(a).0.unwrap_or_default();
+                            KeyAt {
+                                upstream: self.origin(w),
+                                file: Some(model.rel_path(&self.child_place(&def.name, file)?.0)),
+                                ..Default::default()
+                            }
+                        }
                     };
                     return Ok(Some(self.field_prompt(&def.name, f, &at)));
                 }
@@ -923,26 +982,30 @@ impl App {
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 let table = w.kind == WizardKind::RefTable;
-                let (columns, query) = if table {
-                    (vec![a[0].clone()], a[1].trim().to_string())
-                } else {
-                    (Vec::new(), a[0].trim().to_string())
+                let (columns, a) = match a.split_first() {
+                    Some((c, rest)) if table => (vec![c.clone()], rest),
+                    _ => (Vec::new(), a.as_slice()),
                 };
+                let limit = limit_of(&a[2])?;
                 let r = tyr_core::api::reference::run(
                     &mut self.ws,
                     &tyr_core::api::reference::RefArgs {
                         from: w.origin.clone(),
-                        query: Some(query),
+                        query: Some(a[0].trim().to_string()),
+                        // The order of the files is a list's own.
+                        sort: Some(a[1].clone()).filter(|s| s != "file"),
+                        limit,
                         columns,
                         ..Default::default()
                     },
                 )?;
                 self.reload_written()?;
                 let found = r.query.map_or(0, |q| q.found);
+                let first = if limit == Some(found) { "first " } else { "" };
                 // A table is always new; a list may be one the item already has.
                 return Ok(with_findings(
                     format!(
-                        "{} the {found} item{} the query finds at {}:{}",
+                        "{} the {first}{found} item{} the query finds at {}:{}",
                         if table { "wrote a table of" } else { "listed" },
                         if found == 1 { "" } else { "s" },
                         r.file,
@@ -1032,22 +1095,24 @@ impl App {
                 let mut link_down: Option<String> = None;
                 let base = match w.kind {
                     WizardKind::Sibling => {
-                        let o = self
-                            .origin(w)
-                            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                        let it = self.ws.item(o);
-                        args.item_type = it.item_type.clone();
-                        args.after = Some(it.id.clone());
-                        // The sibling shares the focused item's upstream links.
-                        for l in &it.links {
-                            if let Some(&t) = self.ws.graph().by_id.get(&l.target)
-                                && model.direction(
-                                    &l.link_type,
-                                    &it.item_type,
-                                    &self.ws.item(t).item_type,
-                                ) == Direction::Up
-                            {
-                                args.link.push(format!("{}={}", l.link_type, l.target));
+                        let gone = || anyhow::anyhow!("item not found");
+                        // As the item is now; gone, as it was, at the place then said.
+                        let now = self.origin(w).map(|i| self.beside(i));
+                        let b = (now.as_ref()).or(w.beside.as_deref()).ok_or_else(gone)?;
+                        args.item_type = b.item_type.clone();
+                        match (&now, &w.spot) {
+                            (Some(_), _) => args.after = Some(w.origin.clone()),
+                            (None, Some(spot)) => {
+                                let at = spot.args(&self.ws)?;
+                                args.file = Some(PathBuf::from(&spot.file));
+                                (args.under, args.first, args.line) = (at.under, at.first, at.line);
+                            }
+                            (None, None) => return Err(gone()),
+                        }
+                        // The sibling shares the item's upstream links.
+                        for (link, to) in &b.links {
+                            if self.ws.graph().by_id.contains_key(to) {
+                                args.link.push(format!("{link}={to}"));
                             }
                         }
                         0
@@ -1065,11 +1130,12 @@ impl App {
                             }
                         }
                         // Next to the last child of this type when it is in the same file.
-                        match self.child_place(&args.item_type, &a[1])? {
+                        let (file, base) = child_file(a);
+                        match self.child_place(&args.item_type, file.unwrap_or_default())? {
                             (_, Some(i)) => args.after = Some(self.ws.item(i).id.clone()),
                             (path, None) => args.file = Some(path),
                         }
-                        2
+                        base
                     }
                 };
                 let def = model
@@ -1171,6 +1237,34 @@ impl App {
                 ..o
             },
         }
+    }
+}
+
+/// The file among the answers for a new child, None before it is given, and how many answers
+/// come before the title: a file that was not listed is typed after [`NEW_OPT`].
+fn child_file(answers: &[String]) -> (Option<&str>, usize) {
+    match answers.get(1).map(String::as_str) {
+        Some(NEW_OPT) => (answers.get(2).map(String::as_str), 3),
+        file => (file, 2),
+    }
+}
+
+/// The columns typed for a table.
+fn columns_of(typed: &str) -> Vec<String> {
+    (typed.split(',').map(str::trim))
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The limit typed for a list or table; empty: none.
+fn limit_of(typed: &str) -> Result<Option<usize>> {
+    match typed.trim() {
+        "" => Ok(None),
+        n => match n.parse() {
+            Ok(n) if n > 0 => Ok(Some(n)),
+            _ => anyhow::bail!("the limit is a number of items, 1 or more"),
+        },
     }
 }
 

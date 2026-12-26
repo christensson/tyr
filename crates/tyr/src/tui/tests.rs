@@ -3,6 +3,7 @@ use super::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod many;
+mod questions;
 mod shown;
 
 /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
@@ -4119,7 +4120,10 @@ fn impact_perspective() {
     typed(&mut app, "type");
     app.handle_key(key(KeyCode::Enter));
     answer(&mut app, "nope");
-    assert!(app.status.contains("unknown revision"), "{}", app.status);
+    let (_, value, error) = question(&app);
+    assert_eq!(value, "nope");
+    assert!(error.is_some_and(|e| e.contains("unknown revision")));
+    app.handle_key(key(KeyCode::Esc));
     assert!(
         screen(&app, 160, 30).contains("changes since HEAD~1"),
         "kept"
@@ -5106,10 +5110,7 @@ fn new_child_choices_once_and_keyed_by_neighbours() {
     }
     typed(&mut app, "sw_req refines");
     app.handle_key(key(KeyCode::Enter)); // type + link
-    for _ in 0..60 {
-        app.handle_key(key(KeyCode::Backspace));
-    }
-    typed(&mut app, "requirements/software/light.md");
+    typed(&mut app, "light.md");
     app.handle_key(key(KeyCode::Enter)); // file
     typed(&mut app, "Light test");
     app.handle_key(key(KeyCode::Enter)); // title
@@ -5163,10 +5164,13 @@ fn add_link_and_create_child() {
     app.handle_key(key(KeyCode::Enter)); // type + link
     match &app.mode {
         Mode::Wizard(w) => match &w.prompt {
-            super::app::Prompt::Input(i) => {
-                assert_eq!(i.value, "requirements/software/brake-sw.md")
+            super::app::Prompt::Pick(p) => {
+                assert_eq!(
+                    p.current().unwrap().value,
+                    "requirements/software/brake-sw.md"
+                )
             }
-            _ => panic!("expected file input"),
+            _ => panic!("expected file picker"),
         },
         _ => panic!("expected wizard, status {}", app.status),
     }
@@ -7228,6 +7232,9 @@ fn queries_and_tables_from_the_actions_menu() {
     assert!(i.hint.ends_with("type == \"sys_req\""), "{}", i.hint);
     typed(&mut app, "type == \"sys_req\"");
     press(&mut app, KeyCode::Enter);
+    // In file order, all of them.
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
     assert!(
         app.status.starts_with(
             "listed the 2 items the query finds at requirements/software/brake-sw.md:"
@@ -7246,6 +7253,8 @@ fn queries_and_tables_from_the_actions_menu() {
     assert_eq!(i.value, "key, title");
     press(&mut app, KeyCode::Enter);
     typed(&mut app, "asil == \"D\"");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert!(
         app.status.starts_with(
@@ -11168,14 +11177,23 @@ fn a_new_childs_file_is_checked_at_its_question() {
     press(&mut app, KeyCode::Char('c'));
     assert_eq!(question(&app).0, "New item downstream of SYS-BRK-1");
     answer(&mut app, "sw_req refines");
+    assert_eq!(question(&app).0, "New sw_req: file");
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
     for (file, why) in [
         ("../../zz.md", "outside the project"),
-        ("requirements/system/brake.md", "sw_req items may not be in"),
+        (
+            "requirements/system/brake.md",
+            "sw_req items may not be in requirements/system/brake.md (allowed: requirements/software/",
+        ),
         ("", "no file given"),
     ] {
         answer(&mut app, file);
         let (title, value, error) = question(&app);
-        assert_eq!((title.as_str(), value.as_str()), ("File", file));
+        assert_eq!(
+            (title.as_str(), value.as_str()),
+            ("New sw_req: another file", file)
+        );
         assert!(error.as_ref().is_some_and(|e| e.contains(why)), "{error:?}");
     }
     answer(&mut app, "requirements/software/new.md");

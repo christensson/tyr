@@ -118,6 +118,40 @@ pub struct QueryWritten {
     pub found: usize,
 }
 
+/// How many items the query `q` finds for a list in item `host` (in a document: None), or why
+/// it is refused there, as [`run`] refuses it before it writes.
+pub fn query_finds(ws: &Workspace, host: Option<usize>, q: &str) -> Result<usize> {
+    let spec = crate::refs::QuerySpec::from_attrs(vec![("q", q)])
+        .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
+    finds(ws, host, q, &spec)
+}
+
+fn finds(
+    ws: &Workspace,
+    host: Option<usize>,
+    q: &str,
+    spec: &crate::refs::QuerySpec,
+) -> Result<usize> {
+    // In a selection item it may not call `selected` (ADR 0047).
+    if let Some(t) = crate::refs::selection_calling_selected(ws.project(), host, q) {
+        bail!(
+            InvalidInput,
+            "the query fails: {}",
+            crate::refs::selection_refusal(t)
+        );
+    }
+    let snap = ws.snapshot();
+    let w = snap.world();
+    // Nor ask for what cannot be there: `tyr check` would report it at once.
+    if let Some(m) = crate::refs::refusal(&w, 0, spec) {
+        bail!(InvalidInput, "the query fails: {m}");
+    }
+    match crate::refs::query_rows(&w, 0, spec) {
+        Ok(rows) => Ok(rows.len()),
+        Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),
+    }
+}
+
 pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     ws.require_write("write references")?;
     let (host, host_file) = host_of(ws, args)?;
@@ -509,22 +543,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             }
             let spec = crate::refs::QuerySpec::from_attrs(attrs)
                 .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
-            // In a selection item it may not call `selected` (ADR 0047).
-            if let Some(t) = crate::refs::selection_calling_selected(ws.project(), host_item, q) {
-                bail!(
-                    InvalidInput,
-                    "the query fails: {}",
-                    crate::refs::selection_refusal(t)
-                );
-            }
-            // Nor ask for what cannot be there: `tyr check` would report it at once.
-            if let Some(m) = crate::refs::refusal(&w, 0, &spec) {
-                bail!(InvalidInput, "the query fails: {m}");
-            }
-            let found = match crate::refs::query_rows(&w, 0, &spec) {
-                Ok(rows) => rows.len(),
-                Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),
-            };
+            let found = finds(ws, host_item, q, &spec)?;
             let found = args.limit.map_or(found, |n| found.min(n));
             let tag = crate::refs::query_tag_in(
                 q,
