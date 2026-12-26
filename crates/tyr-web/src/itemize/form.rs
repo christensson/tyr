@@ -355,9 +355,21 @@ pub fn form_body() -> AnyView {
         ty.set(t.clone());
         look(t, true);
     };
+    let known = |t: &str| chosen.with_value(|(_, _, types)| types.iter().any(|(x, _)| x == t));
     match ty.get_untracked() {
-        t if t.is_empty() => take(start),
-        t => look(t, false),
+        t if !known(&t) => take(start),
+        t => {
+            // From before: what the model has no longer is not asked for, nor sent.
+            let has = link_choices(&t);
+            links.update(|l| l.retain(|(n, _)| has.iter().any(|c| c.name == *n)));
+            let asks = model.with_value(|m| asked(m, &t));
+            let kept = |(n, x): &(String, String)| {
+                (asks.iter()).any(|f| f.name == *n && (f.values.is_empty() || f.values.contains(x)))
+            };
+            values.update(|v| v.retain(kept));
+            per_item.update(|p| p.iter_mut().for_each(|v| v.retain(kept)));
+            look(t, false)
+        }
     }
     // A link's target deleted meanwhile: to be chosen again.
     let lost = crate::effects::memo(move || {
@@ -563,6 +575,10 @@ pub fn form_body() -> AnyView {
         let file = file.get_value();
         st().said.set(String::new());
         let form = st().gone.get_untracked();
+        let draft = (
+            st().home.get_untracked(),
+            Of::New(st().draft.get_untracked()),
+        );
         let done = if is_new { "Created" } else { "Made" };
         // References, lists and tables come from the editor as tags only: their text is
         // written after the item, as when one is saved. The form may be gone by then.
@@ -623,6 +639,9 @@ pub fn form_body() -> AnyView {
                 .collect();
             // Another form meanwhile stays, and so does what the user has gone on to.
             let here = fields.try_get_untracked().is_some();
+            if is_new {
+                drafts::drop(&draft.0, &draft.1);
+            }
             if st().gone.get_untracked() == form {
                 let_go();
             }
@@ -662,6 +681,7 @@ pub fn form_body() -> AnyView {
     };
     if is_new {
         new_item::follow_changes();
+        new_item::keep_draft();
     }
     show_form(true);
     // What stays while the controls below are set again: another type takes nothing typed
@@ -713,6 +733,7 @@ pub fn form_body() -> AnyView {
         );
         view! {
             <h4>{move || st().new.with(|n| n.as_ref().map(|n| n.title()))}</h4>
+            {st().restored.get_untracked().then(|| view! { <p class="notice">"What you typed before is back."</p> })}
             {file_row}
             <div class="asked" inner_html=place></div>
             <div class="asked" inner_html=html></div>
@@ -1768,7 +1789,11 @@ mod tests {
         let browse = &document[document.find("pub(super) fn browse()").unwrap()..];
         let page = browse.find("return new_item_page();").unwrap();
         assert!(page < browse.find("x.find(&i).cloned())) else {\n").unwrap());
-        assert!(browse.contains("crate::itemize::left_behind("));
+        for view in ["pub(super) fn browse()", "pub(super) fn document()"] {
+            let v = &document[document.find(view).unwrap()..];
+            let v = &v[..v.find("\n}\n").unwrap()];
+            assert!(v.contains("{crate::itemize::unfinished()}"), "{view}");
+        }
     }
 
     /// <tyr-item id="f72c34a7-1e9e-4442-980b-3a2de20d090a" type="unittest">

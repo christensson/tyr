@@ -4,6 +4,8 @@
 //! [`super::form_body`]'s.
 
 use super::*;
+use serde::{Deserialize, Serialize};
+use tyr_core::api::ItemSummary;
 pub(crate) use tyr_core::api::place::At as Spot;
 use tyr_core::api::place::{Heading, Outline, Part as Held, told_apart};
 use tyr_core::api::wire::PlacesArgs;
@@ -94,7 +96,7 @@ pub(super) fn button(h: &DrawnHead) -> String {
 }
 
 /// What a new item is asked for by.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum Ask {
     /// Under this heading of the document.
     Under(Heading),
@@ -111,7 +113,7 @@ pub(super) enum Ask {
 }
 
 /// A file as places for an item.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Places {
     pub file: String,
     /// `None` for a source file, which has no headings, and while it is being read.
@@ -121,7 +123,7 @@ pub(crate) struct Places {
 }
 
 /// A new item asked for: the places of its file as last read, and the one chosen.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct New {
     pub ask: Ask,
     pub file: Places,
@@ -309,6 +311,28 @@ impl New {
         (above, first)
     }
 
+    /// As it is kept in a draft: its headings find the place again; the items under them do
+    /// not matter, and would be written at every key.
+    fn to_keep(&self) -> New {
+        let mut new = self.clone();
+        for c in new.file.outline.iter_mut().flat_map(|o| &mut o.chapters) {
+            c.parts.clear();
+        }
+        new
+    }
+
+    /// Whether `other` is asked for at the same place: a draft of it is gone on with.
+    fn same(&self, other: &New) -> bool {
+        let file = self.file.file == other.file.file;
+        match (&self.ask, &other.ask) {
+            (Ask::Under(a), Ask::Under(b)) => file && a.label() == b.label(),
+            (Ask::End, Ask::End) => file,
+            (Ask::After { id: a, .. }, Ask::After { id: b, .. })
+            | (Ask::Down { id: a, .. }, Ask::Down { id: b, .. }) => a == b,
+            _ => false,
+        }
+    }
+
     /// The heading's line.
     pub fn line(&self) -> Option<usize> {
         match &self.ask {
@@ -465,7 +489,11 @@ pub fn reveal() {
         }
         None => {
             r.persp = crate::state::Persp::Document;
-            r.file = Some(DRAWN.with(|d| d.borrow().file.clone()));
+            r.file = Some(match state.aside.get_untracked() {
+                Some((c, _)) => c.file,
+                None if state.new.with_untracked(Option::is_some) => state.host.get_untracked(),
+                None => DRAWN.with(|d| d.borrow().file.clone()),
+            });
             (r.q, r.sort) = (None, None);
             s.go(r);
         }
@@ -520,7 +548,7 @@ pub fn open_new(line: Option<usize>) {
             Some(l) => format!(".doc .new-item[data-line=\"{l}\"]"),
             None => ".doc-bar .new-item".to_string(),
         };
-        opened(New::open(read, ask), opener, None);
+        open_or_go_on(New::open(read, ask), opener, None);
     });
 }
 
@@ -566,7 +594,7 @@ pub fn open_beside(id: &str, name: &str, down: bool) {
             && drawn(&project, &file)
             && DRAWN.with(|d| stand_of(&d.borrow(), &new).is_some());
         let page = (!here).then_some(page);
-        opened(new, format!(".inspector [data-new={opener}]"), page);
+        open_or_go_on(new, format!(".inspector [data-new={opener}]"), page);
     });
 }
 
@@ -588,6 +616,7 @@ fn opened(new: New, opener: String, page: Option<String>) {
     state.home.set(s.project());
     // Over the main column in a narrow window.
     s.panes.drawer.set(None);
+    state.draft.set(drafts::name());
     let stand = DRAWN.with(|d| stand_of(&d.borrow(), &new));
     state.new.set(Some(new));
     if let Some(item) = page {
@@ -598,12 +627,21 @@ fn opened(new: New, opener: String, page: Option<String>) {
         state.page.set(Some(item));
         return;
     }
+    state.host.set(DRAWN.with(|d| d.borrow().file.clone()));
     state.stand.set(stand);
-    // Its place is in a text that is being edited: nothing is drawn there.
+    drawn_or_not();
+}
+
+/// The form's place is in a text that is being edited: nothing is drawn there. Said, and the
+/// form goes; what was typed before stays its draft.
+fn drawn_or_not() {
     request_animation_frame(|| {
         let has = |sel| doc().is_some_and(|d| d.query_selector(sel).ok().flatten().is_some());
         if opened_now() && has(".doc") && !has(".make-items") {
-            let_go();
+            match typed() {
+                true => put_aside(),
+                false => let_go(),
+            }
             store().toast(
                 "The new item goes into the text you are editing: finish that first",
                 true,
@@ -624,6 +662,11 @@ pub(super) fn stand_of(d: &Drawn, new: &New) -> Option<Stand> {
     }
 }
 
+/// [`stand_of`], at the document's end where the item it goes after is not in it any more.
+pub(super) fn stand_in(d: &Drawn, new: &New) -> Stand {
+    stand_of(d, new).unwrap_or((d.count.saturating_sub(1), None))
+}
+
 /// Whether Browse, on the item it shows, shows the form of a new item too.
 pub fn on_page(item: Option<&str>) -> bool {
     at_home() && st().page.with(|p| p.is_some() && p.as_deref() == item)
@@ -635,23 +678,224 @@ fn at_home() -> bool {
     st().home.with(|h| *h == shown)
 }
 
-/// The new item asked for in Browse and not finished, while another item is shown there: the
-/// form's title. One nothing was typed in goes.
-pub fn left_behind(item: Option<&str>) -> Option<String> {
+/// A form as it is kept: what was asked for, where, and every answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Kept {
+    pub new: New,
+    page: Option<String>,
+    host: String,
+    opener: String,
+    title: String,
+    text: String,
+    ty: String,
+    answered: bool,
+    values: Vec<(String, String)>,
+    per_item: Vec<Vec<(String, String)>>,
+    links: Vec<(String, String)>,
+    file_typed: bool,
+    /// The targets in other projects, which the index can't name.
+    far: Vec<ItemSummary>,
+}
+
+impl Kept {
+    /// The form open for a new item (followed).
+    fn now() -> Option<Kept> {
+        let s = st();
+        let new = s.new.get()?.to_keep();
+        let links = s.links.get();
+        let far = links.iter().filter(|(_, t)| t.contains(':'));
+        Some(Kept {
+            far: far.filter_map(|(_, t)| crate::finder::known(t)).collect(),
+            new,
+            page: s.page.get(),
+            host: s.host.get(),
+            opener: s.opener.get(),
+            title: s.title.get(),
+            text: s.text.get(),
+            ty: s.ty.get(),
+            answered: s.answered.get(),
+            values: s.values.get(),
+            per_item: s.per_item.get(),
+            links,
+            file_typed: s.file_typed.get(),
+        })
+    }
+
+    /// Into the form, under its draft's name; where it stands is set by who shows it.
+    fn put(self, name: &str) {
+        let s = st();
+        crate::finder::remember(&self.far);
+        s.made.set(None);
+        s.home.set(store().project());
+        s.draft.set(name.to_string());
+        s.restored.set(true);
+        s.opener.set(self.opener);
+        s.title.set(self.title);
+        s.text.set(self.text);
+        s.ty.set(self.ty);
+        s.answered.set(self.answered);
+        s.values.set(self.values);
+        s.per_item.set(self.per_item);
+        s.links.set(self.links);
+        s.file_typed.set(self.file_typed);
+        s.host.set(self.host);
+        s.page.set(self.page);
+        s.new.set(Some(self.new));
+    }
+}
+
+/// The new items not finished in the project shown: their drafts' names and the forms.
+fn kept() -> Vec<(String, Kept)> {
+    (drafts::all(&store().project(), drafts::NEW).into_iter())
+        .filter_map(|(n, d)| Some((n, serde_json::from_str(&d.text).ok()?)))
+        .collect()
+}
+
+/// What is typed in the form for a new item is kept as its draft while the form is shown.
+pub(super) fn keep_draft() {
+    crate::effects::effect(|| {
+        let Some(now) = Kept::now() else { return };
+        let of = Of::New(st().draft.get_untracked());
+        let home = st().home.get_untracked();
+        match (typed(), serde_json::to_string(&now)) {
+            (true, Ok(form)) => drafts::keep(&home, &of, "", &form),
+            _ => drafts::drop(&home, &of),
+        }
+    });
+}
+
+/// The form for `new` is opened, with what was typed for the same place before, if any.
+fn open_or_go_on(new: New, opener: String, page: Option<String>) {
+    match kept().into_iter().find(|(_, k)| k.new.same(&new)) {
+        Some((name, _)) => go_on(name),
+        None => opened(new, opener, page),
+    }
+}
+
+/// **Continue**: the form of the draft `name` is shown again, at its place as that is now.
+fn go_on(name: String) {
     let state = st();
-    let other = state.page.with(|p| p.is_some()) && !on_page(item);
-    if !other {
-        return None;
+    if state.draft.get_untracked() == name && state.new.with_untracked(Option::is_some) {
+        return reveal();
     }
-    if !typed() {
-        request_animation_frame(|| {
-            if !typed() {
-                let_go();
+    // A form of chosen text has no draft: it is shown instead. Another new item's stays one.
+    if state.new.with_untracked(Option::is_none) && in_the_way() {
+        return;
+    }
+    let project = store().project();
+    leptos::task::spawn_local(async move {
+        let find = |name: &str| (kept().into_iter().find(|(n, _)| n == name)).map(|(_, k)| k);
+        let Some(k) = find(&name) else {
+            store().toast("That item was created or dropped in another window", false);
+            return;
+        };
+        let row = |id: &str| store().index.with_untracked(|i| i.find(id).cloned());
+        let from = k.new.from().and_then(row);
+        let file = match &from {
+            Some(r) if matches!(k.new.ask, Ask::After { .. }) => r.file.clone(),
+            _ => k.new.file.file.clone(),
+        };
+        let now = places(&file).await;
+        let host = match k.page.is_none() && k.host != file {
+            true => places(&k.host).await,
+            false => now.clone(),
+        };
+        // Meanwhile: another project, or dropped.
+        let Some(mut k) = find(&name).filter(|_| store().project() == project) else {
+            return;
+        };
+        if let Ok(now) = now {
+            let there = from.as_ref().map(|r| r.name());
+            k.new = k.new.follow(now, there.as_deref());
+        }
+        // On the page of the item it was asked for from, whose name may be another now; also
+        // where its document is gone.
+        let gone = k.page.is_none() && !host.is_ok_and(|h| !h.fresh);
+        if let Some(r) = from.filter(|_| k.page.is_some() || gone) {
+            k.page = Some(r.name());
+        } else if gone {
+            let all = [k.title.trim(), k.text.trim()].join("\n\n");
+            if let Some(w) = web_sys::window() {
+                let _ = w.navigator().clipboard().write_text(all.trim());
             }
+            let said = "is gone: the title and text you typed are copied, to paste into a new item";
+            store().toast(format!("{} {said}", k.host), true);
+            return;
+        }
+        put_aside();
+        let (host, page) = (k.host.clone(), k.page.is_some());
+        k.put(&name);
+        // In the document drawn already, else once it is.
+        let shown = store().route.with_untracked(|r| {
+            r.persp == crate::state::Persp::Document && r.file.as_deref() == Some(&host)
         });
-        return None;
-    }
-    state.new.with(|n| n.as_ref().map(New::title))
+        if !page && shown && drawn(&project, &host) {
+            let at = DRAWN.with(|d| {
+                let d = d.borrow();
+                state
+                    .new
+                    .with_untracked(|n| n.as_ref().map(|n| stand_in(&d, n)))
+            });
+            state.stand.set(at);
+            drawn_or_not();
+        }
+        reveal();
+    });
+}
+
+/// The lines over Browse and Document that name the new items not finished, each with
+/// **Continue** and **Drop it**, but not of the form that is shown.
+pub fn unfinished() -> AnyView {
+    let s = store();
+    // A form in Browse nothing was typed in goes with its item.
+    crate::effects::effect(move || {
+        let item = s.route.with(|r| r.item.clone());
+        let page = st().page.with_untracked(Option::is_some);
+        if page && !untrack(|| on_page(item.as_deref())) && !typed() {
+            let_go();
+        }
+    });
+    let left = crate::effects::memo(move || {
+        let state = st();
+        drafts::follow();
+        let r = s.route.get();
+        let doc = r.persp == crate::state::Persp::Document;
+        let shown = match state.page.with(Option::is_some) {
+            true => !doc && on_page(r.item.as_deref()),
+            false => doc && state.new.with(Option::is_some) && r.file == Some(state.host.get()),
+        };
+        let shown = shown.then(|| state.draft.get());
+        let mut out: Vec<(Option<String>, String)> = (untrack(kept).into_iter())
+            .filter(|(n, _)| Some(n) != shown.as_ref())
+            .map(|(n, k)| (Some(n), k.new.title()))
+            .collect();
+        if let Some((c, _)) = state.aside.get().filter(|_| at_home()) {
+            out.push((None, format!("Items of chosen text in {}", c.file)));
+        }
+        out
+    });
+    let lines = move || {
+        (left.get().into_iter())
+            .map(|(name, title)| {
+                let name = StoredValue::new(name);
+                view! {
+                    <p class="notice left-form">{format!("{title}: not finished, what you typed is kept.")}
+                        <button class="sm" on:click=move |_| match name.get_value() {
+                            Some(n) => go_on(n),
+                            None => reveal(),
+                        }>"Continue"</button>
+                        <button class="sm ghost" on:click=move |_| match name.get_value() {
+                            // One in memory too, on the page of an item left meanwhile.
+                            Some(n) if st().draft.get_untracked() != n || !opened_now() => {
+                                drafts::drop(&store().project(), &Of::New(n));
+                            }
+                            _ => let_go(),
+                        }>"Drop it"</button></p>
+                }
+            })
+            .collect_view()
+    };
+    lines.into_any()
 }
 
 /// The item a form in Browse was opened from.
@@ -894,6 +1138,85 @@ mod tests {
 
     fn words(n: &New) -> Vec<String> {
         n.offered().into_iter().map(|(_, w)| w).collect()
+    }
+
+    /// <tyr-item id="f92d1d20-2ba9-4776-8194-f9933bcb4a3d" type="unittest">
+    /// A new item not finished is kept with every answer, and read back finds its place in
+    /// the document as that is now: the heading moved, the place chosen, or the heading
+    /// gone. The items under the headings are left out, which would make a draft as large
+    /// as its document. New item asked for at the same place goes on with it; elsewhere it
+    /// does not.
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_unfinished_item_is_kept() {
+        let was = outline(&[
+            (1, "Water", 1, &["t", "R-1"]),
+            (2, "Vents", 9, &["t", "R-2"]),
+        ]);
+        let mut new = under(&was, 9);
+        new.at = Some(under_line(9, true));
+        let kept = Kept {
+            new: new.to_keep(),
+            page: None,
+            host: "reqs/a.md".into(),
+            opener: ".x".into(),
+            title: "Open the vents".into(),
+            text: "At 25 °C.\n\n- \"slowly\"".into(),
+            ty: "req".into(),
+            answered: true,
+            values: vec![("key".into(), "R-9".into())],
+            per_item: vec![vec![("note".into(), "n".into())]],
+            links: vec![("refines".into(), "demo/lib:1".into())],
+            file_typed: false,
+            far: Vec::new(),
+        };
+        let json = serde_json::to_string(&kept).unwrap();
+        assert!(!json.contains("id-R-1"), "{json}");
+        assert_eq!(serde_json::from_str::<Kept>(&json).unwrap(), kept);
+        // Moved down meanwhile; gone meanwhile.
+        let moved = outline(&[
+            (1, "Water", 1, &["t", "R-1"]),
+            (2, "Vents", 14, &["t", "R-2"]),
+        ]);
+        assert_eq!(
+            follow(&kept.new, moved.clone()).at,
+            Some(under_line(14, true))
+        );
+        let gone = follow(&kept.new, outline(&[(1, "Water", 1, &["t"])]));
+        assert!(gone.gone.is_some() && gone.at.is_none());
+        assert!(kept.new.same(&under(&moved, 14)));
+        assert!(!kept.new.same(&under(&moved, 1)));
+        assert!(!kept.new.same(&New::open(file(moved), Ask::End)));
+    }
+
+    /// <tyr-item id="22fe402a-c858-4bdb-bc10-2680024d96d3" type="unittest">
+    /// The form keeps its draft while it is shown and drops it when the item is created or
+    /// the form cancelled; a form left in another document, or for a page of Browse, is
+    /// named over Browse and Document, with **Continue** and **Drop it**, and never closed
+    /// with what was typed.
+    /// <tyr-link type="verifies" target="e0a6abde-56e7-4a0a-845b-d53ec5420ef1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn leaving_a_form_drops_nothing() {
+        let form = include_str!("form.rs");
+        assert!(form.contains("new_item::keep_draft();"));
+        assert!(form.contains("drafts::drop(&draft.0, &draft.1);"));
+        let base = include_str!("../itemize.rs");
+        let part = |of: &'static str, from: &str| {
+            let s = &of[of.find(from).unwrap_or_else(|| panic!("{from}"))..];
+            &s[..s.find("\n}\n").unwrap()]
+        };
+        assert!(part(base, "pub fn let_go()").contains("drafts::drop("));
+        assert!(!part(base, "fn put_aside()").contains("drafts::"));
+        let drawing = part(base, "pub fn drawing(");
+        assert!(drawing.contains("None if untrack(open) && typed() => put_aside(),"));
+        let new = include_str!("new_item.rs");
+        let left = part(new, "pub fn unfinished()");
+        for w in ["drafts::follow();", "\"Continue\"", "\"Drop it\""] {
+            assert!(left.contains(w), "{w}");
+        }
     }
 
     /// <tyr-item id="4cf1ac37-2b40-4f7a-b5ad-2caae994cd28" type="unittest">

@@ -600,9 +600,11 @@ shows its error and a link to the Source.
   the required fields in the model's order and the links.
   It stands where the item will be (`stand`: below a part, `slot`, or within a
   text) and does not move when another place is chosen; when that document is not the one
-  shown, on the item's page in Browse, below its text (`on_page`; built once). Another item
-  looked at there meanwhile has a line above it (`.left-form`: "New item after SW-1: not
-  finished, what you typed is kept.") with **Continue**. The keyboard goes to Title, Tab from
+  shown, on the item's page in Browse, below its text (`on_page`; built once). One left
+  with something typed, or found after a reload, has a line over Browse and Document
+  (`unfinished`, `.left-form`: "New item after SW-1: not finished, what you typed is kept.")
+  with **Continue** and **Drop it**, one line per draft; it does not open by itself. Of
+  items made of chosen text the line lasts while the page does. The keyboard goes to Title, Tab from
   there into the text, after Create to the item, after closing back to the button.
   The text (`text_row`) is the item editor (`mode_switch`, `rich_editor`), its headings off on
   the first line (`Headings::Below`): that is the title, which a pasted heading fills when it

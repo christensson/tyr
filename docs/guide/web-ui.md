@@ -329,9 +329,11 @@ leave it empty for the template's. **Create** (`Ctrl+Enter`) runs the command sh
 selects the item.
 
 What you type stays when the file changes meanwhile (the document waits, the places follow;
-were the heading or the item to go, the form asks for the place again), when you look at
-another item in Browse (**Continue** comes back), when the write is refused, and on the
-first `Escape` or **Cancel**, which asks once more.
+were the heading or the item to go, the form asks for the place again), when the write is
+refused, and on the first `Escape` or **Cancel**, which asks once more. When you leave the
+form for another item, document or perspective, or reload the page, a line over Browse and
+Document says "New item under Vents: not finished, what you typed is kept.": **Continue**
+goes on with it, **Drop it** drops it. **New item** at the same place goes on with it too.
 
 ### Move an item
 
@@ -475,7 +477,7 @@ you changed from the text you both started from.
 ### What you typed and did not save
 
 It is kept in the browser until you save or cancel it: an item's text and its Markdown
-fields, the text between items and the model. A reload, another document or another
+fields, the text between items, a [new item](#add-an-item) and the model. A reload, another document or another
 perspective takes nothing away; it is there when you open the same text again. What you
 don't go on with for 30 days is dropped. The browser keeps it per address, so after a new
 start of `tyr webui` it is found only on the same port: set one with `--port` or

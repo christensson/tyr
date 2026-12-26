@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 
+use crate::drafts::{self, Of};
 use crate::edit::{write, write_in_form};
 use crate::icons::{Icon, icon};
 use crate::md::escape;
@@ -27,11 +28,9 @@ pub(crate) mod new_item;
 pub use form::form_body;
 pub(crate) use form::shell_word;
 use form::*;
-use new_item::stand_of;
 pub(crate) use new_item::{Places, Spot};
 pub use new_item::{
-    in_the_way, land, left_behind, on_page, open_beside, open_new, page_of, reveal, settle, slot,
-    ways,
+    in_the_way, land, on_page, open_beside, open_new, page_of, settle, slot, unfinished, ways,
 };
 
 /// Blocks of one prose part chosen: the part by its first line, the block chosen first and
@@ -85,6 +84,23 @@ struct Drawn {
     count: usize,
 }
 
+impl Drawn {
+    /// The text of the part on `line`.
+    fn text_at(&self, line: u64) -> String {
+        (self.parts.iter())
+            .find(|p| p.line == line)
+            .map_or_else(String::new, |p| p.text.clone())
+    }
+
+    /// The line of the part with `text` now, the nearest to `line` of equal ones.
+    fn line_of(&self, text: &str, line: u64) -> Option<u64> {
+        (self.parts.iter())
+            .filter(|p| p.text == text)
+            .map(|p| p.line)
+            .min_by_key(|l| l.abs_diff(line))
+    }
+}
+
 /// Reference counted, not owned by a view: the view that first asks comes and goes.
 #[derive(Clone)]
 struct State {
@@ -96,6 +112,13 @@ struct State {
     stand: ArcRwSignal<Option<new_item::Stand>>,
     /// The item whose page in Browse the form stands on instead, as the address names it.
     page: ArcRwSignal<Option<String>>,
+    /// The document it stands in, where it is on no item's page.
+    host: ArcRwSignal<String>,
+    /// The name of its draft, and whether it is one from before.
+    draft: ArcRwSignal<String>,
+    restored: ArcRwSignal<bool>,
+    /// The form of a text chosen in a document left meanwhile, with that text.
+    aside: ArcRwSignal<Option<(Choice, String)>>,
     /// The project the form was opened in: a form in Browse waits there.
     home: ArcRwSignal<String>,
     /// The selector of the button that opened it.
@@ -136,6 +159,10 @@ fn st() -> State {
             new: ArcRwSignal::new(None),
             stand: ArcRwSignal::new(None),
             page: ArcRwSignal::new(None),
+            host: ArcRwSignal::new(String::new()),
+            draft: ArcRwSignal::new(String::new()),
+            restored: ArcRwSignal::new(false),
+            aside: ArcRwSignal::new(None),
             home: ArcRwSignal::new(String::new()),
             opener: ArcRwSignal::new(String::new()),
             title: ArcRwSignal::new(String::new()),
@@ -160,9 +187,21 @@ pub fn choice() -> Option<Choice> {
     st().choice.get()
 }
 
-/// Let the chosen text go, and the form with it.
+/// Let the chosen text go, and the form with it: made, cancelled, or nothing typed.
 pub fn let_go() {
     let s = st();
+    if s.new.with_untracked(Option::is_some) {
+        let of = Of::New(s.draft.get_untracked());
+        drafts::drop(&s.home.get_untracked(), &of);
+    }
+    put_aside();
+}
+
+/// The form goes from the page; a new item's draft stays.
+fn put_aside() {
+    let s = st();
+    s.aside.set(None);
+    s.restored.set(false);
     s.choice.set(None);
     s.form.set(false);
     s.stand.set(None);
@@ -192,9 +231,11 @@ pub fn open() -> bool {
     s.stand.with(Option::is_some) || (s.form.get() && s.choice.with(Option::is_some))
 }
 
-/// Whether a form is open, in the document or in Browse.
+/// Whether a form is open, in the document or in Browse, or left in another document.
 fn opened_now() -> bool {
-    untrack(open) || st().page.with_untracked(Option::is_some)
+    untrack(open)
+        || st().page.with_untracked(Option::is_some)
+        || st().aside.with_untracked(Option::is_some)
 }
 
 /// Whether something was typed or answered in the form open.
@@ -249,25 +290,61 @@ pub fn drawing(file: &str, parts: &[Value]) {
             ));
         }
     }
-    // Another document: what was chosen in the one before goes.
-    let chosen = st().choice.with_untracked(Option::is_some);
+    let state = st();
+    let chosen = state.choice.with_untracked(Option::is_some);
+    // Another document: what was chosen in the one before goes. A form something was typed
+    // in is only put aside: a new item's draft says so (`unfinished`), and one of chosen
+    // text waits for its document.
     if other && (chosen || untrack(open)) {
-        if untrack(open) && typed() {
-            store().toast(
-                "The form left open in the other document is closed, with what you typed",
-                true,
-            );
+        let form = untrack(open)
+            .then(|| state.choice.get_untracked())
+            .flatten();
+        match form.filter(|_| typed()) {
+            Some(c) => {
+                let text = DRAWN.with(|d| d.borrow().text_at(c.line));
+                state.choice.set(None);
+                state.form.set(false);
+                state.aside.set(Some((c, text)));
+            }
+            None if untrack(open) && typed() => put_aside(),
+            None => let_go(),
         }
-        let_go();
     }
-    // Drawn again with the form open (back from another perspective): where the item will be.
-    if untrack(open) {
-        let at = (st().new).with_untracked(|n| {
-            n.as_ref()
-                .map(|n| stand_of(&d, n).unwrap_or((d.count.saturating_sub(1), None)))
-        });
-        if at.is_some() && st().stand.get_untracked() != at {
-            st().stand.set(at);
+    // The text a form was opened for: where it is now.
+    let back = (state.aside.get_untracked())
+        .filter(|(c, _)| c.file == file && state.home.get_untracked() == d.project);
+    let here = || {
+        let c = state.choice.get_untracked().filter(|_| untrack(open))?;
+        let text = DRAWN.with(|d| d.borrow().text_at(c.line));
+        Some((c, text))
+    };
+    if let Some((mut c, text)) = back.or_else(here) {
+        state.aside.set(None);
+        match d.line_of(&text, c.line) {
+            Some(line) => {
+                c.line = line;
+                state.choice.set(Some(c));
+                state.form.set(true);
+            }
+            None => {
+                state.choice.set(None);
+                state.form.set(false);
+                store().toast(
+                    "The text you chose was changed meanwhile: choose it again; what you typed is still in the form",
+                    true,
+                );
+            }
+        }
+    }
+    // Drawn again with the form open (back from another perspective), or gone on with: where
+    // the item will be.
+    if state.page.with_untracked(Option::is_none)
+        && state.home.get_untracked() == d.project
+        && state.host.get_untracked() == d.file
+    {
+        let at = (state.new).with_untracked(|n| n.as_ref().map(|n| new_item::stand_in(&d, n)));
+        if at.is_some() && state.stand.get_untracked() != at {
+            state.stand.set(at);
         }
     }
     let made = st().made;
@@ -653,7 +730,7 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
         "Escape" => let_go(),
         "c" | "Enter" => match untrack(heading_chosen) {
             Some(line) => open_new(Some(line)),
-            None => state.form.set(true),
+            None => open_form(),
         },
         "ArrowDown" | "ArrowUp" | "j" | "k" | "J" | "K" => {
             let down = matches!(k.as_str(), "ArrowDown" | "j" | "J");
@@ -676,6 +753,12 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
     }
     e.prevent_default();
     true
+}
+
+/// The form for items of the chosen text is opened.
+fn open_form() {
+    st().home.set(store().project());
+    st().form.set(true);
 }
 
 /// The chosen part and blocks, from the document drawn.
@@ -712,7 +795,7 @@ pub fn bar() -> AnyView {
                         <span>{format!("{words} chosen")}</span>
                         {match heading_chosen() {
                             Some(line) => view! { <button class="sm primary" aria-keyshortcuts="c" title="New item under this heading (tyr create --under)" on:click=move |_| open_new(Some(line))>{icon(Icon::Plus)}"New item"</button> }.into_any(),
-                            None => view! { <button class="sm primary" aria-keyshortcuts="c" on:click=move |_| st().form.set(true)>{icon(Icon::SquarePlus)}"Make items…"</button> }.into_any(),
+                            None => view! { <button class="sm primary" aria-keyshortcuts="c" on:click=move |_| open_form()>{icon(Icon::SquarePlus)}"Make items…"</button> }.into_any(),
                         }}
                         <button class="sm ghost" aria-keyshortcuts="Escape" on:click=move |_| let_go()>"Let go"</button>
                         <span class="muted">"↑ ↓ the next block, Shift+↑ ↓ more, Shift+click a handle"</span>
@@ -1028,5 +1111,29 @@ mod tests {
             "padding-left",
         );
         assert!(pad + gutter >= ring - left, "{pad} {gutter}");
+    }
+
+    /// <tyr-item id="05b7cdeb-e9fb-43c0-8efd-5660fab9e790" type="unittest">
+    /// A form for chosen text, left for another document and come back to, finds its text
+    /// again wherever that stands now, the nearest of equal ones; not a text changed
+    /// meanwhile, which has to be chosen again.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn chosen_text_is_found_again() {
+        let part = |line, text: &str| Part {
+            line,
+            text: text.into(),
+            hash: None,
+            blocks: Vec::new(),
+        };
+        let d = Drawn {
+            parts: vec![part(3, "Alpha."), part(20, "Beta."), part(40, "Alpha.")],
+            ..Default::default()
+        };
+        assert_eq!(d.text_at(20), "Beta.");
+        assert_eq!(d.line_of("Beta.", 9), Some(20));
+        assert_eq!(d.line_of("Alpha.", 35), Some(40));
+        assert_eq!(d.line_of("Beta, changed.", 20), None);
     }
 }

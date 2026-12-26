@@ -86,10 +86,7 @@ pub(super) fn browse() -> AnyView {
     });
     let item = crate::effects::memo(move || s.route.with(|r| r.item.clone()));
     view! {
-        {move || item.with(|i| crate::itemize::left_behind(i.as_deref())).map(|title| view! {
-            <p class="notice left-form">{format!("{title}: not finished, what you typed is kept.")}
-                <button class="sm" on:click=move |_| crate::itemize::reveal()>"Continue"</button></p>
-        })}
+        {crate::itemize::unfinished()}
         {move || {
             let item = item.get();
             let focused_id = item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone())));

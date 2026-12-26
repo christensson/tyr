@@ -134,6 +134,7 @@ pub(super) fn document() -> AnyView {
     });
     view! {
         <div class="document">
+            {crate::itemize::unfinished()}
             {move || match doc.get() {
                 None => view! { <p class="muted pad">{crate::shell::loading("Loading…")}</p> }.into_any(),
                 Some(None) => {

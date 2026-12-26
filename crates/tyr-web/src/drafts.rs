@@ -26,10 +26,6 @@ pub enum Of {
     Text(String),
     /// A Markdown field in the text editor.
     Field(String, String),
-    /// The field form of an item, or of a document by its path.
-    Fields(String),
-    /// Add link of an item.
-    Link(String),
     /// Text between items: a name of its own ([`name`]), and the document.
     Prose(String, String),
     /// `tyr-model.yaml`.
@@ -45,8 +41,6 @@ impl Of {
         match self {
             Of::Text(id) => id.clone(),
             Of::Field(id, f) => format!("{id}:{f}"),
-            Of::Fields(id) => format!("fields/{id}"),
-            Of::Link(id) => format!("link/{id}"),
             Of::Prose(n, file) => format!("{PROSE}{n}/{file}"),
             Of::Model => "model/".into(),
             Of::New(n) => format!("{NEW}{n}"),
@@ -248,6 +242,7 @@ mod tests {
             Of::Field(id(), "note".into()),
             Of::Prose("7".into(), "d/a.md".into()),
             Of::Model,
+            Of::New("7".into()),
         ];
         let keys: Vec<String> = of.iter().map(|o| full_key("demo/pump", o)).collect();
         assert_eq!(keys[0], "tyr-draft:demo/pump:8b8e724f");

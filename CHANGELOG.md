@@ -425,6 +425,7 @@ pre-release and builds from source.
   taken, or a value the model refuses, is now refused at its own question, and any other
   error reopens the last question with the reason, where `Enter` tries again.
 - What is typed in the web UI and not saved stays, in every form, also after a reload,
-  another document or another perspective: the text between items and the model's text were
-  lost without a word. Escape in the model's text asks once more, and a change of the file
+  another document or another perspective: the text between items, a new item and the
+  model's text were lost, mostly without a word. A new item not finished is offered with
+  **Continue** over Browse and Document. Escape in the model's text asks once more, and a change of the file
   while it is edited is said at once. A draft nobody goes on with is dropped after 30 days.
