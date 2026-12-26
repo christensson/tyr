@@ -145,7 +145,7 @@ pub struct ReportArgs {
     /// The changed version (default: working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// Judge as `check --strict`.
+    /// Judge as `check` with `strict`.
     #[serde(default)]
     pub strict: bool,
     /// The manifest, verdict and counts only.

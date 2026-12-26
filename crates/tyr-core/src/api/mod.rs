@@ -1870,5 +1870,18 @@ pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
     })
 }
 
+/// `text` as one word of a command that a hint names: as it is, or quoted. In single quotes
+/// only where double ones would let a shell read it (`$`, a quote).
+pub fn command_word(text: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        text.to_string()
+    } else if text.contains(['"', '$', '`', '\\', '!']) {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    } else {
+        format!("\"{text}\"")
+    }
+}
+
 #[cfg(test)]
 mod cases;

@@ -536,7 +536,7 @@ impl Text for EventsResult {
             count_of(self.errors, "error"),
             count_of(self.warnings, "warning"),
             match (not_pass, self.query.is_some() && self.matching_pass()) {
-                (false, true) if said_first => "; all that match pass",
+                (false, true) if said_first => "; all that match pass, --strict fails on the rest",
                 (false, _) if said_first => "; --strict fails on it",
                 (false, _) => "",
                 (true, false) => "; not all pass",

@@ -76,6 +76,14 @@ pub struct Error {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Error {
+    /// Of an item that is not there: the key it was probably meant to be, as `; did you
+    /// mean 'SW-1'?`, else nothing.
+    pub fn near_key(&self) -> &str {
+        self.message
+            .find("; did you mean '")
+            .map_or("", |at| &self.message[at..])
+    }
+
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Error {
         Error {
             kind,

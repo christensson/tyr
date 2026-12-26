@@ -587,7 +587,7 @@ fn part_of_a_run() {
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert_eq!(
         last(&r.stdout),
-        "not all pass: 7 events in 1 file; 0 errors, 0 warnings; all that match pass; filtered, judged as a whole"
+        "not all pass: 7 events in 1 file; 0 errors, 0 warnings; all that match pass, --strict fails on the rest; filtered, judged as a whole"
     );
 
     // What matches fails too; PRD-WIPE-3 is out of scope.

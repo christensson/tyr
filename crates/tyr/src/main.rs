@@ -1612,7 +1612,7 @@ fn start_tui_linked(
     {
         return Err(match e.kind {
             tyr_core::ErrorKind::NotFound => {
-                tyr_core::err!(NotFound, "no item, file or directory '{t}'")
+                tyr_core::err!(NotFound, "no item, file or directory '{t}'{}", e.near_key())
             }
             _ => e,
         }
@@ -2232,10 +2232,12 @@ fn run_project(
                 match seen.as_slice() {
                     [] => {}
                     [(name, short)] => eprintln!(
-                        "hint: what changed in {name} since {short}, the version reviewed: `tyr diff {name} --base {short}`"
+                        "hint: what changed in {name} since {short}, the version reviewed: `tyr diff {} --base {short}`",
+                        api::command_word(name)
                     ),
                     [(name, short), ..] => eprintln!(
-                        "hint: what changed in an item since the version its row names: `tyr diff ITEM --base VERSION`, such as `tyr diff {name} --base {short}`"
+                        "hint: what changed in a target since the version its row names: `tyr diff TARGET --base VERSION`, such as `tyr diff {} --base {short}`",
+                        api::command_word(name)
                     ),
                 }
             }
@@ -2297,7 +2299,7 @@ fn run_project(
             {
                 return Err(match e.kind {
                     tyr_core::ErrorKind::NotFound => {
-                        tyr_core::err!(NotFound, "no item, file or directory '{t}'")
+                        tyr_core::err!(NotFound, "no item, file or directory '{t}'{}", e.near_key())
                     }
                     _ => e,
                 }

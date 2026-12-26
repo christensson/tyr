@@ -968,9 +968,14 @@ fn text_place(
 /// The section's bytes move as they are, so its heading does not become it.
 fn untitled(rel: &str, first: &crate::edit::places::Heading) -> Option<String> {
     (first.level > 1).then(|| {
+        // The command stands between backticks: a heading with one cannot be in it.
+        if first.text.contains('`') {
+            return format!("{rel} is new and has no title: add one before its first heading");
+        }
         format!(
-            "{rel} is new and has no title: `tyr doc {rel} --add \"# TITLE\" --before \"{}\"` adds one",
-            first.text
+            "{rel} is new and has no title: `tyr doc {} --add \"# TITLE\" --before {}` adds one",
+            crate::api::command_word(rel),
+            crate::api::command_word(&first.text)
         )
     })
 }

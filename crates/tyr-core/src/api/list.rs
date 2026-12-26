@@ -452,10 +452,12 @@ fn searched(mut e: crate::Error, query: Option<&str>) -> crate::Error {
 
 /// The search for items by `words`, as a hint names it.
 fn by_words(words: &str) -> String {
-    match words.trim().contains(' ') {
-        true => format!("to find items by words: `tyr list --search \"{words}\"`"),
-        false => format!("to find items by words: `tyr list --search {words}`"),
-    }
+    // `=`: words that start with a dash would be read as a flag.
+    let equals = if words.starts_with('-') { '=' } else { ' ' };
+    format!(
+        "to find items by words: `tyr list --search{equals}{}`",
+        crate::api::command_word(words)
+    )
 }
 
 /// The scope of `paths`; the refusal of one that is not there says how to find an item, or

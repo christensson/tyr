@@ -83,6 +83,14 @@ fn a_refusal_names_the_command_that_answers() {
         let e = refusal(p, &args);
         assert!(e.contains(want), "{args:?}: {e}");
     }
+    // Words are quoted as a shell reads them, and a near key is offered for an item's log.
+    let e = refusal(p, &["list", "--", "-draft"]);
+    assert!(e.contains("`tyr list --search=-draft`"), "{e}");
+    assert_eq!(tyr(p, &["list", "--search=-draft"]).code, 0);
+    let e = refusal(p, &["log", "sw-brk-1"]);
+    assert!(e.contains("did you mean 'SW-BRK-1'?"), "{e}");
+    let e = refusal(p, &["coverage", "sw-brk-1"]);
+    assert!(e.contains("did you mean 'SW-BRK-1'?"), "{e}");
     // A `=` in a value is no slip.
     let e = refusal(p, &["list", "-q", "asil == 'a=b' &&"]);
     assert!(!e.contains("equality"), "{e}");
@@ -269,7 +277,7 @@ fn where_a_documents_text_went() {
     let r = tyr(p, &["doc", "a.md", "--move", "Modes", "--to", "b.md"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     let all = format!("{}{}", r.stdout, r.stderr);
-    let add = "tyr doc b.md --add \"# TITLE\" --before \"Modes\"";
+    let add = "tyr doc b.md --add \"# TITLE\" --before Modes";
     assert!(all.contains("b.md:1") && all.contains(add), "{all}");
     let r = tyr(
         p,
@@ -359,7 +367,7 @@ fn one_hint_for_several_reviewed_versions() {
         .collect();
     assert_eq!(hints.len(), 1, "{}", r.stderr);
     assert!(
-        hints[0].contains("`tyr diff ITEM --base VERSION`"),
+        hints[0].contains("`tyr diff TARGET --base VERSION`"),
         "{}",
         hints[0]
     );

@@ -840,6 +840,12 @@ fn answers_that_do_not_mislead() {
             );
         }
     }
+    // Words that are values stay what they are.
+    for name in ["tyr_log", "tyr_diff"] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap();
+        let fields = &t["inputSchema"]["properties"]["fields"]["description"];
+        assert!(!fields.as_str().unwrap().contains("tyr_"), "{fields}");
+    }
     let delete = tools.iter().find(|t| t["name"] == "tyr_delete").unwrap();
     assert!(
         delete["description"]
@@ -849,10 +855,7 @@ fn answers_that_do_not_mislead() {
         "{delete}"
     );
 
-    let r = c.call(
-        "tyr_create",
-        json!({"type": "sw_req", "file": "r.md", "items": []}),
-    );
+    let r = c.call("tyr_create", json!({"type": "sw_req", "items": []}));
     assert_eq!(r["isError"], true, "{r}");
     assert!(r.to_string().contains("nothing was created"), "{r}");
 

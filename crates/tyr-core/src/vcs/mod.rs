@@ -251,7 +251,8 @@ pub trait Vcs {
     ) -> Result<(CommitStream<'a>, String)>;
     /// The version the project was at `when`: the last commit made by then on the line the
     /// last commit is on, side branches joined later left out. Fails with `InvalidInput`
-    /// for a time to come and with `NotFound` for one before the history here begins.
+    /// for a time to come and one that a history cut off (a shallow clone) does not reach,
+    /// and with `NotFound` for one before the history begins.
     fn version_at(&self, when: &When) -> Result<Commit>;
     /// Which history a directory sees: the same for every directory of one work tree, so
     /// that two projects can tell whether they share their commits, their last commit
@@ -354,6 +355,11 @@ impl When {
     /// The time a commit was made (ISO 8601), to find another repository's at that time.
     pub fn of(commit: &Commit) -> When {
         When(commit.committed.clone())
+    }
+
+    /// Whether it is past whatever the clock says: so long ago, or in 1970.
+    pub(crate) fn is_past(&self) -> bool {
+        self.0.ends_with(" ago") || self.0.starts_with("1970-")
     }
 
     /// The words, as git reads them.

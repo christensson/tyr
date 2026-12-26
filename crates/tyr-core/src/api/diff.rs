@@ -71,7 +71,7 @@ pub struct DiffArgs {
     /// Only these parts (default: all).
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Only these fields (`type`, `obsolete` too).
+    /// Only these fields (type, obsolete too).
     #[serde(default)]
     pub fields: Vec<String>,
     /// Unchanged lines around each change (default 3).
@@ -367,9 +367,10 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             ),
             None => bail!(
                 NotFound,
-                "no item '{r}' in the project, nor among the items changed between {} and {}",
+                "no item '{r}' in the project, nor among the items changed between {} and {}{}",
                 base.label,
-                head.label
+                head.label,
+                (ws.resolve_any(r).err()).map_or(String::new(), |e| e.near_key().to_string())
             ),
         },
         (None, None) => ids_in(before, now, &scope),

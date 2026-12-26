@@ -277,7 +277,8 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let scope = Scope::resolve_or(ws, &args.paths, |name| {
         Some(format!(
             "{name} is an item, and impact follows changes already made: \
-             `tyr trace {name} --down` shows what a change of it would reach"
+             `tyr trace {} --down` shows what a change of it would reach",
+            crate::api::command_word(name)
         ))
     })?;
     let vcs = ws.vcs()?;
@@ -1034,7 +1035,7 @@ pub struct LogArgs {
     /// Diff only these parts; commits that changed none are left out.
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Diff only these fields (`type`, `obsolete` too); commits that changed none are left
+    /// Diff only these fields (type, obsolete too); commits that changed none are left
     /// out.
     #[serde(default)]
     pub fields: Vec<String>,
@@ -1140,7 +1141,8 @@ pub struct LogResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<ItemSummary>,
     pub vcs: String,
-    /// With `since`: the commit it became, whose own history is left out.
+    /// With `since`: the commit it became, whose own history is left out; its `date` is when
+    /// it was committed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<Commit>,
     /// For an item's log: whether it has uncommitted changes.
@@ -1411,7 +1413,7 @@ impl Next {
         if n.of != of {
             bail!(
                 InvalidInput,
-                "this `next` is for another log (another item, paths or diff options); give the same arguments as for the answer it came from, or run `tyr log` again without `--next`"
+                "this `next` is for another log (another item, paths, `since` or diff options); give the same arguments as for the answer it came from, or run `tyr log` again without `--next`"
             );
         }
         Ok(n)
@@ -1500,7 +1502,7 @@ fn item_log_each(
 /// became is part of the answer.
 fn since_commit(vcs: &dyn Vcs, since: &str) -> Result<Commit> {
     let since = since.trim();
-    match vcs::When::read(since) {
+    let found = match vcs::When::read(since) {
         Some(when) => vcs.version_at(&when).map_err(|mut e| {
             if matches!(
                 e.kind,
@@ -1520,7 +1522,12 @@ fn since_commit(vcs: &dyn Vcs, since: &str) -> Result<Commit> {
             ),
             _ => e,
         }),
-    }
+    }?;
+    // By the date that chose it: a rebase leaves the author's behind.
+    Ok(Commit {
+        date: found.committed.clone(),
+        ..found
+    })
 }
 
 /// An item's commits from `from` on (else from the last commit), then the end; `after`: only
@@ -1762,7 +1769,18 @@ pub fn project_log_each(
             (None, Some(c)) => {
                 let when = (args.since.as_deref().and_then(vcs::When::read))
                     .unwrap_or_else(|| vcs::When::of(c));
-                ev.version_at(&when).ok().map(|c| c.id)
+                match ev.version_at(&when) {
+                    Ok(c) => Some(c.id),
+                    // It begins later: all of it is new.
+                    Err(e) if e.kind == crate::ErrorKind::NotFound => None,
+                    Err(e) => {
+                        notes.push(format!(
+                            "project '{pid}': all its commits are listed, also from before: {}",
+                            e.message
+                        ));
+                        None
+                    }
+                }
             }
         };
         let started = if at.is_some() {

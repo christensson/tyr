@@ -1962,6 +1962,8 @@ fn log_since_a_date() {
             "{date}"
         );
     }
+    let e = tyr(&p, &["diff", "r-1"]).stderr;
+    assert!(e.contains("did you mean 'R-1'?"), "{e}");
     // A version, and an item's log.
     let (_, s) = json(&["--since", "HEAD~1"]);
     assert_eq!(s, ["Lib new", "Third"]);
@@ -1995,6 +1997,9 @@ fn log_since_a_date() {
 
     for (date, want) in [
         ("2025-06-01", "the history here begins on 2026-01-10 ("),
+        ("1972-06-01", "the history here begins on 2026-01-10 ("),
+        ("1970-01-01", "the history here begins on 2026-01-10 ("),
+        ("80 years ago", "the history here begins on 2026-01-10 ("),
         ("2099-01-01", "it is still to come"),
         (
             "lastt week",
@@ -2012,5 +2017,14 @@ fn log_since_a_date() {
     if git(&top, &["clone", "-q", "--depth", "1", &url, "cut"]) {
         let r = tyr(&top.join("cut"), &["log", "--since", "2026-01-15"]);
         assert!(r.stderr.contains("`git fetch --unshallow`"), "{}", r.stderr);
+    }
+    // An external project's clone that is cut off is listed whole, and that is said.
+    let url = format!("file://{}", lib.display());
+    std::fs::rename(&lib, top.join("lib-all")).unwrap();
+    let url = url.replace("/lib", "/lib-all");
+    if git(&top, &["clone", "-q", "--depth", "1", &url, "lib"]) {
+        let j = tyr(&p, &["log", "--since", "2026-01-15", "--format", "json"]).json();
+        let notes = j["notes"].to_string();
+        assert!(notes.contains("project 'demo/lib': all its commits"), "{j}");
     }
 }

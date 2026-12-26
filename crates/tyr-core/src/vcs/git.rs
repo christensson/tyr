@@ -730,6 +730,8 @@ impl Vcs for Git {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(u64::MAX, |d| d.as_secs());
+        // Git wraps a time before 1970 around.
+        let at = if at > now && when.is_past() { 0 } else { at };
         if at > now {
             bail!(InvalidInput, "it is still to come");
         }
@@ -737,7 +739,8 @@ impl Vcs for Git {
             bail!(NotFound, "there is no commit yet");
         };
         let format = "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s";
-        let before = format!("--before={at}");
+        // Not `--before`, which reads a small number as something else than seconds.
+        let before = format!("--min-age={at}");
         let line = self.run(&["log", "-1", "--first-parent", &before, format, &head])?;
         if let Some(c) = parse_header(line.trim_matches(['\n', '\r'])) {
             return Ok(c);
@@ -752,7 +755,7 @@ impl Vcs for Git {
         );
         if shallow.trim() == "true" {
             bail!(
-                NotFound,
+                InvalidInput,
                 "this clone holds the history only from {day} ({id}) on: `git fetch --unshallow` gets the rest"
             );
         }

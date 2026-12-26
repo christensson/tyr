@@ -175,7 +175,10 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<Option
             at
         }
     };
-    let line = out[..put.min(out.len())].matches('\n').count() + 1;
+    // The text itself, not blank lines it starts with.
+    let put = put.min(out.len());
+    let blank = out[put..].len() - out[put..].trim_start_matches(['\r', '\n']).len();
+    let line = out[..put + blank].matches('\n').count() + 1;
     let check = Doc::from_text(model, path, out.clone())?;
     if !same_items(&check.parsed, &doc.parsed) {
         bail!(

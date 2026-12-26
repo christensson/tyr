@@ -31,12 +31,21 @@ pub fn error_for_tools(msg: &str) -> String {
     for_tools(&tyr_core::api::flags_as_arguments(msg))
 }
 
-/// The words of a command, `"in quotes"` kept together.
+/// The words of a command, `"in quotes"` of either kind kept together, as
+/// `tyr_core::api::command_word` writes them.
 fn words_of(cmd: &str) -> Vec<&str> {
-    let mut quoted = false;
-    cmd.split(|c: char| {
-        quoted ^= c == '"';
-        c.is_whitespace() && !quoted
+    let mut quote = None;
+    let mut before = ' ';
+    cmd.split(move |c: char| {
+        match quote {
+            Some(q) if q == c => quote = None,
+            None if matches!(c, '"' | '\'') && (before.is_whitespace() || before == '=') => {
+                quote = Some(c)
+            }
+            _ => {}
+        }
+        before = c;
+        c.is_whitespace() && quote.is_none()
     })
     .filter(|w| !w.is_empty())
     .collect()
@@ -107,7 +116,15 @@ fn as_tool(cmd: &str) -> Option<String> {
     while let Some(w) = rest.next() {
         match w.strip_prefix("--") {
             Some(flag) => {
+                let (flag, joined) = match flag.split_once('=') {
+                    Some((flag, value)) => (flag, Some(value)),
+                    None => (flag, None),
+                };
                 let flag = flag.replace('-', "_");
+                if let Some(v) = joined {
+                    args.push(format!("{flag}: {v}"));
+                    continue;
+                }
                 match rest.next_if(|v| !v.starts_with("--")) {
                     Some(v) => args.push(format!("{flag}: {v}")),
                     None => args.push(format!("{flag}: true")),

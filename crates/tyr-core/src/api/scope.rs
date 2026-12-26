@@ -71,7 +71,8 @@ impl Scope {
     /// project (`InvalidInput`) and for one that does not exist (`NotFound`).
     pub fn resolve(ws: &Workspace, paths: &[String]) -> Result<Scope> {
         Scope::resolve_or(ws, paths, |name| {
-            Some(format!("{name} is an item: `tyr show {name}`"))
+            let word = crate::api::command_word(name);
+            Some(format!("{name} is an item: `tyr show {word}`"))
         })
     }
 
@@ -84,10 +85,17 @@ impl Scope {
     ) -> Result<Scope> {
         Scope::resolve_raw(ws, paths).map_err(|mut e| {
             // The first path that is not there, as the refusal is about that one.
-            let item = (paths.iter())
+            let named = (paths.iter())
                 .find(|p| e.message.contains(&format!("directory '{p}'")))
-                .and_then(|p| ws.resolve_any(p).ok())
-                .map(|r| ws.name_across(r));
+                .map(|p| ws.resolve_any(p));
+            let item = match named {
+                Some(Ok(r)) => Some(ws.name_across(r)),
+                Some(Err(slip)) => {
+                    e.message.push_str(slip.near_key());
+                    None
+                }
+                None => None,
+            };
             if let (crate::ErrorKind::NotFound, Some(how)) =
                 (e.kind, item.as_deref().and_then(instead))
             {

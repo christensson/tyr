@@ -298,7 +298,8 @@ fn turned_round(ws: &Workspace, f: usize, to: &Target, lt: &str) -> Option<Strin
     }
     let back = (model.links_between(&to.type_name, from).into_iter())
         .find(|t| named(t, &to.type_name, from))?;
-    let (a, b) = (ws.name_across(ItemRef::local(f)), ws.name_across(to.item));
+    let word = |r: ItemRef| crate::api::command_word(&ws.name_across(r));
+    let (a, b) = (word(ItemRef::local(f)), word(to.item));
     Some(format!(
         "'{back}' goes the other way: `tyr link {b} {back} {a}`; `tyr unlink {a} {lt} {b}` takes \
          this one back"

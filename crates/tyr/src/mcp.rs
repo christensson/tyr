@@ -275,7 +275,8 @@ impl TyrServer {
                 return Err(tyr_core::err!(InvalidInput, "`project` is a project id"));
             }
         };
-        if op.name == "create" && !placed(args) {
+        let empty = (args.get("items").and_then(Value::as_array)).is_some_and(Vec::is_empty);
+        if op.name == "create" && !empty && !placed(args) {
             // On the command line an item without a place is printed; here it would be lost.
             return Err(tyr_core::err!(
                 InvalidInput,
